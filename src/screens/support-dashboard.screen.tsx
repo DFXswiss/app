@@ -1,17 +1,19 @@
-import { SupportIssueInternalState, SupportIssueType, useAuthContext } from '@dfx.swiss/react';
+import { SupportIssueInternalState, SupportIssueType } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
 import { ErrorHint } from 'src/components/error-hint';
 import { FilterSelect, GroupedIssueTable, IssueTable, TabButton } from 'src/components/support/issue-table';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useClipboard } from 'src/hooks/clipboard.hook';
 import { TransactionInfo, UserDataDetail, UserSearchResult, useCompliance } from 'src/hooks/compliance.hook';
-import { SUPPORT_STAFF_ROLES, useSupportDashboardGuard } from 'src/hooks/guard.hook';
+import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { SupportIssueListItem, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
-import { typeLabel, visibleDepartmentsForRole } from 'src/util/support-helpers';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
+import { typeLabel } from 'src/util/support-helpers';
 import { countOpenIssueGroups, groupOpenIssues } from 'src/util/support-stats';
 
 type PagedTab = 'OnHold' | 'Canceled' | 'Completed';
@@ -36,7 +38,7 @@ export default function SupportDashboardScreen(): JSX.Element {
   useSupportDashboardGuard();
 
   const { translate } = useSettingsContext();
-  const { session } = useAuthContext();
+  const { user: staffUser } = useSessionUser();
   const { getIssueList, getIssueCounts, getIssueActivity } = useSupportDashboard();
   const { search: searchCustomers, getUserData } = useCompliance();
   const { navigate } = useNavigation();
@@ -81,7 +83,10 @@ export default function SupportDashboardScreen(): JSX.Element {
 
   // A role that may see more than one department gets the department filter and column, so it can
   // tell apart and narrow the mixed list (e.g. compliance now sees support + compliance tickets).
-  const visibleDepartments = useMemo(() => visibleDepartmentsForRole(session?.role), [session?.role]);
+  // The API names them in the capabilities of the session's user (fail closed: none without them).
+  const staffCapabilities = staffSessionCapabilities(staffUser);
+  const departmentKey = staffCapabilities.supportDepartments.join(',');
+  const visibleDepartments = useMemo(() => staffCapabilities.supportDepartments, [departmentKey]);
   const canFilterDepartment = visibleDepartments.length > 1;
 
   const loadOpenIssues = useCallback(
@@ -193,9 +198,8 @@ export default function SupportDashboardScreen(): JSX.Element {
       else loadPaged(activeTab, 0, searchQuery, false);
     }, 300);
 
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
+    // The timer was set just above, so the cleanup always has one to clear.
+    return () => clearTimeout(debounceRef.current);
   }, [searchQuery, activeTab, loadPaged, loadOpenIssues, loadLimitIssues]);
 
   useEffect(() => {
@@ -309,9 +313,9 @@ export default function SupportDashboardScreen(): JSX.Element {
           >
             {translate('screens/compliance', 'Notes')}
           </button>
-          {/* This dashboard admits Marketing, the target route does not - showing the link to a role
-              that gets redirected straight back would be a dead end. */}
-          {session && SUPPORT_STAFF_ROLES.includes(session.role) && (
+          {/* The link follows canOpenSupportStaffArea, which the API grants exactly the sessions the
+              unassigned bank-transaction route admits, so it never leads to a page that sends the session back. */}
+          {staffCapabilities.canOpenSupportStaffArea && (
             <button
               className="px-3 py-2 bg-white border border-dfxGray-400 text-dfxBlue-800 rounded-lg text-sm hover:bg-dfxGray-300 transition-colors"
               onClick={() => navigate('/compliance/bank-tx/unassigned')}
@@ -529,7 +533,11 @@ export default function SupportDashboardScreen(): JSX.Element {
 
       <TemplatePickerModal
         isOpen={templateUser != null}
-        context={{ userData: templateUserData, transactions: templateTransactions }}
+        context={{
+          target: templateUserData ? { userDataId: templateUserData.id } : undefined,
+          transactions: templateTransactions,
+          languageSymbol: templateUserData?.language?.symbol,
+        }}
         copyMode
         onClose={closeTemplatePicker}
         onInsert={handleTemplateInsert}

@@ -1,9 +1,15 @@
 import { useState } from 'react';
+import type { JSX } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { PasskeyGlyph } from '../components/home/wallet/passkey-glyph';
+import { PASSKEY_LOGIN_START } from '../components/home/wallet/passkey-login-start';
+import { FeatureFlags } from '../config/feature-flags';
 import { FeatureTree } from '../config/feature-tree';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
-import HomeScreen from '../screens/home.screen';
+import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
+import { HOME_SCREEN_STATE } from '../util/home-screen-state';
+import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from '../util/login-return';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -47,6 +53,7 @@ interface AppParamsState {
 
 const mockState: {
   isLoggedIn: boolean;
+  isSessionInitialized?: boolean;
   session?: { address?: string; blockchains?: string[] };
   user?: object;
   isUserLoading: boolean;
@@ -90,7 +97,7 @@ const mockState: {
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   useAuthContext: () => ({ session: mockState.session }),
-  useSessionContext: () => ({ isLoggedIn: mockState.isLoggedIn }),
+  useSessionContext: () => ({ isLoggedIn: mockState.isLoggedIn, isInitialized: mockState.isSessionInitialized }),
   useUserContext: () => ({
     user: mockState.user,
     isUserLoading: mockState.isUserLoading,
@@ -118,6 +125,12 @@ jest.mock('../App', () => ({
   Service: { BUY: 'buy', SELL: 'sell', SWAP: 'swap', CONNECT: 'connect' },
 }));
 
+// The build environment of the agent login (agent-environment.ts): a DEV or local build unless a test says otherwise.
+let mockAgentLoginAllowed = true;
+jest.mock('../components/home/agent-environment', () => ({
+  agentLoginAllowed: () => mockAgentLoginAllowed,
+}));
+
 jest.mock('../components/home/connect-wrapper', () => ({
   ConnectWrapper: (props: {
     wallet: string;
@@ -126,6 +139,8 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
+    agentLogin?: boolean;
+    loginReturn?: string;
   }) => {
     const mounted = jest.requireActual<typeof import('react')>('react').useRef(false);
     if (!mounted.current) {
@@ -140,9 +155,12 @@ jest.mock('../components/home/connect-wrapper', () => ({
     const chain = props.blockchain === undefined ? 'undefined' : props.blockchain;
     return (
       <div>
+        {props.agentLogin && <span>agent login</span>}
         <span>{`wallet:${props.wallet}`}</span>
         <span>{`chain:${chain}`}</span>
         <span>{`connect:${props.isConnect ? 'yes' : 'no'}`}</span>
+        <span>{`auto:${props.loginReturn ? 'yes' : 'no'}`}</span>
+        <span>{`return:${props.loginReturn ?? ''}`}</span>
         <button type="button" onClick={props.onLogin}>
           complete-login
         </button>
@@ -157,7 +175,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
   },
 }));
 
-jest.mock('../components/home/wallet/connect-address', () => ({
+jest.mock('../components/home/wallet/custody-assets', () => ({
   CustodyAssets: ['ZCHF', 'FPS', 'DEPSPresale'],
 }));
 
@@ -179,7 +197,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 jest.mock('../contexts/wallet.context', () => ({
-  WalletType: { ADDRESS: 'Address', MAIL: 'Mail', META_MASK: 'MetaMask', PASSKEY: 'Passkey' },
+  WalletType: { ADDRESS: 'Address', CLI_ETH: 'CliEth', MAIL: 'Mail', META_MASK: 'MetaMask', PASSKEY: 'Passkey' },
   supportsBlockchain: (wallet: string, blockchain: string) => mockState.blocked !== `${wallet}|${blockchain}`,
   useWalletContext: () => ({ isInitialized: mockState.isInitialized, activeWallet: mockState.activeWallet }),
 }));
@@ -318,6 +336,7 @@ let mockRedraw: (() => void) | undefined;
 
 function reset(): void {
   mockState.isLoggedIn = false;
+  mockState.isSessionInitialized = undefined;
   mockState.session = undefined;
   mockState.user = undefined;
   mockState.isUserLoading = false;
@@ -341,8 +360,10 @@ function reset(): void {
   mockSetOptions.mockReset();
   mockCloseServices.mockReset();
   mockSetRedirectPath.mockClear();
+  // Like the real context: every new target also replaces the stored sign-in target (rememberLoginReturn).
   mockSetRedirectPath.mockImplementation((path: string | undefined) => {
     mockState.redirectPath = path;
+    rememberLoginReturn(path);
   });
   mockRedraw = undefined;
   mockWrapperMounts = 0;
@@ -381,6 +402,27 @@ function redraw(): void {
   act(() => {
     refresh();
   });
+}
+
+// The outline of PasskeyGlyph as the component itself draws it, so the check fails for any other icon.
+function passkeyGlyphOutline(): string | null {
+  const { container, unmount } = render(<PasskeyGlyph className="reference" strokeWidth={1.75} />);
+  const outline = container.querySelector('path')?.getAttribute('d') ?? null;
+  unmount();
+  return outline;
+}
+
+// The passkey icon in the icon field of a choice: a line icon in the accent colour of the field, no picture, no fill.
+function expectPasskeyGlyph(choice: HTMLElement): void {
+  expect(choice.querySelector('img')).toBeNull();
+  expect(choice.querySelector('[data-testid="icon-wallet"]')).toBeNull();
+  const glyph = choice.querySelector('.dfx-wallet-auth-choice-icon > svg');
+  if (glyph == null) throw new Error('passkey icon missing');
+  expect(glyph).toHaveClass('dfx-wallet-auth-choice-glyph');
+  expect(glyph).toHaveAttribute('fill', 'none');
+  expect(glyph).toHaveAttribute('stroke', 'currentColor');
+  expect(glyph).toHaveAttribute('stroke-width', '2');
+  expect(glyph.querySelector('path')?.getAttribute('d')).toBe(passkeyGlyphOutline());
 }
 
 function image(container: HTMLElement, src: string): HTMLImageElement | null {
@@ -424,7 +466,12 @@ function signIn(container: HTMLElement, src: string): void {
 }
 
 describe('HomeScreen', () => {
+  const initialAgentLogin = FeatureFlags.agentWalletLogin;
+  afterEach(() => {
+    FeatureFlags.agentWalletLogin = initialAgentLogin;
+  });
   beforeEach(() => {
+    FeatureFlags.agentWalletLogin = true;
     reset();
   });
 
@@ -497,12 +544,69 @@ describe('HomeScreen', () => {
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
   });
 
-  it('shows the spinner and no back handler when no page is selected', () => {
+  // #2225, login metrics: the browser wallet screen waits for the session itself and must not be unmounted by the user
+  // load after its sign-in, before it reported the login (walletLoginResilience)
+  it('keeps the browser wallet screen mounted while the user loads before its login is reported', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = true;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'mm.jpg');
+      const wrapper = screen.getByText('wallet:MetaMask');
+
+      mockState.isUserLoading = true;
+      redraw();
+
+      expect(screen.getByText('wallet:MetaMask')).toBe(wrapper);
+      expect(mockWrapperMounts).toBe(1);
+      expect(screen.queryByText('loading')).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
+  });
+
+  it('shows the spinner of the user load over the browser wallet screen with walletLoginResilience off', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = false;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'mm.jpg');
+      expect(screen.getByText('wallet:MetaMask')).toBeInTheDocument();
+
+      mockState.isUserLoading = true;
+      redraw();
+
+      expect(screen.getByText('loading')).toBeInTheDocument();
+      expect(screen.queryByText('wallet:MetaMask')).not.toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
+  });
+
+  it('shows the spinner of the user load over another wallet before its login is reported', () => {
+    const resilience = FeatureFlags.walletLoginResilience;
+    FeatureFlags.walletLoginResilience = true;
+    try {
+      const { container } = setup('/connect');
+      clickImage(container, 'phantom.jpg');
+      expect(screen.getByText('wallet:PhantomSol')).toBeInTheDocument();
+
+      mockState.isUserLoading = true;
+      redraw();
+
+      expect(screen.getByText('loading')).toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletLoginResilience = resilience;
+    }
+  });
+
+  it('shows the spinner and leaves the way back to the header when no page is selected', () => {
     mockState.appParams.mode = undefined;
     setup('/buy');
     expect(screen.getByText('loading')).toBeInTheDocument();
     expect(readLayout().onBack).toBeUndefined();
-    expect(readLayout().backButton).toBe(false);
+    // every route of the home screen but / has its way back (CONTRIBUTING.md, "Navigation: the way back")
+    expect(readLayout().backButton).toBe(true);
     expect(() => pressBack()).toThrow('no back handler');
   });
 
@@ -566,6 +670,251 @@ describe('HomeScreen', () => {
     signIn(container, 'lw.jpg');
 
     expect(navigatedTo()).toEqual(['/', '/settings']);
+  });
+
+  // The page of LOGIN_RETURN_PATHS that sent a signed-out visitor to /login: every sign-in returns to it once, in
+  // place of /login in the history, and consumes the target; never /buy, /account or /wallet.
+  describe('the return to /partner/onboarding-fee', () => {
+    const PAGE = '/partner/onboarding-fee';
+
+    function signedIn(): void {
+      mockState.isLoggedIn = true;
+      mockState.user = { id: 1 };
+      mockState.session = { address: 'bc1', blockchains: ['Bitcoin'] };
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE);
+    }
+
+    it('returns a wallet sign-in on /login to the page and consumes the target', () => {
+      signedIn();
+      const { container } = setup('/login');
+
+      signIn(container, 'lw.jpg');
+
+      expect(navigatedTo()).toEqual([PAGE]);
+      expect(mockNavigate).toHaveBeenLastCalledWith(PAGE, { replace: true });
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(mockState.redirectPath).toBeUndefined();
+    });
+
+    it('returns a sign-in of /login/mail and /login/wallet to the page as well', () => {
+      signedIn();
+      const mail = setup('/login/mail');
+      fireEvent.click(screen.getByRole('button', { name: 'complete-login' }));
+      expect(navigatedTo()).toEqual([PAGE]);
+      mail.unmount();
+
+      mockNavigate.mockReset();
+      signedIn();
+      const wallet = setup('/login/wallet');
+      signIn(wallet.container, 'mm.jpg');
+      expect(navigatedTo()).toEqual([PAGE]);
+    });
+
+    it('returns a sign-in on the home page to the page instead of /account', () => {
+      signedIn();
+      const { container } = setup('/');
+
+      signIn(container, 'wallet.jpg');
+
+      expect(navigatedTo()).toEqual([PAGE]);
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+    });
+
+    // Review 2 of #2183: the in-memory target of this page load outlived the 30-minute limit of the stored one.
+    it('drops a target older than 30 minutes and continues a /login sign-in as a plain one', () => {
+      signedIn();
+      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+      const { container } = setup('/login');
+
+      signIn(container, 'lw.jpg');
+
+      expect(navigatedTo()).toEqual(['/', '/buy']);
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(mockState.redirectPath).toBeUndefined();
+    });
+
+    it('continues a sign-in on the home page with a stale target to the account, not the page', () => {
+      signedIn();
+      sessionStorage.removeItem('dfx.login.return');
+      const { container } = setup('/');
+
+      signIn(container, 'wallet.jpg');
+
+      expect(navigatedTo()).toEqual(['/account']);
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+    });
+
+    it('keeps a plain /login sign-in on /buy once the target was consumed', () => {
+      signedIn();
+      const first = setup('/login');
+      signIn(first.container, 'lw.jpg');
+      first.unmount();
+
+      mockNavigate.mockReset();
+      const second = setup('/login');
+      signIn(second.container, 'lw.jpg');
+      expect(navigatedTo()).toEqual(['/', '/buy']);
+    });
+
+    it('drops the target when the visitor leaves /login with Back', () => {
+      mockState.redirectPath = PAGE;
+      mockState.appParams = {};
+      setup('/login');
+
+      pressBack();
+
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(navigatedTo()).toEqual(['/']);
+    });
+
+    it("keeps another page's target when the visitor leaves /login with Back", () => {
+      mockState.redirectPath = '/settings';
+      mockState.appParams = {};
+      setup('/login');
+
+      pressBack();
+
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+      expect(navigatedTo()).toEqual(['/']);
+    });
+
+    // The owner's flow: Passkey on /login signs in here with its prompt at once (loginReturn), no link to /wallet.
+    it('signs in with the passkey in place and opens its prompt at once while the target waits', () => {
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE);
+
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(screen.getByText('auto:yes')).toBeInTheDocument();
+      // the screen hands the page down; the wallet reads no target itself
+      expect(screen.getByText(`return:${PAGE}`)).toBeInTheDocument();
+
+      // Back leaves the passkey sign-in for the choice of methods, the target stays
+      pressBack();
+      expect(screen.getByRole('button', { name: 'Passkey' })).toBeInTheDocument();
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+    });
+
+    // The login's wallet choice offers no DFX Bitcoin Wallet; /connect does (the block of the login's wallet choice below).
+    it('hands the waiting page to the passkey wallet from the DFX Bitcoin Wallet of /connect without navigating', () => {
+      const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+      const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+      if (wallets == null || hardwareWallets == null) throw new Error('real pages missing');
+      mockState.pages.wallets = wallets as unknown as TestPage;
+      mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE);
+
+      setup('/connect', true);
+      fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(screen.getByText('auto:yes')).toBeInTheDocument();
+      expect(screen.getByText(`return:${PAGE}`)).toBeInTheDocument();
+    });
+
+    // A target that is no longer fresh in this tab (expired, consumed elsewhere): the Passkey tile keeps its link to
+    // /wallet and the wallet gets no page to return to.
+    it('keeps the link of the Passkey tile and hands down no page for a stale target', () => {
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+
+      expect(navigatedTo()).toEqual(['/wallet']);
+      expect(mockWrapperMounts).toBe(0);
+    });
+
+    it('hands down no page when the stored target names another page than the screen', () => {
+      mockState.redirectPath = PAGE;
+      sessionStorage.setItem('dfx.login.return', JSON.stringify({ path: '/kyc', at: Date.now() }));
+      mockState.appParams = {};
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+
+      expect(navigatedTo()).toEqual(['/wallet']);
+    });
+
+    it('keeps other wallet sign-ins without the passkey prompt', () => {
+      signedIn();
+      mockState.isLoggedIn = false;
+      setup('/login');
+      clickImage(document.body, 'lw.jpg');
+      expect(screen.getByText('auto:no')).toBeInTheDocument();
+    });
+
+    // The wallet's own page keeps the passkey wallet: no prompt at once for a waiting target, and Back starts it over.
+    it('opens the passkey wallet of /wallet without the in-place passkey prompt while the target waits, and Back restarts it', () => {
+      mockState.isSessionInitialized = true;
+      mockState.homeFallback = true;
+      mockState.redirectPath = PAGE;
+
+      setup('/wallet');
+
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(screen.getByText('auto:no')).toBeInTheDocument();
+      const mounts = mockWrapperMounts;
+      pressBack();
+      expect(mockWrapperMounts).toBe(mounts + 1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+    });
+
+    // A switch request of the passkey wallet on its own page never opens a sign-in of the main app.
+    it('keeps the passkey wallet of /wallet when it asks to switch to another wallet', () => {
+      mockState.isSessionInitialized = true;
+      mockState.homeFallback = true;
+      mockState.redirectPath = PAGE;
+      setup('/wallet');
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('switch-wallet'));
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(screen.queryByText('agent login')).toBeNull();
+      // Its Cancel starts the passkey wallet over instead of leaving it.
+      const mounts = mockWrapperMounts;
+      fireEvent.click(screen.getByText('cancel-connect'));
+      expect(mockWrapperMounts).toBe(mounts + 1);
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+    });
+
+    it('shows every sign-in method of the real login page while the target waits', () => {
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+
+      const root = setup('/login', true);
+
+      expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+      const tiles = Array.from(root.container.querySelectorAll('[data-dfx-tile]')).map((tile) =>
+        tile.getAttribute('data-dfx-tile'),
+      );
+      expect(tiles).toEqual(['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey', 'login-with-agent']);
+      expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Email' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Passkey' })).toBeEnabled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
   });
 
   it('navigates a /connect sign-in to /account', () => {
@@ -681,6 +1030,228 @@ describe('HomeScreen', () => {
     );
   });
 
+  describe('AI agent login', () => {
+    const original = FeatureFlags.agentWalletLogin;
+    beforeEach(() => {
+      FeatureFlags.agentWalletLogin = true;
+      mockState.pages.login = FeatureTree.find((page) => page.id === 'login') as unknown as TestPage;
+      mockState.appParams = {};
+    });
+    afterEach(() => {
+      FeatureFlags.agentWalletLogin = original;
+      mockAgentLoginAllowed = true;
+    });
+
+    it('adds the robot after Passkey and opens the agent connector without a redirect', () => {
+      const { container } = setup('/login', true);
+      const button = screen.getByRole('button', { name: 'AI agent' });
+      expect(container.querySelectorAll('[data-dfx-tile]')[3]).toBe(button);
+      expect(button.querySelector('img')).toHaveAttribute('src', '/images/wallets/ai-agent.svg');
+      fireEvent.click(button);
+      expect(screen.getByText('agent login')).toBeInTheDocument();
+      expect(screen.getByText('wallet:CliEth')).toBeInTheDocument();
+      expect(screen.getByText('chain:Ethereum')).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('switch-wallet'));
+      expect(screen.queryByText('agent login')).toBeNull();
+      pressBack();
+      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+      // Cancel of the agent connector returns to the sign-in choices.
+      fireEvent.click(screen.getByRole('button', { name: 'AI agent' }));
+      fireEvent.click(screen.getByText('cancel-connect'));
+      expect(screen.queryByText('agent login')).toBeNull();
+      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+    });
+
+    it.each(['off', 'staging', 'embedded', 'redirect', 'blockchain', 'wallets'])(
+      'hides the agent when constrained by %s',
+      (mode) => {
+        FeatureFlags.agentWalletLogin = mode !== 'off';
+        mockAgentLoginAllowed = mode !== 'staging';
+        mockState.isEmbedded = mode === 'embedded';
+        mockState.canClose = mode === 'redirect';
+        if (mode === 'blockchain') mockState.appParams.blockchain = 'Bitcoin';
+        if (mode === 'wallets') mockState.appParams.wallets = 'Mail,Passkey';
+        setup('/login', true);
+        expect(screen.queryByRole('button', { name: 'AI agent' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
+      },
+    );
+  });
+
+  // The switch walletPasskeyTilePrompt (passkey-login-start.ts) decides whether the Passkey tile of /login hands
+  // /wallet the request of its passkey prompt; every case sets it itself.
+  describe('the Passkey tile of /login and the switch walletPasskeyTilePrompt', () => {
+    const configured = FeatureFlags.walletPasskeyTilePrompt;
+
+    afterEach(() => {
+      FeatureFlags.walletPasskeyTilePrompt = configured;
+      delete window.__dfxWalletPasskeyTilePromptOff;
+    });
+
+    function realLoginPage(): void {
+      const login = FeatureTree.find((candidate) => candidate.id === 'login');
+      if (login == null) throw new Error('real login page missing');
+      mockState.pages.login = login as unknown as TestPage;
+      mockState.appParams = { mode: 'login' };
+    }
+
+    // Off: exactly the tile as before, a plain link to /wallet, whose login card asks for Log in.
+    it('opens /wallet without the request with the switch off, in both layouts', () => {
+      FeatureFlags.walletPasskeyTilePrompt = false;
+      realLoginPage();
+
+      const card = setup('/', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      card.unmount();
+
+      mockNavigate.mockReset();
+      const legacy = setup('/');
+      clickImage(legacy.container, '/images/login-passkey.jpg');
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      expect(mockWrapperMounts).toBe(0);
+    });
+
+    it('opens /wallet without the request when the runtime override switches it off', () => {
+      FeatureFlags.walletPasskeyTilePrompt = true;
+      window.__dfxWalletPasskeyTilePromptOff = true;
+      realLoginPage();
+
+      setup('/', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+    });
+
+    it('opens /wallet from the passkey tile of the real login page without a fresh sign-in target', () => {
+      FeatureFlags.walletPasskeyTilePrompt = true;
+      realLoginPage();
+
+      const root = setup('/', true);
+
+      const passkeyChoice = screen.getByRole('button', { name: 'Passkey' });
+      expect(passkeyChoice).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
+      expect(root.container.querySelectorAll('[data-dfx-tile]')).toHaveLength(4);
+      expect(root.container.querySelectorAll('[data-dfx-tile]')[2]).toBe(passkeyChoice);
+      // The passkey icon in the field of its neighbours instead of the tile's picture.
+      expectPasskeyGlyph(passkeyChoice);
+      expect(image(root.container, '/images/login-passkey.jpg')).toBeNull();
+
+      fireEvent.click(passkeyChoice);
+      expect(navigatedTo()).toEqual(['/wallet']);
+      // The click is the choice of the passkey sign-in: /wallet opens its prompt itself (passkey-login-start.ts).
+      expect(mockNavigate.mock.calls).toEqual([['/wallet', { state: PASSKEY_LOGIN_START }]]);
+      // No sign-in opens on /login: neither the wallet's form nor a DFX login.
+      expect(screen.queryByText('wallet:Passkey')).not.toBeInTheDocument();
+      expect(mockWrapperMounts).toBe(0);
+    });
+
+    it('hands /wallet the start of the passkey prompt also from the picture tile of the layout without the card', () => {
+      FeatureFlags.walletPasskeyTilePrompt = true;
+      realLoginPage();
+
+      const root = setup('/');
+
+      expect(root.container.querySelector('.dfx-wallet-auth')).toBeNull();
+      clickImage(root.container, '/images/login-passkey.jpg');
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet', { state: PASSKEY_LOGIN_START });
+      expect(mockWrapperMounts).toBe(0);
+    });
+
+    // An expired sign-in target of LOGIN_RETURN_PATHS is no fresh one (passkeyLoginReturn, #2189): the tile is the
+    // link to /wallet again, with the request while the switch is on and without it while it is off.
+    it('opens /wallet with the request for an expired sign-in target with the switch on, and without it off', () => {
+      const PAGE = '/partner/onboarding-fee';
+      realLoginPage();
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+
+      FeatureFlags.walletPasskeyTilePrompt = true;
+      const on = setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+      expect(mockNavigate.mock.calls).toEqual([['/wallet', { state: PASSKEY_LOGIN_START }]]);
+      expect(screen.queryByText('wallet:Passkey')).not.toBeInTheDocument();
+      on.unmount();
+
+      mockNavigate.mockReset();
+      FeatureFlags.walletPasskeyTilePrompt = false;
+      setup('/login', true);
+      fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      expect(screen.queryByText('wallet:Passkey')).not.toBeInTheDocument();
+      expect(mockWrapperMounts).toBe(0);
+    });
+
+    // Only the Passkey tile of /login asks for the prompt, also with the switch on: the other entries carry no request.
+    it('opens /wallet without the start of the prompt from the home Wallet tile and DFX Bitcoin Wallet', () => {
+      FeatureFlags.walletPasskeyTilePrompt = true;
+      const home = FeatureTree.find((candidate) => candidate.id === 'home');
+      const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+      const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+      if (home == null || wallets == null || hardwareWallets == null) throw new Error('real pages missing');
+      mockState.pages.home = home as unknown as TestPage;
+      mockState.pages.wallets = wallets as unknown as TestPage;
+      mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
+
+      mockState.appParams = { mode: 'home' };
+      const grid = setup('/');
+      const walletTile = grid.container.querySelector('img[data-dfx-tile="wallet"]');
+      if (walletTile == null) throw new Error('home Wallet tile missing');
+      fireEvent.click(walletTile);
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      grid.unmount();
+
+      mockNavigate.mockReset();
+      mockState.appParams = { mode: 'wallets' };
+      setup('/', true);
+      fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+    });
+  });
+
+  it('offers no passkey tile to an integrator sign-in with a redirect-uri, and keeps the other tiles', () => {
+    const login = FeatureTree.find((candidate) => candidate.id === 'login');
+    if (login == null) throw new Error('real login page missing');
+    mockState.pages.login = login as unknown as TestPage;
+    mockState.appParams = { mode: 'login' };
+    mockState.canClose = true;
+
+    const root = setup('/', true);
+
+    // By the tile's id, not by its name: a check of a name would pass for any name.
+    expect(root.container.querySelector('[data-dfx-tile="login-with-passkey"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Passkey' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
+  });
+
+  it('offers no entry into the passkey wallet at all with a redirect-uri: home Wallet tile, DFX Wallet of the selection', () => {
+    const home = FeatureTree.find((candidate) => candidate.id === 'home');
+    const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+    const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+    if (home == null || wallets == null || hardwareWallets == null) throw new Error('real pages missing');
+    mockState.pages.home = home as unknown as TestPage;
+    mockState.pages.wallets = wallets as unknown as TestPage;
+    mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
+
+    for (const canClose of [false, true]) {
+      mockState.canClose = canClose;
+      mockState.appParams = { mode: 'home' };
+      const grid = setup('/');
+      expect(grid.container.querySelector('img[data-dfx-tile="wallet"]') != null).toBe(!canClose);
+      expect(grid.container.querySelector('img[data-dfx-tile="buy"]')).not.toBeNull();
+      grid.unmount();
+
+      mockState.appParams = { mode: 'wallets' };
+      const selection = setup('/', true);
+      expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' }) != null).toBe(!canClose);
+      expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
+      selection.unmount();
+    }
+  });
+
   it('maps every wallet choice to its local brand mark and gives the CLI its terminal glyph', () => {
     mockState.pages.wallets = page('wallets', {
       tiles: [
@@ -721,7 +1292,9 @@ describe('HomeScreen', () => {
     expect(root.container.querySelectorAll('img[src="/images/wallets/trust-wallet.svg"]')).toHaveLength(2);
     expect(root.container.querySelectorAll('img[src="/images/wallets/dfx.svg"]')).toHaveLength(1);
     expect(image(root.container, 'passkey-wallet.jpg')).not.toBeNull();
-    expect(image(root.container, 'login-passkey.jpg')).not.toBeNull();
+    // In the sign-in card the passkey login tile shows the passkey icon, never its picture.
+    expect(image(root.container, 'login-passkey.jpg')).toBeNull();
+    expectPasskeyGlyph(screen.getByRole('button', { name: 'Passkey' }));
     expect(screen.getByRole('button', { name: 'Command line wallet' })).toHaveTextContent('>_');
     expect(image(root.container, 'old.jpg')).toBeNull();
 
@@ -788,8 +1361,8 @@ describe('HomeScreen', () => {
 
       pressBack();
 
-      // Back goes to /, where the grid and every page tapped from it follow the rules of /.
-      expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+      // Back goes to / with the state that keeps the home grid there.
+      expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
       expect(screen.getByText(subtitle)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'To Child' })).not.toBeInTheDocument();
@@ -830,7 +1403,7 @@ describe('HomeScreen', () => {
     expect(screen.getByText('Choose how to continue')).toBeInTheDocument();
 
     pressBack();
-    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
   });
 
   it('keeps wallet filtering and source order in the labelled auth choices', () => {
@@ -991,7 +1564,7 @@ describe('HomeScreen', () => {
     expect(screen.queryByText(/wallet:/)).not.toBeInTheDocument();
     pressBack();
     expect(mockGoBack).not.toHaveBeenCalled();
-    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true }]]);
+    expect(mockNavigate.mock.calls).toEqual([['/', { replace: true, state: HOME_SCREEN_STATE }]]);
     expect(image(container, 'mm.jpg')).not.toBeNull();
   });
 
@@ -1193,5 +1766,186 @@ describe('HomeScreen', () => {
     clickImage(view.container, 'plain.jpg');
     expect(readLayout().backButton).toBe(true);
     expect(screen.getByText('Plain page')).toBeInTheDocument();
+  });
+});
+
+// The wallet choice of the login (/login -> Crypto wallet, /login/wallet) offers no DFX Bitcoin Wallet; every other
+// wallet choice whose tile list holds dfx-passkey-wallet, and the Passkey tile of /login, stay as they are.
+describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', () => {
+  // The tiles of the real wallets page in their order, as the other wallet choices with this tile list show them.
+  const walletChoice = [
+    'dfx-passkey-wallet',
+    'metamask',
+    'hw-wallet',
+    'phantom-sol',
+    'trust-sol',
+    'tronlink-trx',
+    'walletconnect',
+    'cli',
+  ];
+  const walletChoiceWithoutPasskey = walletChoice.filter((id) => id !== 'dfx-passkey-wallet');
+
+  function realPages(...ids: string[]): void {
+    for (const id of ids) {
+      const found = FeatureTree.find((candidate) => candidate.id === id);
+      if (found == null) throw new Error(`real page ${id} missing`);
+      mockState.pages[id] = found as unknown as TestPage;
+    }
+  }
+
+  function shownTiles(container: HTMLElement): (string | null)[] {
+    return Array.from(container.querySelectorAll('[data-dfx-tile]')).map((tile) => tile.getAttribute('data-dfx-tile'));
+  }
+
+  // These cases expect the three login methods without the agent wallet login, so `agentWalletLogin` is off here.
+  const loginMethods = ['login-with-crypto-wallet', 'login-with-mail', 'login-with-passkey'];
+  const agentWalletLoginConfigured = FeatureFlags.agentWalletLogin;
+
+  beforeEach(() => {
+    reset();
+    mockState.appParams = {};
+    FeatureFlags.agentWalletLogin = false;
+    realPages('login', 'wallets', 'hw-wallets');
+  });
+
+  afterEach(() => {
+    FeatureFlags.agentWalletLogin = agentWalletLoginConfigured;
+  });
+
+  it('shows /login -> Crypto wallet without the DFX Bitcoin Wallet', () => {
+    const root = setup('/login', true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+
+    // The view of the product owner's screenshot: the login's title over the wallet choice.
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+    expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
+    expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
+    expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    // Back returns to the choice of methods, whose Passkey tile stays.
+    pressBack();
+    expect(shownTiles(root.container)).toEqual(loginMethods);
+  });
+
+  it.each(['/login/wallet/', '/Login/Wallet', '/LOGIN/WALLET//'])(
+    'treats %s as the login wallet choice, also with ?mode=wallets',
+    (path) => {
+      mockState.appParams = { mode: 'wallets' };
+      const root = setup(path, true);
+
+      expect(getMode(path, true)).toBe(SpecialMode.LOGIN_WALLET);
+      expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
+    },
+  );
+
+  it('treats /login/ as the login, also with ?mode=login', () => {
+    mockState.appParams = { mode: 'login' };
+    const root = setup('/login/', true);
+
+    expect(getMode('/login/', true)).toBe(SpecialMode.LOGIN);
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+    expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
+  });
+
+  it.each([
+    ['/login/wallet/', SpecialMode.LOGIN_WALLET],
+    ['/Login/Wallet', SpecialMode.LOGIN_WALLET],
+    ['/login/', SpecialMode.LOGIN],
+  ])('compares %s the way the router matches it only for a standalone visitor', (path, mode) => {
+    expect(getMode(path, true)).toBe(mode);
+    // Embedded, or with an integrator's redirect-uri, and for every caller that does not say standalone: exactly.
+    expect(getMode(path, false)).toBeUndefined();
+    expect(getMode(path)).toBeUndefined();
+  });
+
+  it.each([
+    ['embedded', { isEmbedded: true, canClose: false }],
+    ["with an integrator's redirect-uri", { isEmbedded: false, canClose: true }],
+  ])('shows /login/wallet/ %s as on the base: the start view', (_label, context) => {
+    mockState.isEmbedded = context.isEmbedded;
+    mockState.canClose = context.canClose;
+    mockState.homeFallback = true;
+    const root = setup('/login/wallet/', true);
+
+    expect(screen.getByText('Home description')).toBeInTheDocument();
+    expect(screen.queryByText('Choose a wallet to continue')).not.toBeInTheDocument();
+    expect(root.container.querySelector('[data-dfx-tile="metamask"]')).toBeNull();
+
+    // The exact /login/wallet keeps its wallet choice there, as on the base.
+    root.unmount();
+    const exact = setup('/login/wallet', true);
+    expect(exact.container.querySelector('[data-dfx-tile="metamask"]')).not.toBeNull();
+  });
+
+  it('compares /login/mail and /connect exactly, as on the base', () => {
+    expect(getMode('/login/mail')).toBe(SpecialMode.LOGIN_MAIL);
+    expect(getMode('/connect')).toBe(SpecialMode.CONNECT);
+    expect(getMode('/Login/Mail/')).toBeUndefined();
+    expect(getMode('/CONNECT/')).toBeUndefined();
+    expect(getMode('/')).toBeUndefined();
+    expect(getMode('/login/other')).toBeUndefined();
+  });
+
+  it('shows /login/wallet without the DFX Bitcoin Wallet', () => {
+    const root = setup('/login/wallet', true);
+
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
+    expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' })).not.toBeInTheDocument();
+  });
+
+  it('shows /login/wallet without the wallet design without the DFX Bitcoin Wallet too', () => {
+    const root = setup('/login/wallet');
+
+    expect(root.container.querySelector('.dfx-wallet-auth')).toBeNull();
+    expect(root.container.querySelector('img[data-dfx-tile="dfx-passkey-wallet"]')).toBeNull();
+    expect(root.container.querySelector('img[data-dfx-tile="metamask"]')).not.toBeNull();
+  });
+
+  it('keeps the Passkey tile of /login', () => {
+    const root = setup('/login', true);
+
+    expect(shownTiles(root.container)).toEqual(loginMethods);
+    fireEvent.click(screen.getByRole('button', { name: 'Passkey' }));
+    expect(navigatedTo()).toEqual(['/wallet']);
+  });
+
+  it('keeps the DFX Bitcoin Wallet on /connect', () => {
+    const root = setup('/connect', true);
+
+    expect(shownTiles(root.container)).toEqual(walletChoice);
+    fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+    expect(navigatedTo()).toEqual(['/wallet']);
+  });
+
+  // Buy and Sell -> Bitcoin and the Bitcoin pages of the WalletPartners bitcoinonly and sunnydecree reach the wallet list
+  // outside the login modes: the tile stays.
+  it.each([
+    ['buy', 'buy', ['dfx-passkey-wallet', 'hw-wallet', 'cli']],
+    ['sell', 'sell', ['dfx-passkey-wallet', 'hw-wallet', 'cli']],
+    ['bitcoinonly-buy', 'buy', ['dfx-passkey-wallet', 'hw-wallet']],
+    ['bitcoinonly-sell', 'sell', ['dfx-passkey-wallet', 'hw-wallet']],
+    ['sunnydecree-buy', 'buy', ['dfx-passkey-wallet', 'hw-wallet']],
+    ['sunnydecree-sell', 'sell', ['dfx-passkey-wallet', 'hw-wallet']],
+  ])('keeps the DFX Bitcoin Wallet in %s -> Bitcoin', (mode, service, tiles) => {
+    realPages(mode);
+    mockState.appParams = { mode };
+    const root = setup('/', true);
+
+    clickImage(root.container, 'bitcoinlightning');
+
+    expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
+    expect(shownTiles(root.container)).toEqual(tiles);
+    expect(mockSetOptions).toHaveBeenCalledWith(expect.objectContaining({ service }));
+  });
+
+  it('keeps the DFX Bitcoin Wallet on the wallets page of ?mode=wallets', () => {
+    mockState.appParams = { mode: 'wallets' };
+    const root = setup('/', true);
+
+    expect(shownTiles(root.container)).toEqual(walletChoice);
   });
 });

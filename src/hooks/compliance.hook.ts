@@ -29,6 +29,7 @@ import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
 import { DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
+import { requireUserDataId } from 'src/util/user-data-id';
 import { useGuardedApi } from './guarded-api.hook';
 
 export interface RefundFeeData {
@@ -281,10 +282,6 @@ export interface LanguageRef {
   symbol?: string;
 }
 
-export interface WalletRef {
-  name?: string;
-}
-
 export interface OrganizationDetail {
   id?: number;
   name?: string;
@@ -312,7 +309,6 @@ export interface UserDataDetail {
   kycStatus?: string;
   kycLevel?: number;
   depositLimit?: number;
-  wallet?: WalletRef;
 
   // Personal Data
   accountType?: string;
@@ -387,6 +383,17 @@ export interface SupportPermissions {
   canRequestLimit: boolean;
   canPerformTransactionActions: boolean;
   viewRecommendation: boolean;
+  // The staff actions on the account the API grants the session; an older API leaves them out (read them through
+  // staffAccountPermissions of src/util/staff-action-capability.util.ts, which fails closed).
+  canManageAccountAccess?: boolean;
+  accountAccessApplies?: boolean;
+  canMergeAccounts?: boolean;
+  canReactivateAccount?: boolean;
+  canEditUsedRef?: boolean;
+  canManageRiskStatus?: boolean;
+  editableUserDataFields?: string[];
+  editableOrganizationFields?: string[];
+  canShowResetRecommendation?: boolean;
 }
 
 export interface SupportNoteInfo {
@@ -394,7 +401,9 @@ export interface SupportNoteInfo {
   department: Department;
   authorMail: string;
   subject?: string;
-  content: string;
+  // The notes list (`support/note`) does not return the text; a single note (`support/note/:id`) and the notes of an
+  // account record do.
+  content?: string;
   userDataId?: number;
   userName?: string;
   isOwn: boolean;
@@ -582,6 +591,8 @@ export interface TransactionInfo {
   outputAmount?: number;
   outputAsset?: string;
   comment?: string;
+  // The AML holds the API reads from the comment; absent from an API without the field, then no hold is shown.
+  amlHolds?: TransactionAmlHold[];
   amountInChf?: number;
   amountInEur?: number;
   amlCheck?: string;
@@ -591,8 +602,18 @@ export interface TransactionInfo {
   amlReason?: string;
   fiatOutput?: FiatOutputInfo;
   isCompleted: boolean;
+  // completed by sending the input back to its sender, not by delivering the output
+  isReturned?: boolean;
   created: string;
 }
+
+// Mirrors the API enum TransactionAmlHold of GET /support/:id.
+export type TransactionAmlHold =
+  | 'ScorechainHighRisk'
+  | 'ScorechainUnavailable'
+  | 'MonthlyLimitReached'
+  | 'NameCheckUnavailable'
+  | 'InvalidKycStatusRefUser';
 
 export interface BankDataAlternative {
   id: number;
@@ -815,7 +836,7 @@ export function useCompliance() {
 
   async function getUserData(userDataId: number): Promise<ComplianceUserData> {
     return call<ComplianceUserData>({
-      url: `support/${userDataId}`,
+      url: `support/${requireUserDataId(userDataId)}`,
       method: 'GET',
     });
   }
@@ -904,7 +925,7 @@ export function useCompliance() {
 
   async function downloadIpLogPdf(userDataId: number): Promise<void> {
     const response = await call<{ pdfData: string }>({
-      url: `support/${userDataId}/ip-log-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/ip-log-pdf`,
       method: 'GET',
     });
     downloadPdfFromString(response.pdfData, `DFX_IP_Logs_${userDataId}_${filenameDateFormat()}.pdf`);
@@ -912,7 +933,7 @@ export function useCompliance() {
 
   async function downloadTransactionPdf(userDataId: number): Promise<void> {
     const response = await call<{ pdfData: string }>({
-      url: `support/${userDataId}/transaction-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/transaction-pdf`,
       method: 'GET',
     });
     downloadPdfFromString(response.pdfData, `DFX_Transactions_${userDataId}_${filenameDateFormat()}.pdf`);
@@ -933,7 +954,7 @@ export function useCompliance() {
     },
   ): Promise<{ pdfData: string; fileName: string }> {
     return call<{ pdfData: string; fileName: string }>({
-      url: `support/${userDataId}/onboarding-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/onboarding-pdf`,
       method: 'POST',
       data,
     });
@@ -953,7 +974,7 @@ export function useCompliance() {
     },
   ): Promise<{ pdfData: string; fileName: string }> {
     return call<{ pdfData: string; fileName: string }>({
-      url: `support/${userDataId}/limit-request-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/limit-request-pdf`,
       method: 'POST',
       data,
     });
@@ -1575,6 +1596,13 @@ export function useCompliance() {
     });
   }
 
+  async function getSupportNote(id: number): Promise<SupportNoteInfo> {
+    return call<SupportNoteInfo>({
+      url: `support/note/${id}`,
+      method: 'GET',
+    });
+  }
+
   async function listSupportNoteUsers(): Promise<SupportNoteUser[]> {
     return call<SupportNoteUser[]>({
       url: 'support/note/users',
@@ -1678,6 +1706,7 @@ export function useCompliance() {
       resetBuyCryptoReviewAml,
       resetBuyFiatAml,
       listSupportNotes,
+      getSupportNote,
       listSupportNoteUsers,
       createSupportNote,
       updateSupportNote,

@@ -14,13 +14,10 @@ import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { PaginationDirection } from 'src/dto/realunit.dto';
 import { useClipboard } from 'src/hooks/clipboard.hook';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { blankedAddress, formatCurrency, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export default function RealunitUserScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { copy } = useClipboard();
   const { address } = useParams<{ address: string }>();
@@ -143,7 +140,7 @@ export default function RealunitUserScreen(): JSX.Element {
                       </div>
                       <div className="absolute inset-0">
                         <BalanceChart
-                          historicalBalances={accountSummary.historicalBalances ?? []}
+                          historicalBalances={accountSummary.historicalBalances}
                           metric={metric}
                           isLoading={false}
                         />
@@ -231,7 +228,7 @@ export default function RealunitUserScreen(): JSX.Element {
                               {event.txHash ? (
                                 <div className="flex items-center gap-2">
                                   <span>{blankedAddress(event.txHash, { displayLength: 22 })}</span>
-                                  <CopyButton color={IconColor.GRAY} onCopy={() => copy(event.txHash ?? '')} />
+                                  <CopyButton color={IconColor.GRAY} onCopy={() => copy(String(event.txHash))} />
                                 </div>
                               ) : (
                                 '-'

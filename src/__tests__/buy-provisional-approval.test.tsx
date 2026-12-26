@@ -9,12 +9,15 @@ const mockAssets = [
   { name: 'BTC', uniqueName: 'Bitcoin', category: 'Public', blockchain: 'Ethereum', description: 'Bitcoin' },
 ];
 const mockCurrencies = [
-  { name: 'EUR', sellable: true },
-  { name: 'CHF', sellable: true },
-  { name: 'USD', sellable: true },
+  { name: 'EUR', sellable: true, personalIbanAvailable: true },
+  { name: 'CHF', sellable: true, personalIbanAvailable: true },
+  { name: 'USD', sellable: true, personalIbanAvailable: false },
 ];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
-const mockPrefCurrency = { name: 'CHF' };
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
+const mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
 const mockAssetsMap = new Map([['Ethereum', mockAssets]]);
 const mockUser = { accountId: 1, kyc: { level: 0 } };
 const mockGetAssets = () => mockAssets;
@@ -31,6 +34,7 @@ jest.mock('@dfx.swiss/react', () => {
     receiveFor: (...args: unknown[]) => mockReceiveFor(...args),
     confirmFor: (...args: unknown[]) => mockConfirmFor(...args),
     getPersonalIbans: (...args: unknown[]) => mockGetPersonalIbans(...args),
+    quoteFor: () => Promise.reject(new Error('No estimate in this test')),
   };
   return {
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
@@ -59,6 +63,7 @@ jest.mock('@dfx.swiss/react', () => {
       TRADING_NOT_ALLOWED: 'TradingNotAllowed',
       RECOMMENDATION_REQUIRED: 'RecommendationRequired',
       EMAIL_REQUIRED: 'EmailRequired',
+      TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     },
     TransactionType: { BUY: 'Buy' },
     Utils: { formatAmount: (value: number) => String(value), createRules: () => ({}) },
@@ -254,7 +259,7 @@ function offer(overrides: Record<string, unknown> = {}) {
   return {
     id: 88001,
     amount: 100,
-    currency: { name: 'USD' },
+    currency: { name: 'USD', personalIbanAvailable: true },
     estimatedAmount: 0.01,
     asset: { name: 'BTC', uniqueName: 'Bitcoin', category: 'Public' },
     minVolume: 1,

@@ -7,6 +7,7 @@ import {
   paymentFailure,
   paymentRefusal,
   refusalDetail,
+  retryKeptPayment,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
@@ -77,6 +78,133 @@ describe('passkey submit failure', () => {
       text: 'Wait.',
       retry: true,
     });
+  });
+
+  describe('retryKeptPayment', () => {
+    const prepared = { prepare: { prepareId: 'p-1' } };
+    const signed = { hex: '00' };
+    const confirmation = { challengeId: 'c', response: { id: 'AQID' } } as never;
+    const kept = (code: 'submit-unknown' | 'submit-refused', refusal?: unknown, withConfirmation = false) =>
+      Object.assign(new Error(code), {
+        code,
+        prepared,
+        signed,
+        ...(refusal === undefined ? {} : { refusal }),
+        ...(withConfirmation ? { confirmation } : {}),
+      });
+    const sender = () => ({
+      submit: jest.fn(async () => ({ txid: 'resubmitted' })),
+      outcome: jest.fn(async () => ({ txid: 'queued' })),
+    });
+
+    it.each(['TransactionConfirmationRequired', 'TransactionConfirmationInvalid'])(
+      'asks for the outcome instead of submitting again after a lost answer and %s',
+      async (code) => {
+        const send = sender();
+        await expect(retryKeptPayment(send, kept('submit-unknown', { code }))).resolves.toEqual({
+          txid: 'queued',
+          alreadySubmitted: true,
+        });
+        expect(send.outcome).toHaveBeenCalledWith('p-1');
+        expect(send.submit).not.toHaveBeenCalled();
+      },
+    );
+
+    // wallet-api#176 outcome(): each answer that nothing was ever queued ends the payment with its own sentence.
+    it.each([
+      [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
+      [
+        410,
+        'PrepareExpired',
+        'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
+      ],
+      [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+    ])(
+      'ends the payment as refused when the outcome answers %s %s: nothing was sent',
+      async (statusCode, code, text) => {
+        const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+        const answer = apiAnswer({ statusCode, code, userMessage: text, retryable: false });
+        const send = sender();
+        send.outcome.mockRejectedValueOnce(answer);
+        const thrown = await retryKeptPayment(send, failure).catch((error: unknown) => error);
+        expect(thrown).toMatchObject({
+          message: text,
+          code: 'submit-refused',
+          prepared,
+          signed,
+          refusal: { code, userMessage: text, retryable: false },
+          cause: answer,
+        });
+        // Every page reads it as a final refusal: wallet-api's sentence, no Try again.
+        expect(submitFailureCode(thrown)).toBe('submit-refused');
+        expect(paymentFailure(thrown)).toEqual({ text, retry: false });
+        expect(send.submit).not.toHaveBeenCalled();
+      },
+    );
+
+    it("ends the payment with the app's sentence when such an answer carries none", async () => {
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(apiAnswer({ statusCode: 410, code: 'PrepareExpired' }));
+      const thrown = await retryKeptPayment(
+        send,
+        kept('submit-unknown', { code: 'TransactionConfirmationRequired' }),
+      ).catch((error: unknown) => error);
+      expect(paymentFailure(thrown)).toEqual({
+        text: 'The payment was not sent. Please start it again.',
+        retry: false,
+      });
+    });
+
+    it('keeps the failure when the outcome cannot be read', async () => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' });
+      const send = sender();
+      for (const lost of [
+        new Error('offline'),
+        null,
+        apiAnswer({ statusCode: 503, code: 'SpendLockBusy' }),
+        apiAnswer({ statusCode: 409, code: 404 }),
+      ]) {
+        send.outcome.mockRejectedValueOnce(lost);
+        await expect(retryKeptPayment(send, failure)).rejects.toBe(failure);
+      }
+      expect(send.submit).not.toHaveBeenCalled();
+    });
+
+    it('submits the same signed payment again otherwise, with its confirmation', async () => {
+      const cases: [ReturnType<typeof kept>, Record<string, unknown>][] = [
+        [kept('submit-unknown'), { outcomeUnknown: true }],
+        [kept('submit-unknown', { code: 'SpendLockBusy' }, true), { outcomeUnknown: true, confirmation }],
+        [kept('submit-refused', { code: 'TransactionConfirmationInvalid' }), { outcomeUnknown: false }],
+        [kept('submit-refused', { code: 'PaymentUnresolved' }, true), { outcomeUnknown: false, confirmation }],
+      ];
+      for (const [failure, options] of cases) {
+        const send = sender();
+        await expect(retryKeptPayment(send, failure)).resolves.toEqual({ txid: 'resubmitted' });
+        expect(send.submit).toHaveBeenCalledWith(prepared, signed, options);
+        expect(send.outcome).not.toHaveBeenCalled();
+      }
+    });
+  });
+
+  it('never says that nothing was sent when the confirmation was refused after a lost answer', () => {
+    for (const code of ['TransactionConfirmationRequired', 'TransactionConfirmationInvalid']) {
+      const refusal = { code, userMessage: 'Not valid. Nothing was sent.', retryable: false };
+      // The earlier attempt may have been queued: the outcome stays unknown, the same payment is offered again.
+      expect(paymentFailure(submitError('submit-unknown', refusal))).toEqual({
+        text: PAYMENT_MAY_HAVE_BEEN_SENT,
+        retry: true,
+      });
+      // Without a lost answer wallet-api's sentence holds: nothing was queued.
+      expect(paymentFailure(submitError('submit-refused', refusal))).toEqual({
+        text: 'Not valid. Nothing was sent.',
+        retry: false,
+      });
+    }
+    // Another refusal with a code keeps its sentence; a refusal whose code is no text is read as none.
+    const busy = { code: 'SpendLockBusy', userMessage: 'Busy.', retryable: true };
+    expect(paymentFailure(submitError('submit-unknown', busy))).toEqual({ text: 'Busy.', retry: true });
+    const numbered = { code: 403, userMessage: 'Busy.', retryable: true };
+    expect(paymentFailure(submitError('submit-unknown', numbered))).toEqual({ text: 'Busy.', retry: true });
   });
 
   it("shows wallet-api's sentence for a refused submit and retries only where wallet-api allows it", () => {

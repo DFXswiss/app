@@ -1,6 +1,6 @@
 /**
- * The API process with the API switch hardwareKeyLogin off (compose.yml, api-switch-off): the position DEV, STG and PRD
- * run, on the same database as the api service, which runs the loc file with the switch on. The switch-off cases of
+ * The API process with the API switch hardwareKeyLogin off (compose.yml, api-switch-off), on the same database as the
+ * api service, which runs the switch as backend src/config/environments/loc.ts sets it. The switch-off cases of
  * hardware-key.spec.ts log in there (a staff login gives the role token itself, no pending token) and send the API
  * requests of their page there.
  */

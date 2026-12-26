@@ -264,6 +264,31 @@ describe('ComplianceUserScreen', () => {
     expect(mockGetUserData).not.toHaveBeenCalled();
   });
 
+  it.each(['NaN', 'undefined', 'abc', '0', '-1', '1.5'])(
+    'shows an invalid-id error and sends no request for the route id %p',
+    async (routeId) => {
+      mockUserDataId = routeId;
+
+      render(<ComplianceUserScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid ID'));
+      expect(mockGetUserData).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('user-data-panel')).not.toBeInTheDocument();
+    },
+  );
+
+  it('drops the dossier and sends no request when the route id turns invalid', async () => {
+    const { rerender } = await renderDossier();
+
+    mockUserDataId = 'NaN';
+    rerender(<ComplianceUserScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid ID'));
+    expect(screen.queryByTestId('user-data-panel')).not.toBeInTheDocument();
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData).toHaveBeenCalledWith(12);
+  });
+
   it.each([
     { failure: new Error('Dossier failed'), expectedMessage: 'Dossier failed' },
     { failure: 'failure', expectedMessage: 'Unknown error' },
@@ -651,7 +676,7 @@ describe('ComplianceUserScreen', () => {
         viewKycFiles: false,
         viewKycLogs: false,
         viewIpLogs: false,
-        viewSupportIssues: false,
+        viewSupportIssues: true,
       },
       transactions: undefined,
       users: undefined,

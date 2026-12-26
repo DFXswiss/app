@@ -17,7 +17,10 @@ const mockEmptyPersonalIbans: never[] = [];
 const mockTranslate = (_ns: string, key: string) => key;
 const mockTranslateError = (key: string) => key;
 let mockSession: { address: string } | undefined;
-let mockUser: { kyc: { level: number }; accountId: number } | undefined = { kyc: { level: 0 }, accountId: 1 };
+let mockUser: { kyc: { level: number }; accountId: number; capabilities?: object } | undefined = {
+  kyc: { level: 0 },
+  accountId: 1,
+};
 let mockIsUserLoading = false;
 let mockIsInitialized = true;
 let mockPersonalIbanRows = {
@@ -33,10 +36,14 @@ const mockAssets = [
   { name: 'WBTC', uniqueName: 'Bitcoin/WBTC', category: 'Public', blockchain: 'Bitcoin', description: 'Wrapped' },
 ];
 const mockAssetsMap = new Map([['Ethereum', mockAssets]]);
+// The DFX API's asset list: still loading, loaded with none of it sold on the asked chain, or not loaded at all.
+let mockAssetsLoading = false;
+let mockNoneOnChain = false;
+let mockNoAssetsLoaded = false;
 const mockGetAssetsCalls = jest.fn();
 const mockGetAssets = (...args: unknown[]) => {
   mockGetAssetsCalls(...args);
-  return mockAssets;
+  return mockNoneOnChain ? [] : mockAssets;
 };
 const mockAddressGuard = jest.fn();
 const mockLayoutEnabled = jest.fn();
@@ -47,15 +54,21 @@ const mockIsSameAsset = (asset: any, filter: string) => asset.name === filter ||
 const mockGetCurrency = (list: any[], name: string) => (list ?? []).find((c: any) => c.name === name);
 const mockGetDefaultCurrency = (list: any[]) => list?.[0];
 let mockCurrencies = [
-  { name: 'EUR', sellable: true },
-  { name: 'CHF', sellable: true },
-  { name: 'USD', sellable: true },
+  { name: 'EUR', sellable: true, personalIbanAvailable: true },
+  { name: 'CHF', sellable: true, personalIbanAvailable: true },
+  { name: 'USD', sellable: true, personalIbanAvailable: false },
 ];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
 let mockRejectAsset = false;
 const mockAssetRules = { asset: { validate: () => (mockRejectAsset ? 'required' : true) } };
 // Stable reference: buy.screen currency-selection effect depends on prefCurrency by identity.
-let mockPrefCurrency: { name: string } | undefined = { name: 'CHF' };
+let mockPrefCurrency: { name: string; personalIbanAvailable?: boolean } | undefined = {
+  name: 'CHF',
+  personalIbanAvailable: true,
+};
 
 jest.mock('@dfx.swiss/react', () => {
   const buyInterface = {
@@ -65,6 +78,7 @@ jest.mock('@dfx.swiss/react', () => {
     receiveFor: (...args: unknown[]) => mockReceiveFor(...args),
     confirmFor: (...args: unknown[]) => mockConfirmFor(...args),
     getPersonalIbans: () => Promise.resolve(mockEmptyPersonalIbans),
+    quoteFor: () => Promise.reject(new Error('No estimate in this test')),
   };
   return {
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
@@ -87,6 +101,7 @@ jest.mock('@dfx.swiss/react', () => {
       TRADING_NOT_ALLOWED: 'TradingNotAllowed',
       RECOMMENDATION_REQUIRED: 'RecommendationRequired',
       EMAIL_REQUIRED: 'EmailRequired',
+      TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     },
     TransactionType: { BUY: 'Buy' },
     Utils: {
@@ -99,7 +114,8 @@ jest.mock('@dfx.swiss/react', () => {
       isSameAsset: mockIsSameAsset,
     }),
     useAssetContext: () => ({
-      assets: mockAssetsMap,
+      assets: mockNoAssetsLoaded ? new Map() : mockAssetsMap,
+      assetsLoading: mockAssetsLoading,
       getAssets: mockGetAssets,
     }),
     useAuthContext: () => ({ session: mockSession }),
@@ -409,7 +425,7 @@ jest.mock('../hooks/navigation.hook', () => ({
 
 import { StrictMode } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import BuyScreen from 'src/screens/buy.screen';
+import BuyScreen, { WALLET_BUY_UNAVAILABLE } from 'src/screens/buy.screen';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -434,11 +450,11 @@ describe('BuyScreen quote race protection', () => {
     mockRejectAsset = false;
     jest.clearAllMocks();
     mockSession = undefined;
-    mockPrefCurrency = { name: 'CHF' };
+    mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
     mockCurrencies = [
-      { name: 'EUR', sellable: true },
-      { name: 'CHF', sellable: true },
-      { name: 'USD', sellable: true },
+      { name: 'EUR', sellable: true, personalIbanAvailable: true },
+      { name: 'CHF', sellable: true, personalIbanAvailable: true },
+      { name: 'USD', sellable: true, personalIbanAvailable: false },
     ];
   });
 
@@ -459,7 +475,7 @@ describe('BuyScreen quote race protection', () => {
       return {
         id: provider === undefined ? 1 : 2,
         amount: provider === undefined ? 111 : 222,
-        currency: { name: 'EUR' },
+        currency: { name: 'EUR', personalIbanAvailable: true },
         estimatedAmount: 0.01,
         asset: { name: 'BTC', uniqueName: 'Bitcoin' },
         minVolume: 1,
@@ -521,7 +537,7 @@ describe('BuyScreen quote race protection', () => {
     const offer = {
       id: 3,
       amount: 333,
-      currency: { name: 'USD' },
+      currency: { name: 'USD', personalIbanAvailable: true },
       estimatedAmount: 0.03,
       asset: { name: 'BTC', uniqueName: 'Bitcoin' },
       minVolume: 1,
@@ -570,6 +586,12 @@ describe('BuyScreen quote race protection', () => {
 // opposite side — the exact-price echo used to write the recomputed equivalent (e.g. 299.98 for
 // the 300 default) into the field mid-typing, making custom amounts nearly impossible to enter.
 describe('BuyScreen cleared amount protection', () => {
+  afterEach(() => {
+    mockAssetsLoading = false;
+    mockNoneOnChain = false;
+    mockNoAssetsLoaded = false;
+  });
+
   beforeEach(() => {
     mockRejectAsset = false;
     jest.clearAllMocks();
@@ -577,11 +599,11 @@ describe('BuyScreen cleared amount protection', () => {
     mockUser = { kyc: { level: 0 }, accountId: 1 };
     mockIsUserLoading = false;
     mockIsInitialized = true;
-    mockPrefCurrency = { name: 'CHF' };
+    mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
     mockCurrencies = [
-      { name: 'EUR', sellable: true },
-      { name: 'CHF', sellable: true },
-      { name: 'USD', sellable: true },
+      { name: 'EUR', sellable: true, personalIbanAvailable: true },
+      { name: 'CHF', sellable: true, personalIbanAvailable: true },
+      { name: 'USD', sellable: true, personalIbanAvailable: false },
     ];
     mockPersonalIbanRows = {
       activePersonalIbans: undefined,
@@ -650,7 +672,7 @@ describe('BuyScreen cleared amount protection', () => {
   });
 
   it('hides the existing-customer action for a completed active customer', async () => {
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
@@ -1206,6 +1228,20 @@ describe('BuyScreen cleared amount protection', () => {
     },
   );
 
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it.each([
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockPersonalIban.mockReturnValue(undefined);
+      mockUseAppParams.mockReturnValue(baseAppParams());
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
+      render(<BuyScreen />);
+      await settle(() => expect(mockReceiveFor).toHaveBeenCalled());
+      await settle(() => expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints));
+    });
+  });
+
   it('does not retry a quote after the spend amount becomes invalid', async () => {
     mockPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue(baseAppParams());
@@ -1432,6 +1468,7 @@ describe('BuyScreen cleared amount protection', () => {
     mockConfirmFor.mockRejectedValue({
       statusCode: 409,
       message: 'Transaction request is already confirmed',
+      code: 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
     });
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
@@ -1441,6 +1478,26 @@ describe('BuyScreen cleared amount protection', () => {
     });
     await settle(() => expect(screen.getByTestId('buy-completion')).toBeInTheDocument());
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('treats a 409 without the already-confirmed code as an error, whatever its message says', async () => {
+    mockPersonalIban.mockReturnValue(undefined);
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
+    mockConfirmFor.mockRejectedValue({
+      statusCode: 409,
+      message: 'Transaction request is already confirmed',
+    });
+    render(<BuyScreen />);
+    await settle(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    await act(async () => {
+      screen.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+      await Promise.resolve();
+    });
+    await settle(() =>
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('Transaction request is already confirmed'),
+    );
+    expect(screen.queryByTestId('buy-completion')).not.toBeInTheDocument();
   });
 
   it('treats a 409 deactivated response from confirm as an error', async () => {
@@ -1581,6 +1638,15 @@ describe('BuyScreen cleared amount protection', () => {
     );
   });
 
+  it('keeps the form on the app page when the DFX API sells nothing on the chosen chain', async () => {
+    mockNoneOnChain = true;
+    mockUseAppParams.mockReturnValue(baseAppParams());
+    render(<BuyScreen />);
+    await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+    expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dropdown-asset')).toBeInTheDocument();
+  });
+
   describe('on the passkey wallet page /wallet/buy', () => {
     const onDone = jest.fn();
     const WALLET_LOGIN = 'bc1qwalletloginaddress000000000000000000';
@@ -1604,6 +1670,52 @@ describe('BuyScreen cleared amount protection', () => {
     function renderWallet() {
       return render(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
     }
+
+    it('says buying is not available when the DFX API sells nothing on the wallet chain, once its assets loaded', async () => {
+      mockNoneOnChain = true;
+      mockAssetsLoading = true;
+      const view = renderWallet();
+      await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+
+      mockAssetsLoading = false;
+      view.rerender(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await settle(() =>
+        expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(WALLET_BUY_UNAVAILABLE),
+      );
+      expect(screen.queryByTestId('dropdown-asset')).not.toBeInTheDocument();
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+    });
+
+    it('shows no notice while the DFX API has loaded no asset at all', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      renderWallet();
+      await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
+
+    it('never shows the notice when the asset list arrives with the wallet chain on it', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      const view = renderWallet();
+      await settle(() => expect(mockGetAssetsCalls).toHaveBeenCalled());
+      const shown: boolean[] = [];
+      const observer = new MutationObserver(() =>
+        shown.push(view.container.querySelector('[data-testid="wallet-trade-unavailable"]') !== null),
+      );
+      observer.observe(view.container, { childList: true, subtree: true });
+
+      // The list and the end of loading arrive in one update, as the SDK sets them.
+      mockNoneOnChain = false;
+      mockNoAssetsLoaded = false;
+      view.rerender(<BuyScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await settle(() => expect(screen.getByTestId('dropdown-asset')).toBeInTheDocument());
+      observer.disconnect();
+
+      expect(shown).not.toContain(true);
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
 
     it('offers only the wallet chain and shows no target address and no address choice', async () => {
       const { container } = renderWallet();
@@ -1921,7 +2033,7 @@ describe('BuyScreen cleared amount protection', () => {
   it('shows a personal-IBAN KYC hint when an explicit Frick selector is rejected', async () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockUseAppParams.mockReturnValue(baseAppParams());
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' });
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('quote-error')).toBeInTheDocument());
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
@@ -1941,7 +2053,7 @@ describe('BuyScreen cleared amount protection', () => {
 
   it('suppresses automatic Frick after a KYC rejection when a Yapeal row exists', async () => {
     mockPersonalIban.mockReturnValue(undefined);
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIbanRows = {
       activePersonalIbans: [{ bank: 'Yapeal', currency: 'CHF', active: true, acceptsPayments: true }],
       personalIbanRowsSettled: true,
@@ -1949,7 +2061,7 @@ describe('BuyScreen cleared amount protection', () => {
     };
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor
-      .mockRejectedValueOnce({ statusCode: 400, message: 'KycRequired' })
+      .mockRejectedValueOnce({ statusCode: 400, message: 'KycRequired', code: 'KycRequired' })
       .mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('input-amount')).toHaveValue('300'));
@@ -1976,14 +2088,14 @@ describe('BuyScreen cleared amount protection', () => {
   it('maps a non-KYC personal-IBAN HTTP error onto QuoteErrorHint', async () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockUseAppParams.mockReturnValue(baseAppParams());
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'EmailRequired' });
+    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'EmailRequired', code: 'EmailRequired' });
     render(<BuyScreen />);
     await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent('EmailRequired'));
   });
 
   it('switches personal IBAN provider on a verified Frick quote', async () => {
     mockPersonalIban.mockReturnValue('Frick');
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIbanRows = {
       activePersonalIbans: [{ bank: 'Yapeal', currency: 'CHF', active: true, acceptsPayments: true }],
       personalIbanRowsSettled: true,
@@ -2037,7 +2149,7 @@ describe('BuyScreen cleared amount protection', () => {
 
   it('treats a user with a different account id as not the active customer', async () => {
     mockPersonalIban.mockReturnValue(undefined);
-    mockUser = { kyc: { level: 50 }, accountId: 99 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 99 };
     mockUseAppParams.mockReturnValue(baseAppParams());
     mockReceiveFor.mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
     render(<BuyScreen />);
@@ -2112,7 +2224,7 @@ describe('BuyScreen cleared amount protection', () => {
 
   it('switches from a verified Yapeal quote to Frick', async () => {
     mockPersonalIban.mockReturnValue('Yapeal');
-    mockUser = { kyc: { level: 50 }, accountId: 1 };
+    mockUser = { kyc: { level: 50 }, capabilities: { canRequestPersonalIban: true }, accountId: 1 };
     mockPersonalIbanRows = {
       activePersonalIbans: [{ bank: 'Yapeal', currency: 'CHF', active: true, acceptsPayments: true }],
       personalIbanRowsSettled: true,

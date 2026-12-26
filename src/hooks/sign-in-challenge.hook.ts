@@ -33,7 +33,8 @@ interface SignInRequest {
   walletType?: AuthWalletType;
   recommendationCode?: string;
   language?: string;
-  challenge: string;
+  challenge?: string;
+  inviteKey?: string;
 }
 
 export interface SignInChallengeInterface {
@@ -48,14 +49,17 @@ export interface SignInChallengeInterface {
     walletType: AuthWalletType | undefined,
     recommendationCode: string | undefined,
     language: string | undefined,
-    challenge: string,
+    challenge: string | undefined,
+    inviteKey?: string,
+    withoutSession?: boolean,
   ) => Promise<string>;
 }
 
 // The released @dfx.swiss/react (1.11.0) returns only the static message of `auth/signMessage` and cannot send a
 // challenge with the sign-in. Until the release of DFXswiss/packages#294 (`useAuth().getSignInfo` and the trailing
 // `challenge` of `authenticate`), these two calls go through the SDK's own `call` with the request of that SDK change;
-// with that release, `useAuth` replaces this hook.
+// with that release, `useAuth` replaces this hook. The SDK cannot send the key of a pending invite (`inviteKey`,
+// DFXswiss/backend#6886) either, so a sign-in that carries one goes through this call too, with or without a challenge.
 export function useSignInChallenge(): SignInChallengeInterface {
   const { call } = useApi();
 
@@ -65,7 +69,10 @@ export function useSignInChallenge(): SignInChallengeInterface {
     [call],
   );
 
-  // The sign-in with the signed challenge, sent unchanged; resolves to the access token.
+  // The sign-in with the signed challenge, sent unchanged, or without one over the static message; resolves to the
+  // access token. `withoutSession` sends it without the current session from the start (the request of the 409 repeat):
+  // the DFX API would otherwise add a new address to the account of that session (the passkey wallet's sign-in that
+  // replaces another account's session or renews its own after a merge, passkey-dfx-account.ts).
   const authenticate = useCallback(
     (
       address: string,
@@ -77,7 +84,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
       walletType: AuthWalletType | undefined,
       recommendationCode: string | undefined,
       language: string | undefined,
-      challenge: string,
+      challenge: string | undefined,
+      inviteKey?: string,
+      withoutSession?: boolean,
     ): Promise<string> => {
       const data: SignInRequest = {
         address,
@@ -90,6 +99,7 @@ export function useSignInChallenge(): SignInChallengeInterface {
         language,
         challenge,
       };
+      if (inviteKey) data.inviteKey = inviteKey;
 
       // a numeric wallet is the wallet's id, any other one its name (as in the SDK)
       if (wallet) {
@@ -98,7 +108,9 @@ export function useSignInChallenge(): SignInChallengeInterface {
         else data.walletId = walletId;
       }
 
-      const config: CallConfig = { url: 'auth', method: 'POST', data };
+      const config: CallConfig = withoutSession
+        ? { url: 'auth', method: 'POST', data, token: false }
+        : { url: 'auth', method: 'POST', data };
 
       // like the SDK: a 409 for the current session is answered by a sign-in without it
       return call<{ accessToken: string }>(config)

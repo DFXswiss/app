@@ -2,6 +2,7 @@ const mockReceiveFor = jest.fn();
 const mockCreateAccount = jest.fn();
 const mockValidateIban = jest.fn();
 const mockCloseServices = jest.fn();
+const mockCanClose = true;
 const mockSendTransaction = jest.fn();
 const mockCanSendTransaction = jest.fn();
 const mockGetTransactionByRequestId = jest.fn();
@@ -37,6 +38,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { SELL: 'Sell' },
   Utils: {
@@ -112,7 +114,8 @@ jest.mock('../components/quote-error-hint', () => ({
 }));
 jest.mock('../contexts/app-handling.context', () => ({
   CloseType: { SELL: 'sell', CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ closeServices: mockCloseServices }),
+  // a partner redirect: Close hands the customer back to the partner (shown only then)
+  useAppHandlingContext: () => ({ closeServices: mockCloseServices, canClose: mockCanClose, isEmbedded: false }),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -511,6 +514,22 @@ describe('SellInfoScreen', () => {
     expect(mockReceiveFor).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+  });
+
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it('offers no payment for it when the API sends it', async () => {
+      mockReceiveFor.mockResolvedValue(quote(1, { error: 'TaxResidenceRequired' }));
+      await renderScreen();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+    });
+
+    it('offers the payment when the API does not send it', async () => {
+      mockReceiveFor.mockResolvedValue(quote(1));
+      await renderScreen();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    });
   });
 
   it('shows the minimum amount for a quote below it and cancels on close', async () => {

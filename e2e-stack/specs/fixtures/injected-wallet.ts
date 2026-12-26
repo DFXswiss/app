@@ -45,6 +45,79 @@ export async function injectWallet(
   return calls;
 }
 
+export interface AnnouncedWallet {
+  uuid: string;
+  name: string;
+  rdns: string;
+  answer: (method: string, params: unknown[]) => WalletAnswer | Promise<WalletAnswer>;
+  /**
+   * The flags of a second object of the same wallet on `window.ethereum`, as Rabby injects it next to the provider it
+   * announces (#2225, test 1); its requests reach the same answers and are recorded as `legacy:<method>`.
+   */
+  legacyFlags?: Record<string, boolean>;
+}
+
+/**
+ * Installs injected EIP-1193 wallets that announce themselves by EIP-6963 (`eip6963:announceProvider` on every
+ * `eip6963:requestProvider`), in the given order, each with its own provider and answers; `window.ethereum` only for a
+ * wallet with `legacyFlags`. They stand in for several wallet extensions of one browser. Returns the methods each
+ * wallet was asked, by uuid, in order.
+ */
+export async function injectAnnouncedWallets(
+  page: Page,
+  wallets: AnnouncedWallet[],
+): Promise<Record<string, string[]>> {
+  const calls: Record<string, string[]> = {};
+  for (const wallet of wallets) {
+    calls[wallet.uuid] = [];
+    await page.exposeFunction(`e2eAnnounced_${wallet.uuid}`, async (method: string, params: unknown[]) => {
+      calls[wallet.uuid].push(method);
+      return wallet.answer(method.replace(/^legacy:/, ''), params ?? []);
+    });
+  }
+  await page.addInitScript(
+    (infos: { uuid: string; name: string; rdns: string; legacyFlags?: Record<string, boolean> }[]) => {
+      const providerOf = (uuid: string, prefix: string, flags: Record<string, boolean> = {}) => {
+        const answerFor = (window as unknown as Record<string, (m: string, p: unknown[]) => Promise<WalletAnswer>>)[
+          `e2eAnnounced_${uuid}`
+        ];
+        return {
+          ...flags,
+          request: async ({ method, params }: { method: string; params?: unknown[] }) => {
+            const reply = await answerFor(`${prefix}${method}`, params ?? []);
+            if ('error' in reply) throw reply.error;
+            return reply.result;
+          },
+          on: () => undefined,
+          removeListener: () => undefined,
+        };
+      };
+      const providers = infos.map(({ legacyFlags, ...info }) => {
+        if (legacyFlags) {
+          (window as unknown as { ethereum: unknown }).ethereum = providerOf(info.uuid, 'legacy:', legacyFlags);
+        }
+        return {
+          info: { ...info, icon: 'data:image/svg+xml;base64,PHN2Zy8+' },
+          provider: providerOf(info.uuid, ''),
+        };
+      });
+      const announce = () =>
+        providers.forEach((detail) =>
+          window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: Object.freeze(detail) })),
+        );
+      window.addEventListener('eip6963:requestProvider', announce);
+      announce();
+    },
+    wallets.map(({ uuid, name, rdns, legacyFlags }) => ({ uuid, name, rdns, legacyFlags })),
+  );
+  return calls;
+}
+
+/** An answer that never comes: the wallet keeps the request open, as a wallet whose window the user did not see. */
+export function neverAnswered(): Promise<WalletAnswer> {
+  return new Promise(() => undefined);
+}
+
 /**
  * Emits an EIP-1193 event of the injected wallet (for example `chainChanged` with the new chain id, after the user
  * switched the network in the wallet): calls every listener the page registered for it with `on`.
@@ -89,7 +162,7 @@ export function walletAnswers(
         return choice.switchChain?.() ?? { result: null };
       case 'wallet_addEthereumChain':
         return choice.addChain?.() ?? { result: null };
-      // web3 asks the wallet for the fee data before it hands over a transaction; there is no chain behind it
+      // fee data for a wallet library that asks for it before it hands over a transaction; there is no chain behind it
       case 'eth_gasPrice':
       case 'eth_maxPriorityFeePerGas':
         return { result: '0x3b9aca00' };

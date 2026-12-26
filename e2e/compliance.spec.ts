@@ -1,6 +1,13 @@
-import { test, expect, APIRequestContext, Route } from '@playwright/test';
+import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
+import {
+  accountPermissionsForRole,
+  StaffAccount,
+  staffCapabilitiesForRole,
+  withAccountPermissions,
+  withStaffCapabilities,
+} from './helpers/staff-capabilities';
 import { createTestCredentials } from './test-wallet';
 
 /**
@@ -33,12 +40,12 @@ const TEST_TRANSACTION_WITHOUT_CUSTOMER_ID = '300';
 const TEST_STOPPED_TX_UID = 'T2AC46F80RESUME01';
 // Requires a local BuyCrypto on this transaction uid, owned by TEST_USER_DATA_ID, on a buy route, not completed,
 // not stopped, in no payout batch, without a refund and with a status before the payout (for example Created or
-// MissingLiquidity) — then the local API (with DFXswiss/backend#6675) allows the route change, and that renders the
-// change route button. The customer needs a second active buy route so the dialog shows a choice. Seed both before
-// regenerating these baselines.
+// MissingLiquidity) — then the local API allows the route change, and that renders the change route button. The
+// customer needs a second active buy route so the dialog shows a choice. Seed both before regenerating these
+// baselines.
 const TEST_PENDING_TX_UID = 'T2AC46F80ROUTE001';
 
-const API_URL = process.env.REACT_APP_API_URL! + '/v1';
+const API_URL = `${process.env.REACT_APP_API_URL}/v1`;
 
 /**
  * Read ADMIN_SEED from the API .env file
@@ -74,6 +81,98 @@ async function getAdminAuth(request: APIRequestContext): Promise<string> {
 
   const data = await response.json();
   return data.accessToken;
+}
+
+type SupportAnswer = { userData: StaffAccount & Record<string, unknown>; permissions?: Record<string, unknown> };
+type UserAnswer = { capabilities?: Record<string, unknown> } & Record<string, unknown>;
+
+// The fields of GET support/:id permissions and of GET /v2/user capabilities that the API decides by the session.
+const ACCOUNT_STAFF_FIELDS = Object.keys(accountPermissionsForRole('Admin'));
+const STAFF_CAPABILITY_FIELDS = Object.keys(staffCapabilitiesForRole('Admin'));
+
+const without = (values: Record<string, unknown> | undefined, keys: string[]) =>
+  Object.fromEntries(Object.entries(values ?? {}).filter(([key]) => !keys.includes(key)));
+
+// Answers GET support/:id of the test customer with the API's answer changed.
+const changeAccountAnswer = (page: Page, change: (data: SupportAnswer) => SupportAnswer) =>
+  page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: change(await response.json()) });
+  });
+
+// The test customer is a personal account; these shots give it a linked organization in the answer.
+const organizationAccount = (data: SupportAnswer): SupportAnswer => ({
+  ...data,
+  userData: {
+    ...data.userData,
+    accountType: 'Organization',
+    organization: {
+      id: 1,
+      name: 'Muster Handels AG',
+      street: 'Bahnhofstrasse',
+      houseNumber: '1',
+      zip: '8001',
+      location: 'Zürich',
+      country: { name: 'Switzerland', symbol: 'CH' },
+      legalEntity: 'AG',
+      signatoryPower: 'Single',
+    },
+  },
+});
+
+// The account answer as the API gives it to a session of the role: the role's staff actions on the account as it is
+// answered (its organization fields only for an organization account with a linked organization), the account's own
+// fields (its read permissions) kept.
+const accountForRole =
+  (role: string) =>
+  (data: SupportAnswer): SupportAnswer => ({
+    ...data,
+    permissions: withAccountPermissions(without(data.permissions, ACCOUNT_STAFF_FIELDS), role, data.userData),
+  });
+const complianceAccount = accountForRole('Compliance');
+const adminAccount = accountForRole('Admin');
+
+// Opens the dossier of the test customer as a Compliance session. The browser holds an unsigned Compliance token, which
+// the API refuses, so every API request is forwarded with the real Admin token; the two answers that depend on the
+// session, the capabilities of GET /v2/user and the staff actions of GET support/:id, are given as the API gives them
+// to Compliance. changeAccount changes the account answer before that.
+async function openAsCompliance(
+  page: Page,
+  adminToken: string,
+  changeAccount: (data: SupportAnswer) => SupportAnswer = (data) => data,
+): Promise<void> {
+  const adminPayload = JSON.parse(Buffer.from(adminToken.split('.')[1], 'base64url').toString('utf8')) as Record<
+    string,
+    unknown
+  >;
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const complianceToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: adminPayload.account,
+    user: adminPayload.user,
+    role: 'Compliance',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
+    exp: adminPayload.exp,
+  })}.unsigned`;
+
+  // The last route registered runs first: it swaps the token and falls back to the answers below, whose fetch then
+  // carries the Admin token too.
+  await changeAccountAnswer(page, (data) => complianceAccount(changeAccount(data)));
+  await page.route(
+    (url) => url.pathname.endsWith('/v2/user'),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const user = (await response.json()) as UserAnswer;
+      const own = { ...user, capabilities: without(user.capabilities, STAFF_CAPABILITY_FIELDS) };
+      await route.fulfill({ response, json: withStaffCapabilities(own, 'Compliance') });
+    },
+  );
+  const asAdmin = (route: Route) =>
+    route.fallback({ headers: { ...route.request().headers(), authorization: `Bearer ${adminToken}` } });
+  await page.route('**/v1/**', asAdmin);
+  await page.route('**/v2/**', asAdmin);
+
+  await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${complianceToken}`);
 }
 
 test.describe('Compliance Pages - Visual Regression Tests', () => {
@@ -260,27 +359,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
     });
 
     test('shows the personal data edit form to Compliance without the names', async ({ page }) => {
-      // The browser's role guard reads the role from an unsigned token; the API never sees it, because
-      // every API request below is forwarded with the real Admin token.
-      const adminPayload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as Record<
-        string,
-        unknown
-      >;
-      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-      const complianceToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-        account: adminPayload.account,
-        user: adminPayload.user,
-        role: 'Compliance',
-        hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
-        exp: adminPayload.exp,
-      })}.unsigned`;
-
-      const continueAsAdmin = (route: Route) =>
-        route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${token}` } });
-      await page.route('**/v1/**', continueAsAdmin);
-      await page.route('**/v2/**', continueAsAdmin);
-
-      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${complianceToken}`);
+      await openAsCompliance(page, token);
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(2000);
 
@@ -351,6 +430,121 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       });
     });
 
+    // The Admin shots of the organization: the account gets a linked organization, and its permissions are the
+    // Admin's on such an account, which the real API cannot answer for the personal test account.
+    const withOrganization = (page: Page) =>
+      changeAccountAnswer(page, (data) => adminAccount(organizationAccount(data)));
+
+    test('shows the organization data with its edit entry point', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const editButton = page.getByRole('button', { name: 'Edit organization data', exact: true });
+      await expect(editButton).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-25-organization-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the organization data edit form', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await expect(page.locator('#organization-edit-name')).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-26-edit-organization-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows a validation error in the organization data edit form', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await page.locator('#organization-edit-name').fill('');
+      const nameError = page.getByText('name cannot be cleared', { exact: true });
+      await expect(nameError).toBeVisible();
+      await nameError.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-27-edit-organization-data-invalid.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows that saving organization data is not enabled', async ({ page }) => {
+      await withOrganization(page);
+      await page.route(`**/v1/userData/${TEST_USER_DATA_ID}/operatorMutation`, async (route) => {
+        if (route.request().method() === 'PUT') {
+          await route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 404, message: 'Not Found' }),
+          });
+          return;
+        }
+        await route.fallback();
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await page.locator('#organization-edit-zip').fill('8002');
+      await page.locator('#organization-edit-reason').fill('Commercial register extract');
+      await page.getByTestId('organization-edit-form').getByRole('button', { name: 'Save', exact: true }).click();
+
+      const notEnabled = page.getByText('Editing organization data is not enabled on this environment yet.', {
+        exact: false,
+      });
+      await expect(notEnabled).toBeVisible();
+      await notEnabled.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-28-edit-organization-data-not-enabled.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the organization data edit form to Compliance with the name read only', async ({ page }) => {
+      await openAsCompliance(page, token, organizationAccount);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await expect(page.locator('#organization-edit-name')).toHaveAttribute('readonly', '');
+      await expect(page.locator('#organization-edit-street')).toBeEditable();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-29-edit-organization-data-compliance.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
     test('shows account access toggles in the off state', async ({ page }) => {
       await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
         const response = await route.fetch();
@@ -400,7 +594,8 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(2000);
 
-      await page.route(`**/v1/support/${TEST_SWITCH_USER_DATA_ID}`, () => {});
+      // never answered, so the screen stays in its loading state
+      await page.route(`**/v1/support/${TEST_SWITCH_USER_DATA_ID}`, () => undefined);
       await page.evaluate((userDataId) => {
         window.history.pushState({}, '', `/compliance/user/${userDataId}`);
         window.dispatchEvent(new PopStateEvent('popstate'));
@@ -509,13 +704,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           body: JSON.stringify({ clerk: 'E2E Clerk' }),
         });
       });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
-        });
-      });
 
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
@@ -566,13 +754,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           body: JSON.stringify({ statusCode: 400, message: 'Address is blocked or deleted' }),
         });
       });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
-        });
-      });
 
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
@@ -620,13 +801,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({ clerk: 'E2E Clerk' }),
-        });
-      });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
         });
       });
 

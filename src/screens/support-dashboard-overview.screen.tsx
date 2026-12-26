@@ -8,26 +8,26 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { STAFF_NAME_MISSING } from 'src/components/compliance/staff-identity';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
-import { SupportIssueListItem, useSupportDashboard } from 'src/hooks/support-dashboard.hook';
+import {
+  SupportIssueListItem,
+  SupportStatisticsPeriod,
+  SupportWaitTier,
+  SupportWaitTierKey,
+  useSupportDashboard,
+} from 'src/hooks/support-dashboard.hook';
 import { formatDateTimeShort } from 'src/util/compliance-helpers';
 import { storageGet, storageSet } from 'src/util/safe-storage';
 import {
-  computeStatistics,
   customerWaitingHours,
-  DEFAULT_STAT_PERIOD_DAYS,
-  ESCALATION_HOURS,
   formatElapsed,
+  highestWaitTier,
   reasonLabel,
-  STAT_PERIODS,
   TicketBucket,
   TicketStatistics,
   trendLabel,
   typeLabel,
-  WAIT_TIERS,
-  waitInTier,
-  waitTier,
-  waitTierForFilter,
-  waitTierLabel,
+  waitTierBadgeClasses,
+  waitTiersOf,
 } from 'src/util/support-helpers';
 
 type DashboardTab = 'overview' | 'statistics';
@@ -43,37 +43,44 @@ const TERMINAL_STATES: SupportIssueInternalState[] = [
 ];
 const OPEN_STATES = Object.values(SupportIssueInternalState).filter((s) => !TERMINAL_STATES.includes(s));
 const REFRESH_MS = 60_000;
-const WAIT_FILTER_STORAGE_KEY = 'dfx.support.waitFilterHours';
+const WAIT_FILTER_STORAGE_KEY = 'dfx.support.waitFilterTier';
 
-// First open shows escalations (24h). A chosen wait-tier filter is remembered across visits.
-function defaultWaitFilter(): number {
-  return ESCALATION_HOURS;
-}
-
-function readStoredWaitFilter(): number {
+// The chosen wait-tier filter (a tier key of the API) is remembered across visits; without one, or with one the API
+// no longer names, the screen shows the escalation tier.
+function readStoredWaitFilter(): string | undefined {
   try {
-    const raw = storageGet('localStorage', WAIT_FILTER_STORAGE_KEY);
-    if (raw == null || raw === '') return defaultWaitFilter();
-    const value = Number(raw);
-    if (!WAIT_TIERS.some((tier) => tier.minHours === value)) return defaultWaitFilter();
-    return value;
+    return storageGet('localStorage', WAIT_FILTER_STORAGE_KEY) || undefined;
   } catch {
-    return defaultWaitFilter();
+    return undefined;
   }
 }
 
-function persistWaitFilter(hours: number): void {
+function persistWaitFilter(key: SupportWaitTierKey): void {
   try {
-    storageSet('localStorage', WAIT_FILTER_STORAGE_KEY, String(hours));
+    storageSet('localStorage', WAIT_FILTER_STORAGE_KEY, key);
   } catch {
     // private mode / blocked storage — keep the in-memory selection
   }
 }
 
+function selectWaitTier(tiers: SupportWaitTier[], filter: string | undefined): SupportWaitTier | undefined {
+  return tiers.find((tier) => tier.key === filter) ?? tiers.find((tier) => tier.escalation);
+}
+
 type WaitTierStyle = { pill: string; ring: string };
-type SameShape<T extends readonly unknown[], V> = { [K in keyof T]: V };
-type WaitTierCounts = SameShape<typeof WAIT_TIERS, number>;
-type WaitTierStyles = SameShape<typeof WAIT_TIERS, WaitTierStyle>;
+
+// Pill colours of the wait-tier card per tier the API names.
+const WAIT_TIER_STYLES: Record<SupportWaitTierKey, WaitTierStyle> = {
+  New: { pill: 'bg-dfxGray-300 text-dfxBlue-800', ring: 'ring-dfxGray-600' },
+  '12h': { pill: 'bg-dfxYellow-500/20 text-dfxYellow-700', ring: 'ring-dfxYellow-500' },
+  '24h': { pill: 'bg-dfxRed-100/15 text-dfxRed-100', ring: 'ring-dfxRed-100' },
+};
+
+function periodLabel(period: SupportStatisticsPeriod): [string, Record<string, number>] {
+  return period.unit === 'Day'
+    ? ['{{days}} days', { days: period.count }]
+    : ['{{months}} months', { months: period.count }];
+}
 
 export default function SupportDashboardOverviewScreen(): JSX.Element {
   useSupportDashboardGuard();
@@ -87,13 +94,15 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
   const mineLoading = isLoadingName;
 
   const [issues, setIssues] = useState<SupportIssueListItem[]>([]);
+  const [waitTiers, setWaitTiers] = useState<SupportWaitTier[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [now, setNow] = useState(() => new Date());
 
   const [tab, setTab] = useState<DashboardTab>('overview');
-  const [waitFilter, setWaitFilter] = useState<number>(readStoredWaitFilter);
-  const [statsPeriod, setStatsPeriod] = useState<number>(DEFAULT_STAT_PERIOD_DAYS);
+  const [waitFilter, setWaitFilter] = useState<string | undefined>(readStoredWaitFilter);
+  // undefined until the clerk picks a period: the API answers its default period
+  const [statsPeriod, setStatsPeriod] = useState<number>();
   const [statistics, setStatistics] = useState<TicketStatistics>();
   const [statsLoading, setStatsLoading] = useState(false);
   const [statsError, setStatsError] = useState<string>();
@@ -107,6 +116,8 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
       getIssueList({ states: OPEN_STATES.join(',') })
         .then((res) => {
           setIssues(res.data);
+          // fail safe: without tiers in the answer the screen shows no tier pills and no waiting section
+          setWaitTiers(Array.isArray(res.waitTiers) ? res.waitTiers : []);
           setError(undefined);
           setNow(new Date());
         })
@@ -128,42 +139,31 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
     return () => clearInterval(id);
   }, [loadIssues]);
 
-
-
   const scrollToSection = useCallback((id: string): void => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
-  // Statistics are loaded for the selected period. Primary source is the server aggregate;
-  // if that endpoint is unavailable we fall back to computing from the most recent tickets.
+  // Statistics are loaded for the selected period; the API computes them and names the periods it answers for.
   // Statistics are stored with their stable bucket keys and localized at render time. Loading them
   // per language instead would make a language switch a refetch: the chart would blank behind a
   // spinner, and a failing refetch would replace statistics that were already correct.
   const loadStats = useCallback(
-    (periodDays: number): void => {
+    (periodDays: number | undefined): void => {
       // The period selector can retrigger this while a load is in flight, so only the newest
       // request may write - otherwise a slow earlier response lands last and wins.
       const requestId = ++statsRequestId.current;
       const isCurrent = (): boolean => requestId === statsRequestId.current;
 
       // clear any prior error up front so a stale error can't mask freshly loaded stats
-      // (the fallback success path below sets `statistics` without touching `statsError`)
       setStatsError(undefined);
       setStatsLoading(true);
       getIssueStatistics(periodDays)
         .then((dto) => {
           // An empty, unparseable or misshaped 200 body reaches us as undefined or without a
-          // usable trend. Reading dto.trend used to throw here and drop into the fallback below;
-          // keep that, or the view spins forever. Check the shape, not just truthiness: a
-          // non-array trend would pass and then throw in the render-time memo instead.
+          // usable trend. Check the shape, not just truthiness: a non-array trend would pass and
+          // then throw in the render-time memo instead, and the view would spin forever.
           if (!Array.isArray(dto?.trend)) throw new Error('Invalid statistics response');
           if (isCurrent()) setStatistics(dto);
-        })
-        .catch(() => {
-          if (!isCurrent()) return;
-          return getIssueList({ take: 1000 }).then((res) => {
-            if (isCurrent()) setStatistics(computeStatistics(res.data, periodDays));
-          });
         })
         .catch((e: Error) => {
           if (isCurrent()) setStatsError(e.message ?? 'Unknown error');
@@ -172,7 +172,7 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
           if (isCurrent()) setStatsLoading(false);
         });
     },
-    [getIssueStatistics, getIssueList],
+    [getIssueStatistics],
   );
 
   const localizedStatistics = useMemo(
@@ -198,37 +198,36 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
           .sort((a, b) => new Date(a.created).getTime() - new Date(b.created).getTime())
       : [];
 
-    // tickets where the customer is waiting, sorted by waiting time (longest first)
+    // tickets where the customer is waiting, longest wait first
     const waitingSorted = issues
-      .map((i) => ({ issue: i, hours: customerWaitingHours(i, now) ?? -1 }))
-      .filter((x) => x.hours >= 0)
-      .sort((a, b) => b.hours - a.hours);
+      .filter((i) => i.customerWaitingSince)
+      .sort(
+        (a, b) =>
+          new Date(a.customerWaitingSince as string).getTime() - new Date(b.customerWaitingSince as string).getTime(),
+      );
 
-    // New is exclusive (<12h); 12h and 24h stay cumulative.
-    const waitingLongerThan: WaitTierCounts = [
-      waitingSorted.filter((x) => waitInTier(x.hours, WAIT_TIERS[0])).length,
-      waitingSorted.filter((x) => waitInTier(x.hours, WAIT_TIERS[1])).length,
-      waitingSorted.filter((x) => waitInTier(x.hours, WAIT_TIERS[2])).length,
-    ];
+    // per tier the API names, the tickets whose waiting time falls into it
+    const waitingInTier = waitTiers.map(
+      (tier) => waitingSorted.filter((i) => waitTiersOf(i).includes(tier.key)).length,
+    );
 
     // open limit increase requests, oldest first
     const limitRequests = issues
       .filter((i) => i.type === SupportIssueType.LIMIT_REQUEST)
       .sort((a, b) => new Date(a.created).getTime() - new Date(b.created).getTime());
 
-    return { mine, waitingSorted, waitingLongerThan, limitRequests };
-  }, [issues, verifiedName, now]);
+    return { mine, waitingSorted, waitingInTier, limitRequests };
+  }, [issues, verifiedName, waitTiers]);
 
-  const selectedWaitTier = waitTierForFilter(waitFilter);
+  const selectedWaitTier = selectWaitTier(waitTiers, waitFilter);
 
   const waitingList = useMemo(
-    () => stats.waitingSorted.filter((x) => waitInTier(x.hours, selectedWaitTier)).map((x) => x.issue),
+    () => (selectedWaitTier ? stats.waitingSorted.filter((i) => waitTiersOf(i).includes(selectedWaitTier.key)) : []),
     [stats.waitingSorted, selectedWaitTier],
   );
 
   useLayoutOptions({
     title: translate('screens/support', 'Support Dashboard'),
-    backButton: false,
     noMaxWidth: true,
     noPadding: true,
   });
@@ -265,7 +264,7 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
           statistics={localizedStatistics}
           loading={statsLoading}
           error={statsError}
-          period={statsPeriod}
+          period={statsPeriod ?? statistics?.periodDays}
           onPeriodChange={setStatsPeriod}
         />
       )}
@@ -290,56 +289,59 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
                 onClick={() => scrollToSection('my-tickets')}
               />
               <WaitTierCard
-                counts={stats.waitingLongerThan}
-                selected={waitFilter}
-                onSelect={(hours) => {
-                  setWaitFilter(hours);
-                  persistWaitFilter(hours);
+                tiers={waitTiers}
+                counts={stats.waitingInTier}
+                selected={selectedWaitTier?.key}
+                onSelect={(key) => {
+                  setWaitFilter(key);
+                  persistWaitFilter(key);
                   scrollToSection('waiting');
                 }}
               />
             </div>
 
-            {/* Waiting tickets — filtered by the selected wait tier (24h = escalations) */}
-            <Section
-              anchorId="waiting"
-              title={
-                selectedWaitTier.maxHours != null
-                  ? translate('screens/support', 'New')
-                  : selectedWaitTier.minHours >= ESCALATION_HOURS
-                  ? translate('screens/support', 'Escalations')
-                  : translate('screens/support', 'Waiting tickets')
-              }
-              subtitle={
-                selectedWaitTier.maxHours != null
-                  ? translate('screens/support', 'Customer waiting less than {{hours}} hours for a reply', {
-                      hours: selectedWaitTier.maxHours,
-                    })
-                  : translate('screens/support', 'Customer waiting longer than {{hours}}h for a reply', {
-                      hours: selectedWaitTier.minHours,
-                    })
-              }
-              count={waitingList.length}
-              accent={selectedWaitTier.minHours >= ESCALATION_HOURS ? 'danger' : 'neutral'}
-            >
-              {waitingList.length === 0 ? (
-                <EmptyState
-                  text={
-                    selectedWaitTier.maxHours != null
-                      ? translate('screens/support', 'No new waiting tickets')
-                      : selectedWaitTier.minHours >= ESCALATION_HOURS
-                      ? translate('screens/support', 'No escalations — all customers replied to in time')
-                      : translate('screens/support', 'No tickets waiting this long')
-                  }
-                />
-              ) : (
-                <IssueList
-                  issues={waitingList}
-                  now={now}
-                  onClick={(i) => navigate(`/support/dashboard/issue/${i.id}`)}
-                />
-              )}
-            </Section>
+            {/* Waiting tickets — filtered by the selected wait tier (the escalation tier = escalations) */}
+            {selectedWaitTier && (
+              <Section
+                anchorId="waiting"
+                title={
+                  selectedWaitTier.maxHours != null
+                    ? translate('screens/support', 'New')
+                    : selectedWaitTier.escalation
+                      ? translate('screens/support', 'Escalations')
+                      : translate('screens/support', 'Waiting tickets')
+                }
+                subtitle={
+                  selectedWaitTier.maxHours != null
+                    ? translate('screens/support', 'Customer waiting less than {{hours}} hours for a reply', {
+                        hours: selectedWaitTier.maxHours,
+                      })
+                    : translate('screens/support', 'Customer waiting longer than {{hours}}h for a reply', {
+                        hours: selectedWaitTier.minHours,
+                      })
+                }
+                count={waitingList.length}
+                accent={selectedWaitTier.escalation ? 'danger' : 'neutral'}
+              >
+                {waitingList.length === 0 ? (
+                  <EmptyState
+                    text={
+                      selectedWaitTier.maxHours != null
+                        ? translate('screens/support', 'No new waiting tickets')
+                        : selectedWaitTier.escalation
+                          ? translate('screens/support', 'No escalations — all customers replied to in time')
+                          : translate('screens/support', 'No tickets waiting this long')
+                    }
+                  />
+                ) : (
+                  <IssueList
+                    issues={waitingList}
+                    now={now}
+                    onClick={(i) => navigate(`/support/dashboard/issue/${i.id}`)}
+                  />
+                )}
+              </Section>
+            )}
 
             {/* Limit requests — kept prominent, compliance handles these directly */}
             <Section
@@ -425,28 +427,19 @@ function StatCard({ label, value, onClick }: { label: string; value: ReactNode; 
   );
 }
 
-// Customer-waiting card (New / 12h / 24h; ≥24h = escalated).
-// New is exclusive (<12h); 12h and 24h stay cumulative.
+// Customer-waiting card: one pill per tier the API names, with the number of tickets in it.
 function WaitTierCard({
+  tiers,
   counts,
   selected,
   onSelect,
 }: {
-  counts: WaitTierCounts;
-  selected: number;
-  onSelect: (hours: number) => void;
+  tiers: SupportWaitTier[];
+  counts: number[];
+  selected?: SupportWaitTierKey;
+  onSelect: (key: SupportWaitTierKey) => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const styles: WaitTierStyles = [
-    { pill: 'bg-dfxGray-300 text-dfxBlue-800', ring: 'ring-dfxGray-600' },
-    { pill: 'bg-dfxYellow-500/20 text-dfxYellow-700', ring: 'ring-dfxYellow-500' },
-    { pill: 'bg-dfxRed-100/15 text-dfxRed-100', ring: 'ring-dfxRed-100' },
-  ];
-  const tiers = WAIT_TIERS.map((tier, i) => ({
-    hours: tier.minHours,
-    label: waitTierLabel(tier),
-    ...styles[i],
-  }));
 
   return (
     <div className="bg-white rounded-lg shadow-sm px-4 py-3 flex flex-col gap-2 justify-center">
@@ -454,18 +447,19 @@ function WaitTierCard({
         {translate('screens/support', 'Waiting longer than')}
       </div>
       <div className="flex items-center gap-2">
-        {tiers.map((t, i) => {
-          const active = selected === t.hours;
+        {tiers.map((tier, i) => {
+          const active = selected === tier.key;
+          const style = WAIT_TIER_STYLES[tier.key];
           return (
             <button
-              key={t.label}
-              onClick={() => onSelect(t.hours)}
-              className={`inline-flex items-baseline gap-1.5 rounded-full px-3 py-1 transition ${t.pill} ${
-                active ? `ring-2 ${t.ring}` : 'opacity-80 hover:opacity-100'
+              key={tier.key}
+              onClick={() => onSelect(tier.key)}
+              className={`inline-flex items-baseline gap-1.5 rounded-full px-3 py-1 transition ${style.pill} ${
+                active ? `ring-2 ${style.ring}` : 'opacity-80 hover:opacity-100'
               }`}
             >
               <span className="text-xl font-bold leading-none">{counts[i]}</span>
-              <span className="text-2xs font-medium opacity-70">{translate('screens/support', t.label)}</span>
+              <span className="text-2xs font-medium opacity-70">{translate('screens/support', tier.key)}</span>
             </button>
           );
         })}
@@ -528,18 +522,18 @@ function StatisticsView({
   statistics?: TicketStatistics;
   loading: boolean;
   error?: string;
-  period: number;
+  period?: number;
   onPeriodChange: (days: number) => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Period selector */}
+      {/* Period selector: the periods the API answers for */}
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs text-dfxGray-700">{translate('screens/support', 'Period')}:</span>
         <div className="inline-flex rounded-lg border border-dfxGray-400 overflow-hidden">
-          {STAT_PERIODS.map((p) => (
+          {(statistics?.periods ?? []).map((p) => (
             <button
               key={p.days}
               className={`px-3 py-1.5 text-xs font-medium transition-colors ${
@@ -547,7 +541,7 @@ function StatisticsView({
               }`}
               onClick={() => onPeriodChange(p.days)}
             >
-              {translate('screens/support', p.labelKey, p.labelParams)}
+              {translate('screens/support', ...periodLabel(p))}
             </button>
           ))}
         </div>
@@ -642,14 +636,8 @@ function IssueList({
     <ul className="divide-y divide-dfxGray-300">
       {issues.map((issue) => {
         const waiting = customerWaitingHours(issue, now);
-        const tier = waiting != null ? waitTier(waiting) : 0;
-        const escalated = tier === 3;
-        const waitBadge =
-          tier === 3
-            ? 'bg-dfxRed-100 text-white'
-            : tier === 2
-              ? 'bg-dfxYellow-500/20 text-dfxYellow-700'
-              : 'bg-dfxGray-300 text-dfxGray-800';
+        const escalated = issue.escalated;
+        const waitBadge = waitTierBadgeClasses(highestWaitTier(issue));
 
         return (
           <li

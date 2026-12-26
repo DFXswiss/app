@@ -1,7 +1,19 @@
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
-export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell' | 'ultra';
+export type WalletPage =
+  | 'home'
+  | 'receive'
+  | 'receive-address'
+  | 'buy'
+  | 'send'
+  | 'send-address'
+  | 'sell'
+  | 'ultra'
+  | 'referral'
+  | 'support'
+  | 'support-new'
+  | 'support-ticket';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -17,6 +29,14 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   sell: `${WALLET_ROOT}/sell`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
+  // The DFX referral link and invitations (the referral and recommendation system of /account), behind the switch
+  // `walletReferral`: App.tsx answers 404 for it when the switch is off.
+  referral: `${WALLET_ROOT}/referral`,
+  // Support tickets, behind the switch `walletSupport` (src/config/features/): App.tsx answers 404 for them when the
+  // switch is off. The chat names no ticket: the chosen ticket lives only in the memory of the page.
+  support: `${WALLET_ROOT}/support`,
+  'support-new': `${WALLET_ROOT}/support/new`,
+  'support-ticket': `${WALLET_ROOT}/support/ticket`,
 };
 
 // Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
@@ -29,6 +49,10 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-address': 'send',
   sell: 'send',
   ultra: 'home',
+  referral: 'home',
+  support: 'home',
+  'support-new': 'support',
+  'support-ticket': 'support',
 };
 
 // The visible heading and the document title of each page (English source, translated on screen).
@@ -40,16 +64,34 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-address': 'Send Bitcoin to an address',
   sell: 'Sell',
   ultra: 'DFX Ultra',
+  referral: 'Recommendations',
+  support: 'Support',
+  'support-new': 'Create ticket',
+  // The chat names its ticket's type in the bar once it is loaded (the page reports it); until then this.
+  'support-ticket': 'Support ticket',
 };
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
 const WALLET_TX_PREFIX = `${WALLET_ROOT}/tx/`;
 export const WALLET_TX_ROUTE = `${WALLET_TX_PREFIX}:txid`;
 
+// The direct entry for a new wallet (switch walletNewEntry, App.tsx answers 404 for it while the switch is off): it
+// opens the welcome step of a new wallet at once, with or without ?invite=, and asks for no passkey before the
+// customer creates the wallet. It is no page of the desk: walletPage() gives the wallet home for it.
+export const WALLET_NEW = `${WALLET_ROOT}/new`;
+
 // Every route of the passkey wallet. App.tsx declares each of these paths literally (the full-stack
 // route-coverage gate reads it statically); app-routes.test.tsx checks that both lists stay equal, and
 // isWalletPath (and with it getMode) accepts exactly these routes.
-export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_TX_ROUTE];
+export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_NEW, WALLET_TX_ROUTE];
+
+// The order page of the EUR and CHF balances (fiat-balance.screen.tsx, no app switch): a wallet page with a
+// screen of its own, so the wallet's orders never leave /wallet. It is no page of the desk: App.tsx declares it with
+// its own element, and isWalletPath does not count it.
+export const WALLET_FIAT_BALANCE = `${WALLET_ROOT}/fiat-balance`;
+
+// Wallet routes with a screen of their own instead of HomeScreen; App.tsx declares each literally, like WALLET_ROUTES.
+export const WALLET_SCREEN_ROUTES: string[] = [WALLET_FIAT_BALANCE];
 
 function trimSlash(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
@@ -70,9 +112,14 @@ export function isWalletTxPath(pathname: string): boolean {
   return txid.length > 0 && !txid.includes('/');
 }
 
+// /wallet/new, with or without a trailing slash and in any letter case, like the router.
+export function isWalletNewPath(pathname: string): boolean {
+  return trimSlash(pathname).toLowerCase() === WALLET_NEW;
+}
+
 // True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
 export function isWalletPath(pathname: string): boolean {
-  return findPage(trimSlash(pathname)) !== undefined || isWalletTxPath(pathname);
+  return findPage(trimSlash(pathname)) !== undefined || isWalletNewPath(pathname) || isWalletTxPath(pathname);
 }
 
 // Every path at or below /wallet, known route or not, matched like the router (case-insensitive). The wallet is a

@@ -6,7 +6,6 @@ import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
 import { RecallModal } from 'src/components/compliance/recall-modal';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
-import { FeatureFlags } from 'src/config/feature-flags';
 import {
   BankDataInfo,
   BankTxInfo,
@@ -216,13 +215,12 @@ export function TransactionsTable({
     });
   }
 
-  // The API decides whether the route may change (buyCryptoRouteChangeAllowed of the list), and only while the feature
-  // is switched on. While a stop, a refund or a route change of this row runs or its reloads are pending, the list does
-  // not know it yet: the screen waits for the reload, and after a failed list reload for a later one. The open dialog
-  // follows the same decision, so a change that is no longer offered cannot be confirmed.
+  // The API decides whether the route may change (buyCryptoRouteChangeAllowed of the list). While a stop, a refund or a
+  // route change of this row runs or its reloads are pending, the list does not know it yet: the screen waits for the
+  // reload, and after a failed list reload for a later one. The open dialog follows the same decision, so a change that
+  // is no longer offered cannot be confirmed.
   function isRouteChangeOffered(tx: TransactionInfo): tx is RouteChangeableTransaction {
     return (
-      FeatureFlags.buyCryptoRouteChange &&
       canPerformActions &&
       !stopsInFlight.has(tx.id) &&
       !refundsInFlight.has(tx.id) &&
@@ -669,6 +667,7 @@ export function TransactionsTable({
                                   comment={tx.comment}
                                   chargebackAllowedDate={tx.chargebackAllowedDate}
                                   chargebackAllowedDateUser={tx.chargebackAllowedDateUser}
+                                  amlHolds={tx.amlHolds}
                                   scorechainLink={{
                                     userDataId,
                                     buyCryptoId: tx.buyCryptoId,
@@ -843,7 +842,7 @@ export function TransactionsTable({
           {resumeError && <p className="text-xs text-primary-red">{resumeError}</p>}
         </ConfirmDialog>
       )}
-      {FeatureFlags.buyCryptoRouteChange && routeChangeTx && (
+      {routeChangeTx && (
         <ChangeRouteDialog
           buyCryptoId={routeChangeTx.buyCryptoId}
           currentRoute={getCurrentBuyRoute(routeChangeTx, buyRoutes)}

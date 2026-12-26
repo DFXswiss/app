@@ -4,10 +4,14 @@ import Main from '../Main';
 import { BootErrorBoundary, renderHardBlockedPage } from '../components/boot-error-boundary';
 import { removeCachedLanguage } from '../translations';
 import { installChunkErrorHandling, reportClientError } from './client-error';
+import { rememberLaunchUrl } from './launch-url';
 import { installStorageFallback, isStorageBlocked, isStorageHardBlocked } from './safe-storage';
+import { installTranslationDomGuard } from './translation-dom-guard';
 import { prepareUrlLogin } from './url-login';
 
 export function startStandaloneApp(): void {
+  // Capture the launch URL before prepareUrlLogin or app handling removes parameters.
+  rememberLaunchUrl(window.location.pathname, window.location.search);
   installStorageFallback();
 
   const rootEl = document.getElementById('root');
@@ -32,6 +36,9 @@ export function startStandaloneApp(): void {
   if (!isStorageBlocked()) {
     installChunkErrorHandling();
   }
+
+  // Before React renders: browser page translation must not crash the app (translation-dom-guard.ts).
+  installTranslationDomGuard();
 
   ReactDOM.createRoot(rootEl).render(createElement(BootErrorBoundary, null, createElement(Main)));
 }

@@ -1634,10 +1634,33 @@ export const FeatureTree: Page[] = [
       },
 
       {
+        // A link to the passkey wallet like its other entries: it opens /wallet, signs in to no DFX account itself (the
+        // wallet does when it needs one) and, like every passkey entry, is not offered with an integrator's redirect-uri
+        // (home.screen.tsx). For a fresh sign-in target of LOGIN_RETURN_PATHS it signs in on /login instead
+        // (loginReturn). Without one, also with an expired target, with the switch walletPasskeyTilePrompt, unlike the
+        // other entries, its click asks /wallet to open the passkey prompt itself instead of its login card (product
+        // owner order of 2026-12-17; handleNext of home.screen.tsx, passkey-login-start.ts).
         id: 'login-with-passkey',
         img: '/images/login-passkey.jpg',
         feature: 'passkey',
-        wallet: { type: WalletType.PASSKEY },
+        link: '/wallet',
+        // Lets the integrator's `wallets` allowlist hide this tile like a wallet tile.
+        walletType: WalletType.PASSKEY,
+        // The passkey wallet serves Bitcoin only; a sign-in for another blockchain hides the tile.
+        blockchains: [Blockchain.BITCOIN],
+      },
+      {
+        // The AI agent login (switch agentWalletLogin, DEV only by agent-environment.ts). Its picture is a file of this
+        // app, not a language image of the shared host, so like the other entries with such a picture it is gated in
+        // the tree: it exists on the DEV, STG and localhost hosts, and elsewhere only with ?feature=Agent. The login
+        // card shows it only where home.screen.tsx allows the agent login as well.
+        id: 'login-with-agent',
+        title: 'AI agent',
+        img: '/images/wallets/ai-agent.svg',
+        feature: 'agent',
+        openOnTestNetwork: true,
+        wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
+        blockchains: [Blockchain.ETHEREUM],
       },
     ],
   },
@@ -1647,7 +1670,8 @@ export const FeatureTree: Page[] = [
     id: 'wallets',
     tiles: [
       {
-        // The passkey wallet: on DEV/STG/localhost always, on PRD only with ?feature=Passkey.
+        // The passkey wallet: with the switch walletEntryPoints on for every visitor; with it off on DEV/STG/localhost
+        // always and on PRD only with ?feature=Passkey; never in the login's wallet choice (home.screen.tsx).
         id: 'dfx-passkey-wallet',
         img: '/images/wallet.jpg',
         title: 'DFX Wallet',

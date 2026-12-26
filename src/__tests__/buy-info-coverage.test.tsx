@@ -1,5 +1,6 @@
 const mockReceiveFor = jest.fn();
 const mockCloseServices = jest.fn();
+let mockCanClose = true;
 const mockScrollToTop = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockRequestedPersonalIban = jest.fn();
@@ -8,8 +9,11 @@ let mockPersonalIbanApplicable = true;
 let mockPersonalIbanErrorText: string | undefined;
 
 const mockAssets = [{ name: 'BTC', uniqueName: 'Bitcoin', category: 'Public' }];
-const mockCurrencies = [{ name: 'EUR', sellable: true }];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
+const mockCurrencies = [{ name: 'EUR', sellable: true, personalIbanAvailable: true }];
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
 
 jest.mock('@dfx.swiss/react', () => ({
   FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
@@ -30,6 +34,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { BUY: 'Buy' },
   Utils: { formatAmount: (value: number) => String(value) },
@@ -44,7 +49,7 @@ jest.mock('@dfx.swiss/react', () => ({
     receiveFor: (...args: unknown[]) => mockReceiveFor(...args),
   }),
   useFiat: () => ({
-    getCurrency: (currencies: { name: string }[], name: string) =>
+    getCurrency: (currencies: { name: string; personalIbanAvailable?: boolean }[], name: string) =>
       currencies.find((currency) => currency.name === name),
   }),
   useFiatContext: () => ({ currencies: mockFiatCurrencies }),
@@ -80,7 +85,8 @@ jest.mock('src/components/quote-error-hint', () => ({
 }));
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ closeServices: mockCloseServices }),
+  // a partner redirect: Close hands the customer back to the partner (shown only then)
+  useAppHandlingContext: () => ({ closeServices: mockCloseServices, canClose: mockCanClose, isEmbedded: false }),
 }));
 jest.mock('src/contexts/layout.context', () => ({
   useLayoutContext: () => ({ scrollToTop: mockScrollToTop }),
@@ -113,7 +119,7 @@ jest.mock('src/hooks/personal-iban.hook', () => ({
   }),
 }));
 jest.mock('src/util/api-error', () => ({
-  getKycErrorFromMessage: (message: string | undefined) => (message === 'KycRequired' ? 'KycRequired' : undefined),
+  getBuyQuoteErrorFromCode: (error: { code?: string }) => (error.code === 'KycRequired' ? 'KycRequired' : undefined),
 }));
 jest.mock('src/util/personal-iban', () => ({
   deriveEffectivePersonalIbanProvider: ({
@@ -123,7 +129,8 @@ jest.mock('src/util/personal-iban', () => ({
     providerOverride?: string;
     personalIban?: string;
   }) => providerOverride ?? personalIban,
-  displayedFrickCurrencies: (names: string[] | undefined) => names ?? ['EUR', 'CHF'],
+  canRequestPersonalIban: () => true,
+  personalIbanCurrencies: () => ['EUR', 'CHF'],
   getPersonalIbanErrorMessage: () => mockPersonalIbanErrorText,
   getPersonalIbanKycMessage: () => 'Personal IBAN requires KYC',
   getYapealAlternative: () => undefined,
@@ -155,7 +162,7 @@ function offer(overrides: Record<string, unknown> = {}) {
   return {
     id: 88001,
     amount: 100,
-    currency: { name: 'EUR' },
+    currency: { name: 'EUR', personalIbanAvailable: true },
     estimatedAmount: 0.01,
     asset: { name: 'BTC', uniqueName: 'Bitcoin', category: 'Public' },
     minVolume: 10,
@@ -232,6 +239,24 @@ describe('BuyInfoScreen remaining coverage', () => {
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
   });
 
+  // Without a partner there is nothing to close: the way back is the arrow of the header (CONTRIBUTING.md,
+  // "Navigation: the way back").
+  it('shows no Close without a partner to return to', async () => {
+    mockCanClose = false;
+    try {
+      mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'AmountTooLow' }));
+      render(<BuyInfoScreen />);
+      await waitFor(() =>
+        expect(
+          screen.getByText('Entered amount is below minimum deposit of {{amount}} {{currency}}:10:EUR'),
+        ).toBeInTheDocument(),
+      );
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    } finally {
+      mockCanClose = true;
+    }
+  });
+
   it('keeps onboarding errors on the quote-error path', async () => {
     mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'EmailRequired' }));
 
@@ -239,6 +264,27 @@ describe('BuyInfoScreen remaining coverage', () => {
 
     await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('EmailRequired'));
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+  });
+
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it('keeps it on the quote-error path when the API sends it', async () => {
+      mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'TaxResidenceRequired' }));
+
+      render(<BuyInfoScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('TaxResidenceRequired'));
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+    });
+
+    it('shows the payment and no hint when the API does not send it', async () => {
+      mockReceiveFor.mockResolvedValue(offer());
+
+      render(<BuyInfoScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+      expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps a limit-exceeded quote on the action-capable error path', async () => {

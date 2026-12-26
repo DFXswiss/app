@@ -44,7 +44,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardEvent, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans } from 'react-i18next';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
@@ -56,6 +56,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useBlockchain } from 'src/hooks/blockchain.hook';
+import { useCountryField } from 'src/hooks/country-field.hook';
 import { useAddressGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -74,7 +75,7 @@ interface FormData {
   recipientHouseNumber: string;
   recipientZip: string;
   recipientCity: string;
-  recipientCountry: Country;
+  recipientCountry?: Country | null; // null: the field was cleared or holds a text that names no country
   recipientPhone: string;
   recipientEmail: string;
   recipientWebsite: string;
@@ -122,7 +123,6 @@ export default function PaymentRoutesScreen(): JSX.Element {
   const { createPosLink } = usePaymentRoutes();
   const paymentLinkRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  const [error, setError] = useState<string>();
   const [deleteRoute, setDeleteRoute] = useState<DeletePaymentRoute>();
   const [isDeletingRoute, setIsDeletingRoute] = useState<string[]>([]);
   const [isUpdatingPaymentLink, setIsUpdatingPaymentLink] = useState<string[]>([]);
@@ -167,10 +167,6 @@ export default function PaymentRoutesScreen(): JSX.Element {
     cancelPaymentLinkPayment(id).finally(() => {
       setIsUpdatingPaymentLink((prev) => prev.filter((i) => i !== id));
     });
-  }
-
-  async function updatePaymentLinksConfig(data: any) {
-    await updateUserPaymentLinksConfig(data.config).catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
   }
 
   async function renamePaymentLink(id: string, label: string) {
@@ -235,7 +231,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
       context.drawImage(img, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/png');
       const a = document.createElement('a');
-      const filename = `${user?.accountId}_${link.externalId || link.id}`.replace(' ', '_').toLowerCase();
+      const filename = `${user?.accountId}_${link.externalId || link.id}`.replace(/ /g, '_').toLowerCase();
       a.download = filename;
       a.href = dataUrl;
       a.click();
@@ -270,8 +266,13 @@ export default function PaymentRoutesScreen(): JSX.Element {
     }
   }
 
+  // Payment links count as well: GET /v1/route lists a sell route only while it is active and its chain sellable, but
+  // the links of the account are listed regardless, and they must not hide behind "no payment routes yet".
   const hasRoutes =
-    paymentRoutes && Boolean(paymentRoutes?.buy.length || paymentRoutes?.sell.length || paymentRoutes?.swap.length);
+    paymentRoutes &&
+    Boolean(
+      paymentRoutes?.buy.length || paymentRoutes?.sell.length || paymentRoutes?.swap.length || paymentLinks?.length,
+    );
 
   const title = updateGlobalConfig
     ? 'Default configuration'
@@ -296,10 +297,11 @@ export default function PaymentRoutesScreen(): JSX.Element {
 
   return (
     <>
-      {(apiError && apiError !== 'permission denied') || error ? (
-        // the condition above guarantees that one of the two is set
-        <ErrorHint message={(apiError ?? error) as string} />
-      ) : userPaymentLinksConfigLoading || isUserLoading || !isInitialized ? (
+      {apiError && apiError !== 'permission denied' ? (
+        <ErrorHint message={apiError} />
+      ) : (userPaymentLinksConfigLoading && !updateGlobalConfig) || isUserLoading || !isInitialized ? (
+        // The context also loads the configuration while it saves it: the open default configuration form stays
+        // mounted then, so it keeps the user's values and can show the error of a failed save.
         <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : updateGlobalConfig ? (
         <PaymentLinkForm
@@ -308,9 +310,9 @@ export default function PaymentRoutesScreen(): JSX.Element {
             paymentLinkId: undefined,
           }}
           onClose={() => setUpdateGlobalConfig(false)}
+          // A failed save throws into the form, which shows the error and stays open for another try or Cancel.
           onSubmit={async (data) => {
-            await updatePaymentLinksConfig(data);
-            setUpdateGlobalConfig(false);
+            await updateUserPaymentLinksConfig(data.config);
           }}
         />
       ) : showPaymentLinkForm ? (
@@ -487,7 +489,12 @@ export default function PaymentRoutesScreen(): JSX.Element {
                 const linkConfig = { ...userPaymentLinksConfig, ...removeNullFields(link.config) };
 
                 return (
-                  <div key={link.id} ref={(el) => paymentLinkRefs.current && (paymentLinkRefs.current[link.id] = el)}>
+                  <div
+                    key={link.id}
+                    ref={(el) => {
+                      paymentLinkRefs.current[link.id] = el;
+                    }}
+                  >
                     <StyledCollapsible
                       full
                       isExpanded={expandedPaymentLinkId ? expandedPaymentLinkId === link.id : undefined}
@@ -918,6 +925,7 @@ function PaymentLinkForm({
   const { rootRef } = useLayoutContext();
   const { paymentRoutes, paymentLinks } = usePaymentRoutesContext();
   const { allowedCountries, translate, translateError } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { createPaymentLink, createPaymentLinkPayment, updatePaymentLink, userPaymentLinksConfig } =
     usePaymentRoutesContext();
 
@@ -1237,10 +1245,7 @@ function PaymentLinkForm({
                 autocomplete="country"
                 label={translate('screens/kyc', 'Country')}
                 placeholder={translate('general/actions', 'Select') + '...'}
-                items={allowedCountries ?? []}
-                labelFunc={(item) => item.name}
-                filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-                matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                {...countryField}
                 smallLabel
               />
               <StyledInput

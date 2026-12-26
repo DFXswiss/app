@@ -171,7 +171,9 @@
   min-width: 0;
 }
 
-.dfx-wallet-shell .dfx-wallet-auth-content :where(input, select, textarea) {
+/* Not a visually hidden field (.sr-only, e.g. the username a password manager reads on the password step): this rule
+   outranks .sr-only and would make it 48 px high. */
+.dfx-wallet-shell .dfx-wallet-auth-content :where(input:not(.sr-only), select, textarea) {
   min-height: 48px;
   border-radius: 12px;
 }
@@ -250,6 +252,13 @@
 
 .dfx-wallet-shell .dfx-wallet-auth-choice-fallback-icon svg [fill='#F5516C' i] {
   fill: var(--wallet-accent);
+}
+
+/* A line icon (the passkey tile of /login): drawn with its stroke, never filled like the wallet icon above. */
+.dfx-wallet-shell .dfx-wallet-auth-choice-glyph {
+  width: 24px;
+  height: 24px;
+  color: var(--wallet-accent);
 }
 
 .dfx-wallet-shell :where(.dfx-wallet-auth-choice-fallback, .dfx-wallet-auth-choice-terminal) {
@@ -351,6 +360,16 @@
   .dfx-wallet-primary-action:not(:disabled):hover {
   border-color: var(--wallet-accent-hover);
   background-color: var(--wallet-accent-hover);
+}
+
+/* A disabled primary action looks disabled: the accent above would show it as the action to take. */
+.dfx-wallet-shell :where(.dfx-wallet-content, .dfx-wallet-navigation) .dfx-wallet-primary-action:disabled {
+  cursor: not-allowed;
+  border-color: #cbd4e1;
+  background-color: #e8edf4;
+  color: #748095 !important;
+  box-shadow: none;
+  opacity: 1;
 }
 
 .dfx-wallet-shell
@@ -905,6 +924,47 @@
     transition-duration: 0.01ms;
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
+  }
+}
+
+.dfx-passkey-dots-run {
+  display: inline-flex;
+}
+
+.dfx-passkey-dots-run > span::before {
+  content: '.';
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dfx-passkey-dots-run > span {
+    opacity: 0;
+    animation: dfx-passkey-dot 1.2s infinite;
+  }
+
+  .dfx-passkey-dots-run > span:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+
+  .dfx-passkey-dots-run > span:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+}
+
+@keyframes dfx-passkey-dot {
+  0% {
+    opacity: 0;
+  }
+
+  20% {
+    opacity: 1;
+  }
+
+  40% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 0;
   }
 }
 }

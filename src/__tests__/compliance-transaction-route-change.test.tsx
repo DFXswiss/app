@@ -85,7 +85,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { TransactionsTable } from 'src/components/compliance/transactions-tab';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import type { BuyCryptoRouteChangeRefusal, BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 
@@ -231,41 +230,12 @@ async function confirmStopOfOpenRow(): Promise<void> {
   await click(stopButtons[stopButtons.length - 1]);
 }
 
-const SHIPPED_ROUTE_CHANGE_FLAG = FeatureFlags.buyCryptoRouteChange;
-
 beforeEach(() => {
   mockRootRef.current = document.body;
   jest.clearAllMocks();
   mockGetTransactionByUid.mockResolvedValue(detail('Processing'));
   mockChangeBuyCryptoRoute.mockReset();
   mockStopTransaction.mockReset();
-  // The tests below exercise the feature switched on; the switch test sets both positions itself.
-  FeatureFlags.buyCryptoRouteChange = true;
-});
-
-afterAll(() => {
-  FeatureFlags.buyCryptoRouteChange = SHIPPED_ROUTE_CHANGE_FLAG;
-});
-
-describe('TransactionsTable route change switch', () => {
-  it('offers the action and opens its dialog when the feature is on', async () => {
-    renderTable();
-
-    await openRouteChangeDialog();
-    expect(screen.getByRole('option', { name: '#702 · DDDD-EEEE-FFFF · BTC (Bitcoin)' })).toBeInTheDocument();
-  });
-
-  it('shows neither the action nor its dialog and sends no change when the feature is off', async () => {
-    FeatureFlags.buyCryptoRouteChange = false;
-    renderTable();
-
-    await click(screen.getByText(pendingTx.uid));
-    expect(await screen.findByRole('button', { name: 'Transaction PDF (DE)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
-    expect(mockChangeBuyCryptoRoute).not.toHaveBeenCalled();
-  });
 });
 
 describe('TransactionsTable route change after a failed list reload', () => {

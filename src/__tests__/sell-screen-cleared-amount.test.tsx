@@ -54,10 +54,14 @@ let mockIsUserLoading = false;
 let mockHasBankAccount = true;
 const mockGetAsset = (list: any[], name?: string) =>
   name ? (list ?? []).find((a: any) => a.name === name) : undefined;
+// The DFX API's asset list: still loading, loaded with none of it sold on the asked chain, or not loaded at all.
+let mockAssetsLoading = false;
+let mockNoneOnChain = false;
+let mockNoAssetsLoaded = false;
 const mockGetAssetsCalls = jest.fn();
 const mockGetAssets = (...args: unknown[]) => {
   mockGetAssetsCalls(...args);
-  return mockAssets;
+  return mockNoneOnChain ? [] : mockAssets;
 };
 const mockLayoutEnabled = jest.fn();
 const mockAddressGuard = jest.fn();
@@ -71,14 +75,24 @@ let mockWalletBlockchain: string | undefined = 'Ethereum';
 let mockPrefCurrency: { name: string } | undefined;
 let mockIsInitialized = true;
 let mockIsHandingOff = false;
+// The app-wide lists: `default` gives the list the tests use; undefined is a list that has not loaded (or failed).
+let mockContextCurrencies: any[] | undefined;
+let mockContextBankAccounts: any[] | undefined | 'default';
+let mockContextBankAccountsError: string | undefined;
+const mockGetAccounts = jest.fn();
+const mockGetCurrencies = jest.fn();
 const mockSellInterface = {
   get currencies() {
-    return mockCurrencies;
+    return mockContextCurrencies;
   },
   receiveFor: (...args: unknown[]) => mockReceiveFor(...args),
   checkAddress: () => Promise.resolve({ result: 'Unknown' }),
 };
-const mockTranslate = (_ns: string, key: string) => key;
+// The key itself; with mockInterpolate the key with its placeholders filled in, for a test that reads a value.
+let mockInterpolate = false;
+const mockTranslate = (_ns: string, key: string, params?: Record<string, unknown>) =>
+  mockInterpolate && params ? key.replace(/{{(\w+)}}/g, (_match, name: string) => String(params[name])) : key;
+const mockFormatAmountCrypto = jest.fn((n: number) => String(n));
 const mockTranslateError = (key: string) => key;
 const mockBlockchains = ['Ethereum', 'Bitcoin'];
 
@@ -101,12 +115,13 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { SELL: 'Sell' },
   SellAddressCheckResult: { OK: 'Ok', LIKELY_RETURN: 'LikelyReturn', UNKNOWN: 'Unknown' },
   Utils: {
     formatAmount: (n: number) => String(n),
-    formatAmountCrypto: (n: number) => String(n),
+    formatAmountCrypto: (n: number) => mockFormatAmountCrypto(n),
     formatIban: (...args: unknown[]) => mockFormatIban(...args),
     createRules: (rules: Record<string, unknown>) => rules,
   },
@@ -116,18 +131,25 @@ jest.mock('@dfx.swiss/react', () => ({
     isSameAsset: mockIsSameAsset,
   }),
   useAssetContext: () => ({
-    assets: new Map([
-      ['Ethereum', mockAssets.filter((a) => a.blockchain === 'Ethereum')],
-      ['Bitcoin', mockAssets.filter((a) => a.blockchain === 'Bitcoin')],
-    ]),
+    assets: mockNoAssetsLoaded
+      ? new Map()
+      : new Map([
+          ['Ethereum', mockAssets.filter((a) => a.blockchain === 'Ethereum')],
+          ['Bitcoin', mockAssets.filter((a) => a.blockchain === 'Bitcoin')],
+        ]),
+    assetsLoading: mockAssetsLoading,
     getAssets: mockGetAssets,
   }),
   useAuthContext: () => ({ session: mockSession, isLoggedIn: mockIsLoggedIn }),
+  useBankAccount: () => ({ getAccounts: (...args: unknown[]) => mockGetAccounts(...args) }),
   useBankAccountContext: () => ({
-    bankAccounts: mockHasBankAccount ? [bankAccount] : [],
+    bankAccounts:
+      mockContextBankAccounts === 'default' ? (mockHasBankAccount ? [bankAccount] : []) : mockContextBankAccounts,
+    error: mockContextBankAccountsError,
     updateAccount: (...args: unknown[]) => mockUpdateAccount(...args),
   }),
   useFiat: () => ({
+    getCurrencies: (...args: unknown[]) => mockGetCurrencies(...args),
     toDescription: () => 'Swiss Franc',
     getCurrency: mockGetCurrency,
     getDefaultCurrency: mockGetDefaultCurrency,
@@ -187,8 +209,15 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     SpinnerSize: { SM: 'sm', LG: 'lg' },
-    StyledButton: ({ label, onClick, isLoading, color }: any) => (
-      <button type="button" onClick={onClick} aria-busy={isLoading} data-color={color}>
+    // aria-disabled, not disabled: a click still reaches the screen, which must refuse it itself.
+    StyledButton: ({ label, onClick, isLoading, color, disabled }: any) => (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-busy={isLoading}
+        aria-disabled={Boolean(disabled)}
+        data-color={color}
+      >
         {label}
       </button>
     ),
@@ -278,11 +307,11 @@ jest.mock('@dfx.swiss/react-components', () => {
         rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
-            {filterFunc?.(items?.[0], undefined)}
-            {filterFunc?.(items?.[0], 'eth')}
-            {balanceFunc?.(items?.[0])}
-            {descriptionFunc?.(items?.[0])}
-            {assetIconFunc?.(items?.[0])}
+            {items?.[0] && filterFunc?.(items[0], undefined)}
+            {items?.[0] && filterFunc?.(items[0], 'eth')}
+            {items?.[0] && balanceFunc?.(items[0])}
+            {items?.[0] && descriptionFunc?.(items[0])}
+            {items?.[0] && assetIconFunc?.(items[0])}
             {(items ?? []).map((item: any) => (
               <button
                 key={labelFunc(item)}
@@ -335,7 +364,8 @@ jest.mock('../components/error-hint', () => ({
 }));
 jest.mock('../components/exchange-rate', () => ({
   ExchangeRate: () => <div data-testid="exchange-rate" />,
-  UnavailableFeeDisclosure: () => null,
+  // The wallet design's rate card without a quote: "Exchange rate —".
+  UnavailableFeeDisclosure: () => <div data-testid="exchange-rate-unavailable" />,
 }));
 jest.mock('../components/payment/address-switch', () => ({
   AddressSwitch: ({ onClose }: any) => (
@@ -397,6 +427,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
   useWalletContext: () => ({
     blockchain: mockWalletBlockchain,
     activeWallet: mockActiveWallet,
@@ -440,8 +471,15 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
-import SellScreen, { WALLET_SELL_FAILED } from 'src/screens/sell.screen';
+import SellScreen, {
+  SELL_FORM_LOAD_FAILED,
+  WALLET_SELL_FAILED,
+  WALLET_SELL_UNAVAILABLE,
+} from 'src/screens/sell.screen';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
+import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
+import { retryKeptPayment } from 'src/components/home/wallet/passkey-submit';
+import { WALLET_CHOICE_REQUIRED, WalletChoiceRequiredError } from 'src/hooks/wallets/injected-provider';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -480,6 +518,12 @@ function quoteFor(req: any) {
 }
 
 async function flushQuote() {
+  // The lists the screen loads itself (bank accounts on the wallet page) arrive first, then the quote's debounce runs.
+  await act(async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await Promise.resolve();
+    }
+  });
   await act(async () => {
     jest.advanceTimersByTime(500);
   });
@@ -494,7 +538,12 @@ describe('SellScreen', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
+    mockInterpolate = false;
+    mockFormatAmountCrypto.mockImplementation((n: number) => String(n));
     mockAssets = [eth];
+    mockAssetsLoading = false;
+    mockNoneOnChain = false;
+    mockNoAssetsLoaded = false;
     mockSession = undefined;
     mockActiveWallet = undefined;
     mockFlags = undefined;
@@ -503,6 +552,11 @@ describe('SellScreen', () => {
     mockIsLoggedIn = false;
     mockIsUserLoading = false;
     mockHasBankAccount = true;
+    mockContextCurrencies = mockCurrencies;
+    mockContextBankAccounts = 'default';
+    mockContextBankAccountsError = undefined;
+    mockGetAccounts.mockResolvedValue([{ ...bankAccount, active: true }]);
+    mockGetCurrencies.mockResolvedValue(mockCurrencies);
     mockWalletBlockchain = 'Ethereum';
     mockPrefCurrency = chf;
     mockIsInitialized = true;
@@ -981,18 +1035,135 @@ describe('SellScreen', () => {
     },
   );
 
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it.each([
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);
+    });
+  });
+
   it('shows a balance error when the quote exceeds the wallet balance', async () => {
     mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    // The deposit-address flow: the customer may pay from any wallet, so the balance is a hint and the deposit
+    // address with its confirmation stays.
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
   });
 
-  it('navigates to profile when ident data is incomplete', async () => {
+  it('keeps a quote error a real error on the deposit-address flow, also above the balance', async () => {
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    mockReceiveFor.mockImplementation((req: any) =>
+      req.exactPrice ? Promise.reject({ statusCode: 500, message: 'boom' }) : Promise.resolve(quoteFor(req)),
+    );
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
+    expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+    // The plain quote's other side stays in the form.
+    expect(screen.getByTestId('input-targetAmount')).toHaveValue('250');
+  });
+
+  it('blocks an amount above the balance on /sell while the passkey wallet pays: no deposit text, no confirmation', async () => {
+    mockActiveWallet = 'Passkey';
+    mockCanSendTransaction.mockReturnValue(true);
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+      'Entered amount is higher than available balance of {{amount}} {{asset}}',
+    );
+    expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+    expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+    // The wallet would be asked for an amount it cannot pay: no exact price, no payment.
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(false);
+    const confirm = screen.getByRole('button', { name: 'Complete transaction in your wallet' });
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => {
+      confirm.click();
+      fireEvent.submit(screen.getByTestId('form-submit').closest('form') as HTMLFormElement);
+      await Promise.resolve();
+    });
+    expect(mockSendTransaction).not.toHaveBeenCalled();
+    expect(mockHandOff).not.toHaveBeenCalled();
+  });
+
+  it('asks for the exact price of a held quote on /sell once the passkey wallet no longer pays', async () => {
+    mockActiveWallet = 'Passkey';
+    mockCanSendTransaction.mockReturnValue(true);
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    const view = render(<SellScreen />);
+    await flushQuote();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(false);
+    expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+
+    // The wallet can no longer sign for this session (locked, another account): /sell becomes the deposit flow.
+    mockCanSendTransaction.mockReturnValue(false);
+    view.rerender(<SellScreen />);
+    await flushQuote();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+    expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+  });
+
+  it('keeps the balance a hint on /sell when the passkey wallet is active but cannot pay for this session', async () => {
+    // A DFX session of someone else (or a wallet without keys): /sell is the deposit-address flow.
+    mockActiveWallet = 'Passkey';
+    mockCanSendTransaction.mockReturnValue(false);
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+  });
+
+  it('keeps the balance a hint on /sell with a connected wallet that is not the passkey wallet', async () => {
+    mockActiveWallet = 'mm';
+    mockCanSendTransaction.mockReturnValue(true);
+    mockSendTransaction.mockResolvedValue('0xtx');
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+    const confirm = screen.getByRole('button', { name: 'Complete transaction in your wallet' });
+    expect(confirm).toHaveAttribute('aria-disabled', 'false');
+    await act(async () => {
+      confirm.click();
+      await Promise.resolve();
+    });
+    expect(mockSendTransaction).toHaveBeenCalled();
+  });
+
+  // PUT /v1/sell/paymentInfos sends no ident-data rejection (it creates the route with ignoreException); incomplete
+  // data comes as the quote error KycDataRequired. Any rejection, also one with that text, shows its message.
+  it('shows the message of a rejection instead of navigating', async () => {
     mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'Ident data incomplete' });
     render(<SellScreen />);
     await flushQuote();
-    expect(mockNavigate).toHaveBeenCalledWith('/profile');
+    expect(mockNavigate).not.toHaveBeenCalledWith('/profile');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Ident data incomplete');
   });
 
   it('shows a generic error and retries', async () => {
@@ -1009,11 +1180,17 @@ describe('SellScreen', () => {
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
   });
 
-  it('maps a KYC HTTP message onto QuoteErrorHint', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+  // The KYC limits of a sale come in the quote's error field (see 'routes KYC quote errors through QuoteErrorHint');
+  // an HTTP rejection, with or without a code, is shown as a plain error.
+  it.each([
+    [{ statusCode: 400, message: 'KycRequired', code: 'KycRequired' }],
+    [{ statusCode: 400, message: 'KycRequired' }],
+  ])('shows the KYC HTTP rejection %p as a plain error', async (rejection) => {
+    mockReceiveFor.mockRejectedValue(rejection);
     render(<SellScreen />);
     await flushQuote();
-    expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
+    expect(screen.queryByTestId('quote-error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('KycRequired');
   });
 
   it('uses Unknown error when the API omits a message', async () => {
@@ -1046,6 +1223,15 @@ describe('SellScreen', () => {
       screen.getByTestId('input-amount-max').click();
     });
     expect(screen.getByTestId('input-amount')).toHaveValue('10');
+  });
+
+  it('offers no MAX on /sell while the passkey wallet pays, although it shows its balance', async () => {
+    // The passkey wallet pays the quoted amount with the network fee on top: its whole balance never fits.
+    mockActiveWallet = 'Passkey';
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('dropdown-asset')).toHaveTextContent('10');
+    expect(screen.queryByTestId('input-amount-max')).not.toBeInTheDocument();
   });
 
   it('filters assets when an asset filter is set', async () => {
@@ -1196,6 +1382,25 @@ describe('SellScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('asks for the wallet choice, not the manual transfer, when several browser wallets could belong to the session', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'mm';
+    mockSendTransaction.mockRejectedValue(new WalletChoiceRequiredError());
+    render(<SellScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(WALLET_CHOICE_REQUIRED);
+    expect(
+      screen.queryByText('Transaction failed. Click Retry to see the deposit address for manual transfer.'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a passkey payment that failed on submit also on the app page, also after a resubmit error', async () => {
@@ -1941,7 +2146,7 @@ describe('SellScreen', () => {
 
   it('does not show the already-verified link once a quote error is shown', async () => {
     mockUser = { kyc: { level: 0 } };
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'KycRequired' });
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
@@ -1970,13 +2175,59 @@ describe('SellScreen', () => {
     expect(mockBankSelectorProps).toHaveBeenLastCalledWith(expect.objectContaining({ modalVariant: undefined }));
   });
 
+  it('keeps the form on the app page when the DFX API sells nothing on the chosen chain', async () => {
+    mockNoneOnChain = true;
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dropdown-asset')).toBeInTheDocument();
+  });
+
+  describe('on the app page /sell while the app-wide bank accounts are missing', () => {
+    it('shows a spinner while they load and loads none itself', async () => {
+      mockContextBankAccounts = undefined;
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
+      expect(mockGetAccounts).not.toHaveBeenCalled();
+    });
+
+    it('says that the form could not be loaded when they failed, and Try again loads them on the page', async () => {
+      mockContextBankAccounts = undefined;
+      mockContextBankAccountsError = 'Internal server error';
+      mockSession = { address: '0xabc', account: 7 };
+      mockIsLoggedIn = true;
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.getByRole('alert')).toHaveTextContent(SELL_FORM_LOAD_FAILED);
+      expect(mockGetAccounts).not.toHaveBeenCalled();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Try again' }).click();
+      });
+      await flushQuote();
+      expect(mockGetAccounts).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+      expect(mockBankSelectorProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ accounts: [{ ...bankAccount, active: true }] }),
+      );
+    });
+
+    it('passes no list of its own to the account choice while the app-wide list is there', async () => {
+      render(<SellScreen />);
+      await flushQuote();
+      expect(mockBankSelectorProps).toHaveBeenLastCalledWith(expect.objectContaining({ accounts: undefined }));
+      expect(mockGetAccounts).not.toHaveBeenCalled();
+    });
+  });
+
   describe('on the passkey wallet page /wallet/sell', () => {
     const onDone = jest.fn();
     const WALLET_LOGIN = 'bc1qwalletloginaddress';
     const DEPOSIT = 'bc1qdfxdepositaddress';
 
-    function renderWallet() {
-      return render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+    function renderWallet(walletDesign = false) {
+      const form = <SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />;
+      return render(walletDesign ? <WalletDesignProvider enabled>{form}</WalletDesignProvider> : form);
     }
 
     beforeEach(() => {
@@ -1984,6 +2235,8 @@ describe('SellScreen', () => {
       mockSession = { address: WALLET_LOGIN, account: 7 };
       mockIsLoggedIn = true;
       mockActiveWallet = 'Passkey';
+      // What the wallet can spend (useTxHelper): enough for every quote unless a test says otherwise.
+      mockGetBalances.mockResolvedValue([{ asset: btc, amount: 10 }]);
       // The app's own state names another chain and asks for the address choice: the wallet page ignores both.
       mockWalletBlockchain = 'Ethereum';
       mockHideTarget = false;
@@ -1996,6 +2249,278 @@ describe('SellScreen', () => {
           paymentRequest: `bitcoin:${DEPOSIT}?amount=0.001`,
         }),
       );
+    });
+
+    it('says selling is not available when the DFX API sells nothing on the wallet chain, once its assets loaded', async () => {
+      mockNoneOnChain = true;
+      mockAssetsLoading = true;
+      const view = renderWallet();
+      await flushQuote();
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+
+      mockAssetsLoading = false;
+      view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await flushQuote();
+      expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(WALLET_SELL_UNAVAILABLE);
+      expect(screen.getByRole('alert')).toBe(screen.getByTestId('wallet-trade-unavailable'));
+      expect(screen.queryByTestId('dropdown-asset')).not.toBeInTheDocument();
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+    });
+
+    it('shows no notice while the DFX API has loaded no asset at all', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      renderWallet();
+      await flushQuote();
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
+
+    it('never shows the notice when the asset list arrives with the wallet chain on it', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      const view = renderWallet();
+      await flushQuote();
+      const shown: boolean[] = [];
+      const observer = new MutationObserver(() =>
+        shown.push(view.container.querySelector('[data-testid="wallet-trade-unavailable"]') !== null),
+      );
+      observer.observe(view.container, { childList: true, subtree: true });
+
+      // The list and the end of loading arrive in one update, as the SDK sets them.
+      mockNoneOnChain = false;
+      mockNoAssetsLoaded = false;
+      view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await flushQuote();
+      observer.disconnect();
+
+      expect(shown).not.toContain(true);
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
+
+    describe('while its bank accounts or currencies are missing', () => {
+      function deferred<T>() {
+        let resolve: (value: T) => void = () => undefined;
+        let reject: (error: unknown) => void = () => undefined;
+        const promise = new Promise<T>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        return { promise, resolve, reject };
+      }
+
+      async function settle() {
+        await act(async () => {
+          for (let i = 0; i < 10; i += 1) await Promise.resolve();
+        });
+      }
+
+      function lastSelectorAccounts(): any[] | undefined {
+        return mockBankSelectorProps.mock.calls[mockBankSelectorProps.mock.calls.length - 1]?.[0].accounts;
+      }
+
+      it('shows a spinner instead of an empty page while the bank accounts load, then the form', async () => {
+        const accounts = deferred<any[]>();
+        mockGetAccounts.mockReturnValue(accounts.promise);
+        renderWallet();
+        await settle();
+        expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
+        expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sell-form-load-failed')).not.toBeInTheDocument();
+        await act(async () => accounts.resolve([{ ...bankAccount, active: true }]));
+        await flushQuote();
+        expect(screen.queryByTestId('sell-form-loading')).not.toBeInTheDocument();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+      });
+
+      it('says that the form could not be loaded when the bank accounts fail, and Try again loads them again', async () => {
+        mockGetAccounts.mockRejectedValueOnce(new Error('boom'));
+        render(
+          <WalletDesignProvider enabled>
+            <SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />
+          </WalletDesignProvider>,
+        );
+        await settle();
+        expect(screen.getByRole('alert')).toHaveTextContent(SELL_FORM_LOAD_FAILED);
+        expect(screen.getByRole('button', { name: 'Try again' })).toHaveAttribute('data-color', 'blue');
+        expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+        });
+        await flushQuote();
+        expect(mockGetAccounts).toHaveBeenCalledTimes(2);
+        expect(screen.queryByTestId('sell-form-load-failed')).not.toBeInTheDocument();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+      });
+
+      it('offers the active accounts of the signed-in DFX account, not the app-wide list of an earlier session', async () => {
+        mockHasBankAccount = false;
+        mockContextBankAccounts = [bankAccount];
+        mockGetAccounts.mockResolvedValue([
+          { ...bankAccountAlt, active: true },
+          { id: 9, iban: 'CH5604835012345678009', active: false },
+        ]);
+        const view = renderWallet();
+        await flushQuote();
+        expect(lastSelectorAccounts()).toEqual([{ ...bankAccountAlt, active: true }]);
+
+        // Another DFX account signs in on the open page: its own accounts replace the list, a spinner meanwhile.
+        const next = deferred<any[]>();
+        mockGetAccounts.mockReturnValue(next.promise);
+        mockSession = { address: WALLET_LOGIN, account: 8 };
+        view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+        await settle();
+        expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
+        await act(async () => next.resolve([{ id: 3, iban: 'DE02120300000000202051', active: true }]));
+        await flushQuote();
+        expect(lastSelectorAccounts()).toEqual([{ id: 3, iban: 'DE02120300000000202051', active: true }]);
+      });
+
+      it('adds an account chosen on the page to the list it loaded, once', async () => {
+        renderWallet();
+        await flushQuote();
+        // The selector chose the loaded account on its own: no second entry.
+        expect(lastSelectorAccounts()).toEqual([{ ...bankAccount, active: true }]);
+        await act(async () => {
+          screen.getByTestId('bank-account-alt').click();
+        });
+        expect(lastSelectorAccounts()).toEqual([{ ...bankAccount, active: true }, bankAccountAlt]);
+      });
+
+      it('loads no bank accounts without a DFX session and keeps the spinner', async () => {
+        mockIsLoggedIn = false;
+        renderWallet();
+        await settle();
+        expect(mockGetAccounts).not.toHaveBeenCalled();
+        expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
+      });
+
+      // Races of two loads on the open page: the answer of the load that was replaced never counts.
+      const account7 = { id: 7, iban: 'CH4431999123000889012', active: true };
+      const account8 = { id: 8, iban: 'DE02120300000000202051', active: true };
+
+      function switchToAccount8(view: ReturnType<typeof renderWallet>): void {
+        mockSession = { address: WALLET_LOGIN, account: 8 };
+        view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      }
+
+      it('ignores the failure of the bank account load of the account signed in before', async () => {
+        mockHasBankAccount = false;
+        const load7 = deferred<any[]>();
+        const load8 = deferred<any[]>();
+        mockGetAccounts.mockReturnValueOnce(load7.promise).mockReturnValueOnce(load8.promise);
+        const view = renderWallet();
+        await settle();
+        switchToAccount8(view);
+        await settle();
+        expect(mockGetAccounts).toHaveBeenCalledTimes(2);
+        await act(async () => load7.reject(new Error('late')));
+        await settle();
+        expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
+        expect(screen.queryByTestId('sell-form-load-failed')).not.toBeInTheDocument();
+        await act(async () => load8.resolve([account8]));
+        await flushQuote();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+        expect(lastSelectorAccounts()).toEqual([account8]);
+      });
+
+      it('ignores the accounts of the account signed in before when they arrive last', async () => {
+        mockHasBankAccount = false;
+        const load7 = deferred<any[]>();
+        const load8 = deferred<any[]>();
+        mockGetAccounts.mockReturnValueOnce(load7.promise).mockReturnValueOnce(load8.promise);
+        const view = renderWallet();
+        await settle();
+        switchToAccount8(view);
+        await settle();
+        await act(async () => load8.resolve([account8]));
+        await flushQuote();
+        await act(async () => load7.resolve([account7]));
+        await flushQuote();
+        expect(screen.queryByTestId('sell-form-loading')).not.toBeInTheDocument();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+        expect(lastSelectorAccounts()).toEqual([account8]);
+      });
+
+      // The currencies load again on Try again (shown here for a failed bank account load) while the first one runs.
+      async function startSecondCurrencyLoad(first: Promise<any[]>, second: Promise<any[]>): Promise<void> {
+        mockContextCurrencies = undefined;
+        mockGetCurrencies.mockReturnValueOnce(first).mockReturnValueOnce(second);
+        mockGetAccounts.mockRejectedValueOnce(new Error('boom'));
+        renderWallet();
+        await settle();
+        expect(screen.getByTestId('sell-form-load-failed')).toBeInTheDocument();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+        });
+        await settle();
+        expect(mockGetCurrencies).toHaveBeenCalledTimes(2);
+      }
+
+      it('ignores the failure of a currency load that Try again replaced', async () => {
+        const first = deferred<any[]>();
+        const second = deferred<any[]>();
+        await startSecondCurrencyLoad(first.promise, second.promise);
+        await act(async () => first.reject(new Error('late')));
+        await settle();
+        expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
+        expect(screen.queryByTestId('sell-form-load-failed')).not.toBeInTheDocument();
+        await act(async () => second.resolve(mockCurrencies));
+        await flushQuote();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+      });
+
+      it('ignores the currencies of a load that Try again replaced when they arrive last', async () => {
+        const first = deferred<any[]>();
+        const second = deferred<any[]>();
+        await startSecondCurrencyLoad(first.promise, second.promise);
+        await act(async () => second.resolve(mockCurrencies));
+        await flushQuote();
+        await act(async () => first.resolve([eur]));
+        await flushQuote();
+        expect(screen.getByTestId('dropdown-currency')).toHaveTextContent('CHF');
+      });
+
+      it('loads the currencies itself when the app has none, and offers only the sellable ones', async () => {
+        mockContextCurrencies = undefined;
+        renderWallet();
+        await flushQuote();
+        expect(mockGetCurrencies).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('dropdown-currency')).toHaveTextContent('CHF');
+        expect(screen.getByTestId('dropdown-currency')).not.toHaveTextContent('GBP');
+      });
+
+      it('does not load the currencies again when the app has them', async () => {
+        renderWallet();
+        await flushQuote();
+        expect(mockGetCurrencies).not.toHaveBeenCalled();
+      });
+
+      it('says that the form could not be loaded when the currencies fail, and Try again loads them again', async () => {
+        mockContextCurrencies = undefined;
+        mockGetCurrencies.mockRejectedValueOnce(new Error('Network error'));
+        renderWallet();
+        await settle();
+        expect(screen.getByTestId('sell-form-load-failed')).toBeInTheDocument();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+        });
+        await flushQuote();
+        expect(mockGetCurrencies).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+      });
+
+      it('shows the form once the app-wide currencies arrive after its own load failed', async () => {
+        mockContextCurrencies = undefined;
+        mockGetCurrencies.mockRejectedValueOnce(new Error('Network error'));
+        const view = renderWallet();
+        await settle();
+        expect(screen.getByTestId('sell-form-load-failed')).toBeInTheDocument();
+        mockContextCurrencies = mockCurrencies;
+        view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+        await flushQuote();
+        expect(screen.queryByTestId('sell-form-load-failed')).not.toBeInTheDocument();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+      });
     });
 
     it('offers only the wallet chain and shows no address, no address choice and no deposit QR code', async () => {
@@ -2159,7 +2684,9 @@ describe('SellScreen', () => {
         await Promise.resolve();
       });
       expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      // The known cause, without the general error headline.
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
       expect(onBusy).toHaveBeenLastCalledWith(false);
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
     });
@@ -2201,7 +2728,85 @@ describe('SellScreen', () => {
       });
       await act(async () => undefined);
       expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    // A confirmation wallet-api refused after a lost answer (packages#358): Try again asks for the outcome of the payment
+    // (retryKeptPayment, as passkeyResubmit runs it), never for a second submit. The resubmit runs the real retry against
+    // a sender whose outcome answers as wallet-api#176 does.
+    describe('a kept sale whose confirmation was refused after a lost answer', () => {
+      const lostThenRefused = {
+        code: 'submit-unknown',
+        prepared: { prepare: { prepareId: 'p-1' } },
+        signed: {},
+        confirmation: { challengeId: 'c' },
+        refusal: { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false },
+      };
+      const runRetry = (outcome: () => Promise<{ txid: string }>) => {
+        const sender = { outcome: jest.fn(outcome), submit: jest.fn(async () => Promise.reject(lostThenRefused)) };
+        mockResubmitTransaction.mockImplementation(
+          async (failure: never) => (await retryKeptPayment(sender, failure)).txid,
+        );
+        return sender;
+      };
+      const keepAndRetry = async () => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(lostThenRefused);
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+        // wallet-api's sentence of the refusal ("Not valid.") is not shown while the outcome is unknown.
+        expect(screen.queryByText(/Not valid/)).not.toBeInTheDocument();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        await act(async () => undefined);
+      };
+
+      it('completes the sale when wallet-api queued the payment', async () => {
+        const sender = runRetry(async () => ({ txid: 'queued-txid' }));
+        await keepAndRetry();
+        expect(sender.outcome).toHaveBeenCalledWith('p-1');
+        expect(sender.submit).not.toHaveBeenCalled();
+        expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+        expect(screen.getByText('queued-txid')).toBeInTheDocument();
+      });
+
+      it.each([
+        [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
+        [
+          410,
+          'PrepareExpired',
+          'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
+        ],
+        [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+      ])(
+        'drops the sale and shows wallet-api sentence when the outcome answers %s %s',
+        async (statusCode, code, text) => {
+          const sender = runRetry(async () =>
+            Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
+          );
+          await keepAndRetry();
+          expect(sender.submit).not.toHaveBeenCalled();
+          expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+          expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+          expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        },
+      );
+
+      it('keeps the sale and its Try again when the outcome cannot be read', async () => {
+        const sender = runRetry(async () => Promise.reject(new Error('offline')));
+        await keepAndRetry();
+        expect(sender.submit).not.toHaveBeenCalled();
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+        expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      });
     });
 
     it('holds the wallet Back while a payment that may be on its way is kept', async () => {
@@ -2336,5 +2941,265 @@ describe('SellScreen', () => {
       expect(screen.queryByText(/deposit address/)).not.toBeInTheDocument();
       expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
     });
+
+    it('blocks an amount above the wallet balance inline, with the balance in the asset list and no MAX', async () => {
+      // The reported case: 0.001 BTC from a wallet that can spend 38,181 sats.
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      mockGetBalances.mockResolvedValue([{ asset: btc, amount: 0.00038181 }]);
+      renderWallet();
+      await flushQuote();
+      // The wallet names no address: it pays from its own (useTxHelper reads its balance without one).
+      expect(mockGetBalances).toHaveBeenCalledWith([btc], undefined, undefined);
+      expect(screen.getByTestId('input-amount')).toHaveValue('0.001');
+      expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+        'Entered amount is higher than available balance of {{amount}} {{asset}}',
+      );
+      // No MAX: the sell pays the quoted amount with the network fee on top, so the whole balance never fits.
+      expect(screen.queryByTestId('input-amount-max')).not.toBeInTheDocument();
+      expect(screen.getByTestId('dropdown-asset')).toHaveTextContent('0.00038181');
+      // The quote and its rate stay visible next to the balance message.
+      expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+      // An amount within the balance goes to the wallet; whether it also covers the network fee, wallet-api decides
+      // when it prepares the payment (its refusal shows as the wallet's error, see below).
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.0003' } });
+      });
+      await flushQuote();
+      expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0003 }));
+    });
+
+    it('checks the shown quote again when the wallet balance arrives after it', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      let answerBalance: (balances: unknown) => void = () => undefined;
+      mockGetBalances.mockReturnValue(new Promise((resolve) => (answerBalance = resolve)));
+      renderWallet();
+      await flushQuote();
+      expect(screen.getByTestId('input-amount')).toHaveValue('0.001');
+      expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+
+      await act(async () => {
+        answerBalance([{ asset: btc, amount: 0.00038181 }]);
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+        'Entered amount is higher than available balance of {{amount}} {{asset}}',
+      );
+      // The exact quote was final before the balance came: the page still blocks, without the payment text.
+      expect(screen.queryByTestId('wallet-sell-info')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+    });
+
+    describe('above the balance (reports of 15.12.2026: 0.0035 BTC, available 0.00034771 BTC)', () => {
+      const PRICE_UNAVAILABLE = 'Price temporarily unavailable, please try again in a few minutes';
+
+      beforeEach(() => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockResolvedValue('wallet-txid');
+        mockInterpolate = true;
+        // The page's amount format, so the message shows the balance as the rest of the page shows amounts.
+        mockFormatAmountCrypto.mockImplementation((n: number) => `fmt(${n})`);
+        mockUseAppParams.mockReturnValue(
+          baseAppParams({ assetIn: 'BTC', amountIn: '0.0035', hideTargetSelection: false }),
+        );
+        mockGetBalances.mockResolvedValue([{ asset: btc, amount: 0.00034771 }]);
+      });
+
+      function plainQuote(req: any) {
+        return { ...quoteFor(req), asset: btc, depositAddress: DEPOSIT, estimatedAmount: 143.84 };
+      }
+
+      async function expectBlocked() {
+        expect(screen.getByTestId('input-amount')).toHaveValue('0.0035');
+        expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+          'Entered amount is higher than available balance of fmt(0.00034771) BTC',
+        );
+        // No generic error for a known cause.
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        expect(screen.queryByText(PRICE_UNAVAILABLE)).not.toBeInTheDocument();
+        // The plain quote stays as information: the amount it gets and its rate.
+        expect(screen.getByTestId('input-targetAmount')).toHaveValue('143.84');
+        expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+        expect(screen.queryByTestId('exchange-rate-unavailable')).not.toBeInTheDocument();
+        // No "Your wallet sends …" and a confirmation that refuses.
+        expect(screen.queryByTestId('wallet-sell-info')).not.toBeInTheDocument();
+        const confirm = screen.getByRole('button', { name: 'Complete transaction in your wallet' });
+        expect(confirm).toHaveAttribute('aria-disabled', 'true');
+        await act(async () => {
+          confirm.click();
+          fireEvent.submit(screen.getByTestId('form-submit').closest('form') as HTMLFormElement);
+          await Promise.resolve();
+        });
+        expect(mockSendTransaction).not.toHaveBeenCalled();
+      }
+
+      it('iPhone: shows the balance message alone when the authenticated exact price fails', async () => {
+        mockReceiveFor.mockImplementation((req: any) =>
+          req.exactPrice
+            ? Promise.reject({ statusCode: 503, message: PRICE_UNAVAILABLE })
+            : Promise.resolve(plainQuote(req)),
+        );
+        renderWallet(true);
+        await flushQuote();
+        await expectBlocked();
+        // The known balance decides without the authenticated exact price.
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(false);
+      });
+
+      it('iPhone: ignores an exact price that fails after the balance arrived while it was asked for', async () => {
+        let answerBalance: (balances: unknown) => void = () => undefined;
+        let failExact: (error: unknown) => void = () => undefined;
+        mockGetBalances.mockReturnValue(new Promise((resolve) => (answerBalance = resolve)));
+        mockReceiveFor.mockImplementation((req: any) =>
+          req.exactPrice ? new Promise((_resolve, reject) => (failExact = reject)) : Promise.resolve(plainQuote(req)),
+        );
+        renderWallet(true);
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+        await act(async () => {
+          answerBalance([{ asset: btc, amount: 0.00034771 }]);
+          await Promise.resolve();
+        });
+        await act(async () => {
+          failExact({ statusCode: 503, message: PRICE_UNAVAILABLE });
+          for (let i = 0; i < 5; i += 1) await Promise.resolve();
+        });
+        await expectBlocked();
+      });
+
+      it('desktop: shows the quote but no payment text and no confirmation that sends', async () => {
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(plainQuote(req)));
+        renderWallet();
+        await flushQuote();
+        await expectBlocked();
+      });
+
+      it('asks for the exact price of a held quote once the balance covers it, and lets the wallet pay', async () => {
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(plainQuote(req)));
+        const view = renderWallet();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(false);
+        expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+
+        // The wallet received more meanwhile: the next balance answer covers the amount.
+        mockGetBalances.mockResolvedValue([{ asset: btc, amount: 0.01 }]);
+        view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+        await flushQuote();
+        expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+        expect(screen.getByTestId('wallet-sell-info')).toBeInTheDocument();
+        const confirm = screen.getByRole('button', { name: 'Complete transaction in your wallet' });
+        expect(confirm).toHaveAttribute('aria-disabled', 'false');
+        await act(async () => {
+          confirm.click();
+          await Promise.resolve();
+        });
+        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0035 }));
+      });
+
+      it('blocks nothing when the balance answer does not name the asset: no balance is no balance of 0', async () => {
+        mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.00034771 }]);
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(plainQuote(req)));
+        renderWallet();
+        await flushQuote();
+        expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+        expect(screen.getByTestId('wallet-sell-info')).toBeInTheDocument();
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+        expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveAttribute(
+          'aria-disabled',
+          'false',
+        );
+      });
+
+      it('lets the wallet pay again once the amount fits the balance', async () => {
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(plainQuote(req)));
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.0003' } });
+        });
+        await flushQuote();
+        expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+        expect(screen.getByTestId('wallet-sell-info')).toBeInTheDocument();
+        const confirm = screen.getByRole('button', { name: 'Complete transaction in your wallet' });
+        expect(confirm).toHaveAttribute('aria-disabled', 'false');
+        await act(async () => {
+          confirm.click();
+          await Promise.resolve();
+        });
+        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0003 }));
+      });
+    });
+
+    it.each([
+      [
+        'the text of its code',
+        Object.assign(new Error('InsufficientFunds'), { code: 'InsufficientFunds', statusCode: 400 }),
+        PASSKEY_ERROR_FUNDS,
+      ],
+      [
+        'its own sentence',
+        {
+          code: 'InsufficientFunds',
+          statusCode: 400,
+          message: 'InsufficientFunds',
+          userMessage: 'Your bitcoin is not enough for this payment.',
+          retryable: false,
+        },
+        'Your bitcoin is not enough for this payment.',
+      ],
+    ])(
+      'names a payment wallet-api refused before signing with %s, not the general failure',
+      async (_name, refusal, text) => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(refusal);
+        // The wallet's own design, where a hidden quote leaves the rate card with "Exchange rate —".
+        renderWallet(true);
+        await flushQuote();
+        expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        expect(screen.queryByText(WALLET_SELL_FAILED)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+        // The quote with its rate and the confirmation stay: nothing was sent, so the rate card keeps its rate.
+        expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+        expect(screen.queryByTestId('exchange-rate-unavailable')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeInTheDocument();
+
+        // A new amount asks for a new quote, which clears the cause.
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.0002' } });
+        });
+        await flushQuote();
+        expect(screen.queryByTestId('wallet-sell-error')).not.toBeInTheDocument();
+      },
+    );
   });
 });

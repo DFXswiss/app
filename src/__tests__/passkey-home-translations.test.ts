@@ -1,6 +1,26 @@
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
+import { DFX_REASON_TEXTS, DFX_STATE_TEXTS } from '../components/home/wallet/passkey-business';
+import {
+  PASSKEY_ERROR_CLAIM_PENDING,
+  PASSKEY_ERROR_RECEIVE_MISMATCH,
+  PASSKEY_ERROR_SEND_UNCONFIRMED,
+  PASSKEY_ERROR_SIGN_CHECK,
+  PASSKEY_ERROR_SIGN_REFUSED,
+  PASSKEY_ERROR_SWAP_CAP,
+  PASSKEY_ERROR_SWAP_CHANGED,
+  PASSKEY_ERROR_SWAP_INCOMPLETE,
+  PASSKEY_ERROR_SWAP_INTERRUPTED,
+  PASSKEY_ERROR_SWAP_NOT_MINIMAL,
+} from '../components/home/wallet/passkey-error-text';
+import {
+  SPARK_FEE_BINDING,
+  SPARK_SWAP_EXPLAINED,
+  SPARK_SWAP_LABEL,
+  SPARK_SWAP_LIMIT,
+  SPARK_SWAPPING,
+} from '../components/home/wallet/passkey-spark-send';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -10,6 +30,8 @@ it('keeps the home translation keys aligned across German, French and Italian', 
 });
 
 const addedHomeKeys = [
+  // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
+  'Not copied',
   'EVM',
   'Bitcoin',
   'Spark',
@@ -58,7 +80,10 @@ const addedHomeKeys = [
   'Open in its own tab',
   'Open your passkey wallet first.',
   'This passkey does not match the addresses of this wallet. The wallet was not opened.',
+  'The wallet service runs on a network this app does not accept. The wallet was not opened.',
   'The wallet is not available on this host.',
+  // The way back of the views the wallet cannot go on from.
+  'Back to DFX',
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',
@@ -103,11 +128,19 @@ const addedHomeKeys = [
   'Check passkey status',
   'Record a diagnostic',
   'You will sign in again',
+  'Advanced',
+  // The FAQ row of the settings (switch walletSettingsGroups, without walletSupport).
+  'Support',
+  'Support for your questions',
+  'FAQ on docs.dfx.swiss, opens in a new tab',
   'Danger zone',
   'Block passkey',
   'This passkey will no longer open the wallet. This cannot be undone.',
   'You confirm one last time with this passkey.',
   'I understand that this cannot be undone.',
+  'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.',
+  'Show recovery words now',
+  'This is now your only passkey. Read the warning and confirm again.',
   'Cancel',
   'Block',
   'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
@@ -158,12 +191,20 @@ const addedHomeKeys = [
   'Available {{amount}} BTC',
   'BTC, switch to sats',
   'sats, switch to BTC',
+  '{{from}}, switch to {{to}}',
+  'Amount ({{currency}})',
+  'Available {{amount}}',
   'Send everything',
   'The network fee is taken from the amount.',
   'Network fee',
   'Fast',
   'Normal',
   'Slow',
+  'Ultra',
+  'Please check the network fee',
+  'The network fee is more than a tenth of the amount.',
+  'This fee rate is far above what the network asks for right now.',
+  'I have checked the network fee and want to pay it.',
   '{{rate}} sat/vB',
   'Fee estimates are not available.',
   'Check the payment',
@@ -171,7 +212,6 @@ const addedHomeKeys = [
   'The payment could not be prepared',
   'Nothing was sent. Try again.',
   'Sending…',
-  'Outgoing payments',
   'Being sent',
   'Sent, waiting for confirmation',
   'Refused by the Bitcoin network',
@@ -211,6 +251,12 @@ const addedHomeKeys = [
   'Copy transaction ID',
   'Transaction ID copied',
   'View in block explorer',
+  // The transaction page: payment amount, fee and total, the recipient, and both transactions of a cancelled payment.
+  'Recipient',
+  'Total',
+  'Original transaction',
+  'Cancellation transaction',
+  'Refund to your wallet',
   'Display',
   'Language',
   'Test value at the Bitcoin price',
@@ -222,7 +268,7 @@ const addedHomeKeys = [
   'Loading chart',
   '{{label}} over {{period}}: from {{start}} to {{end}}.',
   'You alone hold your bitcoin. DFX can neither access it nor restore it.',
-  'You can find your 12 recovery words at any time under Settings → Security.',
+  'You can find your 12 recovery words at any time under Settings → Export.',
   'How to open your wallet with your 12 words, without DFX',
   'Would you like to check that you wrote them down correctly?',
   'Check my words',
@@ -310,7 +356,6 @@ const addedHomeKeys = [
   'Keys and recovery words never leave this device unencrypted.',
   'The key is encrypted on this device with your passkey. DFX never sees it.',
   'Name',
-  'Scan QR code',
   'Adding…',
   'Add wallet',
   'Remove {{name}} from this account?',
@@ -322,14 +367,240 @@ const addedHomeKeys = [
   'Watch-only',
   'This wallet only shows its coins. Nothing can be sent from it.',
   'Some coins of this wallet are shown but cannot be sent from here yet.',
-  'Starting the camera…',
-  'Hold the QR code in front of the camera.',
-  'The camera is not allowed. Allow it in the browser settings, or paste the text instead.',
-  'This browser cannot use the camera here. Paste the text instead.',
+  // Add wallet with content recognition: the shared recipient field, the kinds by hand, the candidates of an extended
+  // key, the confirmation and the package's reasons and codes.
+  'Watch a wallet by its output descriptor. Watch-only: nothing can be sent.',
+  'Add a wallet by its 12, 15, 18, 21 or 24 recovery words. They are encrypted on this device.',
+  'Native SegWit (bc1q…)',
+  'Taproot (bc1p…)',
+  'Nested SegWit (3…)',
+  'Legacy (1…)',
+  'In use',
+  'Not used yet',
+  'Still checking',
+  'Point the camera at the QR code of a wallet',
+  'Nothing to paste',
+  'Copy an address, a key or recovery words first, or enter it by hand.',
+  'Enter wallet',
+  'Address, key, descriptor or recovery words',
+  'Allow the camera to scan a QR code, or paste or enter the wallet instead.',
+  'QR scanning needs a secure connection (HTTPS). Paste or enter the wallet instead.',
+  'No camera was found. Paste or enter the wallet instead.',
+  'The checksum of this descriptor is wrong. Check that it was copied completely.',
+  'This kind of descriptor cannot be added. Multisig wallets are not supported yet.',
+  'These recovery words are not valid. Check every word and its order.',
+  'Enter 12, 15, 18, 21 or 24 recovery words.',
+  'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.',
+  'Enter the recovery words.',
+  'This belongs to another network.',
+  'This descriptor holds a private key. It was not sent. Enter the descriptor with public keys only.',
+  'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.',
+  'This is not a valid descriptor.',
+  'This wallet is already in this account.',
+  'This wallet cannot be added to this account.',
+  'Not readable with this password',
+  'The key is encrypted on this device with your password. DFX never sees it.',
+  'Passphrase (optional)',
+  'Choose type',
+  'Checking which addresses of this key are in use…',
+  'This key does not tell which address type it uses. Choose the one of your wallet.',
+  'Address types',
+  '{{count}} transactions',
+  'Recognised',
+  'Can send',
+  'Preview',
+  'Descriptor',
+  'Cannot send from here yet',
+  '{{count}} recovery words',
+  '1 address',
+  '{{count}} addresses',
+  'Key',
+  'First address',
+  'Enter the password of this wallet. The key or recovery words are encrypted with it.',
+  // A password session whose further wallets hold no password key, and the check of an extended key that wallet-api
+  // still reads.
+  'Enter the password of this wallet to show the names of its keys and recovery words.',
+  'Enter the password to show its name',
+  'Enter password',
+  'Some address types are still being checked. This list updates by itself.',
+  'Checking this key takes longer than usual. Choose an address type that was checked, or go back and try again later.',
+  // The recipient of a send, checked when it is scanned, pasted or entered (passkey-send-recipient).
+  'This is not a valid Bitcoin address.',
+  'This address belongs to another Bitcoin network.',
+  'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
+  'This payment request is not valid.',
+  'This payment request needs something this wallet does not support.',
+  'This amount is too small to send. The minimum is {{amount}}.',
 ];
 
-// Network names and the fee unit read the same in every language.
-const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats'];
+// The texts of Spark (Lightning) in the passkey wallet: the session states, the balance row and receiving.
+const sparkHomeKeys = [
+  'Lightning',
+  'Connecting to Lightning…',
+  'Lightning is paused while this page is in the background or offline.',
+  'Lightning is not reachable right now. Trying again…',
+  'Lightning could not be started for this wallet.',
+  'The Lightning balance could not be updated.',
+  'Updated {{time}}',
+  'Lightning is switched off.',
+  'The wallet is locked. Open it again to use Lightning.',
+  'Your wallet session has ended. Open the wallet again to use Lightning.',
+  'Lightning of this wallet is open in another account. Close it there first.',
+  'Lightning invoice',
+  'Creating the invoice…',
+  'The invoice could not be created',
+  'Copy invoice',
+  'Spark address',
+  'Loading the Spark address…',
+  'The Spark address could not be loaded',
+  'Optional',
+  'Description',
+  'Create invoice',
+  'New invoice',
+  'Not every price is current.',
+  'Expires {{time}}',
+  'Payment received',
+  'Received {{time}}',
+  'This invoice has expired.',
+];
+
+it('translates the Spark texts of the passkey wallet in German, French and Italian', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of sparkHomeKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      // The network's name is the same in every language; every other text is translated.
+      if (key !== 'Lightning') expect(home[key]).not.toBe(key);
+    }
+    expect(home['Updated {{time}}']).toContain('{{time}}');
+    expect(home['Expires {{time}}']).toContain('{{time}}');
+    expect(home['Received {{time}}']).toContain('{{time}}');
+  }
+});
+
+// The texts of the destination check on the send page and of paying over Lightning.
+const sendDestinationKeys = [
+  'Checking the destination…',
+  'This destination cannot be used',
+  'This destination cannot be paid from this wallet.',
+  'The amount comes from the scanned or pasted code.',
+  'Point the camera at a QR code',
+  'Address or invoice',
+  'Nothing to paste',
+  'Copy an address or an invoice first, or enter it by hand.',
+  'The payment could not be completed',
+  'The result of this payment is not known yet. Do not pay it again.',
+  'The amount or the fee has changed. Please check the payment again.',
+  'The payment failed. Nothing was sent.',
+  'The payment was refused. Nothing was sent.',
+  'The payment expired. Nothing was sent.',
+  'Payment',
+  'Amount',
+  'Expires',
+  'Amount ({{currency}})',
+  'This payment cannot be confirmed: its amount, fee or total is missing.',
+  'The amount in sats and the fee are shown before you confirm.',
+  'Total',
+  'Amount you entered',
+  'Price of 1 BTC',
+  'Offer valid until',
+  'Refresh the offer',
+  'New payment',
+  'This payment was started but not confirmed yet.',
+  'Continue this payment',
+  'A Lightning payment is unfinished',
+  'Show',
+  'Unfinished Lightning payments',
+  'No Lightning payment is unfinished.',
+  'Loading the unfinished payments…',
+  'The unfinished payments could not be updated.',
+  'This payment is on its way. It is only checked, never paid again.',
+  'This payment cannot be continued here: this device does not hold the code it was started with. Decline it, or scan the code again to pay.',
+  'Check this payment',
+  'Decline this payment',
+  'The code names another amount ({{amount}} sats). The amount of the invoice is paid.',
+  'Check again',
+  'Show the payment that is on its way',
+  'Preparing the payment…',
+  // A send of an earlier code: one that is closed, and one the user confirmed that is followed to its end.
+  'The earlier payment is being closed.',
+  'The earlier payment is on its way.',
+  'The earlier payment was sent.',
+];
+
+it('translates the texts of the destination check and of Lightning payments in German, French and Italian', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of sendDestinationKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      // "Total" is the same word in French (the catalog's existing entry); every other text is translated.
+      if (key !== 'Total') expect(home[key]).not.toBe(key);
+    }
+    expect(home['Amount ({{currency}})']).toContain('{{currency}}');
+  }
+});
+
+// The texts of the leaf swap on the confirm step of a Lightning payment, of the binding fee, and the sentences of the
+// codes of wallet-api and the wallet package that came with the swap and the sign context.
+const sparkSwapKeys = [
+  SPARK_FEE_BINDING,
+  SPARK_SWAP_LABEL,
+  SPARK_SWAP_EXPLAINED,
+  SPARK_SWAP_LIMIT,
+  SPARK_SWAPPING,
+  PASSKEY_ERROR_SWAP_CAP,
+  PASSKEY_ERROR_SWAP_CHANGED,
+  PASSKEY_ERROR_SWAP_NOT_MINIMAL,
+  PASSKEY_ERROR_SWAP_INCOMPLETE,
+  PASSKEY_ERROR_SWAP_INTERRUPTED,
+  PASSKEY_ERROR_SIGN_CHECK,
+  PASSKEY_ERROR_SIGN_REFUSED,
+  PASSKEY_ERROR_SEND_UNCONFIRMED,
+  PASSKEY_ERROR_RECEIVE_MISMATCH,
+  PASSKEY_ERROR_CLAIM_PENDING,
+];
+
+it('translates the texts of the leaf swap and of its codes in German, French and Italian', () => {
+  expect(new Set(sparkSwapKeys).size).toBe(15);
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of sparkSwapKeys) {
+      expect([key, typeof home[key]]).toEqual([key, 'string']);
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      expect(home[key]).not.toBe(key);
+    }
+    expect(home[SPARK_SWAP_EXPLAINED]).toContain('{{sats}}');
+    // The cap is the same number in every language.
+    for (const key of [SPARK_SWAP_LIMIT, PASSKEY_ERROR_SWAP_CAP]) expect(home[key]).toMatch(/1[’ ]000[’ ]000/);
+  }
+});
+
+// The texts of the passkey confirmation of a Lightning payment (wallet-api's transactionPasskeyConfirmation).
+const lightningPasskeyKeys = [
+  'Confirm with your passkey…',
+  'The passkey was not confirmed. Nothing was sent.',
+  'Your account asks for your passkey to confirm this payment. Nothing was sent. Please start the payment again.',
+];
+
+it('translates the texts of the passkey confirmation of a Lightning payment in German, French and Italian', () => {
+  for (const messages of [de['screens/home'], fr['screens/home'], italian['screens/home']]) {
+    const home = messages as Record<string, string>;
+    for (const key of lightningPasskeyKeys) {
+      expect(typeof home[key]).toBe('string');
+      expect(home[key].trim()).not.toBe('');
+      expect(home[key]).toBe(home[key].trim());
+      expect(home[key]).not.toBe(key);
+    }
+  }
+});
+
+// Network names, the fee unit and the name of the Ultra fee read the same in every language.
+const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra'];
 
 const unchangedTranslations: Record<string, string[]> = {
   de: [
@@ -343,6 +614,13 @@ const unchangedTranslations: Record<string, string[]> = {
     'Status',
     'Wallets',
     'Name',
+    'Taproot (bc1p…)',
+    'Native SegWit (bc1q…)',
+    'Nested SegWit (3…)',
+    'Legacy (1…)',
+    'Passphrase (optional)',
+    'Descriptor',
+    'Support',
     ...sameEverywhere,
   ],
   fr: [
@@ -357,9 +635,23 @@ const unchangedTranslations: Record<string, string[]> = {
     'Ethereum & EVM',
     'Normal',
     'Wallets',
+    '{{count}} transactions',
+    'Taproot (bc1p…)',
+    'Total',
+    'Support',
     ...sameEverywhere,
   ],
-  it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Password', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],
+  it: [
+    'EVM',
+    'Bitcoin',
+    'Spark',
+    'Wallet',
+    'Password',
+    'Lightning (Spark)',
+    'Ethereum & EVM',
+    'Taproot (bc1p…)',
+    ...sameEverywhere,
+  ],
 };
 
 const paymentSimulationKeys = [
@@ -390,6 +682,13 @@ const walletApiRefusalKeys = [
   'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
   'This imported wallet is not known. Please reload the wallet.',
   'This wallet cannot be shown this way. Please reload the wallet.',
+  // FeeExceedsAmount with a share for an unconfirmed parent (packageFee, DFXswiss/wallet-api#197).
+  'The network fee would be higher than the amount, because it also pays for an incoming payment that is not confirmed yet. Choose a lower fee, wait for the confirmation, or send a larger amount.',
+  // The fee choice and Change amount after a refused prepare (DFXswiss/app#2110).
+  'Nothing was sent. Choose another network fee below or change the amount.',
+  'Nothing was sent. Choose another network fee below.',
+  '{{from}} is not possible for this amount, so {{to}} is selected.',
+  'Change amount',
 ];
 
 it("translates wallet-api's added and reworded refusal sentences in German, French and Italian", () => {
@@ -447,6 +746,19 @@ it('no longer mentions a Safe key the Bitcoin-only passkey wallet does not have'
     for (const [key, value] of Object.entries(messages)) {
       expect(key).not.toMatch(/Safe key/);
       expect(value).not.toMatch(/Safe-Schlüssel|clé du Safe|chiave del Safe/);
+    }
+  }
+});
+
+// The entry page of the merged history shows the DFX state and reason in the texts of the app's transaction screen
+// (screens/payment); each one it can show needs a translation there.
+it('translates every DFX state and reason text of the history entry page in German, French and Italian', () => {
+  const texts = [...Object.values(DFX_STATE_TEXTS), ...Object.values(DFX_REASON_TEXTS)];
+  for (const messages of [de['screens/payment'], fr['screens/payment'], italian['screens/payment']]) {
+    const payment = messages as Record<string, string>;
+    for (const text of texts) {
+      expect([text, typeof payment[text]]).toEqual([text, 'string']);
+      expect(payment[text].trim()).not.toBe('');
     }
   }
 });
