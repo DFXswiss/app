@@ -578,7 +578,7 @@ export interface TransactionInfo {
   buyCryptoRouteChangeRefusal?: BuyCryptoRouteChangeRefusal;
   /** The change clears the mail send date, so the customer mail may be sent again. */
   buyCryptoRouteChangeResetsMail?: boolean;
-  /** Only when allowed: the account's active buy routes except the current one. */
+  /** Only when allowed: the account's buy routes the API accepts as a target, without the current one. */
   buyCryptoRouteChangeBuyIds?: number[];
   buyFiatId?: number;
   buyFiatReviewResetBlocked?: boolean;

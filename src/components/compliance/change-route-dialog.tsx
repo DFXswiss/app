@@ -86,7 +86,7 @@ export function ChangeRouteDialog({
               ))}
             </select>
           ) : (
-            <p className="text-sm text-dfxGray-700">Keine andere aktive Kaufroute vorhanden.</p>
+            <p className="text-sm text-dfxGray-700">Keine andere wählbare Kaufroute vorhanden.</p>
           )}
         </>
       )}

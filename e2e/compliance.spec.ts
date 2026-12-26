@@ -1079,7 +1079,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await transactionsTab.click();
       await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
       await page.getByRole('button', { name: 'Change route', exact: true }).click();
-      await expect(page.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeVisible();
+      await expect(page.getByText('Keine andere wählbare Kaufroute vorhanden.')).toBeVisible();
       await page.waitForTimeout(300);
 
       await expect(page).toHaveScreenshot('compliance-user-29-change-route-no-route.png', {

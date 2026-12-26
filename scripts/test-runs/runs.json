@@ -177,6 +177,7 @@
         "bank-data-panel",
         "bank-tx",
         "call-queue",
+        "change-route-dialog",
         "chargeback",
         "compliance",
         "pending-review-navigation",

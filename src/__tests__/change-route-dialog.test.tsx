@@ -150,7 +150,7 @@ describe('ChangeRouteDialog', () => {
   it('says so when the API offers no other route and offers nothing to confirm', () => {
     renderDialog({ routes: [] });
 
-    expect(screen.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByText('Keine andere wählbare Kaufroute vorhanden.')).toBeInTheDocument();
     expect(screen.queryByLabelText('Neue Kaufroute')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
   });
@@ -183,7 +183,7 @@ describe('ChangeRouteDialog', () => {
     expect(screen.getByText('Cannot update route: payout already in progress or completed')).toBeInTheDocument();
     expect(screen.queryByLabelText('Neue Kaufroute')).not.toBeInTheDocument();
     expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Keine andere aktive Kaufroute vorhanden.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Keine andere wählbare Kaufroute vorhanden.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
@@ -225,7 +225,7 @@ describe('ChangeRouteDialog', () => {
 
     rerender(dialog({ routes: [] }));
 
-    expect(screen.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByText('Keine andere wählbare Kaufroute vorhanden.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeDisabled();
   });
 

@@ -1440,7 +1440,7 @@ test.describe('Compliance area (cases)', () => {
     await page.getByText(tx.uid, { exact: true }).click();
     await page.getByRole('button', { name: 'Change route', exact: true }).click();
 
-    await expect(page.getByText('Keine andere aktive Kaufroute vorhanden.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Keine andere wählbare Kaufroute vorhanden.', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Neue Kaufroute')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Change route', exact: true }).last()).toBeDisabled();
 

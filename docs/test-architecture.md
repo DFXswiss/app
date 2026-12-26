@@ -230,7 +230,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Risk status change refused`. A green run proves how the form renders those values, not that the API
   resolves that clerk or that it refuses a real change.
 - **The route-change visuals answer or hold the change and rewrite the fetched dossier themselves.**
-  `e2e/compliance.spec.ts` (`compliance-user-28` to `-31`, `-35`): `-28` intercepts `PUT /v1/buyCrypto/:id` and
+  `e2e/compliance.spec.ts` (`compliance-user-28-change-route-error`, `-29-change-route-no-route`, `-30`, `-31` and
+  `-35`; the numbers 25 to 29 also name views of the organization data): `-28` intercepts `PUT /v1/buyCrypto/:id` and
   answers HTTP 400 with `Cannot update route: payout already in progress or completed`; `-29` sets the
   pending transaction's `buyCryptoRouteChangeBuyIds` to `[]` in the fetched dossier `/v1/support/1005`; `-30`
   and `-31` set its `buyCryptoRouteChangeResetsMail` to `true` in that dossier, and `-31` never answers the
@@ -238,7 +239,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   pending transaction's `buyCryptoRouteChangeAllowed` to `false` with `buyCryptoRouteChangeRefusal`
   `PayoutStarted` in every reloaded dossier. A green run proves how the dialog renders the refusal, the missing
   target, the mail note, the running change and the change that the reloaded transaction no longer allows, not
-  that the API refuses that change, that the customer has no other active route, that the change resets the
+  that the API refuses that change, that the customer has no other route to choose, that the change resets the
   mail send date, that the API is slow, or that a payout started. `-36` and `-37` answer that `PUT` with the
   same HTTP 400 and, after it, answer every reload of `/v1/support/1005` with HTTP 500 `Internal server error`; a
   green run proves how the dialog and the dossier render a failed reload, not that the API fails.

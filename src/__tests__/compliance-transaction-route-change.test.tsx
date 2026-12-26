@@ -653,7 +653,7 @@ describe('TransactionsTable route change', () => {
     renderTable({ rows: [{ ...pendingTx, buyCryptoRouteChangeBuyIds: [] }] });
 
     await openRouteChangeDialog();
-    expect(screen.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByText('Keine andere wählbare Kaufroute vorhanden.')).toBeInTheDocument();
     expect(dialogConfirmButton()).toBeDisabled();
   });
 
@@ -680,7 +680,7 @@ describe('TransactionsTable route change', () => {
     render(<NoRoutes />);
 
     await openRouteChangeDialog();
-    expect(screen.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByText('Keine andere wählbare Kaufroute vorhanden.')).toBeInTheDocument();
     expect(screen.queryByText(/Aktuelle Route/)).not.toBeInTheDocument();
     expect(dialogConfirmButton()).toBeDisabled();
   });
@@ -934,7 +934,7 @@ describe('TransactionsTable route change', () => {
 
     expect(await screen.findByText('Cannot update route: route is not active')).toBeInTheDocument();
     expect(screen.queryByText(/Kunden-Mail/)).not.toBeInTheDocument();
-    expect(screen.getByText('Keine andere aktive Kaufroute vorhanden.')).toBeInTheDocument();
+    expect(screen.getByText('Keine andere wählbare Kaufroute vorhanden.')).toBeInTheDocument();
     expect(dialogConfirmButton()).toBeDisabled();
   });
 
