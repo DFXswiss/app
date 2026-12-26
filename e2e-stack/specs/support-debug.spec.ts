@@ -179,12 +179,13 @@ test.describe('Support debug query', () => {
     const { jwt } = await loginAs('Debug');
     const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
 
-    // starting state: the API's own runtime switch lists SupportDebug (the process map is reloaded every 30 s)
+    // starting state: the API's own runtime switch lists SupportDebug (the process map is reloaded every 30 s), next
+    // to the processes it lists already (scripts/up.sh), which stay off
     await withDb((client) =>
       client.query(
         `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [JSON.stringify(['SupportDebug'])],
+        [JSON.stringify([...((before ? JSON.parse(before.value) : []) as string[]), 'SupportDebug'])],
       ),
     );
     try {
