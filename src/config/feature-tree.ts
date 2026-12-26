@@ -1674,7 +1674,7 @@ export const FeatureTree: Page[] = [
         // always and on PRD only with ?feature=Passkey; never in the login's wallet choice (home.screen.tsx).
         id: 'dfx-passkey-wallet',
         img: '/images/wallet.jpg',
-        title: 'DFX Wallet',
+        title: 'DFX Web Wallet',
         feature: 'passkey',
         openOnTestNetwork: true,
         link: '/wallet',

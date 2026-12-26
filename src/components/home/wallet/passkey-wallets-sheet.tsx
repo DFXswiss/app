@@ -83,7 +83,7 @@ type Balance =
   { state: 'loading' } | { state: 'ok'; total: number; complete: boolean } | { state: 'error'; message: string };
 
 export const KIND_LABELS: Record<WalletKind, string> = {
-  passkey: 'Passkey wallet',
+  passkey: 'DFX Web Wallet',
   seed: 'Recovery words',
   'private-key': 'Private key',
   xpub: 'Extended public key',
