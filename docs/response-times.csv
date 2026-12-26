@@ -21,7 +21,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /compliance/call-queues,84.8,2026-12-24T21:12:27.545Z,
 /compliance/call-queues/{queue},61.5,2026-12-24T21:13:29.341Z,
 /compliance/call-queues/{queue}/{userDataId},210.6,2026-12-24T21:14:46.821Z,2027-01-24T00:00:00Z
-/compliance/custody-orders,41.0,2026-12-24T21:14:27.114Z,
+/compliance/custody-orders,41.3,2026-12-26T13:04:26.353Z,
 /compliance/kyc-files,43.6,2026-12-24T21:15:55.578Z,
 /compliance/kyc-files/details,41.1,2026-12-24T21:17:15.825Z,
 /compliance/kyc-stats,44.7,2026-12-24T21:18:27.137Z,
@@ -128,5 +128,8 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/sell,3792.2,2026-12-24T21:02:43.564Z,2027-01-24T00:00:00Z
 /wallet/send,256.7,2026-12-24T21:03:47.892Z,2027-01-24T00:00:00Z
 /wallet/send/address,1394.1,2026-12-24T21:09:00.283Z,2027-01-24T00:00:00Z
+/wallet/support,0,0,
+/wallet/support/new,0,0,
+/wallet/support/ticket,0,0,
 /wallet/tx/{txid},298.7,2026-12-24T20:10:44.622Z,2027-01-24T00:00:00Z
 /wallet/ultra,160.8,2026-12-24T21:11:00.205Z,2027-01-24T00:00:00Z
