@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { expect, type Page, type Request, type Response } from '@playwright/test';
-import { switchSet } from './feature-switches';
+import { runSwitchSet } from './feature-switches';
 
 /**
  * The passkey wallet on the hosted relying parties, inside the harness (compose.yml, "The hosted relying parties"):
@@ -52,7 +52,7 @@ export const HOSTED: Readonly<Record<HostedEnv, HostedSite>> = Object.freeze({
  * builds use the switch set of the run either way.
  */
 export function featurePair(): HostedEnv {
-  return switchSet() === 'prd' ? 'stg' : 'dev';
+  return runSwitchSet() === 'prd' ? 'stg' : 'dev';
 }
 
 const TLS_EDGE = 'tls-edge';
@@ -78,7 +78,7 @@ export type LocPair = 'locdev' | 'locstg';
  * feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The builds use the switch set of the run.
  */
 export function featureLocPair(): LocPair {
-  return switchSet() === 'prd' ? 'locstg' : 'locdev';
+  return runSwitchSet() === 'prd' ? 'locstg' : 'locdev';
 }
 
 type PageForwarders = {

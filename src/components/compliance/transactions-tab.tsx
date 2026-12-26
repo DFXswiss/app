@@ -546,6 +546,7 @@ export function TransactionsTable({
                                   comment={tx.comment}
                                   chargebackAllowedDate={tx.chargebackAllowedDate}
                                   chargebackAllowedDateUser={tx.chargebackAllowedDateUser}
+                                  amlHolds={tx.amlHolds}
                                   scorechainLink={{
                                     userDataId,
                                     buyCryptoId: tx.buyCryptoId,

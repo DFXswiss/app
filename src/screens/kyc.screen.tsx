@@ -88,6 +88,7 @@ import { isWebComponent } from 'src/util/web-component-mode';
 import { ErrorHint } from '../components/error-hint';
 import { KycIdentNewTab } from '../components/kyc-ident-new-tab';
 import { KycStatusTable } from '../components/kyc-status';
+import { KycTaxResidence } from '../components/kyc-tax-residence';
 import { SubmitReason } from '../components/submit-reason';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
@@ -113,6 +114,7 @@ import {
   normalizeAddressApostrophes,
   normalizeApostrophes,
 } from '../util/validation-rules';
+import { kycDataFacts } from '../util/customer-kyc-capability.util';
 import { IframeMessageType } from './kyc-redirect.screen';
 
 enum Mode {
@@ -121,10 +123,12 @@ enum Mode {
   PROFILE = 'Profile',
 }
 
-const RequiredKycLevel = {
-  [Mode.CONTACT]: KycLevel.Link,
-  [Mode.PROFILE]: KycLevel.Sell,
-};
+// A contact or profile completion ends once the API reports the data it collects as complete (facts of the KYC info
+// and session answers); the app compares no KYC level for it.
+function isModeComplete(mode: Mode.CONTACT | Mode.PROFILE, info: object): boolean {
+  const facts = kycDataFacts(info);
+  return mode === Mode.CONTACT ? facts.contactDataComplete : facts.personalDataComplete;
+}
 
 function readRequestedKycAddress(search: string, address?: string | null): string | undefined {
   const searchAddress = new URLSearchParams(search).get('address');
@@ -543,7 +547,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
     if (mode === Mode.KYC) {
       setInfo(info);
     } else {
-      if (info.kycLevel >= RequiredKycLevel[mode]) {
+      if (isModeComplete(mode, info)) {
         goBack();
       } else {
         return onLoad(true);
@@ -552,7 +556,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   }
 
   async function handleReload(info: KycSession): Promise<void> {
-    if ((mode === Mode.CONTACT || mode === Mode.PROFILE) && info.kycLevel >= RequiredKycLevel[mode]) {
+    if ((mode === Mode.CONTACT || mode === Mode.PROFILE) && isModeComplete(mode, info)) {
       if (!isMounted.current) return;
       return reloadUser()
         .then(() => delay(0.01))
@@ -627,8 +631,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
-  // Bound as onBack only while a step, the link hint or the consent is shown (useLayoutOptions below), so without a
-  // step one of the other two is shown.
+  // Installed as the way back only while a step, the link hint or the consent is open (see useLayoutOptions below).
   const handleBack = () => {
     if (stepInProgress) {
       setStepInProgress(undefined);
@@ -840,6 +843,10 @@ function KycEdit(props: EditProps): JSX.Element {
 
     case KycStepName.OPERATIONAL_ACTIVITY:
       return <OperationalActivity {...props} />;
+
+    case KycStepName.TAX_RESIDENCE:
+      // the API hands the step out only while its switch kycTaxResidence is on
+      return <KycTaxResidence {...props} />;
 
     case KycStepName.IDENT:
       if (props.step.type === KycStepType.MANUAL) {

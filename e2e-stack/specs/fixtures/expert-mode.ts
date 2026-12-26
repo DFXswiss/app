@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { appSwitch, followSwitch, RUNTIME_SWITCH_OFF_ANNOTATION, switchSet } from './feature-switches';
+import { appSwitch, followSwitch, RUNTIME_SWITCH_OFF_ANNOTATION, runSwitchSet } from './feature-switches';
 import { backToDesk, expectDesk } from './passkey-wallet';
 
 /**
@@ -19,7 +19,7 @@ export const EXPERT_MODE_SPECS: readonly string[] = [
  * (images/frontend/Dockerfile), so only a run of the set `test` reads it; a build of prd.json ignores it.
  */
 export function expertModeOverrideRead(): boolean {
-  return switchSet() === 'test';
+  return runSwitchSet() === 'test';
 }
 
 /**

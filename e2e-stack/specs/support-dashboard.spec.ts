@@ -35,6 +35,7 @@ import {
   createUser,
 } from './fixtures/factories';
 import { followSwitch } from './fixtures/feature-switches';
+import { recordCopiedTexts } from './fixtures/wallet-connect';
 
 /** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
 function rootLoginRedirect(): boolean {
@@ -192,7 +193,7 @@ test.describe('Support dashboard (staff)', () => {
   });
 
   test('/support/dashboard wait-tier filter survives reload', async ({ page }) => {
-    const waitFilterKey = 'dfx.support.waitFilterHours';
+    const waitFilterKey = 'dfx.support.waitFilterTier';
     const { jwt } = await loginAs('Support');
 
     await openScreen(page, '/support/dashboard', jwt);
@@ -748,6 +749,8 @@ test.describe('Support dashboard (staff)', () => {
       kycLevel: 30,
       completePersonalData: true,
     });
+    // Both transactions go through the customer's one buy route: the API refuses a second route for the same asset
+    // (POST /v1/buy answers 409 "Buy route already exists"), so the second one reuses the route of the first.
     const transactions: Awaited<ReturnType<typeof createTransaction>>[] = [];
     for (const amount of [111, 222]) {
       transactions.push(
@@ -759,6 +762,7 @@ test.describe('Support dashboard (staff)', () => {
           jwt: customer.jwt,
           amount,
           inputAsset: 'CHF',
+          buyId: transactions[0]?.buyId,
         }),
       );
     }
@@ -1085,24 +1089,31 @@ test.describe('Support dashboard (staff)', () => {
     );
 
     try {
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      // The stack serves the app over plain http, where the browser offers no navigator.clipboard: the app copies through
+      // copy-to-clipboard, and the test records what that copies (set up before the page loads).
+      const copied = await recordCopiedTexts(page);
       await openScreen(page, '/support/dashboard/all', jwt);
 
       await page.getByRole('button', { name: /Customer Search/ }).click();
       const searchField = page.getByPlaceholder(/Search by ID, email, phone/);
       await searchField.fill(customerMail);
       await searchField.press('Enter');
-      const customerRow = page.getByRole('row').filter({ hasText: customerMail });
+      // The search list shows the mail masked as `local@***` (the API's PII read limit); the row is the account's ID.
+      const customerRow = page
+        .getByRole('row')
+        .filter({ has: page.getByRole('cell', { name: String(customer.userDataId), exact: true }) })
+        .filter({ hasText: `${customerMail.split('@')[0]}@***` });
       await expect(customerRow).toBeVisible({ timeout: 15000 });
-      await customerRow.getByRole('button', { name: 'Template', exact: true }).click();
-
-      await expect(page.getByText('Vorlage auswählen', { exact: true })).toBeVisible({ timeout: 15000 });
-      // The API fills the template for the account (no issue) that the search found.
+      // The API fills the template for the account (no issue) that the search found. The window selects its
+      // first template by itself as it opens and asks once per text, so the wait starts before the click.
       const resolveRequest = page.waitForRequest((request) => {
         if (request.method() !== 'POST' || !request.url().endsWith('/support/template/resolve')) return false;
         const body = request.postDataJSON() as { content?: string; userDataId?: number; issueId?: number };
         return body.content === content && body.userDataId === customer.userDataId && body.issueId === undefined;
       });
+      await customerRow.getByRole('button', { name: 'Template', exact: true }).click();
+
+      await expect(page.getByText('Vorlage auswählen', { exact: true })).toBeVisible({ timeout: 15000 });
       await page.getByPlaceholder('Vorlage suchen...').fill(templateName);
       await page.getByRole('button').filter({ hasText: templateName }).click();
       await resolveRequest;
@@ -1114,7 +1125,7 @@ test.describe('Support dashboard (staff)', () => {
       await copyButton.click();
 
       await expect(page.getByText('Vorlage auswählen', { exact: true })).toHaveCount(0);
-      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(filled);
+      await expect.poll(() => copied, { timeout: 10000 }).toEqual([filled]);
     } finally {
       await apiDelete(`support/template/${template.id}`, { jwt });
     }

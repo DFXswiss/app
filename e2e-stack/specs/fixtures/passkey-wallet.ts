@@ -43,6 +43,11 @@ export type VirtualPasskeyDevice = {
    */
   setUserVerified(verified: boolean): Promise<void>;
   /**
+   * Whether the device answers a ceremony by itself (default true, `automaticPresenceSimulation`). Off, a ceremony
+   * waits for the user's presence, as an open passkey dialog does, and stays open until the page aborts it.
+   */
+  setPresence(present: boolean): Promise<void>;
+  /**
    * With `true` the device answers the next ceremonies with the user-verified flag cleared although it ran them: an
    * assertion a relying party that requires user verification refuses (a failed ceremony on the server's side).
    */
@@ -120,6 +125,9 @@ export async function installPrfAuthenticator(
     },
     async setUserVerified(verified) {
       await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
+    },
+    async setPresence(present) {
+      await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: present });
     },
     async setBadUserVerification(bad) {
       await cdp.send('WebAuthn.setResponseOverrideBits', {

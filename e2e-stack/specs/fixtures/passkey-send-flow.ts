@@ -252,25 +252,59 @@ export async function createWallet(
   return { accountId, device, origin };
 }
 
+/** `sats` in BTC as the asset list writes a balance (formatAssetBalance): no trailing zeros ("0.002", "0.0010045"). */
+export function btcOf(sats: number | bigint): string {
+  const value = BigInt(sats);
+  const fraction = String(value % 100_000_000n)
+    .padStart(8, '0')
+    .replace(/0+$/, '');
+  return fraction ? `${value / 100_000_000n}.${fraction}` : String(value / 100_000_000n);
+}
+
+const CURRENCY_SYMBOLS: Record<Fiat, string> = { chf: 'CHF', eur: '€', usd: '$' };
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The row of the wallet's regtest coin in «Your assets» while it holds `sats`, valued in `currency` as wallet-api's
+ * portfolio values it (the price mock's price): for 200 000 sats "Bitcoin Regtest 0.002 BTC CHF 145.03". The row shows
+ * that the payment arrived and what it is worth.
+ *
+ * The total balance is no such sign on DEV's profile. wallet-api's total never adds a test coin to real money
+ * (countedHoldings, src/portfolio/portfolio-model.ts of DFXswiss/wallet-api): it counts the test networks only while
+ * the account holds nothing else. Since DFXswiss/wallet-api#218 the account's Spark wallet is a holding of the portfolio
+ * as well (asset `Spark:BTC`, valued as mainnet BTC, so no test value) once the sync service stored its balance; DEV's
+ * profile has Spark on and the app opens the Spark wallet with the desk, so the total is that wallet's balance
+ * (0.00 CHF) and leaves the regtest coin out.
+ */
+export function fundedCoinRow(page: Page, sats: number | bigint, currency: Fiat = 'chf'): Locator {
+  const value = escapeRegExp(englishMoney(fiatOf(sats, currency)));
+  return page
+    .getByRole('region', { name: 'Your assets' })
+    .locator('[data-testid="passkey-asset-row"][data-source="chain"]')
+    .filter({ hasText: new RegExp(`(^|[^\\d.])${escapeRegExp(btcOf(sats))} BTC`) })
+    .filter({ hasText: new RegExp(`${escapeRegExp(CURRENCY_SYMBOLS[currency])}\\s?${value}(?![\\d])`) });
+}
+
 /**
  * Pays `sats` (one output each) from the funding wallet to the wallet's receive address, mines a block, waits until
- * wallet-api of DEV's profile has read it and the desk shows the balance (`balance`, the accessible name of the total balance
- * button, for example /^Total balance 145 \.03 CHF/), and until every address the desk asked about is synced.
+ * wallet-api of DEV's profile has read it and the desk shows the coin with `held` sats in all and their value in CHF
+ * (fundedCoinRow; `held` is the sum of `sats` for a new wallet), and until every address the desk asked about is synced.
  */
-export async function fund(page: Page, accountId: string, sats: number[], balance: RegExp): Promise<void> {
+export async function fund(page: Page, accountId: string, sats: number[], held: number): Promise<void> {
   const address = await openReceiveAddress(page);
   await backToDesk(page, 'Receive');
   for (const amount of sats) await payTo(address, amount);
   await mineBlocks(1);
   await waitForChainTip(await blockCount(), 60_000, ENV);
-  await reloadUntilShown(page, page.getByRole('button', { name: balance }), 180_000);
+  await reloadUntilShown(page, fundedCoinRow(page, held), 180_000);
   await waitForAccountSynced(accountId, 90_000, ENV);
 }
 
 /** A new wallet of `kind` with 200 000 sats on the desk (145.03 CHF at the mock price). */
 export async function fundedWallet(page: Page, name: string, kind: AccountKind = 'prf'): Promise<FundedWallet> {
   const wallet = await createWallet(page, name, kind);
-  await fund(page, wallet.accountId, [200_000], /^Total balance 145 \.03 CHF/);
+  await fund(page, wallet.accountId, [200_000], 200_000);
   return wallet;
 }
 

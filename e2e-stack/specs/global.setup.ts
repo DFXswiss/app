@@ -11,7 +11,7 @@ import type { ClientConfig } from 'pg';
 import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
 import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
-import { switchSet } from './fixtures/feature-switches';
+import { runSwitchSet } from './fixtures/feature-switches';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
 
@@ -321,7 +321,7 @@ async function seedFreshPrices(): Promise<void> {
  * E2E_WIDGET_IMAGE) would let every case follow the wrong positions, so the run stops here instead.
  */
 async function checkSwitchSetOfTheBuilds(): Promise<void> {
-  const expected = switchSet();
+  const expected = runSwitchSet();
   const builds: Record<string, string> = {
     frontend: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
     'frontend-widget': process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',
@@ -351,6 +351,7 @@ setup('seed deposit addresses for e2e stack', async () => {
 });
 
 setup('seed staff KYC clearance for e2e roles', async () => {
+  setup.skip(process.env.E2E_NO_STAFF === '1', 'scripts/response-times/measure.js: the page needs no staff account');
   await seedStaffKycClearance();
 });
 

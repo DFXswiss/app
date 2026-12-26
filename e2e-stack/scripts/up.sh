@@ -108,7 +108,7 @@ export E2E_FRONT_API_FEATURE_ENV
 log_info "front-api runs with FEATURE_ENV=${E2E_FRONT_API_FEATURE_ENV} (its config/features/${E2E_FRONT_API_FEATURE_ENV}.json)."
 
 # The commit front-api's image was built from, read from its label (prebuilt or built above):
-# specs/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
+# specs/shared/front-api-version.spec.ts checks that /version names exactly it. Empty for an image without the label.
 E2E_FRONT_API_COMMIT="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$E2E_FRONT_API_IMAGE" 2>/dev/null || true)"
 [[ "$E2E_FRONT_API_COMMIT" == "<no value>" ]] && E2E_FRONT_API_COMMIT=""
 export E2E_FRONT_API_COMMIT
@@ -377,6 +377,9 @@ fi
 # for buy, ETH in for sell): TransactionHelper fills its cache in onModuleInit and refreshes it only
 # every five minutes, so a row written afterwards stays invisible for the length of a whole test run.
 # The ETH minimum is small because the sell and swap tests quote 0.1 ETH and must stay above it.
+# AED (priced by the seed's price rules) is offered on the buy screen as well, so that GET /v1/fiat lists a payable
+# currency without a personal IBAN (personalIbanAvailable false) for specs/buy.spec.ts; the API and front-api cache
+# the fiat list, so the row has to change before this restart as well.
 log_info "Seeding boot-cached master data and restarting the API so it reads it..."
 compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
 INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
@@ -389,6 +392,79 @@ SELECT 'Ethereum', 'ETH', 'In', 0.05, 0
 WHERE NOT EXISTS (
   SELECT 1 FROM transaction_specification WHERE system = 'Ethereum' AND asset = 'ETH' AND direction = 'In'
 );
+UPDATE fiat SET sellable = true WHERE name = 'AED';
+SQL
+# The TIN settings of the tax self-certification (e2e-stack/specs/kyc-tax-residence.spec.ts). The API's migration
+# SeedCountryTaxSettings1797900000001 writes them, and this harness runs no migrations (schema by synchronize, see
+# README.md), so every country would keep the column defaults (Required for both person types, no format). The values
+# of the countries the spec uses are copied from that migration (DFXswiss/backend#6927): Switzerland NotIssued for
+# both; Austria Optional for individuals, Required for entities, with its format; Germany Required for individuals,
+# Optional for entities, without a format; the Netherlands the defaults Required with its format. Written before the
+# restart below, so the API's country cache never holds the defaults. The heredoc is quoted, so the shell passes the
+# backslashes of the formats through as they are, and PostgreSQL's standard strings keep them. A missing country row
+# fails the start; a second run writes the same values.
+# The columns exist only in the schema of an API with DFXswiss/backend#6927. The schema is read first: with all four
+# columns the settings are written, and a missing country row fails the start; without any of them the API has no tax
+# self-certification, the seed is skipped and the harness starts (the tax residence spec then names the missing columns
+# as its prerequisite, and front-api's database route /v1/country answers 503 against such a schema, compose.yml, so a
+# spec that needs the country list without a session fails as well); a schema with only some of them fails the start.
+tax_tin_columns="$(
+  compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx -At <<'SQL' | tr -d '[:space:]'
+SELECT count(*) FROM information_schema.columns
+WHERE table_schema = current_schema() AND table_name = 'country'
+  AND column_name IN ('taxTinIndividual', 'taxTinEntity', 'taxTinFormat', 'taxTinFormatDescription');
+SQL
+)"
+if [ "$tax_tin_columns" = "0" ]; then
+  log_warn "The table country has no TIN columns (an API without DFXswiss/backend#6927): skipping the TIN settings; e2e-stack/specs/kyc-tax-residence.spec.ts cannot pass against this API."
+elif [ "$tax_tin_columns" != "4" ]; then
+  log_error "The table country has $tax_tin_columns of the 4 TIN columns (taxTinIndividual, taxTinEntity, taxTinFormat, taxTinFormatDescription): the TIN settings cannot be written."
+  exit 1
+else
+log_info "Writing the TIN settings of the countries the tax residence spec uses..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+CREATE TEMP TABLE e2e_country_tax ("symbol", "taxTinIndividual", "taxTinEntity", "taxTinFormat", "taxTinFormatDescription") AS
+VALUES
+  ('CH', 'NotIssued', 'NotIssued', NULL::varchar, NULL::varchar),
+  ('AT', 'Optional', 'Required', '\d{2}-?\d{3}/?\d{4}', '9 digits (99-999/9999)'),
+  ('DE', 'Required', 'Optional', NULL, NULL),
+  ('NL', 'Required', 'Required', '\d{9}', '9 digits');
+DO $$
+DECLARE
+  missing text;
+BEGIN
+  SELECT string_agg(t."symbol", ', ') INTO missing
+  FROM e2e_country_tax t
+  WHERE NOT EXISTS (SELECT 1 FROM country c WHERE c."symbol" = t."symbol");
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'country rows missing for the TIN settings: %', missing;
+  END IF;
+END
+$$;
+UPDATE country c
+SET "taxTinIndividual" = t."taxTinIndividual",
+  "taxTinEntity" = t."taxTinEntity",
+  "taxTinFormat" = t."taxTinFormat",
+  "taxTinFormatDescription" = t."taxTinFormatDescription"
+FROM e2e_country_tax t
+WHERE c."symbol" = t."symbol";
+SQL
+fi
+# The request side of the tax self-certification (process KycTaxResidence) is permitted by DISABLED_PROCESSES of the api
+# service and switched off here through the API's runtime list of switched-off processes (setting disabledProcess, a
+# JSON array of process names): with it on, the KYC ladder of every individual and organization holds the step
+# TaxResidence, which the other specs do not expect. kyc-tax-residence.spec.ts takes the name out of the setting for
+# its own cases and writes the setting back afterwards. Written before the restart below, so the API never runs with
+# the process on outside that spec; a second run keeps a list that already names it. An API without the process
+# ignores the name.
+log_info "Switching the request side of the tax self-certification off at runtime (setting disabledProcess)..."
+compose exec -T db psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+INSERT INTO setting (key, value) VALUES ('disabledProcess', '["KycTaxResidence"]')
+ON CONFLICT (key) DO UPDATE
+SET value = CASE
+  WHEN setting.value::jsonb ? 'KycTaxResidence' THEN setting.value
+  ELSE (setting.value::jsonb || '["KycTaxResidence"]'::jsonb)::text
+END;
 SQL
 compose restart api
 if ! wait_for_healthy api 540; then

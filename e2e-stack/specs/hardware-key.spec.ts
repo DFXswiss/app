@@ -352,20 +352,7 @@ test.describe('Staff hardware-key login', () => {
     }
   });
 
-  // A bookmark of the staff sign-in, or a session that ran out: the page sends the visitor to the login, and the login
-  // shows. Before the fix the redirect handed React Router 7's Promise to React as effect cleanup, and the login page
-  // ended on the error page ("destroy is not a function", production 2026-12-14).
-  test('/hardware-key without a session opens the login page, not the error page', async ({ page }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(error.message));
-
-    await page.goto('/hardware-key');
-
-    await waitForPath(page, '/login', 'a visitor without a session signs in first');
-    await expect(page.getByRole('heading', { name: 'Log in to DFX' })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('Oh, sorry, something went wrong')).toHaveCount(0);
-    expect(pageErrors, 'the way to the login throws nothing').toEqual([]);
-  });
+  // /hardware-key without a session (the login page, not the error page): shared/account-signed-out.spec.ts.
 
   test('/hardware-key proves a staff member through the helper by itself and opens the staff area', async ({
     page,
@@ -1689,6 +1676,8 @@ test.describe('Staff hardware-key login', () => {
       { role: 'Compliance', helper: 22, webAuthn: 28, home: '/compliance' },
       { role: 'Support', helper: 23, webAuthn: 29, home: '/support/dashboard' },
       { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/realunit' },
+      // Marketing has no staff screen: the sign-in lands on the root (hardware-key.screen.tsx, staffHome). The page was
+      // launched at the root with a query, so the root keeps the home screen; a reload is a bare root launch (reloadPath).
       { role: 'Marketing', helper: 25, webAuthn: 31, home: '/' },
     ];
 
@@ -1717,8 +1706,21 @@ test.describe('Staff hardware-key login', () => {
       expect(status).toEqual(expect.objectContaining({ proven: true, required: true }));
     }
 
-    /** After a reload the page stays where it is, signed in with the same proven session and without the gate. */
-    async function expectReloadKeepsSession(page: Page, path: string, role: string): Promise<void> {
+    /**
+     * Where a reload of the page at `path` lands: a staff page stays; the root without a query is a bare root launch,
+     * which RootRoute (src/components/root-route.tsx) sends on to /account while rootLoginRedirect is on.
+     */
+    function reloadPath(page: Page, path: string): string {
+      const url = new URL(page.url());
+      return ROOT_LOGIN_REDIRECT && normPath(url.pathname) === '/' && url.search === '' ? '/account' : path;
+    }
+
+    /**
+     * After a reload the page stays where it is (or, at the bare root, goes on to /account: reloadPath), signed in with
+     * the same proven session and without the gate.
+     */
+    async function expectReloadKeepsSession(page: Page, home: string, role: string): Promise<void> {
+      const path = reloadPath(page, home);
       const before = await authToken(page);
       await page.reload();
       await page.waitForLoadState('domcontentloaded');

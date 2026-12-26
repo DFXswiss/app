@@ -1,4 +1,5 @@
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
+import { withAccountPermissions, withStaffCapabilities } from './helpers/staff-capabilities';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
@@ -7,7 +8,8 @@ import { expect, Page, Route, test } from './visual/fixtures';
  * the country hint of a country text that names no country, and with the submit hint of a submit attempt that left
  * invalid fields (#1932).
  *
- * The staff session is a synthetic unsigned JWT (`alg: none`, role Admin). The customer's dossier, the transaction
+ * The staff session is a synthetic unsigned JWT (`alg: none`, role Admin) whose `GET /v2/user` carries the staff
+ * capabilities the API answers an Admin session (e2e/helpers/staff-capabilities.ts). The customer's dossier, the transaction
  * detail and the refund data are synthetic fixtures (fake ids and names), the switches of the invitation flow are off
  * (e2e/helpers/invite-config.ts); every other API call is answered with 501.
  * This spec is only the handbook baseline of the dialog: the chargeback itself is tested in the unit tests
@@ -42,22 +44,24 @@ const COUNTRY_CH = {
 };
 const COUNTRY_DE = { ...COUNTRY_CH, id: 2, symbol: 'DE', name: 'Germany', foreignName: 'Deutschland' };
 
+const USER_DATA = {
+  id: USER_DATA_ID,
+  created: '2026-07-31T08:00:00.000Z',
+  status: 'Active',
+  riskStatus: 'Normal',
+  kycStatus: 'Completed',
+  kycLevel: 50,
+  accountType: 'Personal',
+  firstname: 'Test',
+  surname: 'Customer',
+  verifiedName: 'Test Customer',
+  mail: 'test.customer@example.com',
+  language: { name: 'German', symbol: 'DE' },
+  nationality: { name: 'Switzerland', symbol: 'CH' },
+};
+
 const DOSSIER = {
-  userData: {
-    id: USER_DATA_ID,
-    created: '2026-07-31T08:00:00.000Z',
-    status: 'Active',
-    riskStatus: 'Normal',
-    kycStatus: 'Completed',
-    kycLevel: 50,
-    accountType: 'Personal',
-    firstname: 'Test',
-    surname: 'Customer',
-    verifiedName: 'Test Customer',
-    mail: 'test.customer@example.com',
-    language: { name: 'German', symbol: 'DE' },
-    nationality: { name: 'Switzerland', symbol: 'CH' },
-  },
+  userData: USER_DATA,
   kycFiles: [],
   kycSteps: [],
   kycLogs: [],
@@ -90,15 +94,21 @@ const DOSSIER = {
   refRewards: [],
   notifications: [],
   notes: [],
-  permissions: {
-    viewKycFiles: false,
-    viewKycLogs: false,
-    viewIpLogs: false,
-    viewSupportIssues: false,
-    canRequestLimit: false,
-    canPerformTransactionActions: true,
-    viewRecommendation: false,
-  },
+  // the read permissions of the dossier, with the account actions the API grants an Admin session on this account
+  // (e2e/helpers/staff-capabilities.ts), among them the editable fields of the 'Edit personal data' form
+  permissions: withAccountPermissions(
+    {
+      viewKycFiles: false,
+      viewKycLogs: false,
+      viewIpLogs: false,
+      viewSupportIssues: false,
+      canRequestLimit: false,
+      canPerformTransactionActions: true,
+      viewRecommendation: false,
+    },
+    'Admin',
+    USER_DATA,
+  ),
 };
 
 const TX_DETAIL = {
@@ -159,14 +169,22 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
         return fulfillJson(route, TX_DETAIL);
       }
       if (path === `/v1/support/transaction/${TX_ID}/refund`) return fulfillJson(route, REFUND);
+      // the staff capabilities of the Admin session: without them the guard of the compliance user screen
+      // (canOpenSupportDashboard) sends the page away before the transactions show
       if (path === '/v2/user') {
-        return fulfillJson(route, {
-          id: 1,
-          activeAddress: { address: '0x0000000000000000000000000000000000000001' },
-          addresses: [],
-          kyc: { level: 50, status: 'Completed' },
-          language: { id: 1, name: 'English', symbol: 'EN' },
-        });
+        return fulfillJson(
+          route,
+          withStaffCapabilities(
+            {
+              id: 1,
+              activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+              addresses: [],
+              kyc: { level: 50, status: 'Completed' },
+              language: { id: 1, name: 'English', symbol: 'EN' },
+            },
+            'Admin',
+          ),
+        );
       }
     }
 

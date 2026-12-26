@@ -12,58 +12,25 @@
  * a run whose images and tests disagree (global.setup.ts). No case copies the value of a switch: it reads the
  * set the build used here and follows it (CONTRIBUTING.md, "Feature configuration").
  *
- * The tests image copies the files to /work/app-source/features (images/playwright/Dockerfile), from the same checkout
- * the frontend images build; from a repository checkout the helper reads src/config/features.
+ * A run on a real environment (dev, stg, prd; playwright.environments.config.ts) tests the build that environment
+ * serves, so its cases read that environment's file instead (`featureSwitch` of fixtures/environment.ts). Both read the
+ * files through switch-sets.ts.
  */
 
-import type { BrowserContext } from '@playwright/test';
-import * as fs from 'fs';
-import * as path from 'path';
-import { test } from '@playwright/test';
+import { test, type BrowserContext } from '@playwright/test';
+import { runSwitchSet, switchSet, type SwitchSet } from './switch-sets';
 
-/** The switch sets the harness builds with: the tests' own set, or the file of Production. */
-export const SWITCH_SETS = ['test', 'prd'] as const;
-export type SwitchSet = (typeof SWITCH_SETS)[number];
-
-/** The switch set of this run (E2E_SWITCH_SET, default `test`); any other value is an error, never a default. */
-export function switchSet(): SwitchSet {
-  const value = process.env.E2E_SWITCH_SET ?? '';
-  if (value === '') return 'test';
-  if ((SWITCH_SETS as readonly string[]).includes(value)) return value as SwitchSet;
-  throw new Error(`E2E_SWITCH_SET must be one of ${SWITCH_SETS.join(', ')} (got '${value}')`);
-}
-
-function setFile(set: SwitchSet): string {
-  const name = `${set}.json`;
-  const candidates = [
-    path.join('/work/app-source/features', name),
-    path.join(__dirname, '../../../src/config/features', name),
-    path.join(process.cwd(), 'src/config/features', name),
-  ];
-  const found = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!found) throw new Error(`No switch set ${set} (looked in ${candidates.join(', ')})`);
-  return found;
-}
+export { runSwitchSet };
 
 /** Every switch of the harness builds, as the switch set of this run holds it. */
 export function appSwitches(): Readonly<Record<string, boolean>> {
-  const file = setFile(switchSet());
-  const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error(`${file} is no object of switches`);
-  }
-  const switches: Record<string, boolean> = {};
-  for (const [name, value] of Object.entries(parsed)) {
-    if (typeof value !== 'boolean') throw new Error(`${file} sets ${name} to something other than true or false`);
-    switches[name] = value;
-  }
-  return Object.freeze(switches);
+  return switchSet(runSwitchSet());
 }
 
 /** One switch of the harness builds; a switch the set does not hold is an error, never a default. */
 export function appSwitch(name: string): boolean {
   const value = appSwitches()[name];
-  if (value === undefined) throw new Error(`The switch set ${switchSet()} holds no switch ${name}`);
+  if (value === undefined) throw new Error(`The switch set ${runSwitchSet()} holds no switch ${name}`);
   return value;
 }
 
@@ -93,7 +60,7 @@ export const BUILD_ANNOTATION = 'build';
  * the app's own rule, never from a copied value.
  */
 export function followBuildEnvironment(): SwitchSet {
-  const env = switchSet();
+  const env = runSwitchSet();
   test.info().annotations.push({ type: BUILD_ANNOTATION, description: `REACT_APP_FEATURE_ENV=${env}` });
   return env;
 }
@@ -130,7 +97,7 @@ export type PasskeyOnOpenRun = 'set' | 'runtime off';
  * the cases are declared.
  */
 export function passkeyOnOpenRuns(): readonly PasskeyOnOpenRun[] {
-  return appSwitch('walletPasskeyOnOpen') && switchSet() === 'test' ? ['set', 'runtime off'] : ['set'];
+  return appSwitch('walletPasskeyOnOpen') && runSwitchSet() === 'test' ? ['set', 'runtime off'] : ['set'];
 }
 
 /** The part of a case's title that names its run of `walletPasskeyOnOpen` (none for the position of the set). */
@@ -147,7 +114,7 @@ export function passkeyOnOpenRunTitle(run: PasskeyOnOpenRun): string {
 export async function followPasskeyOnOpen(context: BrowserContext, run: PasskeyOnOpenRun): Promise<boolean> {
   const on = followSwitch('walletPasskeyOnOpen');
   if (run === 'set') return on;
-  if (!on || switchSet() !== 'test') {
+  if (!on || runSwitchSet() !== 'test') {
     throw new Error('The run "runtime off" of walletPasskeyOnOpen needs the test switch set with the switch on');
   }
   await switchPasskeyOnOpenOff(context);

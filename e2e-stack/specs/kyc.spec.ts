@@ -324,13 +324,12 @@ test.describe('KYC area e2e', () => {
 
   // A visitor without a session gets the country and language lists of the app from front-api's database routes
   // (compose.yml, front-api: FRONT_API_DB_ROUTES), read with its read-only login: the browser's requests are answered
-  // with `x-front-api: db`, and each body is the API's own answer for the same rows. A signed-in visitor's requests
-  // carry a token in their Authorization header, which front-api always forwards to the API, so this case runs
-  // without a session (the header is then empty).
-  // fixme until DFXswiss/front-api#86 is merged: front-api's develop, which the full-stack E2E builds by default, still
-  // forwards a request with an empty Authorization header to the API, so the answers carry no `x-front-api: db`.
-  // Change test.fixme back to test once #86 is merged into front-api's develop.
-  test.fixme('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
+  // with `x-front-api: db`, and each body is the API's own answer for the same rows, for a country with the four TIN
+  // keys of the tax self-certification (tinIndividual, tinEntity, tinFormat, tinFormatDescription; the API has their
+  // columns since DFXswiss/backend#6927). A signed-in visitor's requests carry a token in their Authorization header,
+  // which front-api always forwards to the API, so this case runs without a session (the header is then empty).
+  // The case keeps its name, since front-api's offered-routes.json points at it.
+  test('/kyc without session loads countries and languages from front-api database routes', async ({ page }) => {
     const answerOf = (path: string) =>
       page.waitForResponse(
         (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === path,
@@ -358,11 +357,7 @@ test.describe('KYC area e2e', () => {
     expect(countries.map((country) => country.symbol)).toContain('CH');
   });
 
-  test('/kyc without session redirects to login (useUserGuard)', async ({ page }) => {
-    await page.goto('/kyc');
-    await page.waitForURL((url) => url.pathname.includes('/login'), { timeout: 15000 });
-    expect(new URL(page.url()).pathname).toMatch(/login/);
-  });
+  // /kyc without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /kyc links with a code or a step
@@ -1040,6 +1035,9 @@ test.describe('KYC area e2e', () => {
       language: 'EN',
       completePersonalData: true,
     });
+    // An address is changed only on an account whose personal data the KYC took (the API's assertStepStartable:
+    // AddressChange needs hasPersonalData, level 20 or a done PersonalData step), as the address shown here came from.
+    await createKycStep(user.userDataId, { name: 'PersonalData', status: 'Completed' });
     const before = await lastKycStepId(user.userDataId, 'AddressChange');
 
     await openScreen(page, '/account', user.jwt);

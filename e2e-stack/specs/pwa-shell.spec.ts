@@ -217,7 +217,8 @@ test.describe('Installable wallet', () => {
         expect(await viewportContent(phonePage)).not.toContain('maximum-scale');
       }
     } finally {
-      await phone.close();
+      // A close that fails (the browser is gone already) must not replace the error of the case itself.
+      await phone.close().catch(() => undefined);
     }
   });
 });

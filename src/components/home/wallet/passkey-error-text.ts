@@ -105,6 +105,91 @@ export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The 
 // replaces is not proven (another payment, other inputs, another fee, or not signed by this wallet; SEC-276).
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The cancellation could not be verified on this device. Nothing was signed.';
+// Speed up (wallet-api's switch bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
+// of a speed-up and the device's own check (DFXswiss/packages#350). Each text is true in every case wallet-api answers
+// its code (wallet-api src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts, bitcoin-limits.ts), on wallet-api
+// develop (whose contract DFXswiss/wallet-api#204 set, merged) and on a wallet-api before #204.
+// SpeedUpNotPossible (a replacement, a payment that is not broadcast, rejected or failed, more than 25 versions, versions
+// that cannot be read), PaymentNotReplaceable, ParentNotFound, OutputNotSpendable.
+export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction cannot be sped up.';
+export const PASSKEY_ERROR_SPEED_UP_CONFIRMED =
+  'This transaction is already confirmed. It does not need to be sped up.';
+export const PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW =
+  'The new fee rate must be higher than the current one. Choose a higher fee rate.';
+// SpeedUpSendsEverything: the version to replace has no change and the wallet has no further confirmed coin worth more
+// than the cost of spending it; a speed-up never lowers the amount.
+export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS =
+  'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.';
+// InsufficientFunds of a speed-up: the change and the confirmed coins do not cover the higher fee, or they would need
+// more inputs than one transaction may have.
+export const PASSKEY_ERROR_SPEED_UP_FUNDS =
+  'The higher network fee cannot be paid from the confirmed coins of this wallet.';
+// ParentReplaced: the transaction left the mempool, replaced or dropped; on wallet-api develop (since
+// DFXswiss/wallet-api#204; a wallet-api before it answered only the first cause) also while it is an out-of-date version of a payment its sender in wallet-api sped up or cancelled, also while that newer
+// version is only queued and the transaction still waits in the mempool. So the sentence says «was replaced, or is
+// being replaced» and never that it no longer waits. It names no one: the replacement may be the sender's, also this
+// account's own (a transfer older than the 7 days of the account answer).
+export const PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED =
+  'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.';
+// OutputAlreadySpent: every output of the transaction at this wallet is spent by another payment or reserved by a
+// prepared payment that is not sent yet.
+export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
+  'The amount of this transaction is already used by another payment, so it cannot be sped up now.';
+// PaymentSpentOnward: another payment, queued, broadcast or only prepared, spends an output of it. wallet-api asks any
+// outbox row of the blockchain (also of another account, for example the recipient's), so the text names no wallet.
+export const PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD =
+  'Another payment already spends part of this transaction, so it cannot be sped up now.';
+// PaymentNotFound of a speed-up: the route finds no payment of the account with this txid, and an account answer puts
+// the reason on every unconfirmed outgoing row without an outbox row among the (at most 50) rows it lists, so also on a
+// payment this app sent behind 50 newer ones. The sentence claims no origin.
+export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
+  'This transaction cannot be sped up here: it is not among the recent payments this wallet sent.';
+// AncestryUnknown (retryable): wallet-api cannot price the package yet. The incoming route answers it while an
+// unconfirmed ancestor of the transaction has parents it does not store (the only cause before DFXswiss/wallet-api#204);
+// on wallet-api develop (since #204) also while the
+// fee of the transaction itself or of an unconfirmed ancestor is not stored yet, on a payment's route for an unconfirmed
+// ancestor of its inputs, and on the history row; also when only the fee of the transaction itself is not stored and it
+// has no unconfirmed ancestor, which «Not everything about this transaction … is known yet» names as well. A later sync
+// or a confirmation may end it, so the sentence promises neither. It names no owner of those transactions: they need
+// not be the sender's.
+export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
+  'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.';
+// ParentIsOutgoingPayment: the transaction is a payment of the account (wallet-api asks account-wide, without a time
+// window: `isOutgoingOf`). That may be another wallet of the account, or this wallet itself when the account answer
+// lists no outgoing row for it (only the last 7 days and at most 50 rows: an older unconfirmed transfer to itself, child
+// or cancellation), so the sentence names neither.
+export const PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT =
+  'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.';
+// TooManyAddresses (409) of a speed-up, for either of its causes in wallet-api (src/bitcoin/bitcoin-limits.ts): the
+// account asked for more than 1,000 addresses within 30 days (an address leaves the count 30 days after its last
+// request), or new addresses of an account with a waiting request would take the requests of all accounts that wait for
+// their first sync over their cap (they leave it once synced). Either ends by itself, so the sentence asks to try again
+// later and names no cause. Only the speed-up names it (SPEED_UP_ERROR_TEXTS); send, sell and cancel keep their general
+// sentence, as before the speed-up.
+export const PASSKEY_ERROR_TOO_MANY_ADDRESSES =
+  'The service cannot follow more addresses for this wallet right now. Please try again later.';
+// PsbtTooLarge of a speed-up: the coins it would add (outgoing) or the transaction it pays for (incoming) do not fit
+// the size of one prepared transaction.
+export const PASSKEY_ERROR_SPEED_UP_TOO_LARGE =
+  'The speed-up would be too large for one transaction of this wallet. It cannot be prepared.';
+// TooManyUnconfirmedAncestors of a speed-up: the replacement or the child would have too many unconfirmed ancestors.
+export const PASSKEY_ERROR_SPEED_UP_CHAIN =
+  'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.';
+// OutputBelowCost of a child: after the fee at the rate asked, less than wallet-api's smallest output (its dust limit)
+// would remain, a remainder above zero included.
+export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL =
+  'Too little of this incoming amount would remain after the network fee at this fee rate.';
+// ParentFeeSufficient: wallet-api develop (since DFXswiss/wallet-api#204) refuses every rate up to the transaction's
+// current rate rounded up to 0.1 sat/vB, so it may pay slightly less than the rate asked; a wallet-api before #204
+// refused it when the parent and its unconfirmed ancestors already paid the rate asked. Under both rules every lower rate is refused too: the sentence says only
+// that, true for both (SPEED_UP_RATE_PAID).
+export const PASSKEY_ERROR_SPEED_UP_RATE_PAID =
+  'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.';
+// PaymentSpedUp: another version of the payment takes its place, in the mempool (a cancel request names an older
+// version) or in a block (a submit of a payment whose speed-up was mined); wallet-api names it in `replacedBy`.
+export const PASSKEY_ERROR_SPEED_UP_SPED_UP = 'A faster version of this transaction takes its place.';
+export const PASSKEY_ERROR_SPEED_UP_MISMATCH =
+  'The prepared speed-up does not match this transaction. Nothing was signed.';
 // The passkey confirmation of a transaction (wallet-api feature transactionPasskeyConfirmation): the texts the gate throws
 // (passkey-transaction-gate.ts, repeated here as above, a test pins them) and wallet-api's refusals at submit.
 export const PASSKEY_ERROR_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
@@ -267,7 +352,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
 
 // Every code wallet-api answers (`{ statusCode, code, message }`, DFXswiss/wallet-api README and
 // src/common/wallet-error.ts, wallet-exception.filter.ts), and every code of @dfx.swiss/core's WalletApiErrorCode (a
-// test checks the installed 2.0.0-beta.4). `null`: known, but the person can do nothing specific, so
+// test checks the installed 2.0.0-beta.8). `null`: known, but the person can do nothing specific, so
 // the fallback shows and the code goes to the diagnostic.
 export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AccountRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -393,8 +478,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
   PaymentNotSubmitted: PASSKEY_ERROR_NOT_SENT,
   PaymentUnresolved: PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
-  // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; only an app error can
-  // send it, so the general sentence shows and the code goes to the diagnostic.
+  // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; the app sends only the
+  // addresses of the passkey wallet's own account answer (send, Cancel payment, Speed up), so only an app error can send
+  // it, and the general sentence shows and the code goes to the diagnostic.
   AddressesOfSeveralWallets: null,
   // Imported seeds and key slots (M-03): the app does not offer these yet; their own texts come with those changes.
   // Until then the general sentence shows and the code goes to the diagnostic. The last passkey (M-05): the block
@@ -458,6 +544,27 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350). PaymentSpentOnward also counts a
+  // payment that is only prepared, so it has its own text. ParentIsOutgoingPayment answers an incoming row that is a
+  // payment of the account (the route asks account-wide and without a time window; the account answer lists outbox rows
+  // per wallet, of the last 7 days and at most 50). Codes the send or cancel flow answers too and that mean something else for a speed-up are in
+  // SPEED_UP_ERROR_TEXTS.
+  SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  PaymentAlreadyConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
+  PaymentSpentOnward: PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
+  PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  FeeRateTooLow: PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW,
+  SpeedUpSendsEverything: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  ParentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  ParentConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
+  ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+  ParentIsOutgoingPayment: PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT,
+  OutputNotSpendable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  OutputAlreadySpent: PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  OutputBelowCost: PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
+  AncestryUnknown: PASSKEY_ERROR_SPEED_UP_ANCESTRY,
+  ParentFeeSufficient: PASSKEY_ERROR_SPEED_UP_RATE_PAID,
+  PaymentSpedUp: PASSKEY_ERROR_SPEED_UP_SPED_UP,
   // wallet-api README "Sales": a `sale` of a prepare the app built wrongly (the Sell page never sends one); nothing was
   // stored, so the general sentence shows and the code goes to the diagnostic.
   SaleInvalid: null,
@@ -487,24 +594,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletNameInvalid: PASSKEY_ERROR_WALLET_NAME,
   WalletNameNotSupported: null,
   WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350): the app does not offer a speed-up
-  // yet; its own texts come with that change. Until then the general sentence shows and the code goes to the diagnostic.
-  AncestryUnknown: null,
-  FeeRateTooLow: null,
-  OutputAlreadySpent: null,
-  OutputBelowCost: null,
-  OutputNotSpendable: null,
-  ParentConfirmed: null,
-  ParentFeeSufficient: null,
-  ParentIsOutgoingPayment: null,
-  ParentNotFound: null,
-  ParentReplaced: null,
-  PaymentAlreadyConfirmed: null,
-  PaymentNotReplaceable: null,
-  PaymentSpedUp: null,
-  PaymentSpentOnward: null,
-  SpeedUpNotPossible: null,
-  SpeedUpSendsEverything: null,
   // The Waystone routes (wallet-api switch waystoneRegtest, @dfx.swiss/core 1.2.0-beta.4): only the Waystone network of
   // the wallet (passkey-waystone.tsx) calls them, through the package, and it reads the package's own codes
   // (src/util/waystone-wallet.ts) and shows its own sentences. Should one reach the general text, the general sentence
@@ -750,10 +839,11 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-email': PASSKEY_ERROR_EMAIL_INVALID,
   'confirmation-cancelled': PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
   // Added in @dfx.swiss/wallet 1.0.0-beta.36. A name wallet-api cannot keep for this wallet (the wallet list sheet shows
-  // its own text), and the device's checks of a speed-up, which the app does not offer yet.
+  // its own text), the device's check of a prepared speed-up, before anything is signed, and an address list of the
+  // request that is no list (a mistake of the caller).
   'wallet-name-not-supported': null,
   'invalid-addresses': null,
-  'speed-up-mismatch': null,
+  'speed-up-mismatch': PASSKEY_ERROR_SPEED_UP_MISMATCH,
   // Added in @dfx.swiss/wallet 1.2.0-beta.2: the package's own checks of the Lightning address (an answer of wallet-api it
   // cannot read, a domain or key that is not one). The Receive screen then shows no Lightning address; the Spark address
   // with copy and share stays.
@@ -1038,6 +1128,25 @@ export function passkeyLoginErrorText(error: unknown): string | undefined {
 
 export function passkeyErrorMessage(error: unknown): string {
   return passkeyErrorText(error) ?? PASSKEY_ERROR_FALLBACK;
+}
+
+// The codes wallet-api answers a speed-up with that the send or cancel flow answers too, where the text of that flow is
+// not true for a speed-up: a speed-up never changes the amount (PsbtTooLarge, InsufficientFunds), may be a child of an
+// incoming transaction (TooManyUnconfirmedAncestors), and its PaymentNotFound names a transaction this app did not send.
+export const SPEED_UP_ERROR_TEXTS: Readonly<Record<string, string>> = {
+  PsbtTooLarge: PASSKEY_ERROR_SPEED_UP_TOO_LARGE,
+  InsufficientFunds: PASSKEY_ERROR_SPEED_UP_FUNDS,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
+  PaymentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
+  TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
+};
+
+// The text of an error of the speed-up: its own text where the code means something else there, else the common one.
+export function speedUpErrorMessage(error: unknown): string {
+  const code = passkeyErrorCode(error);
+  return code !== undefined && Object.prototype.hasOwnProperty.call(SPEED_UP_ERROR_TEXTS, code)
+    ? SPEED_UP_ERROR_TEXTS[code]
+    : passkeyErrorMessage(error);
 }
 
 // The code of the last error that showed the fallback, for the next diagnostic; never shown on the screen.

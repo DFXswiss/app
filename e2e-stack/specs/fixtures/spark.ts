@@ -318,23 +318,38 @@ export async function sparkBalance(page: Page): Promise<number> {
   return digits(await page.getByTestId('passkey-spark-sats').first().textContent());
 }
 
-/** Waits until the Lightning row of the desk shows `expected` sats (the wallet reads its balance by itself). */
+/**
+ * Waits until the Lightning row of the desk shows `expected` sats (the wallet reads its balance by itself). Only the
+ * desk has that row: on another page this fails by its name after 30 s, instead of a poll that never reads a value.
+ */
 export async function expectSparkBalance(page: Page, expected: number, timeout = 180_000): Promise<void> {
+  await expect(page.getByTestId('passkey-spark-sats').first(), 'the desk shows the Lightning balance').toBeVisible({
+    timeout: 30_000,
+  });
   await expect.poll(() => sparkBalance(page), { timeout, intervals: [1_000] }).toBe(expected);
 }
 
-/** Receive -> Lightning: the Lightning view of the receive page. */
+/**
+ * Receive -> the network page with the receive of the Spark session (PasskeySparkReceive). Where wallet-api offers the
+ * network Spark, that is the page Spark, with the Lightning invoice and the Spark address; the page Lightning then shows
+ * only the wallet's Lightning address (sparkMethods and networkSources of passkey-desk.tsx). Without the network Spark
+ * the page Lightning carries the invoice. wallet-api in DEV offers both since DFXswiss/wallet-api#233.
+ */
 export async function openSparkReceive(page: Page): Promise<ReturnType<Page['getByTestId']>> {
   await page.getByRole('button', { name: 'Receive', exact: true }).click();
-  await page.getByRole('button', { name: 'Lightning', exact: true }).click();
+  const choice = page.getByRole('group', { name: 'Network' });
+  await expect(choice).toBeVisible({ timeout: 30_000 });
+  const spark = choice.getByRole('button', { name: 'Spark', exact: true });
+  const network = (await spark.count()) > 0 ? spark : choice.getByRole('button', { name: 'Lightning', exact: true });
+  await network.click();
   const receive = page.getByTestId('passkey-spark-receive');
   await expect(receive).toBeVisible({ timeout: 30_000 });
   return receive;
 }
 
 /**
- * Receive -> Lightning -> Lightning invoice over `amount` of `unit`, with `description` typed as the visitor types it:
- * the invoice wallet-api answered. Stays there.
+ * Receive -> the Spark session's receive (openSparkReceive) -> Lightning invoice over `amount` of `unit`, with
+ * `description` typed as the visitor types it: the invoice wallet-api answered. Stays there.
  */
 export async function createSparkInvoice(
   page: Page,
@@ -364,7 +379,10 @@ export async function createSparkInvoice(
   return { invoice: (await request.getAttribute('aria-label')) ?? '', receive };
 }
 
-/** Receive -> Lightning -> Spark address: the address wallet-api answered. Stays there. */
+/**
+ * Receive -> the Spark session's receive (openSparkReceive) -> Spark address: the address wallet-api answered. Stays
+ * there.
+ */
 export async function openSparkAddress(page: Page): Promise<string> {
   const receive = await openSparkReceive(page);
   await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
@@ -412,8 +430,11 @@ export async function readSparkOffer(page: Page, timeout = 120_000): Promise<Spa
   // The amount, fee and total come with the prepared send.
   await expect(confirm.first().getByText(/^Network fee$/)).toBeVisible({ timeout });
   const text = flat(await confirm.first().innerText());
+  // The merchant view names the unit in the label too (`Amount (sats)`).
   const pick = (label: string): number =>
-    Number((text.match(new RegExp(`${label} ([0-9][0-9'’,. ]*) sats`)) ?? [])[1]?.replace(/[^0-9]/g, ''));
+    Number(
+      (text.match(new RegExp(`${label}(?: \\(sats\\))? ([0-9][0-9'’,. ]*) sats`)) ?? [])[1]?.replace(/[^0-9]/g, ''),
+    );
   return { amount: pick('Amount'), fee: pick('Network fee'), total: pick('Total'), text };
 }
 

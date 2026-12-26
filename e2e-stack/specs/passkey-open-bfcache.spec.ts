@@ -18,6 +18,7 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
+import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
@@ -39,6 +40,62 @@ test.use({
   launchOptions: { args: [...HOSTED_RESOLVER_ARGS], ignoreDefaultArgs: ['--disable-back-forward-cache'] },
 });
 
+/**
+ * Requests that stay out as long as the wallet is open: wallet-api's event stream and the Spark session's long poll for
+ * sign requests (held up to 25 s and started again at once). They are left out of `trackLoads`, else the open wallet
+ * would never be quiet.
+ */
+const LONG_LIVED = [/\/v1\/wallet\/events$/, /\/v1\/wallet\/spark\/sign-requests$/];
+
+/**
+ * Counts the requests of `page` from now on (start it before the wallet opens, so no load escapes it); `quiet()` then
+ * waits until none of the counted ones is out and none started or ended for a second (at most 30 s). Run 51482715129
+ * found the PRF case loaded again instead of restored; whether a load still out was the reason is not confirmed, so the
+ * case leaves only once the opening's loads are done and names the browser's reasons if the page still is not restored.
+ */
+function trackLoads(page: Page): { quiet: () => Promise<void> } {
+  const out = new Set<Request>();
+  let changed = Date.now();
+  const counted = (request: Request): boolean => !LONG_LIVED.some((path) => path.test(new URL(request.url()).pathname));
+  const start = (request: Request): void => {
+    if (!counted(request)) return;
+    out.add(request);
+    changed = Date.now();
+  };
+  const end = (request: Request): void => {
+    if (!out.delete(request)) return;
+    changed = Date.now();
+  };
+  page.on('request', start);
+  page.on('requestfinished', end);
+  page.on('requestfailed', end);
+  return {
+    quiet: async () => {
+      try {
+        await expect
+          .poll(() => out.size === 0 && Date.now() - changed >= 1_000, { timeout: 30_000, intervals: [250] })
+          .toBe(true);
+      } finally {
+        page.off('request', start);
+        page.off('requestfinished', end);
+        page.off('requestfailed', end);
+      }
+    },
+  };
+}
+
+/** Why the browser did not restore the page from the back/forward cache, as its navigation entry names it. */
+async function notRestored(page: Page): Promise<string> {
+  return page
+    .evaluate(() => {
+      const [entry] = performance.getEntriesByType('navigation') as (PerformanceEntry & {
+        notRestoredReasons?: unknown;
+      })[];
+      return JSON.stringify(entry?.notRestoredReasons ?? null);
+    })
+    .catch((error: unknown) => `unknown (${String(error)})`);
+}
+
 // The case checks that the page really came back from the cache (pageshow with `persisted`): the page locked the
 // wallet when it went into the cache, so it shows the sign-in.
 for (const kind of [PRF, PASSWORD_KEPT]) {
@@ -55,15 +112,23 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         });
       });
       if (!(await openingOn(page, kind))) return;
+      const loads = trackLoads(page);
       const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache');
       await page.evaluate(() => ((window as unknown as { __e2eDocument?: string }).__e2eDocument = 'before Back'));
+      // The visitor leaves once the opening's loads are done (see trackLoads).
+      await loads.quiet();
       const signIns = countPasskeySignIns(page);
       await page.goto('https://example.org/');
       await page.goBack({ waitUntil: 'commit' });
-      // The same document, restored from the cache.
+      // The same document, restored from the cache; else the browser's reasons why not (notRestoredReasons).
       await expect
         .poll(() => page.evaluate(() => (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache))
-        .toBe(true);
+        .toBe(true)
+        .catch(async (error: unknown) => {
+          throw new Error(
+            `the page did not come back from the back/forward cache: ${await notRestored(page)}\n${String(error)}`,
+          );
+        });
       expect(await page.evaluate(() => (window as unknown as { __e2eDocument?: string }).__e2eDocument)).toBe(
         'before Back',
       );

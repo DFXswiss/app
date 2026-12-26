@@ -88,7 +88,7 @@ import path from 'node:path';
 import { chromium, devices, type Page } from '@playwright/test';
 import { expect, isolateContextFromExternalHosts, test } from './fixtures';
 import { emailLoginOn, USE_EMAIL } from './fixtures/email-login';
-import { appSwitch, followPasskeyOnOpen, followSwitch, switchSet } from './fixtures/feature-switches';
+import { appSwitch, followPasskeyOnOpen, followSwitch, runSwitchSet } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/page-clock';
 import {
@@ -569,7 +569,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
     // skipped either): a set that holds the switch off, or the test switch set with it on, whose build reads the runtime
     // switch-off `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts); a build of prd.json with the switch on reads
     // no override, and its position on is every other case of this describe.
-    if (!appSwitch('walletPasskeyOnOpen') || switchSet() === 'test') {
+    if (!appSwitch('walletPasskeyOnOpen') || runSwitchSet() === 'test') {
       test('with the switch off a reopened tab opens the kept wallet without the passkey, as before', async ({
         page,
         context,

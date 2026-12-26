@@ -7,8 +7,9 @@
 // - `push`: a push to that branch;
 // - `PR`: a pull request into that branch (the target branch); `release PR`: only the release pull request into it
 //   (develop → staging, staging → main), as its job conditions require;
-// - `PR after Review 1`: a pull request into develop once its Review 1 comment exists (the Hub of agent.dfx.swiss
-//   dispatches a light workflow, one with workflow_dispatch and the input head, by itself, so it counts as automatic);
+// - `PR after Review 1`: a pull request into develop once the Review 1 record of its head exists (the Hub of
+//   agent.dfx.swiss dispatches a light workflow, one with workflow_dispatch and the input head, by itself, so it
+//   counts as automatic);
 // - `schedule`, `comment`, `CI run`: schedule, issue_comment and workflow_run, which GitHub takes from the default
 //   branch's file only, so they belong to the develop cell.
 // Every cell of a workflow that starts only by hand (workflow_dispatch), of a workflow disabled on GitHub and of a
@@ -97,7 +98,7 @@ export const WORKFLOWS = {
   'pr-review-bot.yml': { ...OFF, digest: 'fefa3d20db4db215' },
   'pr.yml': { ...cells('push', NONE, 'PR after Review 1'), digest: '277f5c45e076ff27' },
   'prd.yml': { ...OFF, digest: '33fd63b22ec94cbd' },
-  'release-gate-main.yml': { ...cells('release PR', NONE, 'schedule + comment + CI run'), digest: '442b20743d08867f' },
+  'release-gate-main.yml': { ...cells('release PR', NONE, 'schedule + comment'), digest: 'e8d32dccb219e65e' },
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
   'stg.yml': { ...cells(NONE, 'push', NONE), digest: 'ec4acf581509ea06' },
   'visual-update.yml': { ...OFF, digest: 'f2139db40aa0b782' },
