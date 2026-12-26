@@ -10,7 +10,8 @@
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
     "passkey-new-entry.spec.ts",
-    "passkey-expert-mode.spec.ts"
+    "passkey-expert-mode.spec.ts",
+    "passkey-wallet-support.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -23,7 +24,10 @@
     "/wallet/ultra": "ultra-intro",
     "/wallet/new": "new-entry-welcome",
     "/wallet/tx/:txid": "tx-received",
-    "/wallet/referral": "referral-page"
+    "/wallet/referral": "referral-page",
+    "/wallet/support": "support-list",
+    "/wallet/support/new": "support-new",
+    "/wallet/support/ticket": "support-chat"
   },
   "states": [
     {
@@ -85,6 +89,186 @@
       "source": "src/components/home/wallet/passkey-new-entry.tsx",
       "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running-phone",
       "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent (phone)"
+    },
+    {
+      "id": "support-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-settings",
+      "description": "Settings with Support › Contact support (switch walletSupport)"
+    },
+    {
+      "id": "support-off-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-off-settings",
+      "description": "Settings with the switch walletSupport off and walletSettingsGroups on: the group Support with its FAQ row (Support for your questions, FAQ on docs.dfx.swiss, opens in a new tab), no Contact support"
+    },
+    {
+      "id": "support-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-loading",
+      "description": "/wallet/support while the tickets load (still placeholders)"
+    },
+    {
+      "id": "support-empty",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-empty",
+      "description": "/wallet/support without tickets"
+    },
+    {
+      "id": "support-load-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-load-error",
+      "description": "/wallet/support when the tickets could not be loaded, with Try again"
+    },
+    {
+      "id": "support-list",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-list",
+      "description": "/wallet/support with an open and a closed ticket, 390×844"
+    },
+    {
+      "id": "support-list-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-list-small",
+      "description": "/wallet/support with tickets, 320×568"
+    },
+    {
+      "id": "support-new",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-new",
+      "description": "/wallet/support/new, empty form, 390×844"
+    },
+    {
+      "id": "support-new-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-new-small",
+      "description": "/wallet/support/new, empty form, 320×568: Send visible without scrolling"
+    },
+    {
+      "id": "support-account-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-account-error",
+      "description": "/wallet/support/new when the account could not be read: the error with Try again (not in the design)"
+    },
+    {
+      "id": "support-filled",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-filled",
+      "description": "A bug report with text and a screenshot attached"
+    },
+    {
+      "id": "support-send-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-send-error",
+      "description": "The send failed: text and file stay"
+    },
+    {
+      "id": "support-sending-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-sending-small",
+      "description": "The ticket while it is sent, 320×568"
+    },
+    {
+      "id": "support-join",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-join",
+      "description": "The note that the message joins an existing ticket"
+    },
+    {
+      "id": "support-file-type",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-file-type",
+      "description": "A file that is no PDF, JPG or PNG"
+    },
+    {
+      "id": "support-mail",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail",
+      "description": "The first e-mail address of the account"
+    },
+    {
+      "id": "support-mail-invalid",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-invalid",
+      "description": "An e-mail address that is not valid"
+    },
+    {
+      "id": "support-mail-check",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-check",
+      "description": "The check of the e-mail address"
+    },
+    {
+      "id": "support-mail-merge",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-merge",
+      "description": "Another DFX account has the address: confirm the mail"
+    },
+    {
+      "id": "support-mail-unconfirmed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-unconfirmed",
+      "description": "I have confirmed before the mail was confirmed"
+    },
+    {
+      "id": "support-mail-taken",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-taken",
+      "description": "Another DFX account has the address and cannot be merged: use another address"
+    },
+    {
+      "id": "support-chat",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat",
+      "description": "/wallet/support/ticket, a conversation with the support, 390×844"
+    },
+    {
+      "id": "support-chat-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat-small",
+      "description": "/wallet/support/ticket, 320×568: the input line visible"
+    },
+    {
+      "id": "support-sent",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-sent",
+      "description": "The chat right after a ticket was sent"
+    },
+    {
+      "id": "support-closed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-closed",
+      "description": "A closed ticket, which a new message opens again"
+    },
+    {
+      "id": "support-not-sent",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-not-sent",
+      "description": "A message that was not sent, with Try again"
+    },
+    {
+      "id": "support-chat-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat-loading",
+      "description": "The chat while the ticket loads"
+    },
+    {
+      "id": "support-chat-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat-error",
+      "description": "The chat when the ticket could not be loaded"
+    },
+    {
+      "id": "support-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-connecting",
+      "description": "The support while the wallet signs in to DFX"
+    },
+    {
+      "id": "support-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-dfx-error",
+      "description": "The support after the DFX sign-in failed"
     },
     {
       "id": "entry-tile",
@@ -2598,7 +2782,7 @@
       "id": "replace-session",
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session",
-      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
+      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, /wallet/referral, the support pages /wallet/support, /wallet/support/new and /wallet/support/ticket on arrival, I have confirmed after the merge mail of the support's first e-mail address, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
     },
     {
       "id": "replace-session-desktop",
