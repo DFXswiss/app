@@ -19,7 +19,6 @@ import { SupportReplySuggestion } from 'src/hooks/support-dashboard.hook';
 // way to write one — suggestions enter through the API only.
 const suggestion = (values: Partial<SupportReplySuggestion> = {}): SupportReplySuggestion => ({
   text: 'The transfer arrived, please check again.',
-  state: 'Pending',
   messageId: 100,
   isStale: false,
   created: '2026-08-08T10:00:00.000Z',
