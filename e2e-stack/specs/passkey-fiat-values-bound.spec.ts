@@ -110,7 +110,7 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
         // shows no password step, asks wallet-api for no password account, and wallet-api refuses the seed where its
         // own switch is off.
         await page.getByRole('button', { name: 'Log in' }).click();
-        await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
         await page.getByRole('button', { name: 'Create a new wallet' }).click();
         await page.getByLabel('Wallet name').fill('E2E bound fiat values password');
         await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -125,7 +125,7 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
         // The app offers the password wallet, the pair's wallet-api has its feature passwordWallet off: no password
         // account.
         await page.getByRole('button', { name: 'Log in' }).click();
-        await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
         await page.getByRole('button', { name: 'Create a new wallet' }).click();
         await page.getByLabel('Wallet name').fill('E2E bound fiat values password');
         await page.getByRole('button', { name: 'Create wallet' }).click();

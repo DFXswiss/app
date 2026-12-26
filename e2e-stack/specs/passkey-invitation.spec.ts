@@ -235,7 +235,7 @@ async function expectNoInvitationTaken(
 async function openNewEntry(page: Page, path: string): Promise<void> {
   await ensurePasskeyPage();
   await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
 }
 
@@ -248,7 +248,7 @@ async function newEntryOn(page: Page, device: { createdCredentialIds(): readonly
   if (followSwitch('walletNewEntry')) return true;
   await ensurePasskeyPage();
   await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/new');
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
   expect(device.createdCredentialIds()).toEqual([]);
   return false;
 }
@@ -446,7 +446,9 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
 
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByRole('button', { name: 'Sign out and create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect
       .poll(() => revokedWalletSessions(account.wallet_account_id), { timeout: 30_000 })
       .toBeGreaterThan(revokedBefore);

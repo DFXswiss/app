@@ -124,7 +124,7 @@ export function walletRow(page: Page, name: string) {
  */
 async function expectNoPasswordWallet(page: Page, name: string, sent: string[]): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(name);
   await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -223,7 +223,7 @@ export async function newWallet(
   ) {
     // The app offers the password wallet, the pair's wallet-api has its feature off: no password account.
     await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill(name);
     await page.getByRole('button', { name: 'Create wallet' }).click();

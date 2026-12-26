@@ -188,7 +188,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     if (!(await newWallet(page, 'E2E wallets list')).on) return;
     await openWallets(page);
 
-    const passkey = walletRow(page, 'Passkey wallet');
+    const passkey = walletRow(page, 'DFX Web Wallet');
     await expect(passkey).toContainText('Shown on the wallet home');
     await passkey.click();
     await expect(page.getByRole('dialog', { name: 'Wallet' })).toBeVisible();

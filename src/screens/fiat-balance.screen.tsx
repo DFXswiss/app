@@ -182,7 +182,7 @@ export function plainTransfer(info: FiatBalanceSell, assets: Asset[]): Sell | un
 // Shown instead of the manual transfer while a signed payment of this sale is kept and the wallet cannot submit it again
 // (wallet locked, or the DFX session is not the wallet's own).
 export const KEPT_PAYMENT_WAITS =
-  'This payment may already have been sent. Do not send it by hand: open your passkey wallet again to submit the same payment again.';
+  'This payment may already have been sent. Do not send it by hand: open your DFX Web Wallet again to submit the same payment again.';
 
 // wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
 const WALLET_INSUFFICIENT_FUNDS = 'InsufficientFunds';

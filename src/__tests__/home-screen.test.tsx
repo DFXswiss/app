@@ -828,7 +828,7 @@ describe('HomeScreen', () => {
       rememberLoginReturn(PAGE);
 
       setup('/connect', true);
-      fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+      fireEvent.click(screen.getByRole('button', { name: 'DFX Web Wallet' }));
 
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
@@ -1022,7 +1022,7 @@ describe('HomeScreen', () => {
 
     expect(root.container.querySelector('.dfx-wallet-auth')).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'DFX Web Wallet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hardware wallet' })).toBeInTheDocument();
 
@@ -1290,7 +1290,7 @@ describe('HomeScreen', () => {
       mockNavigate.mockReset();
       mockState.appParams = { mode: 'wallets' };
       setup('/', true);
-      fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+      fireEvent.click(screen.getByRole('button', { name: 'DFX Web Wallet' }));
       expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
     });
   });
@@ -1330,7 +1330,7 @@ describe('HomeScreen', () => {
 
       mockState.appParams = { mode: 'wallets' };
       const selection = setup('/', true);
-      expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' }) != null).toBe(!canClose);
+      expect(screen.queryByRole('button', { name: 'DFX Web Wallet' }) != null).toBe(!canClose);
       expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
       selection.unmount();
     }
@@ -1382,7 +1382,7 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('button', { name: 'Command line wallet' })).toHaveTextContent('>_');
     expect(image(root.container, 'old.jpg')).toBeNull();
 
-    const passkeyChoice = screen.getAllByRole('button', { name: 'DFX Bitcoin Wallet' })[1];
+    const passkeyChoice = screen.getByRole('button', { name: 'DFX Web Wallet' });
     const passkeyImage = image(root.container, 'passkey-wallet.jpg');
     if (passkeyImage == null) throw new Error('passkey image missing');
     fireEvent.error(passkeyImage);
@@ -1905,7 +1905,7 @@ describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', (
     expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
     expect(screen.getByText('Choose a wallet to continue')).toBeInTheDocument();
     expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
-    expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'DFX Web Wallet' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
 
@@ -1978,7 +1978,7 @@ describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', (
 
     expect(screen.getByRole('heading', { name: 'Connect your wallet' })).toBeInTheDocument();
     expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
-    expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'DFX Web Wallet' })).not.toBeInTheDocument();
   });
 
   it('shows /login/wallet without the wallet design without the DFX Bitcoin Wallet too', () => {
@@ -2001,7 +2001,7 @@ describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', (
     const root = setup('/connect', true);
 
     expect(shownTiles(root.container)).toEqual(walletChoice);
-    fireEvent.click(screen.getByRole('button', { name: 'DFX Bitcoin Wallet' }));
+    fireEvent.click(screen.getByRole('button', { name: 'DFX Web Wallet' }));
     expect(navigatedTo()).toEqual(['/wallet']);
   });
 
