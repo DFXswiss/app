@@ -12,7 +12,7 @@ built yet; nothing here may describe a capability as existing when it does not.
 
 | Layer              | Location                                          | What it proves                                                                                                  | What it cannot prove                                                                                                                                                                                                                                                          | Runs in CI                                                                                                                                                                    |
 | ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                                                               | `pr.yml` after the Review 1 comment of a pull request's head (a draft also with the label `ci`), and on pushes; suite full / related / none                                   |
+| Unit               | `src/`                                            | the logic of a component, hook or utility, with its surroundings replaced                                       | that any two parts fit together                                                                                                                                                                                                                                               | `pr.yml` after the Review 1 record of a pull request's head, and on pushes; suite full / related / none                                                                       |
 | Handbook deep-link | `scripts/handbook/deep-link.js`                   | `?shot=` / `?group=` / hash isolate one handbook card in a fake document                                        | the browser after Basic Auth, or that nginx serves the query                                                                                                                                                                                                                  | `pr.yml` lint job (light checks); also in `handbook-check.yaml` before the image build, on demand only (workflow_dispatch)                                                    |
 | Handbook metadata  | `scripts/handbook/metadata-check.js`, `groups.js` | every screenshot group and screenshot spec has a `metadata.json` entry, and every entry has committed baselines | that a changed screen got a new baseline, or that its entry describes it                                                                                                                                                                                                      | `pr.yml` lint job with the light checks (after Review 1, and pushes): `node --test` with 100 % lines/branches/functions, then the check                                       |
 | Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                                                             | `pr.yml` lint job with the light checks (after Review 1, and pushes): `node --test` with 100 % lines/branches/functions, then the check                                       |
@@ -102,15 +102,21 @@ claimed route the browser never opened. That flag is declared by the run, not me
 only be set when the run really covers every spec: `e2e-stack/scripts/run.sh` sets it when it was given
 no arguments and clears it otherwise — clearing matters because `e2e-stack/compose.tests.yml` forwards
 whatever the caller's environment holds — and the Full-stack E2E workflow sets it in its last job, where it
-checks the navigations of all shards together.
+checks the navigations of all shards together. A run of whole spec files (`e2e-stack/scripts/run.sh` with their names) checks the routes those files
+claim (`E2E_ROUTES_OF`), so the runs of the list cover together what the last job of a full run does.
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 
 The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
 runs it with the light checks (CI start rule in `CONTRIBUTING.md`) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
-fails before the stack is up. The same run loads every spec file of the harness (`playwright test --list` over every
-project, with the two synthetic IBANs the fixtures need), so a file Playwright refuses to load fails there too. Whether each claimed route was opened is checked in `Full-stack E2E`.
+fails before the stack is up. The same run loads every spec file of the harness that `e2e-stack/test-environments.json`
+sets `"ci": true` (`playwright test --list` over every project, with the two synthetic IBANs the fixtures need), so a
+file Playwright refuses to load fails there too, and the same run checks that file itself (a line for every spec file,
+the four places `ci`, `dev`, `stg` and `prd` each `true` or `false`; a run outside the light check takes a file
+without its line as `ci` only, with a notice; `e2e-stack/README.md`, "Where a test runs").
+It also checks that every page has exactly one row in `docs/response-times.csv` and that no row is left over.
+Whether each claimed route was opened is checked in `Full-stack E2E`.
 
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the
 declaration.** Anything its parser cannot resolve is a hard failure rather than a silent omission.
@@ -630,10 +636,11 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   accepts that name, not that the API returns the logged-in staff member's `verifiedName`.
   The spec covers the resettable AML-reset path, the pending ManualCheck decision form
   in the Fail (AmlReason visible, priceDefinitionAllowedDate hidden) and Reset (hint, both
-  hidden) variants, and three synthetic transaction comments, `ScorechainHighRisk`,
-  `ScorechainUnavailable` and `NameCheckUnavailable`, that are placeholder hold tokens
-  rather than a screening result. A green run does not prove live API payloads, that
-  Scorechain or the API produced those holds, that the API wrote `NameCheckUnavailable`,
+  hidden) variants, and five synthetic transactions whose `amlHolds` (with the same token as
+  `comment`) are `InvalidKycStatusRefUser`, `ScorechainHighRisk`, `MonthlyLimitReached`,
+  `ScorechainUnavailable` and `NameCheckUnavailable`, placeholder holds rather than a screening
+  result. A green run does not prove live API payloads, that the API derives `amlHolds` from the
+  comment (the full-stack AML hold specs cover that), that Scorechain or the API produced those holds, that the API wrote `NameCheckUnavailable`,
   or that a name-check refresh failed, or that the Editor label is the logged-in staff
   member's `verifiedName`. The spec also answers a synthetic level-0 account without an account
   type that has a `Statutes` step in `ManualReview`. A green run proves that the Statuten tab and
@@ -702,6 +709,21 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
+- **The full-stack AML hold specs SQL-write the AML comment.**
+  `e2e-stack/specs/compliance-cases.spec.ts`
+  (`shows the Scorechain hold, its Reset hint and link from the API holds`,
+  `shows the monthly-limit and referrer holds of a BuyFiat from the API holds`,
+  `shows the Scorechain-unavailable row and the name-check hint from the API holds`,
+  `links the comment of an expanded transaction to its Scorechain screening` and
+  `shows no referrer hold for the comment InvalidKycStatus`) seeds a pending `buy_crypto` or `buy_fiat` with
+  `amlCheck` `Pending` and `amlReason` `ManualCheck` through `createTransaction` and SQL-writes its
+  `comment` (`KycLevelTooLow;ScorechainHighRisk`, `InvalidKycStatusRefUser ; MonthlyLimitReached`,
+  `ScorechainUnavailable;NameCheckUnavailable`, `KycLevelTooLow`, `InvalidKycStatus`). A green run proves
+  that the API derives `amlHolds` from that comment, that the review screen shows the hold rows, the
+  name-check hint, the Reset hints (none for `ScorechainUnavailable` and `NameCheckUnavailable`) and the
+  Scorechain link from it, and that the expanded transaction detail of the Transactions tab links the
+  comment to the screening only for `ScorechainHighRisk`. It does **not** prove that the AML pipeline or
+  Scorechain writes those tokens, because the AML processes are off during the run.
 - **Full-stack guest assign/refund specs SQL-write `transaction.actionSecretHash`.**
   `e2e-stack/specs/transactions.spec.ts` (`seedActionSecret`) updates the hash directly. A green run
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
@@ -721,10 +743,13 @@ country …`), sets a field's value without
 - **No stored organization country in the full-stack harness.** The organization address of `/kyc` personal data
   takes its country from the countries the API opens for organizations (`kycOrganizationAllowed`, the column
   `dfxOrganizationEnable`). The stack's seed (`migration/seed/country.csv` of DFXswiss/backend) opens none, and a
-  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`) and front-api answers
-  `GET /v1/country` from its own five-minute cache, so a row a test writes reaches neither the form nor the API's
-  check in `updatePersonalData` within the test. With an empty list the organization country field is disabled, so
-  no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
+  test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`), and that cache alone
+  keeps a row a test writes out of the API's check in `updatePersonalData` within the test. front-api does not
+  answer `GET /v1/country` from its cache here: it keeps a cache entry of the path, fetched from the API every
+  minute, but never serves it while the database route is switched on. It answers the browser's `GET /v1/country`
+  from its database route, re-read every 30 seconds (`FRONT_API_DB_ROUTES` in `e2e-stack/compose.yml`), when the
+  request carries no token, and forwards it to the API, whose cache then answers, when the request carries a token.
+  With an empty list the organization country field is disabled, so no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
 for an organization country outside the list …`) therefore covers the refusal only: the field is disabled, Next
   names the reason, and `user_data.organizationCountryId` and `organizationId` stay empty.
   A green run does **not** prove that a localized organization country is stored in
@@ -1699,8 +1724,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
   scanned from the camera runs with what the harness answers today: while the lookup is off, wallet-api's destination
   check refuses it and nothing is looked up or created; while it is on, the lookup ends without an offer and nothing is
-  signed. A DFX payment link paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice
-  for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
+  signed. The pair runs as `loc`, which lists no DFX host of its own, so `compose.yml` names the DFX API of DEV as a local
+  origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
+  paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
@@ -1812,7 +1838,101 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   whose submit got no answer (wallet-api cut off behind front-api at the moment of the signed submit,
   `whileSubmitUnreachable`) is submitted again with Try again and queued once,
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
-  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. Speed up (wallet-api's switch
+  `bitcoinSpeedUp` of DFXswiss/wallet-api#172, on in its `dev` environment; the app has no switch of its own and
+  follows `features.bitcoinSpeedUp` of `GET /v1/wallet/config`) runs in
+  `e2e-stack/specs/passkey-speed-up.spec.ts`, `passkey-speed-up-races.spec.ts`, `passkey-speed-up-incoming.spec.ts`,
+  `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` on the isolated loc build of DEV's profile
+  (`frontend-locdev`, BitcoinRegtest) against wallet-api of DEV's profile (`wallet-api-locdev`; the DEV build itself runs
+  Bitcoin mainnet, `e2e-stack/README.md`, "No hosted Regtest"),
+  each case for a PRF and a password wallet, with the helpers of `e2e-stack/specs/fixtures/mempool.ts` (a slow payment
+  at a chosen rate, the mempool entry and the rate paid, `prioritisetransaction` to make the node refuse a replacement
+  or keep a payment out of a block, the sender's `bumpfee`, a long unconfirmed chain) and the shared steps of
+  `fixtures/speed-up.ts`. Bitcoin Core 31.3 of the harness has a cluster limit (64 transactions, 101 000 vB) and no
+  25-ancestor limit, and full replace-by-fee is on; wallet-api and the device bound a spend by 24 unconfirmed
+  ancestors, so the chain case meets their bound, not the node's. wallet-api's code decides the chain case: its chain
+  sync stores only transactions of watched addresses, so every link of the chain pays the wallet a little (`each` of
+  `buildUnconfirmedChain`) and wallet-api knows the incoming transaction and its 24 ancestors (`mempoolAncestors`);
+  `packageFeeDeficit` then refuses 25 + 1 > `MAX_ANCESTOR_COUNT` (25) with TooManyUnconfirmedAncestors. A chain whose
+  earlier links do not pay the wallet is answered 422 AncestryUnknown before any plan (its own case and sentence).
+  The node answers `getrawtransaction` only for a transaction in its mempool (no `-txindex`, no wallet named), so the
+  cases read the inputs of a payment before it is replaced (`spentOutpoints`). Limits: the race of a payment mined while its
+  speed-up is still queued in wallet-api's outbox needs a stopped sync service, which the harness cannot do per test
+  (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
+  replacement reaches the same state); the off position of wallet-api's switch runs on STG's profile
+  (`passkey-speed-up-switch.spec.ts`: the isolated loc build of STG's profile, `frontend-locstg`, against
+  `wallet-api-locstg` with the switches of `wallet-api-stg`, where wallet-api `develop` has it off, with BitcoinRegtest
+  and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; the build
+  uses test.json, merged history on: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
+  and a link that name a speed-up, and a real unconfirmed incoming one's two pages, the merged history's own entry page
+  its pending entry opens («Received», with the switch off nothing is handed to the Bitcoin page) and the Bitcoin page
+  its txid route falls back to («Received Bitcoin»), show no Speed up, no reason and nothing of a speed-up, nothing is
+  stored, and no request goes to the speed-up routes; this case has not run yet), while an absent switch, a config not read yet and a failed read are Jest
+  only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`, `passkey-outgoing.test.tsx`,
+  `passkey-desk.test.tsx`); the visual states
+  answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both
+  CoinTracking exports of a sped-up payment (one entry, one `Withdrawal` under the txid of the version in the block whose
+  `sellAmount` is the amount plus the fee really paid, as wallet-api's `outflow()` books a `send`, and whose `fee` is that
+  fee) and of a child (one `Other Fee` whose `sellAmount` is its fee, without a fee column, next to the `Deposit` of the
+  incoming amount without a fee), compared in satoshis, with each receipt read (`fixtures/pdf-text.ts`: the txid of the
+  version in the block and none of the replaced ones, the amount, the fee really paid and the net change; for a child a
+  transfer between own addresses that costs its fee), run in
+  `passkey-speed-up-history.spec.ts` against wallet-api of DEV's profile, whose `dfxHistory`, `businessReceipts` and
+  `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
+  run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
+  (the versions `package.json` of `develop` pins). `e2e-stack/specs/passkey-unconfirmed-forward.spec.ts` sends an unconfirmed incoming amount
+  on without a speed-up (the payment's own package fee, `includeUnconfirmed`) on the same build against the same
+  wallet-api. The history, the receipt and both exports are also checked after a payment sped up twice in a row (one
+  entry and one `Withdrawal` under the second version, no row of the payment or the first one) and after a speed-up
+  that added a further input (`passkey-speed-up-history.spec.ts`); a payment cancelled first offers no speed-up while the
+  cancellation waits and after it is in a block, when the payment reads cancelled; and a payment whose change a second
+  payment of the same wallet spends (the app prepares with `includeUnconfirmed`) shows wallet-api's
+  `PaymentSpentOnward` sentence instead of Speed up (`passkey-speed-up.spec.ts`). A sale sped up reads as the sale on
+  its page, in its review and in the history while the faster version waits and once it is in a block, and wallet-api
+  carries the sale over to the faster version (`passkey-speed-up.spec.ts`, "speed up a sale"); the sale itself is
+  planted in wallet-api's outbox (`btc_outgoing_transaction.sale`, as the Sell page names it at prepare), because the
+  Sell page needs the DFX API's sell flow (`passkey-wallet.spec.ts`), which the speed-up specs do not drive; every state of a sale's speed-up is in Jest (`passkey-speed-up.test.tsx`) and one in the visual gate
+  (`tx-sped-up-sale`). Desk lookups expand the history
+  («Show more», then the next pages) before they look for a row, since the desk shows five entries. Jest only, with
+  the reason: `PaymentSpentOnward` for a payment on the change that is only prepared (one tab holds the wallet, and
+  leaving Send releases its prepare, so no page can show the payment while the prepare lives); `ParentIsOutgoingPayment`
+  (it needs a transfer of the wallet to itself older than the account answer's window, which a test cannot age);
+  `OutputNotSpendable` (it needs wallet-api to store the transaction before its unspent outputs, a moment of its sync
+  service that a test cannot hold); `PsbtTooLarge` (it needs more coins than the input budget of a PSBT, hundreds of
+  funding payments); `PaymentNotReplaceable` (the app never sets `rbf` on a prepare, so wallet-api's default signals BIP
+  125 on every payment it sends); and the limit of 25 versions of a payment (`MAX_PAYMENT_VERSIONS`: 26 signed speed-ups
+  exceed the time of a case). A reorganisation of the chain is covered nowhere: the page has no state of its own for it
+  (it shows what wallet-api answers after it), and `invalidateblock` on the shared regtest node would undo the blocks of
+  every other spec. Further limits of these specs: a reload and going offline are covered only while the review is open; no
+  rate below wallet-api's bound of 0.1 sat/vB is typed (the field refuses it like any rate outside the bounds); no
+  full-stack case has a faster version or a child that wallet-api could not send (`failed`, «could not be sent»; Jest
+  covers it). The speed-up specs and `passkey-unconfirmed-forward.spec.ts` ran outside CI during DFXswiss/app#2030
+  (the last run on an earlier state of that pull request), in a work VM with every service of the harness they use (wallet-api `develop` in DEV with its sync service,
+  bitcoind, electrs, front-api, the DEV build, tls-edge) and a stand-in for the DFX API that answered only what
+  front-api's health and the app's start need (`/version`, the public lists, the languages and currencies); they have
+  not run in the harness with the DFX API. Those runs showed what the cases hold for: the suggested fast rate in the
+  harness follows the node's estimate, which moves between the 1 sat/vB of the cases' own payments and the 20 sat/vB of
+  the funding wallet's payments (`-fallbackfee=0.0002`), so a send that must leave little change keeps room for 20
+  sat/vB, and an incoming review may open without figures when the suggested rate is not above the parent's (the cases
+  then apply their own rate); the first prepare of a speed-up after
+  the page opened can answer 409 AccountSyncPending (wallet-api starts watching the addresses the app sends on that
+  request); the review asks nothing again by itself (retries belong in wallet-api), it shows wallet-api's sentence
+  above the kept rate field, and `clickSpeedUp` applies again only on a wait sentence, after the sync service read the
+  requested addresses and the chain tip, at most 5 times as Send's `preparedReview`, fails with the review's text on any
+  other sentence, and asserts that no wait sentence ends a review; wallet-api allows 10 prepares per account and minute
+  (`PREPARE_REQUESTS_PER_WINDOW`, shared by send, cancel and both speed-up routes), so the steps wait for room in that
+  window (`paceForPrepares`); and the send review's fee carries its value in CHF next to the sats. It also confirmed
+  `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed
+  `submit-unknown` (Try again submits the same speed-up once), the cancellation after a speed-up by `currentTxid`, and
+  the merged-history entries and CoinTracking export rows as the specs asserted them then. Never run, because
+  they came after that run (on `e6c610d`): the move of every case to the isolated loc builds (DFXswiss/app#2315: the
+  DEV and STG builds now run Bitcoin mainnet), the reads of the receipts' contents, the off
+  position of the switch on STG's profile and the pages its build opens, later corrections of the specs, the row
+  reasons, the `ParentFeeSufficient` case and its fixture, the sentence locators derived from the texts, the ancestry
+  case and the chain case that hold under both wallet-api contracts, the `ParentReplaced` sentence the sender case
+  asserts, what `clickSpeedUp` waits for when the review opens (the rate field alone), the removal of unused fixture code,
+  the sender case's second outcome (a live read that no longer lists the parent closes the review), and any case against
+  wallet-api develop since DFXswiss/wallet-api#204 (merged on 2026-12-23). A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV. Each reload case of a PRF wallet
   there follows the app switch `walletReload` and wallet-api's feature `sessionReloadSecret` as that wallet-api's
@@ -3853,10 +3973,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/customer-kyc-capabilities.spec.ts` sets `user_data.kycLevel` to 0, 10, 20, 30 or 50 through
   `createUser`, which also sets a mail and, from level 30 or with `completePersonalData`, the personal data, and for
   the level-50 accounts writes `user_data.depositLimit` (1,000,000,000, the factory's default for level 50), and its
-  `clearMail` sets `user_data.mail` to `NULL` for the accounts without a mail on `/contact` and `/support/issue`. A
-  green run proves that each screen shows what the real API answers for an account in that state, not that the KYC
-  flow itself raises the level, that a level-50 account gets its deposit limit through a limit request, or that an
-  account can lose its mail through the product.
+  `clearMail` sets `user_data.mail` to `NULL` and the account's `ContactData` row of `kyc_step` back to `InProgress`
+  without a result for the accounts without a mail on `/contact` and `/support/issue`. The notice on `/buy` stands next
+  to the payment details, so its two accounts (level 0 and 30) get the provisional approval through the staff route a
+  support agent uses. A green run proves that each screen shows what the real API answers for an account in that state,
+  not that the KYC flow itself raises the level, that a level-50 account gets its deposit limit through a limit request,
+  that an account can lose its mail through the product, or that a verified quote without the provisional approval shows
+  the notice.
 
 ## Known gaps
 

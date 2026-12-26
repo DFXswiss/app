@@ -120,7 +120,8 @@ interface BankDataFixture {
   alternatives?: { id: number; userDataId: number; name?: string; verifiedName?: string; type?: string }[];
 }
 
-// Fixtures may drop the account type, carry KYC steps, bank data or AML comments, which the base fixture does not
+// Fixtures may drop the account type, carry KYC steps, bank data or AML comments with their holds, which the base
+// fixture does not
 type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions' | 'bankDatas'> & {
   userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
   kycSteps: KycStepFixture[];
@@ -136,6 +137,7 @@ type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' 
   > &
     Partial<(typeof complianceFixture.transactions)[number]> & {
       comment?: string;
+      amlHolds?: string[];
       buyFiatId?: number;
       buyFiatReviewResetBlocked?: boolean;
     })[];
@@ -367,6 +369,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-07-31T08:30:00.000Z',
         comment: 'InvalidKycStatusRefUser',
+        amlHolds: ['InvalidKycStatusRefUser'],
       },
     ];
 
@@ -431,6 +434,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-09-28T07:32:35.000Z',
         comment: 'ScorechainHighRisk',
+        amlHolds: ['ScorechainHighRisk'],
       },
     ];
 
@@ -489,6 +493,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-09-28T07:32:35.000Z',
         comment: 'MonthlyLimitReached',
+        amlHolds: ['MonthlyLimitReached'],
       },
     ];
 
@@ -550,6 +555,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-09-28T07:32:35.000Z',
         comment: 'ScorechainUnavailable',
+        amlHolds: ['ScorechainUnavailable'],
       },
     ];
 
@@ -598,6 +604,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-10-01T09:00:00.000Z',
         comment: 'NameCheckUnavailable',
+        amlHolds: ['NameCheckUnavailable'],
       },
     ];
 

@@ -7,11 +7,8 @@ import {
   ScorechainTriggerType,
 } from 'src/dto/scorechain.dto';
 import {
-  hasScorechainHighRisk,
   isSentinelSeverity,
   parseScorechainHighlight,
-  SCORECHAIN_HIGH_RISK_TOKEN,
-  SCORECHAIN_UNAVAILABLE_TOKEN,
   scorechainHighlightValue,
   scorechainHold,
   screeningMatchesHighlight,
@@ -32,29 +29,6 @@ const screening = (overrides: Partial<ScorechainScreeningDto>): ScorechainScreen
   ...overrides,
 });
 
-describe('hasScorechainHighRisk', () => {
-  it('is true when the comment is exactly the token', () => {
-    expect(hasScorechainHighRisk(SCORECHAIN_HIGH_RISK_TOKEN)).toBe(true);
-  });
-
-  it('is true when the token is one member of a ;-joined list (with surrounding spaces)', () => {
-    expect(hasScorechainHighRisk('SomeOtherError; ScorechainHighRisk ;YetAnother')).toBe(true);
-  });
-
-  it('is false for an unrelated comment', () => {
-    expect(hasScorechainHighRisk('ManualReviewRequired')).toBe(false);
-  });
-
-  it('is false for undefined / empty comments', () => {
-    expect(hasScorechainHighRisk(undefined)).toBe(false);
-    expect(hasScorechainHighRisk('')).toBe(false);
-  });
-
-  it('is false for a longer token that merely contains the string (membership, not substring)', () => {
-    expect(hasScorechainHighRisk('ScorechainHighRiskLegacy')).toBe(false);
-  });
-});
-
 describe('isSentinelSeverity', () => {
   it('is true for the three informational severities', () => {
     expect(isSentinelSeverity(ScorechainSeverity.NOT_SUPPORTED)).toBe(true);
@@ -69,26 +43,22 @@ describe('isSentinelSeverity', () => {
 });
 
 describe('scorechainHold', () => {
-  it('is HighRisk for the high-risk token', () => {
-    expect(scorechainHold(SCORECHAIN_HIGH_RISK_TOKEN)).toBe('HighRisk');
+  it('is HighRisk for the high-risk hold', () => {
+    expect(scorechainHold(['ScorechainHighRisk'])).toBe('HighRisk');
   });
 
-  it('is Unavailable for the unavailable token as one member of a ;-joined list', () => {
-    expect(scorechainHold(`SomeOtherError; ${SCORECHAIN_UNAVAILABLE_TOKEN}`)).toBe('Unavailable');
+  it('is Unavailable for the unavailable hold next to another hold', () => {
+    expect(scorechainHold(['MonthlyLimitReached', 'ScorechainUnavailable'])).toBe('Unavailable');
   });
 
-  it('prefers HighRisk when both tokens are present', () => {
-    expect(scorechainHold(`${SCORECHAIN_UNAVAILABLE_TOKEN};${SCORECHAIN_HIGH_RISK_TOKEN}`)).toBe('HighRisk');
+  it('prefers HighRisk when both holds are reported', () => {
+    expect(scorechainHold(['ScorechainUnavailable', 'ScorechainHighRisk'])).toBe('HighRisk');
   });
 
-  it('is undefined for a Sanction hit, an unrelated comment and a missing comment', () => {
-    expect(scorechainHold('ScorechainSanction')).toBeUndefined();
-    expect(scorechainHold('InvalidKycStatusRefUser')).toBeUndefined();
+  it('is undefined for other holds, no hold and a missing hold list', () => {
+    expect(scorechainHold(['InvalidKycStatusRefUser', 'NameCheckUnavailable'])).toBeUndefined();
+    expect(scorechainHold([])).toBeUndefined();
     expect(scorechainHold(undefined)).toBeUndefined();
-  });
-
-  it('is undefined for a longer token that merely contains the unavailable string', () => {
-    expect(scorechainHold('ScorechainUnavailableLegacy')).toBeUndefined();
   });
 });
 
