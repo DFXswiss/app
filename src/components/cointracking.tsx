@@ -58,20 +58,30 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
   const [error, setError] = useState<string>();
   const [isKeyLoading, setIsKeyLoading] = useState(false);
   const [showNotification, setShowNotification] = useState(false);
-  const [apiSecret, setApiSecret] = useState<string | undefined>(undefined);
+  // The account whose keys the screen shows. A generated key with its one-time secret belongs to the account it was
+  // generated for and shows only for that account and that exact key, in the same render the account changes.
+  const accountScope = `account:${user?.accountId ?? ''}`;
+  const accountScopeRef = useRef(accountScope);
+  accountScopeRef.current = accountScope;
+  const [generated, setGenerated] = useState<{ scope: string; key: string; secret: string }>();
+  const generatedKey = generated?.scope === accountScope ? generated : undefined;
   // The DFX API's switch historyApiKeyList, which the app follows through the capability canManageHistoryApiKeys of the
   // user: every history key of the account with a delete per key, instead of the one key of keyCT. Off while the API
-  // has not said it is on (no user yet, a failed load, an older API). `keys` is undefined until the first list arrived.
+  // has not said it is on (no user yet, a failed load, an older API).
   const showKeyList = historyApiKeyListCapability(user);
   // The list, its error and an open confirmation belong to the account they were loaded for while the API reports the
   // switch on. Without the switch (off, withdrawn, an older API) there is no scope, and nothing of them shows or acts.
-  const keyListScope = showKeyList ? `account:${user?.accountId ?? ''}` : undefined;
+  // Each is stored with its scope and shows only on a match, so no row of another scope reaches a render.
+  const keyListScope = showKeyList ? accountScope : undefined;
   const keyListScopeRef = useRef(keyListScope);
   keyListScopeRef.current = keyListScope;
-  const [keys, setKeys] = useState<ApiKeyInfo[]>();
-  const [keysError, setKeysError] = useState<string>();
+  const [keyRows, setKeyRows] = useState<{ scope: string; keys: ApiKeyInfo[] }>();
+  const [keyRowsError, setKeyRowsError] = useState<{ scope: string; message: string }>();
   const [keyToDelete, setKeyToDelete] = useState<{ key: ApiKeyInfo; scope: string }>();
   const keysRequest = useRef(0);
+  // undefined until the first list of this scope arrived
+  const keys = keyRows && keyRows.scope === keyListScope ? keyRows.keys : undefined;
+  const keysError = keyRowsError && keyRowsError.scope === keyListScope ? keyRowsError.message : undefined;
 
   const filterOptions = [
     {
@@ -153,10 +163,15 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
   };
 
   const onGenerateKey = () => {
+    // An answer that arrives after another account signed in is dropped.
+    const scope = accountScopeRef.current;
     setIsKeyLoading(true);
     generateKeyCT(filterCT)
-      .then((keys) => setApiSecret(keys?.secret))
-      .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
+      .then((keys) => {
+        if (scope !== accountScopeRef.current) return;
+        setGenerated(keys?.key && keys.secret ? { scope, key: keys.key, secret: keys.secret } : undefined);
+      })
+      .catch((error: ApiError) => scope === accountScopeRef.current && setError(error.message ?? 'Unknown error'))
       .finally(() => setIsKeyLoading(false));
   };
 
@@ -179,22 +194,31 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
   // no answer or error of a request made before it is applied any more.
   useEffect(() => {
     keysRequest.current++;
-    setKeys(undefined);
-    setKeysError(undefined);
+    setKeyRows(undefined);
+    setKeyRowsError(undefined);
     setKeyToDelete(undefined);
   }, [keyListScope]);
+
+  // Another account drops the generated key of the one before.
+  useEffect(() => {
+    setGenerated((current) => (current?.scope === accountScope ? current : undefined));
+  }, [accountScope]);
 
   useEffect(() => {
     if (!keyListScope) return;
 
+    const scope = keyListScope;
     const request = ++keysRequest.current;
     getKeysCT()
       .then((list) => {
         if (request !== keysRequest.current) return;
-        setKeys(list ?? []);
-        setKeysError(undefined);
+        setKeyRows({ scope, keys: list ?? [] });
+        setKeyRowsError(undefined);
       })
-      .catch((error: ApiError) => request === keysRequest.current && setKeysError(error.message ?? 'Unknown error'));
+      .catch(
+        (error: ApiError) =>
+          request === keysRequest.current && setKeyRowsError({ scope, message: error.message ?? 'Unknown error' }),
+      );
   }, [keyListScope, user]);
 
   async function onDeleteChosenKey({ key, scope }: { key: ApiKeyInfo; scope: string }): Promise<void> {
@@ -208,8 +232,8 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
     if (scope !== keyListScopeRef.current) return;
 
     // The key is gone, also when the reload of the user fails; a reload that arrives refreshes the whole list.
-    setKeys((list) => list?.filter((k) => !isSameKey(k, key)));
-    if (key.type === ApiKeyType.ACCOUNT) setApiSecret(undefined);
+    setKeyRows((rows) => rows && { ...rows, keys: rows.keys.filter((k) => !isSameKey(k, key)) });
+    if (key.type === ApiKeyType.ACCOUNT) setGenerated(undefined);
     setKeyToDelete(undefined);
   }
 
@@ -260,6 +284,27 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
     </StyledVerticalStack>
   );
 
+  // A key generated on this screen shows with its one-time secret on its own until its row is in the list, also while
+  // the list loads again or its reload failed.
+  const newKey =
+    generatedKey && !keys?.some((k) => k.type === ApiKeyType.ACCOUNT && k.key === generatedKey.key) ? (
+      <StyledVerticalStack gap={2} full>
+        <p className="font-semibold">{translate('screens/payment', 'API key of your account')}</p>
+        <StyledDataTable alignContent={AlignContent.RIGHT} minWidth={false}>
+          <StyledDataTableRow label={translate('screens/payment', 'API key')}>
+            <div className="flex flex-row gap-2">
+              <p>{blankedAddress(generatedKey.key, { width })}</p>
+              <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(generatedKey.key)} />
+            </div>
+          </StyledDataTableRow>
+          <StyledDataTableRow label={translate('screens/payment', 'API secret')}>
+            <p>{blankedAddress(generatedKey.secret, { width })}</p>
+            <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(generatedKey.secret)} />
+          </StyledDataTableRow>
+        </StyledDataTable>
+      </StyledVerticalStack>
+    ) : undefined;
+
   // A failed list shows its message in the place of the list; link, generate and the import filter stay usable.
   const keyList = keysError ? (
     <div>
@@ -297,10 +342,10 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
                 <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(key.key)} />
               </div>
             </StyledDataTableRow>
-            {key.type === ApiKeyType.ACCOUNT && apiSecret && (
+            {key.type === ApiKeyType.ACCOUNT && generatedKey?.key === key.key && (
               <StyledDataTableRow label={translate('screens/payment', 'API secret')}>
-                <p>{blankedAddress(apiSecret, { width })}</p>
-                <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(apiSecret)} />
+                <p>{blankedAddress(generatedKey.secret, { width })}</p>
+                <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(generatedKey.secret)} />
               </StyledDataTableRow>
             )}
             <StyledDataTableRow label={translate('screens/payment', 'Import filter')}>
@@ -338,6 +383,7 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
           {showKeyList ? (
             <>
               {keyCT == null && generateButton}
+              {newKey}
               {keyList}
             </>
           ) : keyCT == null ? (
@@ -351,10 +397,10 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
                     <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(keyCT)} />
                   </div>
                 </StyledDataTableRow>
-                {apiSecret && (
+                {generatedKey?.key === keyCT && (
                   <StyledDataTableRow label={translate('screens/payment', 'API secret')}>
-                    <p>{blankedAddress(apiSecret, { width })}</p>
-                    <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(apiSecret)} />
+                    <p>{blankedAddress(generatedKey.secret, { width })}</p>
+                    <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(generatedKey.secret)} />
                   </StyledDataTableRow>
                 )}
               </StyledDataTable>

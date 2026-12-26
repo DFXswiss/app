@@ -968,6 +968,131 @@ describe('CoinTracking', () => {
       expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     });
 
+    describe('the keys and the generated secret belong to the account', () => {
+      const accountA = (on: boolean) => ({ accountId: 1, capabilities: { canManageHistoryApiKeys: on } });
+      const accountB = (on: boolean) => ({ accountId: 2, capabilities: { canManageHistoryApiKeys: on } });
+
+      function switchTo(view: ReturnType<typeof renderCoinTracking>, user: object, keyCT: string | undefined): void {
+        mockUser = user;
+        mockKeyCT = keyCT;
+        view.rerender(<CoinTracking rootRef={{ current: null }} />);
+      }
+
+      it.each([
+        ['off (one key)', false],
+        ['on (list)', true],
+      ])('drops a generation answer that arrives after another account signed in, switch %s', async (_label, on) => {
+        mockUser = accountA(on);
+        if (on) holdNext<unknown[]>(mockGetKeysCT).resolve([]);
+        const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+        const view = renderCoinTracking();
+        await settle(() => undefined);
+        fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+
+        if (on) holdNext<unknown[]>(mockGetKeysCT).resolve([{ type: 'Account', key: 'key-b' }]);
+        await settle(() => switchTo(view, accountB(on), 'key-b'));
+        await settle(() => generated.resolve({ key: 'key-a', secret: 'secret-a' }));
+
+        expect(screen.getByText('blanked:key-b')).toBeInTheDocument();
+        expect(screen.queryByText('blanked:key-a')).not.toBeInTheDocument();
+        expect(screen.queryByText('blanked:secret-a')).not.toBeInTheDocument();
+        expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+      });
+
+      it('drops a failed generation of the account before', async () => {
+        mockUser = accountA(false);
+        const generated = holdNext<never>(mockGenerateKeyCT);
+        const view = renderCoinTracking();
+        fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+
+        await settle(() => switchTo(view, accountB(false), 'key-b'));
+        await settle(() => generated.reject({ statusCode: 500, message: 'Key generation failed' }));
+
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        expect(screen.getByText('blanked:key-b')).toBeInTheDocument();
+      });
+
+      it('shows no secret of the account before in the one-key view, in no render after the switch', async () => {
+        mockUser = accountA(false);
+        const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+        const view = renderCoinTracking();
+        fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+        mockKeyCT = 'key-a';
+        await settle(() => generated.resolve({ key: 'key-a', secret: 'secret-a' }));
+        expect(screen.getByText('blanked:secret-a')).toBeInTheDocument();
+
+        mockBlankedAddress.mockClear();
+        mockCopy.mockClear();
+        switchTo(view, accountB(false), 'key-b');
+
+        expect(mockBlankedAddress).not.toHaveBeenCalledWith('secret-a', expect.anything());
+        expect(screen.queryByText('blanked:secret-a')).not.toBeInTheDocument();
+        expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: 'Copy' })).toHaveLength(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+        expect(mockCopy).toHaveBeenCalledWith('key-b');
+
+        // back to the first account: the secret was dropped with the switch
+        await settle(() => switchTo(view, accountA(false), 'key-a'));
+        expect(screen.queryByText('blanked:secret-a')).not.toBeInTheDocument();
+      });
+
+      it('shows account B without a row or the secret of account A from the first render on', async () => {
+        mockUser = accountA(true);
+        const loaded = holdNext<unknown[]>(mockGetKeysCT);
+        const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+        const view = renderCoinTracking();
+        await settle(() => loaded.resolve([walletKey]));
+        fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+        mockKeyCT = 'account-key';
+        mockUser = accountA(true);
+        const reloaded = holdNext<unknown[]>(mockGetKeysCT);
+        await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
+        await settle(() => reloaded.resolve([accountKey, walletKey]));
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+
+        // account B signs in; its list request stays open
+        holdNext<unknown[]>(mockGetKeysCT);
+        mockBlankedAddress.mockClear();
+        switchTo(view, accountB(true), 'other-key');
+
+        for (const value of ['account-key', 'secret-1', 'wallet-key-2', 'bc1qwallet']) {
+          expect(mockBlankedAddress).not.toHaveBeenCalledWith(value, expect.anything());
+        }
+        expect(screen.getByTestId('spinner')).toBeInTheDocument();
+        expect(deleteButtons()).toHaveLength(0);
+        expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+        expect(screen.queryAllByRole('button', { name: 'Copy' })).toHaveLength(0);
+      });
+
+      it('keeps a generated key and its secret when the reload of the list fails', async () => {
+        await renderWithKeys([walletKey]);
+
+        const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+        fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+        mockKeyCT = 'account-key';
+        mockUser = userWithKeyList();
+        const reloaded = holdNext<never>(mockGetKeysCT);
+        await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
+
+        // while the list loads again, the new key shows on its own
+        expect(screen.getByText('API key of your account')).toBeInTheDocument();
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+
+        await settle(() => reloaded.reject({ statusCode: 500, message: 'List failed' }));
+
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('List failed');
+        expect(screen.getByText('API key of your account')).toBeInTheDocument();
+        expect(screen.getByText('blanked:account-key')).toBeInTheDocument();
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+        const [copyKey, copySecret] = screen.getAllByRole('button', { name: 'Copy' });
+        fireEvent.click(copyKey);
+        expect(mockCopy).toHaveBeenLastCalledWith('account-key');
+        fireEvent.click(copySecret);
+        expect(mockCopy).toHaveBeenLastCalledWith('secret-1');
+      });
+    });
+
     it('loads the list once the user arrives with the switch on after the screen opened', async () => {
       mockUser = undefined;
       mockKeyCT = 'account-key';
