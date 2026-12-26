@@ -12,7 +12,7 @@ import type { Page } from '@playwright/test';
 import { decodeJwtPayload } from './auth';
 import { segwitV0Address } from './bip84';
 import { queryRows } from './db';
-import { createBankAccount, ensurePersonalDataComplete, trackRow } from './factories';
+import { createBankAccount, createSupportIssue, ensurePersonalDataComplete, trackRow } from './factories';
 import {
   installPrfAuthenticator,
   loginWallet,
@@ -28,6 +28,8 @@ const LIGHTNING_SATS = 100_000;
 const PRICES = { chf: 80_000, eur: 85_000, usd: 90_000 };
 const TIP = 200;
 const PAID_AT = TIP - 10;
+// The text of /wallet/support/ticket in page-visits.json.
+const TICKET_MESSAGE = 'Where is my payment?';
 // The sync service writes these rows again and again; written once, they have to stay fresh until the case is over.
 const FRESH = `now() + interval '10 minutes'`;
 // The chart periods with their steps and points (wallet-api, src/portfolio/portfolio-model.ts).
@@ -184,8 +186,11 @@ function openInApp(page: Page, path: string): Promise<void> {
   }, path);
 }
 
-/** Opens the wallet's buy page, which signs in to DFX, and gives that account what a quote needs. */
-async function makeTradeReady(page: Page): Promise<void> {
+/**
+ * Opens the wallet's buy page, which signs in to DFX, and gives that account what a quote needs; gives the token of the
+ * session.
+ */
+async function makeTradeReady(page: Page): Promise<string> {
   await openInApp(page, '/wallet/buy');
   const jwt = await waitFor(
     'the DFX session of the wallet',
@@ -212,6 +217,14 @@ async function makeTradeReady(page: Page): Promise<void> {
     [segwitV0Address('bcrt', randomBytes(20)), REGTEST],
   );
   trackRow('deposit', deposit.id);
+  return jwt;
+}
+
+/** Chooses the only ticket in the list: the page of a ticket shows the one chosen last, and nothing without one. */
+async function chooseTicket(page: Page): Promise<void> {
+  await openInApp(page, '/wallet/support');
+  await page.getByTestId('wallet-support-tickets').getByRole('button').click();
+  await page.getByText(TICKET_MESSAGE, { exact: true }).waitFor();
 }
 
 /** The page a visit of the wallet page `name` starts on, with its `text` and `keeps` as in page-visits.json. */
@@ -234,7 +247,9 @@ export async function openPageVisitWallet(page: Page, origin: string, path: stri
      ON CONFLICT (wallet_account_id) DO UPDATE SET status = 'ready', balance_sats = $2, synced_at = now()`,
     [accountId, LIGHTNING_SATS],
   );
-  await makeTradeReady(page);
+  const jwt = await makeTradeReady(page);
+  if (path.startsWith('/wallet/support'))
+    await createSupportIssue(jwt, { tag: 'page-visit-wallet', message: TICKET_MESSAGE });
 
   // The app reads the bank accounts when a session starts. After the payment the wallet also asks for a further address.
   // Waited for only now that the old document is gone: the browser drops the body of an answer to that one.
@@ -249,6 +264,7 @@ export async function openPageVisitWallet(page: Page, origin: string, path: stri
   const { history } = await reloaded;
   await writeSyncedAddresses(accountId);
   await writePortfolio(accountId);
+  if (path === '/wallet/support/ticket') await chooseTicket(page);
   await openInApp(page, origin);
   return path.replace('{txid}', history[0].historyId as string);
 }
