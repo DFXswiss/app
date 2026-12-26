@@ -2942,7 +2942,7 @@
     "Address copied": "Adresse kopiert",
     "Wallet address": "Wallet-Adresse"
   },
-  "screens/partner-wallets": {
+  "screens/wallet-partner-dashboard": {
     "Non-Custodial WalletPartner Program": "Non-Custodial WalletPartner-Programm",
     "Language": "Sprache",
     "Currency": "Währung",

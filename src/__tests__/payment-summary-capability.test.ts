@@ -1,4 +1,4 @@
-import { canViewPaymentSummary } from 'src/util/partner-capability.util';
+import { canViewPaymentSummary } from 'src/util/payment-summary-capability.util';
 
 describe('canViewPaymentSummary', () => {
   it('grants the statistics only when the company sign-in names them as true', () => {

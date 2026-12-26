@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import type { LayoutConfig } from 'src/contexts/layout-config.context';
-import type { PartnerDashboardProps } from 'src/partner-wallets/types';
+import type { WalletPartnerDashboardProps } from 'src/wallet-partner-dashboard/types';
 import { setupLanguages } from 'src/translations';
+import { UserRejectedError } from 'src/util/user-rejection';
 
 const mockGetCompanyChallenge = jest.fn();
 const mockSignInCompany = jest.fn();
@@ -61,8 +62,8 @@ jest.mock('src/hooks/wallets/metamask.hook', () => ({
   }),
 }));
 
-jest.mock('src/partner-wallets/partner-dashboard', () => ({
-  PartnerDashboard: ({ language, loadPaymentSummary, onLanguageChange, onSignOut }: PartnerDashboardProps) => {
+jest.mock('src/wallet-partner-dashboard/wallet-partner-dashboard', () => ({
+  WalletPartnerDashboard: ({ language, loadPaymentSummary, onLanguageChange, onSignOut }: WalletPartnerDashboardProps) => {
     const { useState } = jest.requireActual<typeof import('react')>('react');
     const [summaryError, setSummaryError] = useState(false);
     return (
@@ -96,7 +97,7 @@ jest.mock('src/partner-wallets/partner-dashboard', () => ({
         <button type="button" onClick={() => onLanguageChange('en')}>
           dashboard-language-en
         </button>
-        <button type="button" onClick={() => onLanguageChange('es' as PartnerDashboardProps['language'])}>
+        <button type="button" onClick={() => onLanguageChange('es' as WalletPartnerDashboardProps['language'])}>
           dashboard-language-unknown
         </button>
       </section>
@@ -104,7 +105,7 @@ jest.mock('src/partner-wallets/partner-dashboard', () => ({
   },
 }));
 
-import PartnerDashboardScreen from 'src/screens/partner-dashboard.screen';
+import WalletPartnerDashboardScreen from 'src/screens/wallet-partner-dashboard.screen';
 
 setupLanguages();
 // The catalogs load on demand (languageCatalogs); in the app LanguageGate waits for them, here the cases do.
@@ -135,7 +136,7 @@ async function signIn(): Promise<void> {
   await screen.findByRole('heading', { name: /Dashboard/ });
 }
 
-describe('PartnerDashboardScreen', () => {
+describe('WalletPartnerDashboardScreen', () => {
   let storageSet: jest.SpiedFunction<Storage['setItem']>;
 
   beforeEach(() => {
@@ -160,7 +161,7 @@ describe('PartnerDashboardScreen', () => {
   it('uses the opaque company token returned by the API and keeps it in memory', async () => {
     const token = 'opaque-company-token';
     mockSignInCompany.mockResolvedValue(grantedSignIn(token));
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
 
     await signIn();
     expect(mockRequestAccount).toHaveBeenCalledTimes(1);
@@ -182,7 +183,7 @@ describe('PartnerDashboardScreen', () => {
   it('shows the no-wallet message in the app language without requesting an account', async () => {
     mockSettings.language.symbol = 'EN';
     mockIsInstalled.mockReturnValue(false);
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with wallet' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No browser wallet found. Install MetaMask or a compatible wallet.',
@@ -191,7 +192,7 @@ describe('PartnerDashboardScreen', () => {
   });
 
   it('changes the app language from the dashboard and ignores an unavailable language', async () => {
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     await signIn();
 
     fireEvent.click(screen.getByRole('button', { name: 'dashboard-language-en' }));
@@ -202,16 +203,16 @@ describe('PartnerDashboardScreen', () => {
   });
 
   it('keeps the navigation title on the current settings language', () => {
-    const { rerender } = render(<PartnerDashboardScreen />);
+    const { rerender } = render(<WalletPartnerDashboardScreen />);
     expect(mockUseLayoutOptions).toHaveBeenLastCalledWith(
-      { title: 'Non-Custodial WalletPartner-Programm', noMaxWidth: true },
+      { title: 'Non-Custodial WalletPartner-Programm', noMaxWidth: true, noWalletDesign: true },
       true,
     );
 
     mockSettings.language.symbol = 'EN';
-    rerender(<PartnerDashboardScreen />);
+    rerender(<WalletPartnerDashboardScreen />);
     expect(mockUseLayoutOptions).toHaveBeenLastCalledWith(
-      { title: 'Non-Custodial WalletPartner Program', noMaxWidth: true },
+      { title: 'Non-Custodial WalletPartner Program', noMaxWidth: true, noWalletDesign: true },
       true,
     );
   });
@@ -228,7 +229,7 @@ describe('PartnerDashboardScreen', () => {
     'answers like an unknown path and sends no summary request when the signal is %s',
     async (_label: string, answer: object) => {
       mockSignInCompany.mockResolvedValue(answer);
-      render(<PartnerDashboardScreen />);
+      render(<WalletPartnerDashboardScreen />);
       fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
 
       expect(await screen.findByTestId('unknown-path-screen')).toBeInTheDocument();
@@ -243,7 +244,7 @@ describe('PartnerDashboardScreen', () => {
 
   it('maps an unregistered company address to its dedicated message', async () => {
     mockGetCompanyChallenge.mockRejectedValue({ statusCode: 400 });
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Diese Adresse ist keinem WalletPartner-Konto zugeordnet.',
@@ -253,20 +254,56 @@ describe('PartnerDashboardScreen', () => {
 
   it('maps an EIP-1193 signature rejection to its dedicated message', async () => {
     mockSign.mockRejectedValue({ code: 4001 });
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Signatur abgelehnt.');
     expect(mockSignInCompany).not.toHaveBeenCalled();
   });
 
+  // the wallet hook turns code 4001 of eth_requestAccounts into a UserRejectedError, which keeps the code
+  it.each<[string, unknown]>([
+    ['the code of the wallet', { code: 4001 }],
+    ['the UserRejectedError of the wallet hook', new UserRejectedError()],
+  ])('maps a refused wallet connection (%s) to its own message', async (_label: string, refusal: unknown) => {
+    mockRequestAccount.mockRejectedValue(refusal);
+    render(<WalletPartnerDashboardScreen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Wallet-Verbindung abgelehnt. Bestätige die Verbindung in deiner Wallet, um dich anzumelden.',
+    );
+    expect(mockGetCompanyChallenge).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Mit Wallet anmelden' })).toBeEnabled();
+  });
+
+  it('shows the refused connection in English apart from a refused signature and a failure', async () => {
+    mockSettings.language.symbol = 'EN';
+    mockRequestAccount.mockRejectedValueOnce({ code: 4001 });
+    render(<WalletPartnerDashboardScreen />);
+    const button = screen.getByRole('button', { name: 'Sign in with wallet' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Wallet connection rejected. Approve the connection in your wallet to sign in.',
+    );
+
+    mockSign.mockRejectedValueOnce({ code: 4001 });
+    fireEvent.click(button);
+    expect(await screen.findByText('Signature rejected.')).toBeInTheDocument();
+
+    mockRequestAccount.mockRejectedValueOnce(new Error('wallet unavailable'));
+    fireEvent.click(button);
+    expect(await screen.findByText('Sign-in failed. Please try again.')).toBeInTheDocument();
+  });
+
   it.each<[string, () => unknown]>([
     ['missing address', () => mockRequestAccount.mockResolvedValue(undefined)],
+    ['connection failure', () => mockRequestAccount.mockRejectedValue(new Error('wallet unavailable'))],
     ['challenge failure', () => mockGetCompanyChallenge.mockRejectedValue({ statusCode: 500 })],
     ['signature failure', () => mockSign.mockRejectedValue(new Error('wallet failed'))],
     ['sign-in failure', () => mockSignInCompany.mockRejectedValue(new Error('API failed'))],
   ])('shows the generic failure for %s', async (_label: string, arrange: () => unknown) => {
     arrange();
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Anmeldung fehlgeschlagen. Bitte versuche es erneut.');
   });
@@ -274,7 +311,7 @@ describe('PartnerDashboardScreen', () => {
   it('disables the button and shows a spinner while sign-in is pending', async () => {
     const account = deferred<string>();
     mockRequestAccount.mockReturnValue(account.promise);
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     const button = screen.getByRole('button', { name: 'Mit Wallet anmelden' });
     act(() => {
       button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -290,7 +327,7 @@ describe('PartnerDashboardScreen', () => {
 
   it('returns to the sign-in card with an expiry message after a summary 401', async () => {
     mockGetPaymentSummary.mockRejectedValue({ statusCode: 401 });
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Sitzung abgelaufen. Bitte erneut anmelden.');
@@ -299,7 +336,7 @@ describe('PartnerDashboardScreen', () => {
 
   it('shows the dashboard summary error for a 403 without expiring the session', async () => {
     mockGetPaymentSummary.mockRejectedValue({ statusCode: 403 });
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
     expect(await screen.findByTestId('dashboard-error')).toHaveTextContent(
@@ -313,7 +350,7 @@ describe('PartnerDashboardScreen', () => {
     const pending = deferred<never>();
     const newerToken = jwt('KycClientCompany');
     mockGetPaymentSummary.mockReturnValueOnce(pending.promise);
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     await signIn();
     const staleSignal = mockPaymentAbortController.signal;
     fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
@@ -336,7 +373,7 @@ describe('PartnerDashboardScreen', () => {
   it('rejects a summary that resolves after abort instead of delivering stale state or expiring the session', async () => {
     const pending = deferred<{ stale: true }>();
     mockGetPaymentSummary.mockReturnValueOnce(pending.promise);
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     await signIn();
     const staleSignal = mockPaymentAbortController.signal;
     fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
@@ -360,7 +397,7 @@ describe('PartnerDashboardScreen', () => {
 
   it('keeps the active company session after a non-authentication summary failure', async () => {
     mockGetPaymentSummary.mockRejectedValue({ statusCode: 500 });
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
     await waitFor(() => expect(mockGetPaymentSummary).toHaveBeenCalled());
@@ -371,7 +408,7 @@ describe('PartnerDashboardScreen', () => {
     'keeps the active session when a summary failure has no status code (%p)',
     async (failure: unknown) => {
       mockGetPaymentSummary.mockRejectedValue(failure);
-      render(<PartnerDashboardScreen />);
+      render(<WalletPartnerDashboardScreen />);
       await signIn();
       fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
       await waitFor(() => expect(mockGetPaymentSummary).toHaveBeenCalled());
@@ -380,7 +417,7 @@ describe('PartnerDashboardScreen', () => {
   );
 
   it('signs out by clearing only the in-memory token', async () => {
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: 'dashboard-sign-out' }));
     expect(screen.getByRole('button', { name: 'Mit Wallet anmelden' })).toBeInTheDocument();
@@ -389,7 +426,7 @@ describe('PartnerDashboardScreen', () => {
 
   it('falls back to English for an unsupported app language', () => {
     mockSettings.language.symbol = 'ES';
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     expect(screen.getByRole('button', { name: 'Sign in with wallet' })).toBeInTheDocument();
   });
 
@@ -398,7 +435,7 @@ describe('PartnerDashboardScreen', () => {
     ['IT', 'Accedi con il wallet'],
   ])('uses the %s dashboard copy on the sign-in card', (symbol: string, button: string) => {
     mockSettings.language.symbol = symbol;
-    render(<PartnerDashboardScreen />);
+    render(<WalletPartnerDashboardScreen />);
     expect(screen.getByRole('button', { name: button })).toBeInTheDocument();
   });
 });

@@ -1,16 +1,16 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ApexOptions } from 'apexcharts';
 import {
-  buildPartnerChartOptions,
-  formatPartnerChartAxis,
-  formatPartnerChartDate,
-  formatPartnerChartValue,
-  PartnerChart,
-  partnerChartDisplayValue,
-  partnerChartLabelIndices,
-  partnerChartValue,
-} from '../partner-chart';
-import type { Bucket, ChartLabels, PartnerChartProps } from '../types';
+  buildWalletPartnerChartOptions,
+  formatWalletPartnerChartAxis,
+  formatWalletPartnerChartDate,
+  formatWalletPartnerChartValue,
+  WalletPartnerChart,
+  walletPartnerChartDisplayValue,
+  walletPartnerChartLabelIndices,
+  walletPartnerChartValue,
+} from '../wallet-partner-chart';
+import type { Bucket, ChartLabels, WalletPartnerChartProps } from '../types';
 
 type ChartProps = {
   height: number | string;
@@ -65,7 +65,7 @@ const buckets: Bucket[] = [
   },
 ];
 
-const baseProps: PartnerChartProps = {
+const baseProps: WalletPartnerChartProps = {
   buckets,
   currency: 'CHF',
   from: '2026-11-03T00:00:00.000Z',
@@ -75,57 +75,57 @@ const baseProps: PartnerChartProps = {
   to: '2026-11-04T23:59:59.999Z',
 };
 
-describe('PartnerChart helpers', () => {
+describe('WalletPartnerChart helpers', () => {
   it('formats day, week and month buckets in the requested locale', () => {
     const bucket = { from: '2026-11-03T00:00:00.000Z', to: '2026-11-09T00:00:00.000Z' };
-    expect(formatPartnerChartDate(bucket, 'day', 'en-US')).toBe('Nov 3');
-    expect(formatPartnerChartDate(bucket, 'week', 'en-US')).toBe('Nov 3 – Nov 9');
-    expect(formatPartnerChartDate(bucket, 'month', 'en-US')).toBe('Nov 2026');
-    expect(formatPartnerChartDate(bucket, 'month', 'en-US', true)).toBe('November 2026');
+    expect(formatWalletPartnerChartDate(bucket, 'day', 'en-US')).toBe('Nov 3');
+    expect(formatWalletPartnerChartDate(bucket, 'week', 'en-US')).toBe('Nov 3 – Nov 9');
+    expect(formatWalletPartnerChartDate(bucket, 'month', 'en-US')).toBe('Nov 2026');
+    expect(formatWalletPartnerChartDate(bucket, 'month', 'en-US', true)).toBe('November 2026');
     expect(
-      formatPartnerChartDate({ from: '2026-12-07T23:00:00.000Z', to: '2026-12-08T22:59:59.999Z' }, 'day', 'en-US'),
+      formatWalletPartnerChartDate({ from: '2026-12-07T23:00:00.000Z', to: '2026-12-08T22:59:59.999Z' }, 'day', 'en-US'),
     ).toBe('Dec 8');
   });
 
   it('returns exact series values and formats axes and units', () => {
-    expect(partnerChartValue(buckets[0], 'volume', 'buy')).toBe(1000);
-    expect(partnerChartValue(buckets[0], 'volume', 'swap')).toBe(0);
-    expect(partnerChartValue(buckets[0], 'transactions', 'swap')).toBe(1);
-    expect(partnerChartDisplayValue(buckets[0], 'volume', 'buy')).toBe('1000.00');
-    expect(partnerChartDisplayValue(buckets[0], 'volume', 'swap')).toBe('0.00');
-    expect(partnerChartDisplayValue(buckets[0], 'transactions', 'swap')).toBe(1);
-    expect(formatPartnerChartValue('90071992547409.93', 'volume', 'en-US', 'CHF')).toBe('90,071,992,547,409.93 CHF');
-    expect(formatPartnerChartValue('1000.00', 'volume', 'en-US', 'CHF')).toBe('1,000.00 CHF');
-    expect(formatPartnerChartValue(1234.5, 'transactions', 'en-US', 'CHF')).toBe('1,235');
-    expect(() => formatPartnerChartValue(1000, 'volume', 'en-US', 'CHF')).toThrow('exact decimal string');
-    expect(() => formatPartnerChartValue('1', 'transactions', 'en-US', 'CHF')).toThrow('requires a number');
-    expect(formatPartnerChartAxis(10000, 'de-CH')).toBe('10k');
-    expect(formatPartnerChartAxis(1250, 'en-US')).toBe('1.25k');
-    expect(formatPartnerChartAxis(1500, 'en-US')).toBe('1.5k');
-    expect(formatPartnerChartAxis(1500, 'fr-CH')).toBe('1,5k');
-    expect(formatPartnerChartAxis(2_000_000, 'en-US')).toBe('2m');
-    expect(formatPartnerChartAxis(2_500_000, 'fr-CH')).toBe('2,5m');
-    expect(formatPartnerChartAxis(2_000_000_000, 'it-CH')).toBe('2b');
-    expect(formatPartnerChartAxis(999_999, 'en-US')).toBe('1m');
-    expect(formatPartnerChartAxis(999_999, 'de-CH')).toBe('1m');
-    expect(formatPartnerChartAxis(999_999_999, 'en-US')).toBe('1b');
-    expect(formatPartnerChartAxis(999_999_999, 'de-CH')).toBe('1b');
-    expect(formatPartnerChartAxis(12.4, 'en-US')).toBe('12');
+    expect(walletPartnerChartValue(buckets[0], 'volume', 'buy')).toBe(1000);
+    expect(walletPartnerChartValue(buckets[0], 'volume', 'swap')).toBe(0);
+    expect(walletPartnerChartValue(buckets[0], 'transactions', 'swap')).toBe(1);
+    expect(walletPartnerChartDisplayValue(buckets[0], 'volume', 'buy')).toBe('1000.00');
+    expect(walletPartnerChartDisplayValue(buckets[0], 'volume', 'swap')).toBe('0.00');
+    expect(walletPartnerChartDisplayValue(buckets[0], 'transactions', 'swap')).toBe(1);
+    expect(formatWalletPartnerChartValue('90071992547409.93', 'volume', 'en-US', 'CHF')).toBe('90,071,992,547,409.93 CHF');
+    expect(formatWalletPartnerChartValue('1000.00', 'volume', 'en-US', 'CHF')).toBe('1,000.00 CHF');
+    expect(formatWalletPartnerChartValue(1234.5, 'transactions', 'en-US', 'CHF')).toBe('1,235');
+    expect(() => formatWalletPartnerChartValue(1000, 'volume', 'en-US', 'CHF')).toThrow('exact decimal string');
+    expect(() => formatWalletPartnerChartValue('1', 'transactions', 'en-US', 'CHF')).toThrow('requires a number');
+    expect(formatWalletPartnerChartAxis(10000, 'de-CH')).toBe('10k');
+    expect(formatWalletPartnerChartAxis(1250, 'en-US')).toBe('1.25k');
+    expect(formatWalletPartnerChartAxis(1500, 'en-US')).toBe('1.5k');
+    expect(formatWalletPartnerChartAxis(1500, 'fr-CH')).toBe('1,5k');
+    expect(formatWalletPartnerChartAxis(2_000_000, 'en-US')).toBe('2m');
+    expect(formatWalletPartnerChartAxis(2_500_000, 'fr-CH')).toBe('2,5m');
+    expect(formatWalletPartnerChartAxis(2_000_000_000, 'it-CH')).toBe('2b');
+    expect(formatWalletPartnerChartAxis(999_999, 'en-US')).toBe('1m');
+    expect(formatWalletPartnerChartAxis(999_999, 'de-CH')).toBe('1m');
+    expect(formatWalletPartnerChartAxis(999_999_999, 'en-US')).toBe('1b');
+    expect(formatWalletPartnerChartAxis(999_999_999, 'de-CH')).toBe('1b');
+    expect(formatWalletPartnerChartAxis(12.4, 'en-US')).toBe('12');
   });
 
   it('selects uniform label indices and builds metric-specific series styles from CSS variables', () => {
-    expect(partnerChartLabelIndices(0)).toEqual([]);
-    expect(partnerChartLabelIndices(1)).toEqual([0]);
-    expect(partnerChartLabelIndices(30)).toEqual([0, 4, 8, 12, 17, 21, 25, 29]);
-    const options = buildPartnerChartOptions(baseProps, 'volume');
+    expect(walletPartnerChartLabelIndices(0)).toEqual([]);
+    expect(walletPartnerChartLabelIndices(1)).toEqual([0]);
+    expect(walletPartnerChartLabelIndices(30)).toEqual([0, 4, 8, 12, 17, 21, 25, 29]);
+    const options = buildWalletPartnerChartOptions(baseProps, 'volume');
     const xAxis = options.xaxis as { categories: string[]; overwriteCategories: string[] };
     const tooltip = options.tooltip as {
       x: { formatter: (value: number | string, context?: { dataPointIndex?: number }) => string };
       y: { formatter: (value: number, context?: { dataPointIndex?: number; seriesIndex?: number }) => string };
     };
     expect(options.colors).toEqual([
-      'var(--partner-chart-buy)',
-      'var(--partner-chart-sell)',
+      'var(--wallet-partner-chart-buy)',
+      'var(--wallet-partner-chart-sell)',
     ]);
     expect(options.stroke?.dashArray).toEqual([0, 0]);
     expect(options.legend?.show).toBe(true);
@@ -138,13 +138,13 @@ describe('PartnerChart helpers', () => {
     expect(tooltip.y.formatter(1000)).toBe('');
     expect(tooltip.y.formatter(1000, { dataPointIndex: 0 })).toBe('');
     expect(tooltip.y.formatter(1000, { seriesIndex: 0 })).toBe('');
-    const transactionOptions = buildPartnerChartOptions({ ...baseProps, buckets: [] }, 'transactions');
+    const transactionOptions = buildWalletPartnerChartOptions({ ...baseProps, buckets: [] }, 'transactions');
     const emptyXAxis = transactionOptions.xaxis as { categories: string[] };
     expect(transactionOptions.colors).toEqual([
-      'var(--partner-chart-buy)',
-      'var(--partner-chart-sell)',
-      'var(--partner-chart-swap)',
-      'var(--partner-chart-total)',
+      'var(--wallet-partner-chart-buy)',
+      'var(--wallet-partner-chart-sell)',
+      'var(--wallet-partner-chart-swap)',
+      'var(--wallet-partner-chart-total)',
     ]);
     expect(transactionOptions.stroke?.dashArray).toEqual([0, 0, 0, 5]);
     const yAxis = options.yaxis as { labels: { formatter: (value: number) => string } };
@@ -156,7 +156,7 @@ describe('PartnerChart helpers', () => {
       from: new Date(Date.UTC(2026, 10, index + 1)).toISOString(),
       to: new Date(Date.UTC(2026, 10, index + 1, 23, 59, 59, 999)).toISOString(),
     }));
-    const weekOptions = buildPartnerChartOptions({ ...baseProps, buckets: longBuckets, granularity: 'week' }, 'volume');
+    const weekOptions = buildWalletPartnerChartOptions({ ...baseProps, buckets: longBuckets, granularity: 'week' }, 'volume');
     const weekXAxis = weekOptions.xaxis as { overwriteCategories: string[] };
     const mobileXAxis = (weekOptions.responsive?.[0].options?.xaxis ?? {}) as { overwriteCategories?: string[] };
     expect(weekXAxis.overwriteCategories.filter(Boolean)).toHaveLength(4);
@@ -164,14 +164,14 @@ describe('PartnerChart helpers', () => {
   });
 });
 
-describe('PartnerChart', () => {
+describe('WalletPartnerChart', () => {
   beforeEach(() => {
     mockChartProps.length = 0;
     mockChartMounts.length = 0;
   });
 
   it('shows Buy/Sell only for volume and Buy/Sell/Swap/Total for transactions', () => {
-    render(<PartnerChart {...baseProps} />);
+    render(<WalletPartnerChart {...baseProps} />);
     expect(screen.getByRole('tablist', { name: 'Metric' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Volume history' })).toBeInTheDocument();
     expect(mockChartProps.at(-1)?.series).toEqual([
@@ -200,7 +200,7 @@ describe('PartnerChart', () => {
     Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
 
     try {
-      render(<PartnerChart {...baseProps} />);
+      render(<WalletPartnerChart {...baseProps} />);
       expect(mockChartProps).toHaveLength(1);
       expect(mockChartMounts).toHaveLength(1);
       await act(async () => {
@@ -216,7 +216,7 @@ describe('PartnerChart', () => {
   });
 
   it('supports tab keyboard behavior and metric-specific table columns', () => {
-    render(<PartnerChart {...baseProps} locale="en-US" />);
+    render(<WalletPartnerChart {...baseProps} locale="en-US" />);
     const volume = screen.getByRole('tab', { name: 'Volume' });
     const transactions = screen.getByRole('tab', { name: 'Transactions' });
     volume.focus();
@@ -251,7 +251,7 @@ describe('PartnerChart', () => {
         transactions: { buy: 0, sell: 0, swap: 1, total: 1 },
       },
     ];
-    render(<PartnerChart {...baseProps} buckets={transactionOnly} />);
+    render(<WalletPartnerChart {...baseProps} buckets={transactionOnly} />);
     expect(screen.getByText('No data in the selected period.')).toBeInTheDocument();
     expect(screen.queryByTestId('apex-chart')).not.toBeInTheDocument();
 
@@ -261,7 +261,7 @@ describe('PartnerChart', () => {
   });
 
   it('shows the empty message for both metrics when every bucket value is zero', () => {
-    render(<PartnerChart {...baseProps} buckets={[buckets[1]]} />);
+    render(<WalletPartnerChart {...baseProps} buckets={[buckets[1]]} />);
     expect(screen.getByText('No data in the selected period.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Transactions' }));
     expect(screen.getByText('No data in the selected period.')).toBeInTheDocument();
