@@ -102,7 +102,7 @@ export const WORKFLOWS = {
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
   'stg.yml': { ...cells(NONE, 'push', NONE), digest: 'ec4acf581509ea06' },
   'visual-update.yml': { ...OFF, digest: 'f2139db40aa0b782' },
-  'visual.yml': { ...OFF, digest: '1555e158341f9d73' },
+  'visual.yml': { ...OFF, digest: '6701a5035e452ff8' },
 };
 
 // The workflows the Hub of agent.dfx.swiss replaced, by file and name: the A38 guard and its pull request signal, and

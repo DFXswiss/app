@@ -970,14 +970,16 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f br
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy.spec.ts shared/bank-transfer.spec.ts'
 ```
 
-`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the resolved app commit (a bare `*.spec.ts` name
-or `shared/` and such a name, no other folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`,
-no symlink; a spec of the `chromium` project) and fails before any image is built otherwise. Then one job
-`Partial run (<files>)` brings one stack up and runs only these files (`--project=chromium specs/<file>...`) within 75
-minutes; no shard runs. Its run name starts with `Full-stack E2E (partial: `, the job `Full-stack E2E` with the route
-gate over the whole suite is skipped, its report is the artifact `full-stack-e2e-partial-report`, and its job summary
-says that it is partial. It is no evidence of a full run: `scripts/test-runs/start.js` enters no partial run into
-`docs/test-results.csv`.
+`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the workflow's own commit (`github.workflow_sha`)
+against the spec files of the resolved app commit (a bare `*.spec.ts` name or `shared/` and such a name, no other
+folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`, no symlink; a spec of the `chromium`
+project) and fails before any image is built otherwise. Then one job `Partial run (<files>)` brings one stack up and
+runs only these files (`--project=chromium specs/<file>...`) within 75 minutes; no shard runs. Its run name starts with
+`Full-stack E2E (partial: `, the job `Full-stack E2E` with the route gate over the whole suite is skipped, its report is
+the artifact `full-stack-e2e-partial-report`, and its job summary says that it is partial. It is no evidence of a full
+run: `scripts/test-runs/start.js` never reads a partial run as a run of the suite. The job prints one line `test-run …`
+for each run of `scripts/test-runs/runs.json` whose files all ran in it, which `start.js --record` enters
+(CONTRIBUTING.md, "Tests on demand").
 
 ## Relationship with the other repositories
 

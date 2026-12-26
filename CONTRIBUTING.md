@@ -24,7 +24,8 @@ alone. In this repository:
   with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
-  those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
+  those. A run made in a test VM, and the job of a partial run on GitHub ([Tests on demand](#tests-on-demand)), prints a
+  line `test-run ...`; `--record <file>` enters it here.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
@@ -4467,18 +4468,67 @@ The optional input `specs` makes it a partial run: only the named files of
 `e2e-stack/specs/` (bare file names, or `shared/<name>` for a file of
 `e2e-stack/specs/shared/`, separated by spaces or commas) run, on one
 stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
-checks every name with `scripts/test-runs/specs.js` of the resolved app commit
-before any image is built and fails on a name that is not a file there. A
-partial run is never a full run: its run name starts with
-`Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its route gate
-over the whole suite are skipped, its report is the artifact
-`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` enters no
-partial run into `docs/test-results.csv`. Start it from the branch that holds
-the files, with that branch as `app`, for example:
+checks every name with `scripts/test-runs/specs.js` of the workflow's own commit
+(`github.workflow_sha`, the head of the branch given as `--ref`) against the
+spec files of the resolved app commit, before any image is built, and fails on
+a name that is not a file there; an app pull request therefore needs no merge of
+`develop` only for this check. A partial run is never a full run: its run name
+starts with `Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its
+route gate over the whole suite are skipped, its report is the artifact
+`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` never reads a
+partial run as a run of the suite. Start it from the branch that holds the
+files, with that branch as `app`, for example:
 
 ```
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
 ```
+
+**Visual regression** takes the same optional input `specs`: bare names of gate
+specs directly in `e2e/`, separated by spaces or commas. They run in one job
+`Visual partial run`, in the pinned image of the shards, instead of the ten
+shards. The job checks every name with `scripts/test-runs/specs.js --visual` of
+the workflow's own commit before it installs anything and fails on a name that
+is no gate spec of the branch; the names reach the shell only through the
+environment. Its run name starts with `Visual regression (partial: `, and the
+summary job `Visual regression` is skipped. Without the input the workflow runs
+as before. For example:
+
+```
+gh workflow run visual.yml --repo DFXswiss/app --ref <your branch> -f specs='kyc-tax-residence.spec.ts'
+```
+
+The job of a partial run, of either workflow, prints one line
+`test-run <start> <seconds> <cores> <pass|fail> <name>` in its log for every run
+of `scripts/test-runs/runs.json` whose files all ran in it
+(`scripts/test-runs/job-runs.js` of the workflow's own commit): pass when its
+tests passed, fail when they failed, as `start.js` decides it. A run of which
+only some files ran gets no line, and neither does any run of a job whose tests
+were cancelled or did not start. A shard prints none: Playwright cuts the suite
+by tests, so no shard knows that it ran every file of a run.
+
+Heavy test runs of an app pull request may run on these GitHub-hosted runners
+under two conditions: Review 1 of that pull request is finished without a
+defect first (see [CI start rule](#ci-start-rule)), and only the test runs that
+are really needed run, nothing more. To run exactly the runs that
+`node scripts/test-runs/touched.js origin/develop` names as without a newer
+green result:
+
+1. Take the files of each named `e2e/…` or `visual/…` run from `runs.json`
+   (`node scripts/test-runs/list.js --commands` prints them as well).
+2. Start one partial run per workflow on the pull request's branch with exactly
+   these files as `specs` (the commands above; for the full-stack E2E with the
+   branch as `app`), one run at a time.
+3. Once the run ended, save its lines without the job, step and time GitHub
+   puts before every line of a log, enter them and commit
+   `docs/test-results.csv`:
+
+   ```
+   gh run view <run id> --repo DFXswiss/app --log | grep -oE 'test-run [0-9TZ:-]+ [0-9]+\.[0-9]{3} [1-9][0-9]* (pass|fail) .+$' > run.log
+   node scripts/test-runs/start.js --record run.log
+   ```
+
+The other runs `touched.js` names (`jest/…`, `build/…`, `tooling/…`) run with
+`start.js` in a test VM, as before.
 
 - `Resolve heads` fixes one commit per repository at the start, and every later
   job uses exactly those commits. There is no pinned revision and no fallback:

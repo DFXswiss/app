@@ -15,11 +15,26 @@
 # reported as such, not as a visual difference, and still fail the check.
 #
 # Baselines are updated by .github/workflows/visual-update.yml (see CONTRIBUTING.md).
+#
+# A partial run (the input `specs`, bare file names of gate specs directly in e2e/, separated by spaces or commas) runs
+# only these files in one job, `Visual partial run`, instead of the shards; without the input everything runs as
+# described above. The job checks every name with scripts/test-runs/specs.js of this workflow's own commit
+# (github.workflow_sha) before it installs anything, and only the checked names go on; the input reaches the shell only
+# through the environment. It prints one line `test-run …` for each run of scripts/test-runs/runs.json whose files all
+# ran in it (scripts/test-runs/job-runs.js), which start.js --record enters from the saved job log. A partial run is
+# never a full run: its run name starts with `Visual regression (partial: `, and the summary job is skipped and named
+# `Visual regression (partial run, not run)`.
 
 name: Visual regression
+run-name: "${{ inputs.specs != '' && format('Visual regression (partial: {0})', inputs.specs) || 'Visual regression' }}"
 
 on:
   workflow_dispatch:
+    inputs:
+      specs:
+        description: 'Partial run: only these gate spec files of e2e/ (bare names), separated by spaces or commas, in one job (empty: every spec in shards)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -38,6 +53,8 @@ concurrency:
 jobs:
   compare:
     name: Visual shard ${{ matrix.shard }}/10
+    # A partial run has no shards; its job is `partial` below.
+    if: inputs.specs == ''
     runs-on: ubuntu-24.04-arm
     concurrency:
       group: heavy-runner-${{ github.head_ref || github.ref_name }}
@@ -95,10 +112,138 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # A partial run (input specs): the checked spec files in this one job, with the same image, install and comparison as a
+  # shard and these files in place of --shard. It passes when these files matched their baselines.
+  partial:
+    name: Visual partial run
+    if: inputs.specs != ''
+    runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
+    # As a shard: a partial run is meant for a few files, and the install takes most of the time.
+    timeout-minutes: 7
+    container:
+      # The same image as the shards (scripts/checks/visual-image.mjs keeps every image of the visual workflows on one).
+      image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
+      options: --ipc=host
+    steps:
+      # The start of the test runs this job ran, as start.js times a run of the group visual: with the install.
+      - name: Note the start
+        id: start
+        shell: bash
+        run: echo "at=$(date -u +%s.%N)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The check and runs.json of this workflow's own commit; Playwright reads only e2e/, so it never runs them.
+      - name: Check out the check of this workflow's commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          sparse-checkout: |
+            scripts/test-runs
+            scripts/visual
+          persist-credentials: false
+
+      # The input reaches the check through the environment only, and only the checked names go on (output files),
+      # before any package is installed.
+      - name: Check the spec files of the partial run
+        id: specs
+        shell: bash
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: |
+          set -euo pipefail
+          checked="$(node tools/scripts/test-runs/specs.js --visual --root . "$SPECS")"
+          printf '%s\n' "$checked" >> "$GITHUB_OUTPUT"
+          echo "Partial run: ${checked##*files=}"
+
+      - name: Cache npm
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install packages
+        # No install scripts, as in a shard.
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Only the checked names, checked once more with the pattern of scripts/test-runs/specs.js (a bare name, a regular
+      # file directly in e2e/, no symlink), each as one argument e2e/<name>. Its output also goes to a file of the runner,
+      # which the step "Name the test runs this job ran" reads.
+      - name: Compare the named screenshots
+        id: compare
+        shell: bash
+        env:
+          CI: 'true'
+          FILES: ${{ steps.specs.outputs.files }}
+        run: |
+          set -euo pipefail
+          read -r -a files <<< "$FILES"
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo '::error::No checked spec file came from the check.'
+            exit 1
+          fi
+          args=()
+          for name in "${files[@]}"; do
+            if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.ts$ ]] || [[ "$name" == *..* ]] || [ -L "e2e/${name}" ] || [ ! -f "e2e/${name}" ]; then
+              echo '::error::Refused spec file name from the check.'
+              exit 1
+            fi
+            args+=("e2e/${name}")
+          done
+          npx playwright test --project=chromium --update-snapshots=none "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      - name: Note the end of the comparison
+        id: end
+        if: always()
+        shell: bash
+        run: echo "at=$(date -u +%s.%N)" >> "$GITHUB_OUTPUT"
+
+      # One line `test-run …` per run of scripts/test-runs/runs.json whose files all ran here, for
+      # `node scripts/test-runs/start.js --record <saved log>`; none for a run that ran in part, or when the comparison
+      # was cancelled or did not start.
+      - name: Name the test runs this job ran
+        if: always() && steps.specs.outcome == 'success'
+        shell: bash
+        env:
+          FILES: ${{ steps.specs.outputs.files }}
+          START: ${{ steps.start.outputs.at }}
+          END: ${{ steps.end.outputs.at }}
+          OUTCOME: ${{ steps.compare.outcome }}
+        run: |
+          set -euo pipefail
+          node tools/scripts/test-runs/job-runs.js --group visual --files "$FILES" --start "$START" --end "$END" \
+            --cores "$(nproc)" --outcome "$OUTCOME" --log "$RUNNER_TEMP/tests.log"
+
+      - name: Name a failure before the comparison
+        if: failure() && steps.compare.outcome != 'failure'
+        run: echo "::error::The partial run failed before it compared anything (see the failed step above). This is no visual difference."
+
+      - name: Upload diff images
+        if: failure() && steps.compare.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-diff-partial
+          path: |
+            e2e/test-results/**/*-actual.png
+            e2e/test-results/**/*-expected.png
+            e2e/test-results/**/*-diff.png
+            e2e/test-results/**/trace.zip
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A partial run skips it, and its name then says so.
   result:
-    name: Visual regression
+    name: ${{ inputs.specs != '' && 'Visual regression (partial run, not run)' || 'Visual regression' }}
     needs: compare
-    if: always()
+    if: always() && inputs.specs == ''
     runs-on: ubuntu-latest
     concurrency:
       group: heavy-runner-${{ github.head_ref || github.ref_name }}
