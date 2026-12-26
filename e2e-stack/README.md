@@ -267,9 +267,12 @@ so:
   and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
-  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`);
-- the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
-  `specs/passkey-transaction-confirmation.spec.ts`) runs on the isolated loc build of STG's profile (`frontend-locstg`
+  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
+  `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
+  `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
+- the two onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
+  `specs/passkey-transaction-confirmation.spec.ts`, and `bitcoinSpeedUp` off, in
+  `specs/passkey-speed-up-switch.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`
   on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
 
 | Service                                  | What it is                                                                                                                                                                         |
@@ -683,6 +686,9 @@ and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT
 npm ci --ignore-scripts
 node scripts/response-times/measure.js /buy
 ```
+
+`/realunit/insights` needs a test VM of 4 GiB: with 2 GiB the kernel ends a process of the stack for lack of memory, and
+the page is not measured. Put `taskset -c 0` before the command there, so the page still gets one core like every other.
 
 The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
 afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. wallet-api

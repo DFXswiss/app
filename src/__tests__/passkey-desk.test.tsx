@@ -262,6 +262,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
 });
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import {
   MemoryRouter,
   useLocation,
@@ -290,6 +291,7 @@ import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-ac
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { followWalletConfig, speedUpEnabled } from '../components/home/wallet/passkey-speed-up-state';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -2161,6 +2163,381 @@ describe('PasskeyDesk', () => {
       (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
     }
   });
+
+  // Only a pending entry (or a row without one) is handed to a payment: an entry DFX already ended opens its own page,
+  // also when its chain transaction is a payment wallet-api still sends.
+  it.each(['completed', 'failed', 'returned'] as const)(
+    'opens a %s entry on its own page although it names a payment wallet-api still sends',
+    async (state) => {
+      const original = FeatureFlags.walletBitcoinCancel;
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+      try {
+        const sent = {
+          txid: 'c1',
+          prepareId: 'prep-c1',
+          status: 'broadcast',
+          amount: 5000,
+          fee: 141,
+          destination: PAY,
+          createdAt: '2026-12-08T00:00:00.000Z',
+          broadcastAt: '2026-12-08T00:00:01.000Z',
+          confirmedAt: null,
+          blockHeight: null,
+          attempts: 1,
+          reason: null,
+          replacesTxid: null,
+          cancellable: true,
+          cancellation: null,
+        };
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+          ...(await account(2)(body)),
+          outgoing: [sent],
+        }));
+        withBusinessHistory(
+          jest.fn().mockResolvedValue({
+            entries: [
+              {
+                id: 'c-bitcoin-c1',
+                kind: 'send',
+                state,
+                time: '2026-12-08T00:00:01.000Z',
+                legs: [{ assetId: 'bitcoin:BTC', amount: '0.00005', direction: 'out' }],
+                chainTxIds: [{ networkId: 'bitcoin', txId: 'c1' }],
+              },
+            ],
+            nextCursor: null,
+          }),
+        );
+        open();
+        await renderDesk();
+        const rows = await screen.findAllByRole('button', { name: /^Sent/ });
+        const ended = rows.find((row) => !/waiting for confirmation/.test(row.textContent ?? ''));
+        expect(ended).toBeDefined();
+        mockNavigate.mockClear();
+        fireEvent.click(ended as HTMLElement);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-c1');
+        expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/tx/c1', expect.anything());
+      } finally {
+        (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+      }
+    },
+  );
+
+  it.each([
+    ['on', { bitcoinSpeedUp: true }, true],
+    ['off', { bitcoinSpeedUp: false }, false],
+    ['absent', { liveUpdates: true }, false],
+    ['without features', undefined, false],
+  ] as const)(
+    "opens a pending incoming entry of the merged history on its Bitcoin page only with wallet-api's bitcoinSpeedUp (%s)",
+    async (_name, features, on) => {
+      // wallet-api's config decides; the app has no switch of its own.
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true, evm: false, spark: false },
+        ...(features ? { features } : {}),
+      });
+      try {
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+          ...(await account(2)(body)),
+          history: [
+            { txid: 'in1', confirmed: false, netAmount: 20000, direction: 'incoming' },
+            { txid: 't1', confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' },
+          ],
+          outgoing: [],
+        }));
+        const entry = (id: string, state: string, txId: string) => ({
+          id,
+          kind: 'receive',
+          state,
+          time: '2026-12-08T00:00:01.000Z',
+          legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+          chainTxIds: [{ networkId: 'bitcoin', txId }],
+        });
+        withBusinessHistory(
+          jest.fn().mockResolvedValue({
+            // The pending entry of `in1`, a pending entry the Bitcoin history does not know, and a completed one.
+            entries: [
+              entry('c-bitcoin-in1', 'pending', 'in1'),
+              entry('c-bitcoin-x', 'pending', 'x'),
+              entry('c-bitcoin-t1', 'completed', 't1'),
+            ],
+            nextCursor: null,
+          }),
+        );
+        open();
+        await renderDesk();
+        await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(2));
+        const [pending, unknown] = screen.getAllByText('Pending').map((text) => text.closest('button') as HTMLElement);
+        mockNavigate.mockClear();
+        fireEvent.click(pending);
+        // With the switch on the Bitcoin page of the incoming transaction is the one place of Speed up.
+        if (on) expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/in1', { state: { payment: true } });
+        else expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-in1');
+        mockNavigate.mockClear();
+        fireEvent.click(unknown);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-x');
+      } finally {
+        // The desk is still mounted: its re-render is an act.
+        act(() => followWalletConfig(undefined));
+      }
+    },
+  );
+
+  // With opaque transaction links (the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on) the hand-off of
+  // a pending incoming entry opens the Bitcoin page by wallet-api's historyId, never by the txid.
+  it('hands a pending incoming entry of the merged history to its Bitcoin page by its historyId with opaque links', async () => {
+    const original = FeatureFlags.walletOpaqueTxIds;
+    const ROW_ID = `h-${'I'.repeat(22)}`;
+    FeatureFlags.walletOpaqueTxIds = true;
+    mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true, opaqueHistoryIds: true },
+    });
+    try {
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        history: [{ txid: 'in1', historyId: ROW_ID, confirmed: false, netAmount: 20000, direction: 'incoming' }],
+        outgoing: [],
+      }));
+      withBusinessHistory(
+        jest.fn().mockResolvedValue({
+          entries: [
+            {
+              id: 'c-bitcoin-in1',
+              kind: 'receive',
+              state: 'pending',
+              time: '2026-12-08T00:00:01.000Z',
+              legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+              chainTxIds: [{ networkId: 'bitcoin', txId: 'in1' }],
+            },
+          ],
+          nextCursor: null,
+        }),
+      );
+      open();
+      await renderDesk();
+      await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(1));
+      mockNavigate.mockClear();
+      fireEvent.click(screen.getByText('Pending').closest('button') as HTMLElement);
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${ROW_ID}`, { state: { payment: true } });
+      expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/in1/);
+    } finally {
+      FeatureFlags.walletOpaqueTxIds = original;
+      act(() => followWalletConfig(undefined));
+    }
+  });
+
+  // Only a pending entry is handed over: one DFX already completed, failed or returned opens its own page, also while
+  // its Bitcoin transaction is still unconfirmed and wallet-api's bitcoinSpeedUp is on (that page has no Speed up).
+  it.each(['completed', 'failed', 'returned'] as const)(
+    'opens a %s entry of the merged history on its own page although its Bitcoin transaction is unconfirmed',
+    async (state) => {
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { bitcoinSpeedUp: true },
+      });
+      try {
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+          ...(await account(2)(body)),
+          history: [{ txid: 'in1', confirmed: false, netAmount: 20000, direction: 'incoming' }],
+          outgoing: [],
+        }));
+        withBusinessHistory(
+          jest.fn().mockResolvedValue({
+            entries: [
+              {
+                id: 'c-bitcoin-in1',
+                kind: 'receive',
+                state,
+                time: '2026-12-08T00:00:01.000Z',
+                legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+                chainTxIds: [{ networkId: 'bitcoin', txId: 'in1' }],
+              },
+            ],
+            nextCursor: null,
+          }),
+        );
+        open();
+        await renderDesk();
+        const row = await waitFor(() => {
+          const found = screen.getAllByRole('button').find((button) => /0[.,]0002/.test(button.textContent ?? ''));
+          expect(found).toBeDefined();
+          return found as HTMLElement;
+        });
+        mockNavigate.mockClear();
+        fireEvent.click(row);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-in1');
+        expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/tx/in1', expect.anything());
+      } finally {
+        act(() => followWalletConfig(undefined));
+      }
+    },
+  );
+
+  it.each([
+    ['an entry without chain transactions', 'answered'],
+    ['an entry before the account answer is in', 'pending'],
+  ] as const)(
+    "opens %s on the merged history's own page, also with wallet-api's bitcoinSpeedUp",
+    async (_name, accountAnswer) => {
+      mockGetConfig.mockResolvedValue({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { bitcoinSpeedUp: true },
+      });
+      try {
+        if (accountAnswer === 'pending') mockGetAccount.mockReturnValue(new Promise(() => undefined));
+        const entry = {
+          id: 'c-bitcoin-in1',
+          kind: 'receive',
+          state: 'pending',
+          time: '2026-12-08T00:00:01.000Z',
+          legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+          ...(accountAnswer === 'pending' ? { chainTxIds: [{ networkId: 'bitcoin', txId: 'in1' }] } : {}),
+        };
+        withBusinessHistory(jest.fn().mockResolvedValue({ entries: [entry], nextCursor: null }));
+        open();
+        await renderDesk();
+        await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(1));
+        mockNavigate.mockClear();
+        fireEvent.click(screen.getByText('Pending').closest('button') as HTMLElement);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-in1');
+      } finally {
+        act(() => followWalletConfig(undefined));
+      }
+    },
+  );
+
+  it("switches wallet-api's bitcoinSpeedUp off when the wallet screen cannot read wallet-api's config", async () => {
+    // An earlier read (for example of the transaction page) switched the speed-up on.
+    followWalletConfig({
+      networks: NETWORKS_ALL,
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true },
+    } as Parameters<typeof followWalletConfig>[0]);
+    expect(speedUpEnabled()).toBe(true);
+    // Every read of this screen fails: a failed read counts as off, as without the feature.
+    mockGetConfig.mockRejectedValue(new Error('config offline'));
+    try {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+      await waitFor(() => expect(speedUpEnabled()).toBe(false));
+    } finally {
+      act(() => followWalletConfig(undefined));
+    }
+  });
+
+  // A config read, failed or answering for a load that is no longer the newest, never changes how the shown rows are
+  // read: they say what they are by their own fields. The read only switches what is offered.
+  it('keeps a sped-up payment one «Speeding up…» row after a failed refresh of the config', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true },
+    });
+    const original = {
+      txid: 'b1',
+      prepareId: 'prep-b1',
+      status: 'broadcast',
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: '2026-12-08T00:00:01.000Z',
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+      replacesTxid: null,
+      cancellable: false,
+      cancellation: null,
+      speedUp: { possible: true },
+      replacementKind: null,
+      currentTxid: 's1',
+      parentTxid: null,
+    };
+    const faster = { ...original, txid: 's1', fee: 1410, replacesTxid: 'b1', replacementKind: 'speedUp' };
+    mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+      ...(await account(2)(body)),
+      outgoing: [original, faster],
+    }));
+    try {
+      open();
+      await renderDesk();
+      expect(await screen.findAllByText('Speeding up…')).toHaveLength(1);
+      mockGetConfig.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(speedUpEnabled()).toBe(false));
+      expect(screen.getAllByText('Speeding up…')).toHaveLength(1);
+      expect(screen.queryByText('Sent, waiting for confirmation')).not.toBeInTheDocument();
+    } finally {
+      act(() => followWalletConfig(undefined));
+    }
+  });
+
+  it('lets a failed config read of a load that a newer one replaced leave the switch as the newer one read it', async () => {
+    mockGetConfig.mockResolvedValue({
+      networks: NETWORKS_ALL,
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true },
+    });
+    try {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(speedUpEnabled()).toBe(true));
+      // A live load whose config read is still on its way, then a newer live load that reads the switch on.
+      let reject: (error: unknown) => void = () => undefined;
+      mockGetConfig.mockReturnValueOnce(new Promise((_resolve, rej) => (reject = rej)));
+      const reads = mockGetConfig.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(reads + 2));
+      await waitFor(() => expect(speedUpEnabled()).toBe(true));
+      // The older read fails last: the newer load's answer stands.
+      await act(async () => reject(new Error('late failure')));
+      expect(speedUpEnabled()).toBe(true);
+    } finally {
+      act(() => followWalletConfig(undefined));
+    }
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'lets a config read of a session that is gone set nothing (%s)',
+    async (end) => {
+      followWalletConfig({
+        networks: NETWORKS_ALL,
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { bitcoinSpeedUp: true },
+      } as Parameters<typeof followWalletConfig>[0]);
+      let resolve: (value: unknown) => void = () => undefined;
+      let reject: (error: unknown) => void = () => undefined;
+      mockGetConfig.mockReturnValueOnce(
+        new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        }),
+      );
+      try {
+        open();
+        await renderDesk();
+        await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+        // The wallet is locked while the read is on its way: its answer belongs to no shown wallet.
+        await act(async () => setOpenPasskey(undefined));
+        await act(async () => {
+          if (end === 'resolve')
+            resolve({ networks: NETWORKS_ALL, families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+          else reject(new Error('late failure'));
+        });
+        expect(speedUpEnabled()).toBe(true);
+      } finally {
+        act(() => followWalletConfig(undefined));
+      }
+    },
+  );
 
   it('opens a payment wallet-api calls cancellable on its transaction page, with no Cancel payment at home', async () => {
     const original = FeatureFlags.walletBitcoinCancel;
