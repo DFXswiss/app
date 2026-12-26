@@ -441,7 +441,9 @@ every host outside the stack with an empty 200 (`isolateFromExternalHosts`); `al
 the four hosted names through, since they resolve to `tls-edge`. `up.sh` builds both app images
 from the checkout every time; there is no prebuilt image of them.
 
-### Writing passkey wallet tests
+<a id="writing-passkey-wallet-tests"></a>
+
+### Writing DFX Web Wallet tests
 
 - `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
   platform authenticator with resident keys, user verification and PRF; with `{ prf: false }` a passkey without PRF,
