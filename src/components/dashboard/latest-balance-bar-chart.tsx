@@ -10,8 +10,17 @@ interface BalanceBarChartProps {
 }
 
 const FALLBACK_ASSET_COLORS = [
-  '#8b5cf6', '#06b6d4', '#f59e0b', '#ec4899', '#14b8a6', '#6366f1',
-  '#84cc16', '#e11d48', '#0ea5e9', '#a855f7', '#64748b',
+  '#8b5cf6',
+  '#06b6d4',
+  '#f59e0b',
+  '#ec4899',
+  '#14b8a6',
+  '#6366f1',
+  '#84cc16',
+  '#e11d48',
+  '#0ea5e9',
+  '#a855f7',
+  '#64748b',
 ];
 
 const ASSET_COLOR_RULES: Array<{ test: (upper: string) => boolean; color: string }> = [
@@ -49,21 +58,26 @@ function SimpleBarChart({ title, data, dark }: { title: string; data: BalanceByG
   const values = data.map((i) => Math.round(i.netBalanceChf));
   const colors = data.map((i) => (i.netBalanceChf >= 0 ? '#22c55e' : '#ef4444'));
 
-  const options = useMemo((): ApexOptions => ({
-    chart: { type: 'bar', toolbar: { show: false }, background: '0' },
-    theme: { mode: dark ? 'dark' : 'light' },
-    plotOptions: { bar: { distributed: true, borderRadius: 4 } },
-    colors,
-    dataLabels: { enabled: false },
-    grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
-    xaxis: { categories },
-    yaxis: {
-      title: { text: 'Net Balance (CHF)' },
-      labels: { formatter: (val: number) => Math.abs(val) >= 1000 ? `${(val / 1000).toFixed(0)}k` : val.toFixed(0) },
-    },
-    tooltip: { y: { formatter: (val: number) => `${val.toLocaleString('de-CH')} CHF` } },
-    legend: { show: false },
-  }), [categories, colors, dark]);
+  const options = useMemo(
+    (): ApexOptions => ({
+      chart: { type: 'bar', toolbar: { show: false }, background: '0' },
+      theme: { mode: dark ? 'dark' : 'light' },
+      plotOptions: { bar: { distributed: true, borderRadius: 4 } },
+      colors,
+      dataLabels: { enabled: false },
+      grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
+      xaxis: { categories },
+      yaxis: {
+        title: { text: 'Net Balance (CHF)' },
+        labels: {
+          formatter: (val: number) => (Math.abs(val) >= 1000 ? `${(val / 1000).toFixed(0)}k` : val.toFixed(0)),
+        },
+      },
+      tooltip: { y: { formatter: (val: number) => `${val.toLocaleString('de-CH')} CHF` } },
+      legend: { show: false },
+    }),
+    [categories, colors, dark],
+  );
 
   const series = useMemo(() => [{ name: 'Net Balance', data: values }], [values]);
 
@@ -101,21 +115,26 @@ function StackedBarChart({ title, data, dark }: { title: string; data: BalanceBy
     return { categories: cats, assetNames: names, series: seriesData };
   }, [data]);
 
-  const options = useMemo((): ApexOptions => ({
-    chart: { type: 'bar', stacked: true, toolbar: { show: false }, background: '0' },
-    theme: { mode: dark ? 'dark' : 'light' },
-    plotOptions: { bar: { borderRadius: 4, borderRadiusWhenStacked: 'last' as any } },
-    colors: assetNames.map((name, i) => assetColor(name, i)),
-    dataLabels: { enabled: false },
-    grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
-    xaxis: { categories },
-    yaxis: {
-      title: { text: 'Balance (CHF)' },
-      labels: { formatter: (val: number) => Math.abs(val) >= 1000 ? `${(val / 1000).toFixed(0)}k` : val.toFixed(0) },
-    },
-    tooltip: { y: { formatter: (val: number) => `${val.toLocaleString('de-CH')} CHF` } },
-    legend: { position: 'bottom' },
-  }), [categories, assetNames, dark]);
+  const options = useMemo(
+    (): ApexOptions => ({
+      chart: { type: 'bar', stacked: true, toolbar: { show: false }, background: '0' },
+      theme: { mode: dark ? 'dark' : 'light' },
+      plotOptions: { bar: { borderRadius: 4, borderRadiusWhenStacked: 'last' as any } },
+      colors: assetNames.map((name, i) => assetColor(name, i)),
+      dataLabels: { enabled: false },
+      grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
+      xaxis: { categories },
+      yaxis: {
+        title: { text: 'Balance (CHF)' },
+        labels: {
+          formatter: (val: number) => (Math.abs(val) >= 1000 ? `${(val / 1000).toFixed(0)}k` : val.toFixed(0)),
+        },
+      },
+      tooltip: { y: { formatter: (val: number) => `${val.toLocaleString('de-CH')} CHF` } },
+      legend: { position: 'bottom' },
+    }),
+    [categories, assetNames, dark],
+  );
 
   return (
     <div>

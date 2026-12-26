@@ -91,26 +91,24 @@ export const PriceHistoryChart = ({ timeframe, priceHistory, onTimeframeChange }
   }, [priceHistory, currency, translate]);
 
   return (
-    priceHistory && (
-      <div className="justify-center text-dfxBlue-500">
-        <div className="flex justify-center gap-2">
-          <ButtonGroup<FiatCurrency>
-            items={Object.values(FiatCurrency)}
-            selected={currency}
-            onClick={(c) => setCurrency(c)}
-            buttonLabel={(c) => c.toUpperCase()}
-          />
-        </div>
-        <Chart type="area" height={300} options={chartOptions} series={chartSeries} />
-        <div className="mt-4 flex justify-center">
-          <ButtonGroup<Timeframe>
-            items={SUPPORTED_TIMEFRAMES}
-            selected={timeframe}
-            onClick={(tf) => onTimeframeChange(tf)}
-            buttonLabel={(tf) => tf}
-          />
-        </div>
+    <div className="justify-center text-dfxBlue-500">
+      <div className="flex justify-center gap-2">
+        <ButtonGroup<FiatCurrency>
+          items={Object.values(FiatCurrency)}
+          selected={currency}
+          onClick={(c) => setCurrency(c)}
+          buttonLabel={(c) => c.toUpperCase()}
+        />
       </div>
-    )
+      <Chart type="area" height={300} options={chartOptions} series={chartSeries} />
+      <div className="mt-4 flex justify-center">
+        <ButtonGroup<Timeframe>
+          items={SUPPORTED_TIMEFRAMES}
+          selected={timeframe}
+          onClick={(tf) => onTimeframeChange(tf)}
+          buttonLabel={(tf) => tf}
+        />
+      </div>
+    </div>
   );
 };
