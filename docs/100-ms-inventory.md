@@ -617,7 +617,9 @@ Not measured anywhere: `POST /v1/kyc/admin/log` and `GET /v1/support/pending-rev
 time of the fourteen pages, production hardware and production's own latency view. The two calls and the fourteen
 pages wait for the runs named in "Not measured while the heavy runs are held".
 
-## Passkey wallet speed-up calls
+<a id="passkey-wallet-speed-up-calls"></a>
+
+## DFX Web Wallet speed-up calls
 
 The calls of the speed-up of the DFX Web Wallet (DFXswiss/app#2030, wallet-api's switch `bitcoinSpeedUp`, off in STG
 and PRD) and the page that sends them, `/wallet/tx/:txid` (`passkey-tx-detail.tsx`). The measured values over the

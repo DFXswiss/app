@@ -477,7 +477,7 @@ build with the switch off has them; the routes of the support pages follow the s
   `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
   signs in at once, a mail sign-in or the DFX Web Wallet over another account's session) carries only what this page
   load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
-  `inviteKeyForSignIn`). The passkey wallet's sign-in over another account's session, and its renewal after a merge,
+  `inviteKeyForSignIn`). The DFX Web Wallet's sign-in over another account's session, and its renewal after a merge,
   goes without that session's bearer from the start (`withoutSession`, `src/components/home/wallet/passkey-dfx-account.ts`):
   with it, the DFX API adds an address it does not know yet to the account of that session. After an expiry or a logout,
   a later sign-in carries none of it. These ends follow the change
@@ -558,7 +558,7 @@ build with the switch off has them; the routes of the support pages follow the s
   new wallet", as before. Neither position has a route or a backend request of its own;
   `src/__tests__/connect-passkey.test.tsx` tests both positions, and `src/__tests__/connect-passkey-email.test.tsx` the
   position on beside the e-mail sign-in.
-- `walletReload` (a reload keeps the open DFX Web Wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
+- `walletReload` (a reload keeps the open DFX Web Wallet, see [Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)):
   when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
   to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;
   `src/__tests__/passkey-reload.test.ts` and `src/__tests__/connect-passkey.test.tsx` test both positions. When the
@@ -567,7 +567,7 @@ build with the switch off has them; the routes of the support pages follow the s
   from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
   a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
 - `walletPasskeyOnOpen` (every opening of the app or the website asks for the passkey, see
-  [Reload of the passkey wallet](#reload-of-the-passkey-wallet)): when it is on, only the reload of the tab that held
+  [Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)): when it is on, only the reload of the tab that held
   the open wallet opens the entry `walletReload` keeps; every other load (a new, reopened or restored tab, a reopened
   browser, the installed app started again, a link into the wallet, Back from another site) removes that entry and ends
   its session at the start of the app unless a tab of this browser holds the wallet, opens nothing of it and shows the
@@ -684,7 +684,7 @@ build with the switch off has them; the routes of the support pages follow the s
   of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
   unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
   ends once wallet-api answers); the offline view of a kept wallet ends when its entry becomes idle, 15 minutes after
-  the user's last activity with the open wallet before the reload (SEC-260, "Reload of the passkey wallet"; the view
+  the user's last activity with the open wallet before the reload (SEC-260, "Reload of the DFX Web Wallet"; the view
   holds no open wallet, so nothing done in it counts as activity), then
   clears that entry's reload marker at once and removes only that entry, and it ends when another tab signs out; a
   password wallet keeps
@@ -1059,7 +1059,7 @@ cover API data with and without the feature.
     the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
     and `PUT /v2/kyc/data/tax/:id`.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
-    residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the passkey wallet's `/wallet/buy`
+    residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the DFX Web Wallet's `/wallet/buy`
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
   - Compliance: the review tab Steuerlicher Wohnsitz with the submitted self-certification shows only for an account
     that has a `TaxResidence` step (`onlyWithStep` in `compliance-review-configs.ts`), also when the URL names the tab;
@@ -2098,7 +2098,7 @@ a function strictly requires, each place with its reason.** This is binding:
    (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
    rejected):
 
-   - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
+   - The reload without signing in again ([Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,
      the account id, its end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that
@@ -2374,7 +2374,7 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 (`SparkDeviceSession`, `sparkNetworkOf`; wallet-api's spark family), the passkey confirmation of its
 sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen state of that session
 (`useSparkWallet` of `@dfx.swiss/react`), the key ring of the words a reload
-kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
+kept (`KeyRing`, see [Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of
 `passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts` and the settings entry of `walletSupport`
@@ -2458,7 +2458,9 @@ Wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   stored there, and handle that shape: a legacy entry under the same key as the
   SDK's `CredentialCache` broke registration until it was migrated.
 
-## Passkey wallet: permanent RP ID and frozen derivations
+<a id="passkey-wallet-permanent-rp-id-and-frozen-derivations"></a>
+
+## DFX Web Wallet: permanent RP ID and frozen derivations
 
 **Both rules below are binding, approved by the owner on 2026-12-11, and every review checks them.** The seed of a PRF
 wallet exists nowhere but in the PRF output of its passkey, and that output depends on the RP ID and on every input of
@@ -2702,10 +2704,10 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
-   [Passkey wallet coverage](#passkey-wallet-coverage)).
+   [DFX Web Wallet coverage](#dfx-web-wallet-coverage)).
 7. Reviews report every violation as a defect, also one that a change only keeps or copies. The violations that existed
    when this rule was written are listed in pull request #1906. They are fixed in pull requests of their own, and the
-   sections of this file that describe them ([Reload of the passkey wallet](#reload-of-the-passkey-wallet)) describe
+   sections of this file that describe them ([Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)) describe
    today's state, not an exception. No new one may be added; a pull request that changes such a place brings it in
    line or declares the deviation (see [Deviating from these guidelines](#deviating-from-these-guidelines)).
 
@@ -3427,7 +3429,9 @@ commit in your pull request:
 Review the updated images in the pull-request diff: only the screens your
 change touches may differ.
 
-#### Passkey wallet coverage
+<a id="passkey-wallet-coverage"></a>
+
+#### DFX Web Wallet coverage
 
 Every user-visible state of the DFX Web Wallet (the files
 `src/components/home/wallet/passkey-*.tsx` and `connect-passkey.tsx`, and every
@@ -3458,7 +3462,9 @@ changes what a skill describes updates the skill as well.
 - `skills/visual-baselines/`: update the visual baselines in CI after a UI change (see
   [Visual regression tests](#visual-regression-tests-playwright)).
 
-## No forced backup in the passkey wallet
+<a id="no-forced-backup-in-the-passkey-wallet"></a>
+
+## No forced backup in the DFX Web Wallet
 
 Creating a DFX Web Wallet does **not** offer, require or chase a backup of the
 recovery words. This is a deliberate business decision of the product owner,
@@ -3484,7 +3490,9 @@ decision of the product owner:
 2. DFX delivers bought coins to a DFX Web Wallet above an amount X only when the
    receiving wallet has a sufficient backup.
 
-## Reload of the passkey wallet
+<a id="reload-of-the-passkey-wallet"></a>
+
+## Reload of the DFX Web Wallet
 
 A page reload of `/wallet`, or (while the switch `walletPasskeyOnOpen` is off) a new tab of the same browser while no
 other tab holds the wallet, keeps the open DFX Web Wallet while its wallet-api session is valid, without a passkey
@@ -4452,7 +4460,9 @@ npm run e2e:stack
 
 Details: [`e2e-stack/README.md`](e2e-stack/README.md).
 
-### The passkey wallet in the harness
+<a id="the-passkey-wallet-in-the-harness"></a>
+
+### The DFX Web Wallet in the harness
 
 The harness also runs the DFX Web Wallet's backend: [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api)
 with its own Postgres, its migrations and its sync service. The sync service reads a Bitcoin regtest chain

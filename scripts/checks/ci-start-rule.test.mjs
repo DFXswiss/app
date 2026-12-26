@@ -1338,7 +1338,7 @@ export function docListProblems(text) {
 // the same rule.
 export const RULE_DOC_SECTIONS = [
   ['### CI start rule', '### Every pull request is self-contained'],
-  ['#### Updating baselines', '#### Passkey wallet coverage'],
+  ['#### Updating baselines', '#### DFX Web Wallet coverage'],
   ['### Test and review protocol', '### Test architecture'],
 ];
 export const DECISION_DATE = /\b\d{4}-\d{2}-\d{2}\b|decided by the owner|owner decision/i;
