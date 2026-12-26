@@ -21,10 +21,10 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
   API's schema has since DFXswiss/backend#6927; with an API from before it, `/v1/country` answers `503` here. The
   kyc case `/kyc without session loads countries and languages from front-api database routes` checks both routes.
   front-api forwards `/v1/wallet/*` to wallet-api and every other request to the API
-- wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
+- wallet-api, the DFX Web Wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
-  sends to; regtest is the network the passkey wallet uses on the `localhost` relying party
+  sends to; regtest is the network the DFX Web Wallet uses on the `localhost` relying party
 
 **Mocked**
 
@@ -180,7 +180,7 @@ Rejected carry none.
 
 ## api-dev-login
 
-The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
+The DEV build's DFX Web Wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
 login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
 `POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fifth process of the same image on the same database
 (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
@@ -191,9 +191,82 @@ variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `
 Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
 processes of the API image it is not in `public-log-services.txt`.
 
+## The payment chain: api-payments on db-payments
+
+`specs/buy-payment-chain.spec.ts` runs one complete buy and `specs/sell-payment-chain.spec.ts` one complete sell in
+which the API's own jobs move the transaction from the external payment to the payout. They are two files so that
+`--shard` gives each to a shard of its own; their shared helpers and time limits (20.5 minutes for the buy, 24.5 for
+the sell, each the sum of the waits of its steps, among them up to 150 seconds until the stand-in's routes admit the
+Admin session: the API's staff KYC clearance arrives asynchronously, within a minute's job and a 30-second reload; and
+up to 3 minutes until `BlockchainFeeUpdate` refreshes a stored network fee whose grid tick fell into the restart of
+`api-payments`) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
+runs with every job off (`DISABLED_PROCESSES=*,…` without a job) and the other specs insert transaction states there
+with SQL: a job running on `db` would pick those rows up, and the rows of a running job would meet the SQL of the other
+specs. So the payment cases have an API of their own:
+
+- `db-payments`: a Postgres of its own (volume `e2e-db-payments`, alias `sql-dfx-api-loc-payments`, which the API's
+  loc seed requires of its host), fresh at every `scripts/up.sh`. No other spec writes there; only
+  `specs/fixtures/payments.ts` reads it.
+- `bitcoind-payments`: a regtest node of its own (Bitcoin Core, the image of `bitcoind`; volume `e2e-bitcoind-payments`),
+  fresh at every `scripts/up.sh`, used only by `api-payments` and the two payment specs. The API prices the network fee
+  with the node's fee estimate (`estimatesmartfee 1`) and only without one with its regtest fallback of 1 sat/vB;
+  Bitcoin Core gives an estimate once it has seen enough payments confirm, which the wallet specs can cause on the
+  shared `bitcoind`. On this node `scripts/up.sh` funds the wallets with coinbase outputs only, so the estimator sees
+  just the few payments of the payment cases and has no estimate; `scripts/up.sh` and the cases check that
+  (`expectNoNodeFeeEstimate` in `specs/fixtures/payment-chain.ts`: before the quote, after the buy's payout, after the
+  sell's deposit block and at the end of each case), and a node with an estimate fails there with the rate the API would send with. It runs with
+  `-txindex=1`: the API's pay-in job reads a deposit's sender addresses with `getrawtransaction <txid> 2`
+  (`compose.yml` says why; `scripts/up.sh` waits until the index is synced).
+- `api-payments`: the same image and loc environment (`env/api.env`) with the overrides of `env/api-payments.env`: its
+  own database, `CRON_ROLE=all` as the only process there, and a `DISABLED_PROCESSES` that turns on only the processes
+  of one BitcoinRegtest buy and one BitcoinRegtest sell (the file lists the reason of each). It pays out and receives
+  on `bitcoind-payments` with two wallets of its own, `dfx-payments-in` (deposit addresses, sell pay-ins) and
+  `dfx-payments-out` (liquidity and buy payouts, a mined 50 BTC coinbase), which `scripts/up.sh` creates; the sell spec
+  pays its deposit from `e2e-payments-funding` on the same node.
+- `front-api-payments`: front-api in front of `api-payments`. The payment cases send their page's API requests there
+  (`usePaymentsApi`, the same `page.route` rewrite of `localhost:3000` as the switch-off cases use); the page itself is
+  the normal `frontend`.
+
+`scripts/up.sh` starts `bitcoind-payments` right after `bitcoind` (both fresh, see above, with `db-payments`), and
+`db-payments` and `api-payments` with the stack, so the first boot of `api-payments` (schema and
+seed) runs in parallel with the api service's. Once both are healthy and the further API processes are starting, it
+writes the starting rows (the stand-in bank's CHF account, bank 9002, linked to its own bank asset 412, the seed's
+Frick/CHF asset, with a liquidity balance of 100000 CHF on it; a constant price on every price rule, without check or sell sources, so no lookup asks a
+price provider: BTC at 100000 USDT, CHF and Frick/CHF at 0.8 CHF, EUR at 0.85 EUR and USD at 1 USD per USDT, every other
+rule at its seed price, checked by the script; the
+`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank; the
+stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, the fee at the
+fallback rate of 1.5 sat/vB of a node without estimate, which the quote reads while the jobs compute the same fee live,
+and which `BlockchainFeeUpdate` keeps fresh; each case checks before its quote that the node has no estimate and that
+the row holds that fee and stays valid for the whole case, waiting up to 3 minutes for the job's next run when it is
+too old for that) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
+`front-api-payments`. The `tests` container
+waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL`,
+`E2E_PAYMENTS_PG_HOST` and `E2E_PAYMENTS_BITCOIND_RPC_URL`.
+
+The existing specs are not affected: none of them names `api-payments`, `front-api-payments`, `db-payments` or
+`bitcoind-payments`, the api service and `db` are unchanged (same `DISABLED_PROCESSES`, same seed), and the shared
+`bitcoind` is as before: the payment cases neither pay nor mine there. The logs of `api-payments` and `db-payments`
+are never published (not in `public-log-services.txt`); `front-api-payments` is listed like `front-api`, and
+`bitcoind-payments` (upstream Bitcoin Core, play money) like `bitcoind`.
+
+The bank is the loc stand-in of the bank's API inside `api-payments` (DFXswiss/backend#7162): `env/api-payments.env`
+points the API's bank client at the bank's test address, which the loc environment answers in-process, so no request
+leaves the stack; its signing key is a throwaway RSA key `scripts/up.sh` generates per run (`E2E_PAYMENTS_FRICK_PRIVATE_KEY`
+in the generated env file, never committed). The buy's external payment is the customer's credit booked at the stand-in
+(`POST /v1/bank/frick/loc/bookedTransactions`, an Admin session of a test account on `db-payments`); the API's BankTx job
+imports it. The sell's payout is the payment order the API's fiat-output jobs send and approve; the stand-in executes it
+itself, and the case only reads it (`GET /v1/bank/frick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
+API to import the debit and complete the sale.
+
+The stand-in (DFXswiss/backend#7162) and its three loc switches (DFXswiss/backend#7168) are merged into the backend's
+`develop`, so the API image the Full-stack E2E workflow builds from backend `develop` by default carries both (locally:
+build `E2E_API_IMAGE` from backend `develop`). With an API image without the stand-in or the switches, both cases fail at
+the bank step.
+
 ## wallet-api
 
-The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
+The DFX Web Wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
 `<api>/v1/wallet/` (`src/components/home/wallet/wallet-client.ts`). The harness runs it the way it runs in
 the deployed environments, with every outside party replaced inside the `sandbox` network:
 
@@ -438,7 +511,7 @@ with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the e
 
 ### Lightning and Spark on the Spark simulator
 
-`specs/spark-lightning.spec.ts` runs Lightning and Spark of the passkey wallet on the DEV pair, whose sync service runs
+`specs/spark-lightning.spec.ts` runs Lightning and Spark of the DFX Web Wallet on the DEV pair, whose sync service runs
 wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets
 (and a third for the wrong key of the passkey confirmation), the camera of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
 describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
@@ -451,7 +524,7 @@ out is in the reality declaration of `docs/test-architecture.md`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 
-`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
+`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the DFX Web Wallet with two real wallets on the
 official public test network of waystone.info.
 
 It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
@@ -489,7 +562,7 @@ Because it reaches a public service, it belongs to no default run and to no CI j
 
 What the run does:
 
-1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
+1. It creates two fresh DFX Web Wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
    again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by
@@ -650,8 +723,12 @@ assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec
 ### Switches
 
 - The API reads its feature flags and service switches from its own `loc` environment configuration,
-  not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Switch it on in
-  the backend's `loc` configuration through the backend companion pull request. Do not add a
+  not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Only a pull
+  request of the backend switches it on, in the backend's `loc` configuration. No app pull request
+  and no spec waits for that one: a spec is green against the backend's current `develop` and
+  covers the position it finds there (see
+  [No app pull request waits for the backend](../CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)).
+  Do not add a
   variable for it to `env/api.env`: the API ignores it, and the test then runs against the switched-off
   route (#1685, #1686). A route whose backend guard also checks a process additionally needs
   `!<Process>` in `DISABLED_PROCESSES` here. The status code does not tell the two apart: the
@@ -667,7 +744,9 @@ assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
-  not have (#1684).
+  not have (#1684). `api-payments` has a list of its own in `env/api-payments.env` (the processes of one BitcoinRegtest
+  buy and one sell, see "The payment chain"); when you change it, update the same pull request's reality-declaration
+  entry "The payment chain runs on an API of its own" in `docs/test-architecture.md`, which names every one of them.
 - A test reaches the outcome it asserts under the switches the stack actually runs with. A test that
   ends at a paused or switched-off answer does not test what its title says: move it to a path that
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
@@ -882,6 +961,23 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
    summary and passes only when every part passed.
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.
+
+A partial run names spec files in the input `specs` (bare file names of `specs/`, or `shared/<name>` for a file of
+`specs/shared/`, separated by spaces or commas):
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy.spec.ts shared/bank-transfer.spec.ts'
+```
+
+`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the resolved app commit (a bare `*.spec.ts` name
+or `shared/` and such a name, no other folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`,
+no symlink; a spec of the `chromium` project) and fails before any image is built otherwise. Then one job
+`Partial run (<files>)` brings one stack up and runs only these files (`--project=chromium specs/<file>...`) within 75
+minutes; no shard runs. Its run name starts with `Full-stack E2E (partial: `, the job `Full-stack E2E` with the route
+gate over the whole suite is skipped, its report is the artifact `full-stack-e2e-partial-report`, and its job summary
+says that it is partial. It is no evidence of a full run: `scripts/test-runs/start.js` enters no partial run into
+`docs/test-results.csv`.
 
 ## Relationship with the other repositories
 
