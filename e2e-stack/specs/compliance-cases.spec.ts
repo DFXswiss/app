@@ -62,7 +62,10 @@ function ibanTextPattern(iban: string): RegExp {
   return new RegExp(`^${iban.replace(/\s+/g, '').split('').join('\\s*')}$`, 'i');
 }
 
-/** The API writes the note of an AML decision into the customer's KYC log, and the app writes it no second time. */
+/**
+ * The note of an AML decision is in the customer's KYC log exactly once: written by the API where it says that it stores
+ * the note (canSendAmlNote), else by the app.
+ */
 async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<void> {
   const sql = `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`;
   const holdsNote = (row: { comment: string | null }): boolean => (decryptPii(row.comment) ?? '').includes(note);
@@ -527,7 +530,8 @@ test.describe('Compliance area (cases)', () => {
     );
     await save.click();
     expect((await answer).status()).toBe(200);
-    await expect(save).toHaveCount(0);
+    // the form leaves with the reload, after every request of the save (its button is renamed while it saves)
+    await expect(page.getByLabel('Notiz *')).toHaveCount(0);
 
     await waitForRow(
       `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'HighRiskKycNeeded'`,

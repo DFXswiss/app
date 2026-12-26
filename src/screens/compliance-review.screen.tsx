@@ -496,15 +496,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
-  // One audited operation: the API writes the decision and the clerk's note, with the clerk of the session, into the
-  // transaction and the customer's KYC log in one step, so the screen sends no log of its own. Nothing is sent that
-  // could not be logged: without a note, without a customer to log it on, or without a transaction to decide.
-  // Resolves to whether the API saved the decision, so the panel keeps the typed note when it did not.
+  // Where the API stores the clerk's note (canSendAmlNote) this is one audited operation: it writes the decision and the
+  // note, with the clerk of the session, into the transaction and the customer's KYC log in one step, and the screen
+  // sends no log of its own. Otherwise the panel names a clerk, and the screen writes the entry (log) after the decision.
+  // Nothing is sent that could not be logged: without a note, without a customer to log it on, or without a transaction
+  // to decide. Resolves to whether the decision and its note were saved, so the panel keeps the typed note when not.
   async function saveAmlDecision(
     tx: TransactionInfo,
     note: string,
     send: () => Promise<void>,
     messages: { failed: string; saved: string },
+    log?: { clerk: string; results: KycLogResult[] },
   ): Promise<boolean> {
     const refusal = !userDataId
       ? 'no customer is assigned, so the note cannot be logged'
@@ -534,6 +536,19 @@ export default function ComplianceReviewScreen(): JSX.Element {
         return false;
       }
 
+      if (log) {
+        try {
+          const entry = { description: 'AmlCheck', clerk: log.clerk, results: log.results, comment: note };
+          await createKycLog(Number(userDataId), buildKycLogMessage(entry));
+        } catch (e: unknown) {
+          // no reload: it could take the decided transaction off the panel, and the typed note with it
+          const failure = `the note could not be logged: ${e instanceof Error ? e.message : 'Unknown error'}`;
+          if (isSameAccount())
+            setError(`${messages.saved}, but ${failure}. Add the note to the KYC log by hand, then reload.`);
+          return false;
+        }
+      }
+
       if (!isOnAccount()) return true;
       try {
         await loadData({ throwOnError: true });
@@ -547,32 +562,50 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
-  async function handleAmlUpdate(tx: TransactionInfo, decision: AmlDecision): Promise<boolean> {
+  function amlLogTable(tx: TransactionInfo): string {
+    return tx.buyCryptoId != null ? 'buyCrypto' : 'buyFiat';
+  }
+
+  async function handleAmlUpdate(tx: TransactionInfo, decision: AmlDecision, logClerk?: string): Promise<boolean> {
+    const { note, ...withoutNote } = decision;
+    const request = logClerk ? withoutNote : decision;
+    const table = amlLogTable(tx);
+    const results: KycLogResult[] = [
+      { table, column: 'amlCheck', value: decision.amlCheck },
+      { table, column: 'amlReason', value: decision.amlReason },
+    ];
+    if (decision.priceDefinitionAllowedDate)
+      results.push({ table, column: 'priceDefinitionAllowedDate', value: decision.priceDefinitionAllowedDate });
+
     return saveAmlDecision(
       tx,
-      decision.note,
+      note,
       () =>
         tx.buyCryptoId != null
-          ? updateBuyCrypto(tx.buyCryptoId, decision)
-          : updateBuyFiat(tx.buyFiatId as number, decision),
+          ? updateBuyCrypto(tx.buyCryptoId, request)
+          : updateBuyFiat(tx.buyFiatId as number, request),
       { failed: 'Saving the AML decision failed', saved: 'The AML decision was saved' },
+      logClerk ? { clerk: logClerk, results } : undefined,
     );
   }
 
-  async function handleAmlReset(tx: TransactionInfo, note: string): Promise<boolean> {
+  async function handleAmlReset(tx: TransactionInfo, note: string, logClerk?: string): Promise<boolean> {
+    const sentNote = logClerk ? undefined : note;
+    const results: KycLogResult[] = [{ table: amlLogTable(tx), column: 'amlCheck', value: 'Reset' }];
     return saveAmlDecision(
       tx,
       note,
       async () => {
-        if (tx.buyCryptoId == null) return resetBuyFiatAml(tx.buyFiatId as number, note);
+        if (tx.buyCryptoId == null) return resetBuyFiatAml(tx.buyFiatId as number, sentNote);
         if (!tx.amlCheck) throw new Error('Current BuyCrypto AML status is missing; reload the transaction');
         return resetBuyCryptoReviewAml(tx.buyCryptoId, {
           expectedAmlCheck: tx.amlCheck as CheckStatus,
           expectedAmlReason: (tx.amlReason as AmlReason | undefined) ?? null,
-          note,
+          ...(sentNote ? { note: sentNote } : {}),
         });
       },
       { failed: 'Resetting the AML check failed', saved: 'The AML check was reset' },
+      logClerk ? { clerk: logClerk, results } : undefined,
     );
   }
 

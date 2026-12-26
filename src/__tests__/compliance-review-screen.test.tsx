@@ -63,8 +63,8 @@ interface BankProps {
 }
 
 interface AmlProps {
-  onUpdate: (tx: TransactionInfo, decision: AmlDecision) => Promise<boolean>;
-  onReset: (tx: TransactionInfo, note: string) => Promise<boolean>;
+  onUpdate: (tx: TransactionInfo, decision: AmlDecision, logClerk?: string) => Promise<boolean>;
+  onReset: (tx: TransactionInfo, note: string, logClerk?: string) => Promise<boolean>;
   onRefUserKycCleared?: () => Promise<void>;
   onScorechainCleared?: () => Promise<void>;
 }
@@ -2489,6 +2489,101 @@ describe('AML reset', () => {
     mockGetUserData.mockRejectedValueOnce(reason);
     expect(await outcomeOf(() => amlProps().onReset(mockTransaction(), 'checked'))).toBe(true);
     expectError(`The AML check was reset, but the data refresh failed: ${message}`);
+  });
+});
+
+// An API that does not say it stores the note (canSendAmlNote off or absent): the panel names the clerk, the API gets no
+// note, and the screen writes the log entry after the decision.
+describe('AML decision the screen logs itself', () => {
+  const sell = { buyCryptoId: undefined, buyFiatId: 13, sourceType: 'BuyFiat' };
+
+  beforeEach(() => {
+    mockTabParam = 'amlPending';
+  });
+
+  it.each([
+    ['BuyCrypto', {}, mockUpdateBuyCrypto, 12, 'buyCrypto'],
+    ['BuyFiat', sell, mockUpdateBuyFiat, 13, 'buyFiat'],
+  ])('sends the %s decision without the note and logs it once', async (_name, overrides, update, id, table) => {
+    await renderLoaded();
+    const loads = mockGetUserData.mock.calls.length;
+    const decision = mockDecision({ amlCheck: 'Pass', priceDefinitionAllowedDate: '2026-02-01' });
+    expect(await outcomeOf(() => amlProps().onUpdate(mockTransaction(overrides), decision, 'Alice'))).toBe(true);
+    expect(update.mock.calls).toEqual([
+      [id, { amlCheck: 'Pass', amlReason: 'NA', priceDefinitionAllowedDate: '2026-02-01' }],
+    ]);
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [
+        42,
+        `Services - AmlCheck; Editor: Alice; result: ${table}-amlCheck-Pass, ${table}-amlReason-NA, ${table}-priceDefinitionAllowedDate-2026-02-01; comment: checked`,
+      ],
+    ]);
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads + 1);
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
+  });
+
+  it('resets BuyCrypto without the note and logs it once', async () => {
+    await renderLoaded();
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction(), 'checked', 'Alice'))).toBe(true);
+    expect(mockResetBuyCryptoReviewAml.mock.calls).toEqual([
+      [12, { expectedAmlCheck: CheckStatus.PENDING, expectedAmlReason: AmlReason.MANUAL_CHECK }],
+    ]);
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [42, 'Services - AmlCheck; Editor: Alice; result: buyCrypto-amlCheck-Reset; comment: checked'],
+    ]);
+  });
+
+  it('resets BuyFiat without the note and logs it once', async () => {
+    await renderLoaded();
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction(sell), 'checked', 'Alice'))).toBe(true);
+    expect(mockResetBuyFiatAml.mock.calls).toEqual([[13, undefined]]);
+    expect(mockCreateKycLog.mock.calls).toEqual([
+      [42, 'Services - AmlCheck; Editor: Alice; result: buyFiat-amlCheck-Reset; comment: checked'],
+    ]);
+  });
+
+  it('logs nothing for a refused decision', async () => {
+    await renderLoaded();
+    mockUpdateBuyCrypto.mockRejectedValueOnce(new Error('update failed'));
+    expect(await outcomeOf(() => amlProps().onUpdate(mockTransaction(), mockDecision(), 'Alice'))).toBe(false);
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expectError('Saving the AML decision failed: update failed');
+  });
+
+  // The transaction stays on the panel, and with it the typed note: a reload could take both away.
+  it.each([
+    ['an Error', new Error('log down'), 'log down'],
+    ['a non-Error', 'log down', 'Unknown error'],
+  ])('reports %s of the log entry and does not reload', async (_name, reason, message) => {
+    await renderLoaded();
+    const loads = mockGetUserData.mock.calls.length;
+    mockCreateKycLog.mockRejectedValueOnce(reason);
+    expect(await outcomeOf(() => amlProps().onUpdate(mockTransaction(), mockDecision(), 'Alice'))).toBe(false);
+    expectError(
+      `The AML decision was saved, but the note could not be logged: ${message}. Add the note to the KYC log by hand, then reload.`,
+    );
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
+  });
+
+  it('shows a failed log entry on no other account', async () => {
+    const view = await renderLoaded();
+    let refuse: (reason: Error) => void = () => undefined;
+    mockCreateKycLog.mockReturnValueOnce(new Promise<void>((_resolve, reject) => (refuse = reject)));
+    let acting!: Promise<boolean>;
+    act(() => {
+      acting = amlProps().onReset(mockTransaction(), 'checked', 'Alice');
+    });
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledTimes(1));
+
+    mockRouteId = '43';
+    mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id: 43 } });
+    view.rerender(<ComplianceReviewScreen />);
+    expect(await screen.findByText('account-43')).toBeInTheDocument();
+    await act(async () => {
+      refuse(new Error('log down'));
+      await acting;
+    });
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
   });
 });
 

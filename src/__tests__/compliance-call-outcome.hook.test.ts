@@ -63,6 +63,7 @@ describe('saveCallOutcome write order', () => {
       signature: 'JR',
       comment: 'called',
       amlAction: 'Reset',
+      canSendAmlNote: true,
     });
 
     expect(res.success).toBe(true);

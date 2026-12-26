@@ -211,6 +211,7 @@ const REQUESTS: [string, (a: Api) => Promise<unknown>, { url: string; method: st
     (a) => a.resetBuyFiatAml(3, 'n'),
     { url: 'buyFiat/3/amlCheck', method: 'DELETE', data: { note: 'n' } },
   ],
+  ['resetBuyFiatAml without a note', (a) => a.resetBuyFiatAml(3), { url: 'buyFiat/3/amlCheck', method: 'DELETE' }],
   ['listSupportNotes without params', (a) => a.listSupportNotes({}), { url: 'support/note', method: 'GET' }],
   [
     'listSupportNotes with all params',
@@ -424,6 +425,7 @@ describe('useCompliance().saveCallOutcome branches', () => {
       signature: 'JR',
       comment: ' checked ',
       amlAction: 'Fail',
+      canSendAmlNote: true,
     });
     expect(mockCall).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -474,6 +476,7 @@ describe('useCompliance().saveCallOutcome branches', () => {
         signature: 'JR',
         comment: ' checked ',
         amlAction,
+        canSendAmlNote: true,
       });
       expect(res.success).toBe(true);
       const sent = mockCall.mock.calls.map(([cfg]) => cfg);
@@ -485,6 +488,36 @@ describe('useCompliance().saveCallOutcome branches', () => {
         'Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable',
       );
     }
+  });
+
+  // An API that does not say it stores the note (off, or absent in an older one) gets no note: the entry of the call
+  // carries the action and the note.
+  describe.each([false, undefined])('with canSendAmlNote %s', (canSendAmlNote) => {
+    it.each(['Pass', 'Fail', 'Reset'] as const)('logs the note of %s itself, once', async (amlAction) => {
+      const a = api();
+      for (const [context, table] of [
+        [buyCrypto, 'buyCrypto'],
+        [buyFiat, 'buyFiat'],
+      ] as const) {
+        mockCall.mockClear();
+        const res = await a.saveCallOutcome(context, CallOutcome.UNAVAILABLE, {
+          signature: 'JR',
+          comment: ' checked ',
+          amlAction,
+          canSendAmlNote,
+        });
+        expect(res.success).toBe(true);
+        const sent = mockCall.mock.calls.map(([cfg]) => cfg);
+        expect(sent).toHaveLength(3);
+        expect(sent[1].url).toMatch(/42\/amlCheck/);
+        expect(sent[1].data ?? {}).not.toHaveProperty('note');
+        expect(sent[2].url).toBe('kyc/admin/log');
+        const reason = amlAction === 'Fail' ? `, ${table}-amlReason-ManualCheckPhoneFailed` : '';
+        expect(sent[2].data.comment).toBe(
+          `Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable, ${table}-amlCheck-${amlAction}${reason}; comment: checked`,
+        );
+      }
+    });
   });
 
   it.each([undefined, '', ' \n '])('saves nothing for an AML action with the note %j', async (comment) => {
@@ -517,6 +550,7 @@ describe('useCompliance().saveCallOutcome branches', () => {
       signature: 'JR',
       comment: ' checked ',
       amlAction: 'Reset',
+      canSendAmlNote: true,
     });
     expect(mockCall).toHaveBeenCalledWith(
       expect.objectContaining({

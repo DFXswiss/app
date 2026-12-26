@@ -7,6 +7,7 @@ const NO_SESSION_CAPABILITIES = {
   canOpenSupportStaffArea: false,
   canUseDebugQuery: false,
   canManuallySetAmlPass: false,
+  canSendAmlNote: false,
   canTransferMessageFileToKycFile: false,
   canAssignBankTxToBuy: false,
   canAssignBankTx: false,
@@ -36,6 +37,7 @@ describe('staffSessionCapabilities', () => {
         canOpenSupportStaffArea: true,
         canUseDebugQuery: true,
         canManuallySetAmlPass: true,
+        canSendAmlNote: true,
         canTransferMessageFileToKycFile: true,
         canAssignBankTxToBuy: true,
         canAssignBankTx: true,
@@ -63,6 +65,7 @@ describe('staffSessionCapabilities', () => {
         canOpenSupportDashboard: null,
         canUseDebugQuery: {},
         canManuallySetAmlPass: [true],
+        canSendAmlNote: 'true',
       },
     };
 

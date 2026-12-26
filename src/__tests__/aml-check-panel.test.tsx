@@ -1,10 +1,13 @@
 const mockAuth = { session: { role: 'Compliance' as string } };
+// What the API says about storing the note of an AML decision; false or undefined (absent) means the app logs it.
+const mockApi: { canSendAmlNote?: boolean } = { canSendAmlNote: true };
 
 // The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockAuth.
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({
-    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.session?.role),
-  }),
+  useSessionUser: () => {
+    const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
+    return { user: { capabilities: { ...staffCapabilitiesForRole(mockAuth.session?.role), ...mockApi } } };
+  },
 }));
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -181,7 +184,7 @@ describe('AmlCheckPendingPanel AML reset', () => {
     expect(window.confirm).toHaveBeenCalledWith(
       'AML-Check für BuyCrypto 130504 wirklich zurücksetzen?\n\nDer Status Pass wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.',
     );
-    await waitFor(() => expect(onReset).toHaveBeenCalledWith(buyCrypto, 'documents checked'));
+    await waitFor(() => expect(onReset).toHaveBeenCalledWith(buyCrypto, 'documents checked', undefined));
     await waitFor(() => expect(noteField()).toHaveValue(''));
   });
 
@@ -415,7 +418,7 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
-    await waitFor(() => expect(onReset).toHaveBeenCalledWith(props.data.transactions[0], 'checked'));
+    await waitFor(() => expect(onReset).toHaveBeenCalledWith(props.data.transactions[0], 'checked', undefined));
     expect(onUpdate).not.toHaveBeenCalled();
     await waitFor(() => expect(noteField()).toHaveValue(''));
   });
@@ -460,12 +463,8 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate).toHaveBeenCalledWith(props.data.transactions[0], {
-      amlCheck: 'Fail',
-      amlReason: 'NA',
-      priceDefinitionAllowedDate: undefined,
-      note: 'checked',
-    });
+    const decision = { amlCheck: 'Fail', amlReason: 'NA', priceDefinitionAllowedDate: undefined, note: 'checked' };
+    expect(onUpdate).toHaveBeenCalledWith(props.data.transactions[0], decision, undefined);
     expect(onReset).not.toHaveBeenCalled();
   });
 
@@ -498,12 +497,13 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate).toHaveBeenCalledWith(props.data.transactions[0], {
+    const decision = {
       amlCheck: 'Pass',
       amlReason: 'ManualCheck',
       priceDefinitionAllowedDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
       note: 'checked',
-    });
+    };
+    expect(onUpdate).toHaveBeenCalledWith(props.data.transactions[0], decision, undefined);
   });
 
   it('saves without a priceDefinitionAllowedDate when the checkbox stays unticked', async () => {
@@ -767,6 +767,51 @@ describe('AmlCheckPendingPanel pending decision form', () => {
   });
 });
 
+// An API that does not say it stores the note (canSendAmlNote off, or an older API without it): the panel names the clerk
+// of the log entry the screen then writes. The note stays required.
+describe.each([
+  ['off', false],
+  ['absent', undefined],
+])('AmlCheckPendingPanel with canSendAmlNote %s', (_state, canSendAmlNote) => {
+  beforeEach(() => {
+    mockAuth.session = { role: 'Compliance' };
+    mockApi.canSendAmlNote = canSendAmlNote;
+    mockStaffName.name = 'Alice';
+    mockStaffName.isLoading = false;
+  });
+
+  afterEach(() => {
+    mockApi.canSendAmlNote = true;
+    jest.restoreAllMocks();
+  });
+
+  it.each(['Fail', 'Reset'])('names the clerk with the decision %s', async (decision) => {
+    const { props } = renderPanel();
+    fireEvent.change(amlCheckSelect(), { target: { value: decision } });
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+    typeNote(' checked ');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await waitFor(() => expect(noteField()).toHaveValue(''));
+    const [tx] = props.data.transactions;
+    if (decision === 'Reset') expect(props.onReset).toHaveBeenCalledWith(tx, 'checked', 'Alice');
+    else expect(props.onUpdate).toHaveBeenCalledWith(tx, expect.objectContaining({ note: 'checked' }), 'Alice');
+  });
+
+  it.each([
+    ['BuyCrypto', buyCrypto],
+    ['BuyFiat', failedBuyFiat],
+  ])('names the clerk with the %s reset', async (_name, tx) => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const { props } = renderPanel({ transactions: [tx] });
+    typeNote('checked');
+    fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
+
+    await waitFor(() => expect(noteField()).toHaveValue(''));
+    expect(props.onReset).toHaveBeenCalledWith(tx, 'checked', 'Alice');
+  });
+});
+
 describe('AmlCheckPendingPanel BuyFiat reset entry', () => {
   beforeEach(() => {
     mockStaffName.name = 'Alice';
@@ -791,7 +836,7 @@ describe('AmlCheckPendingPanel BuyFiat reset entry', () => {
     expect(window.confirm).toHaveBeenCalledWith(
       'AML-Check für BuyFiat 90001 wirklich zurücksetzen?\n\nDer Status Fail wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.',
     );
-    expect(onReset).toHaveBeenCalledWith(failedBuyFiat, 'checked');
+    expect(onReset).toHaveBeenCalledWith(failedBuyFiat, 'checked', undefined);
     expect(screen.getByRole('button', { name: 'Wird zurückgesetzt...' })).toBeDisabled();
     resolveReset(true);
     await waitFor(() => expect(noteField()).toHaveValue(''));
