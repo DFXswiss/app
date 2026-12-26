@@ -24,7 +24,7 @@ import {
 /**
  * The runtime switch-off of walletSellFlow (`window.__dfxWalletSellFlowOff`, walletSellFlowOn of
  * src/components/home/wallet/passkey-sell-switch.ts), set before the page loads: /wallet/sell then is the app's sell
- * form in the page, as a build with the switch off has it (staging and production). Only a development build and a
+ * form in the page, as a build with the switch off has it. Only a development build and a
  * build of the test switch set read it. The cases of the app's sell form in the wallet page call it, and so prove that
  * the page is unchanged with the switch off.
  */

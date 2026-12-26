@@ -99,6 +99,7 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
+import { sellFlowOff } from './fixtures/wallet-sell';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1773,6 +1774,10 @@ test.describe('KYC step TaxResidence', () => {
       page,
     }) => {
       test.setTimeout(420_000);
+      // The hint with its way into the KYC step is the app's sell form's. The wallet's own sale (switch walletSellFlow)
+      // has no way into the main app and names the missing tax residence in a notice without a button
+      // (src/__tests__/wallet-sell-flow.test.tsx), so the case runs the page as a build with the switch off has it.
+      await sellFlowOff(page);
       const wallet = await tradeReadyWallet(page, 'E2E tax sell wallet');
       if (!wallet) return;
 

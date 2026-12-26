@@ -342,7 +342,8 @@ test.describe('wallet sell flow: where even the compact step does not fit, the c
     await lowWindows('form', scrolled);
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await lowWindows('form with fees', scrolled);
-    if (await reachableWhenScrolling(page, 'form with fees', { width: 568, height: 300 })) scrolled.push('fees 568x300');
+    if (await reachableWhenScrolling(page, 'form with fees', { width: 568, height: 300 }))
+      scrolled.push('fees 568x300');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await openReview(page);
     await lowWindows('review', scrolled);
