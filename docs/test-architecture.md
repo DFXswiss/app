@@ -1353,6 +1353,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   with the published SPAR shop locations, which hold one Liechtenstein shop (SPAR Triesen), plus a
   synthetic Liechtenstein SPAR pin (SPAR Vaduz) and a synthetic Volg pin. The page must plot none of these three.
   Names, addresses and coordinates of the published shops are that published list.
+  This spec and the payment-link stack spec below run with the switch `sparPlaceDetails` on, as in
+  the test switch set; the unit test below covers it off.
   Country is on each fixture row; the page draws a pin only when country is CH.
   The map does not list shop names. Any other place URL, including `/map/filters`, is answered
   with HTTP 500. It also fulfils `**/v1/**`, `**/v2/**` and `**/paymentLink/**` so `/pl?merchant=SPAR`
@@ -1389,11 +1391,14 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   serves tiles.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
   `src/__tests__/spar-place-map.test.tsx` stubs `global.fetch` for the place API and replaces
-  `maplibre-gl` with a fake map that records markers. A green run proves the component asks only
+  `maplibre-gl` with a fake map that records markers. A green run proves that with the switch
+  `sparPlaceDetails` on the component asks only
   for `shopType=SPAR&country=CH`, never for `/map/filters` or an unfiltered place list, drops pins
   that are not SPAR in CH or are out of range, keeps an old-API `shopName=SPAR` pin when `shopType`
   is absent, and shows the empty and error states with no country or shop control. The popup
-  shows name, address, description and category. It does not prove that a real map draws those pins,
+  shows name, address, description and category. With the switch off it asks only for
+  `shopName=SPAR&country=CH`, keeps pins by `shopName` alone, and the popup shows name and category.
+  It does not prove that a real map draws those pins,
   that OpenFreeMap serves tiles, or that the place API returns that JSON.
 - **The payment-link screen unit test replaces the SDK, the context, wallets and the SPAR map.**
   `src/__tests__/payment-link.screen.test.tsx` replaces `useApi` with `mockCall`, the asset

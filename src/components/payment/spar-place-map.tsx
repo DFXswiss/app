@@ -1,6 +1,7 @@
 import { Map, Marker, NavigationControl, Popup, setWorkerUrl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 
 // Webpack rewrites MapLibre's default worker URL to a chunk that never loads,
@@ -16,7 +17,8 @@ export function publishMapLibreWorker(
 publishMapLibreWorker(setWorkerUrl, process.env.PUBLIC_URL);
 
 // OpenCryptoPay's place list. @dfx.swiss/react does not encapsulate this call.
-const PLACES_URL = 'https://api.opencryptopay.io/map/places?shopType=SPAR&country=CH';
+const PLACES_BY_SHOP_TYPE_URL = 'https://api.opencryptopay.io/map/places?shopType=SPAR&country=CH';
+const PLACES_BY_SHOP_NAME_URL = 'https://api.opencryptopay.io/map/places?shopName=SPAR&country=CH';
 const SHOP_SPAR = 'SPAR';
 const COUNTRY_CH = 'CH';
 
@@ -43,8 +45,8 @@ function isPlacesResponse(value: unknown): value is { places: unknown[] } {
 function isKeptPlace(value: unknown): value is KeptPlace {
   if (typeof value !== 'object' || value === null) return false;
   const place = value as { shopType?: unknown; shopName?: unknown; country?: unknown; lat?: unknown; lon?: unknown };
-  const shopType = place.shopType ?? (place.shopName === SHOP_SPAR ? SHOP_SPAR : undefined);
-  if (shopType !== SHOP_SPAR) return false;
+  const shop = FeatureFlags.sparPlaceDetails ? (place.shopType ?? place.shopName) : place.shopName;
+  if (shop !== SHOP_SPAR) return false;
   if (place.country !== COUNTRY_CH) return false;
   if (typeof place.lat !== 'number' || !Number.isFinite(place.lat) || place.lat < -90 || place.lat > 90) return false;
   if (typeof place.lon !== 'number' || !Number.isFinite(place.lon) || place.lon < -180 || place.lon > 180) {
@@ -99,7 +101,8 @@ export function SparPlaceMap(): JSX.Element {
 
     const loadPlaces = async (): Promise<void> => {
       try {
-        const response = await fetch(PLACES_URL, {
+        const placesUrl = FeatureFlags.sparPlaceDetails ? PLACES_BY_SHOP_TYPE_URL : PLACES_BY_SHOP_NAME_URL;
+        const response = await fetch(placesUrl, {
           credentials: 'omit',
           signal: controller.signal,
         });
@@ -160,14 +163,14 @@ export function SparPlaceMap(): JSX.Element {
       const label = placeLabel(place.name, translate('screens/payment', 'Location'));
       title.textContent = label;
       content.appendChild(title);
-      const address = placeAddress(place);
+      const address = FeatureFlags.sparPlaceDetails ? placeAddress(place) : undefined;
       if (address !== undefined) {
         const addressLine = document.createElement('div');
         addressLine.textContent = address;
         addressLine.style.cssText = 'margin-top:2px;';
         content.appendChild(addressLine);
       }
-      if (typeof place.description === 'string' && place.description.length > 0) {
+      if (FeatureFlags.sparPlaceDetails && typeof place.description === 'string' && place.description.length > 0) {
         const description = document.createElement('div');
         description.textContent = place.description;
         description.style.cssText = 'margin-top:2px;';

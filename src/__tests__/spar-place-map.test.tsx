@@ -92,9 +92,11 @@ jest.mock('maplibre-gl', () => {
 
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { publishMapLibreWorker, SparPlaceMap } from 'src/components/payment/spar-place-map';
+import { FeatureFlags } from 'src/config/feature-flags';
 
 const FILTERS_URL = 'https://api.opencryptopay.io/map/filters';
 const PLACES_URL = 'https://api.opencryptopay.io/map/places?shopType=SPAR&country=CH';
+const PLACES_BY_SHOP_NAME_URL = 'https://api.opencryptopay.io/map/places?shopName=SPAR&country=CH';
 const UNFILTERED_PLACES_URL = 'https://api.opencryptopay.io/map/places';
 
 const SWISS_SPAR = {
@@ -152,9 +154,9 @@ function expectOnlySwissSparRequest() {
   expect(placesCalls()[0][1].signal).toBeInstanceOf(AbortSignal);
 }
 
-function mockMapApis(placesBody: unknown) {
+function mockMapApis(placesBody: unknown, placesUrl = PLACES_URL) {
   (global.fetch as jest.Mock).mockImplementation((url: string) => {
-    if (url === PLACES_URL) {
+    if (url === placesUrl) {
       return Promise.resolve({
         ok: true,
         json: async () => placesBody,
@@ -173,14 +175,17 @@ async function flush(): Promise<void> {
 
 describe('SparPlaceMap', () => {
   const originalFetch = global.fetch;
+  const configuredPlaceDetails = FeatureFlags.sparPlaceDetails;
 
   beforeEach(() => {
+    FeatureFlags.sparPlaceDetails = true;
     jest.clearAllMocks();
     mockIdleCallbacks.length = 0;
     global.fetch = jest.fn();
   });
 
   afterEach(() => {
+    FeatureFlags.sparPlaceDetails = configuredPlaceDetails;
     global.fetch = originalFetch;
   });
 
@@ -289,6 +294,42 @@ describe('SparPlaceMap', () => {
       'SPAR Stadt, Bern',
     ]);
     expectOnlySwissSparRequest();
+  });
+
+  it('requests by shopName and shows no address and no description while sparPlaceDetails is off', async () => {
+    FeatureFlags.sparPlaceDetails = false;
+    const details = {
+      category: 'shopping',
+      street: 'Bahnhofstrasse',
+      houseNumber: '1',
+      postalCode: '8001',
+      city: 'Zürich',
+      description: 'Pay with Bitcoin at the checkout.',
+    };
+    mockMapApis(
+      {
+        places: [
+          { shopName: 'SPAR', country: 'CH', name: 'SPAR Alt', lat: 47.05, lon: 8.31, ...details },
+          { shopName: 'Migros', shopType: 'SPAR', country: 'CH', name: 'Migros', lat: 47.5, lon: 8.7 },
+          SWISS_SPAR,
+        ],
+      },
+      PLACES_BY_SHOP_NAME_URL,
+    );
+
+    render(<SparPlaceMap />);
+
+    await waitFor(() => {
+      expect(mockSetDOMContent).toHaveBeenCalledTimes(1);
+    });
+
+    expect(fetchCalls().map(([url]) => url)).toEqual([PLACES_BY_SHOP_NAME_URL]);
+    expect(fetchCalls()[0][1]).toEqual(expect.objectContaining({ credentials: 'omit' }));
+    expect(mockSetLngLat.mock.calls).toEqual([[[8.31, 47.05]]]);
+    const [popup] = mockSetDOMContent.mock.calls[0] as [HTMLElement];
+    expect(Array.from(popup.children).map((child) => child.textContent)).toEqual(['SPAR Alt', 'shopping']);
+    const [{ element }] = mockMarker.mock.calls[0] as [{ element: HTMLElement }];
+    expect(element.getAttribute('aria-label')).toBe('SPAR Alt');
   });
 
   it('shows the load error and does not construct a map when the place request fails', async () => {
