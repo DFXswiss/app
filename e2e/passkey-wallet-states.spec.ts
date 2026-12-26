@@ -574,6 +574,9 @@ test.describe('Passkey trade page states', () => {
     await expect(sell.getByTestId('passkey-trade-dfx')).toBeVisible();
     const retry = sell.getByRole('button', { name: 'Try again' });
     await expect(retry).toBeEnabled();
+    // In the sale's frame Try again stands at the foot, where the pointer may still rest: the image and the colours
+    // below are of the button at rest, never of its hover state.
+    await page.mouse.move(0, 0);
     await shot(page, 'passkey-trade-sell-dfx-error.png');
     // Enabled, Try again has the wallet accent (src/wallet-design.css).
     await expect(retry).toHaveCSS('background-color', 'rgb(30, 110, 247)');
