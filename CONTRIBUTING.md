@@ -123,6 +123,8 @@ binds in this repository; a change of the rule comes into this section through a
   switches](#staging-and-production-have-identical-feature-switches), which also gives the interpretation: at every
   commit of every branch).
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
+- An app pull request never waits for the backend (see [No app pull request waits for the
+  backend](#no-app-pull-request-waits-for-the-backend)).
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
   only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
   deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
@@ -625,7 +627,7 @@ build with the switch off has them; the routes of the support pages follow the s
 - The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
   feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
-  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's
+  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's
   features). While that answer has it
   off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
@@ -978,7 +980,7 @@ also when the backend offered it before the feature. A feature that only changes
 has anyway, for example an icon, lives entirely in the app.
 
 For wallet-api the state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
-`src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
+`src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's features, where only a switch
 the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
 full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
 Where a switch of the DFX API decides what the API hands out (a KYC step, an error, review entries), that data is the
@@ -1159,6 +1161,77 @@ Open point: no tool for the two approvals exists yet. Without both approvals, Pr
 rolled out. Until the tool exists, it is rolled out only by hand, after the two approvals.
 
 ## Pull requests
+
+### No app pull request waits for the backend
+
+Owner rule of 2026-12-26, binding, without exception. In the owner's words:
+
+> der app teil kann so gebaut sein dass er sich an der api orientiert. die api signalisiert welche features zur
+> verfügung stehen. ein feature kann in der api noch fehlen weil ein feature schalter noch aus ist oder weil die api
+> noch nicht auf die neuste version updatet wurde, egal was der grund ist, die app hat sich danach zu richten und
+> abhängigkeiten dass die app erst gemerged werden darf wen nbackend soweit ist, sind vollständig verboten. das muss
+> unmissverständlich klar als regel festgeschrieben sein
+
+Meaning: the app follows the API, and the API signals which features are available. A feature may be missing in the
+API because its feature switch is off or because the API is not on the newest version yet; whatever the reason, the app
+follows the API. A dependency by which the app may be merged only once the backend is ready is completely forbidden.
+
+- **Forbidden:** an app pull request that may be merged, or an app that may be deployed, only once the backend (the DFX
+  API or wallet-api) is ready. No pull request text, review, task or rule demands such an order, in words or in fact.
+  "Merge after <pull request of another repository>", "backend first", "after the backend is deployed" and the like are
+  forbidden.
+- An app pull request and a backend pull request are each mergeable and deployable on their own, in any order.
+- The API signals which features are available. The app follows that signal, always and at runtime.
+- The reason a feature is missing does not matter: its switch in the backend is off, or the API is not on the newest
+  version yet. The app treats both the same way, as not available. It does not guess the reason, does not report it and
+  shows no error for it: no load error, no broken page, no change of existing behaviour.
+- An API that does not know a feature sends no signal for it. A missing signal means not available, exactly like a
+  signal that says off (the same as in [A feature switch exists only once](#a-feature-switch-exists-only-once): a
+  missing or unknown state means off). The API side signals every new feature that the app uses.
+- The backend changes its API for the app in use only additively: a new backend works with the old app, and a removal
+  or a breaking change comes only once no app in use needs the old form. A backend pull request therefore never waits
+  for an app pull request either.
+- The checks and tests of an app pull request are green against the current `develop` of the backend repositories and
+  cover both states: the backend does not offer the feature yet, and it offers it (below). No test is skipped silently.
+- Review: such a dependency is a merge blocker. Its fix removes the dependency; waiting for the other pull request is no
+  fix.
+- Naming a companion pull request of another repository for information is allowed.
+- Existing code that breaks this rule is debt and is changed only by an order of its own.
+
+Forbidden: `Merge order: after DFXswiss/backend#1234`. Right: `Merge order: none – the KYC screen shows the new step only
+when the API hands it out; DFXswiss/backend#1234 adds it (companion, for information)`.
+
+How the API signals availability today:
+
+- wallet-api: `features` of `GET /v1/wallet/config`, read only with `isWalletFeatureEnabled`
+  (`src/components/home/wallet/passkey-wallet-feature-switch.ts`, passed on by `passkey-wallet-features.ts`). Only a
+  switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
+  and a failed load are off.
+- DFX API: it has no general list of features. It signals availability through fields of the answers the app loads
+  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`) and the
+  `permissions` of `GET support/:id`, read by fail-closed readers such as `src/util/realunit-capability.util.ts` and
+  `src/util/staff-action-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
+  KYC step the API hands out, an error code of a quote answer, review entries), where the app shows the feature only
+  where the data carries it. A new feature of the DFX API that the app uses comes with such a field. A 404 is no signal:
+  a route the API does not have or has switched off answers 404 (`e2e-stack/README.md`, "Switches"), which a call cannot
+  tell from a missing record, so the app reads availability from a field before it calls the feature's routes.
+
+How the tests cover both states:
+
+- Unit tests set the API's answer themselves and cover the feature available, off and absent (for wallet-api a
+  `features` without the switch, for the DFX API an answer without the field or the data), as
+  `src/__tests__/realunit-access.test.tsx` and `src/__tests__/passkey-speed-up.test.tsx` do.
+- [Full-stack E2E](#tests-on-demand) runs every repository at the head of the input `branch`, by default `develop`.
+  The evidence for an app pull request is a run that overrides only `app`; a run that also names a backend pull request
+  (`backend`, `wallet_api`, `front_api`) may be made in addition and is no evidence for the merge.
+- A full-stack case reads the position from the harness's backend and checks the app in the position it finds: for
+  wallet-api with `walletApiFeature` of `e2e-stack/specs/fixtures/wallet-api.ts`, as `passkey-cancel.spec.ts` (one
+  passkey confirmation when `transactionPasskeyConfirmation` is on, none when it is off) and
+  `passkey-speed-up-switch.spec.ts` (its on case checks the off position when the harness answers off) do. A case that
+  can run only in the available position is skipped with its reason and records the position (`test.skip` with the
+  reason and an annotation `switch`, as `followFeature` of `e2e-stack/specs/spark-lightning.spec.ts` does); the state
+  without the feature is then checked by a case that runs. A case that fails because the harness's backend lacks the
+  feature breaks this rule.
 
 ### A task opens only the pull requests of its job
 
@@ -1548,7 +1621,7 @@ Review 1 record for that head, draft or not, or a light run a person started by 
 - a heavy job can start automatically; a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
   ownership gate `--project=coverage-gate --no-deps` alone); a light job uses any action but exactly
-  `actions/checkout@v4` and `actions/setup-node@v4` (local actions and `docker://` images included: an action's `pre:`
+  `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); a workflow outside the control list has `schedule` or
   `workflow_run`; a condition reacts to a label other than `ci`; a deploy or serialized control workflow changes its
@@ -1564,6 +1637,9 @@ A pull request lands complete or it does not land. Findings raised in review on
 your own pull request are fixed in that pull request — never deferred to a
 follow-up. Deferring a fix requires an explicit exception from the reviewer,
 granted in writing on the pull request.
+
+Complete means complete in this repository: a pull request never waits for a pull request of the backend (see [No app
+pull request waits for the backend](#no-app-pull-request-waits-for-the-backend)).
 
 A follow-up that exists only as an intention is a follow-up nobody opens. The
 next reviewer then finds the same points again and the work is done twice.
@@ -2829,8 +2905,9 @@ no role list, switch or prerequisite of its own for it.
   roles (`STAFF_HOME`) and lands on `/realunit` only when the proven session's capabilities say so.
 - The API's routes stay the authority: a screen shown by mistake still meets the route's 403. Since the app renders
   what the API grants, a session the API admits on these routes (also SuperAdmin) sees the dashboard.
-- Rollout: the API with the capabilities goes first; an app with this rule in front of an older API shows the
-  dashboard to nobody until the API is updated.
+- Rollout: no order between app and API (see [No app pull request waits for the
+  backend](#no-app-pull-request-waits-for-the-backend)). In front of an API without these fields the reader grants
+  nothing, as for any missing signal.
 - Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
   granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
   `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
@@ -4417,8 +4494,10 @@ profile (`frontend-locdev` on `http://localhost:3005`, against `wallet-api-locde
 `http://localhost:3006`, against `wallet-api-locstg`); e2e-stack/README.md, "No hosted Regtest".
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
-branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
-both an app and a backend pull request is tested together by naming both as overrides in one run.
+branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). An app pull request and a
+backend pull request of one change may also run together, with both as overrides in one run; that run comes in
+addition, because each pull request is green against the current `develop` of the other repositories (see [No app pull
+request waits for the backend](#no-app-pull-request-waits-for-the-backend)).
 
 front-api runs with its own switch set for test harnesses, `FEATURE_ENV=test` (its `config/features/test.json`, every
 feature on), whenever the front-api commit under test ships it. A front-api commit from before that set existed (for
