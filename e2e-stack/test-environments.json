@@ -101,6 +101,7 @@
   "spark-lightning.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "support-dashboard.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "support-debug.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "support-statistics.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "support.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "test-environments.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "test-runs.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
