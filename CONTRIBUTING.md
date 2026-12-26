@@ -941,6 +941,9 @@ that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureE
 `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
 the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
 full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
+Where a switch of the DFX API decides what the API hands out (a KYC step, an error, review entries), that data is the
+state the app follows: the app shows the feature wherever the data carries it and asks nothing else, and unit tests
+cover API data with and without the feature.
 
 - wallet-api `transactionPasskeyConfirmation` (the passkey confirmation of every transaction, the owner's order of
   2026-12-15; see [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a
@@ -1007,6 +1010,45 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
     the harness's wallet-api has, as the speed-up specs (`e2e-stack/specs/passkey-speed-up*.spec.ts`) do for the
     speed-up.
+- backend `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF,
+  DFXswiss/backend#6927). The app has no switch for it and asks the API nothing to learn the switch's state: it follows
+  what the API returns. The customer step and the quote gate are off while the backend's switch `kycTaxResidence` is
+  off; TaxResidence records that exist from a time it was on stay visible to staff through the support endpoints, and
+  staff can still decide them. While the switch is off, the API hands a customer no step `TaxResidence` and sends no
+  error `TaxResidenceRequired`, so the customer sees nothing of the feature and the app sends none of the step's
+  requests; staff see the review tab, and the row of the Pending Reviews overview, for every account whose data the
+  API still returns with such a step.
+  - KYC screen: the step `TaxResidence` the API hands out shows its form (tax residences whose TIN follows the level
+    the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN, Optional a
+    TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where
+    the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
+    and `PUT /v2/kyc/data/tax/:id`.
+  - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
+    residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the passkey wallet's `/wallet/buy`
+    and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
+  - Compliance: the review tab Steuerlicher Wohnsitz with the submitted self-certification shows only for an account
+    that has a `TaxResidence` step (`onlyWithStep` in `compliance-review-configs.ts`), also when the URL names the tab;
+    the Pending Reviews overview shows its row only when the API's summary names the step. An account can have several
+    self-certifications in review, so an item of that row opens the tab on its own step (`?tab=taxResidence&step=<id>`,
+    `stepFromUrl`): the tab then reviews exactly that step, and says so when the account has no such step; without the
+    parameter it reviews the newest attempt, as every other tab does. The step update of a staff
+    decision answers without a body, so the screen reads the step back before it writes the KYC log entry: the entry
+    and the tab carry the status the API stored (or `Unconfirmed` when the read-back fails), and the status the clerk
+    asked for where it is another one.
+  - `src/__tests__/kyc-screen-steps-changes.test.tsx`, `src/__tests__/quote-error-hint.test.tsx`,
+    `src/__tests__/order.hook.test.ts`, the quote tests of the buy, buy-info, sell, sell-info and swap screens,
+    `src/__tests__/compliance-review-screen.test.tsx`, `src/__tests__/compliance-review-configs.test.ts` and
+    `src/__tests__/pending-reviews-section.test.tsx` test API data with and without the feature;
+    `src/__tests__/pending-review-navigation.test.tsx` opens an item of the overview through the navigation hook and
+    a router and checks the address, the declaration shown and the step of the update;
+    `src/__tests__/api-error.test.ts` checks that `getBuyQuoteErrorFromCode` reads no error from
+    `TaxResidenceRequired`, which is no rejection code of a buy quote; `e2e-stack/specs/kyc-tax-residence.spec.ts`
+    runs it against the harness's API and needs one with `kycTaxResidence` enabled (the API's configuration file,
+    `src/config/environments/` of DFXswiss/backend) and the process `KycTaxResidence` permitted, which the harness
+    switches on for that spec alone (`e2e-stack/README.md`, "Tax self-certification: permitted, off at runtime"). Its
+    case of `/swap` and its three Safe cases need an API that serves swaps and the custody orders (the feature flags
+    `swap`, `custody` and `custodyWalletLogin` with their processes) and are skipped, with the reason, against the
+    harness's API, so those pages have no executed full-stack case of the hint.
 - wallet-api `bitcoinSpeedUp` (speed up an unconfirmed Bitcoin transaction: a faster version of an outgoing payment, a
   child for an incoming one). Read with `isWalletFeatureEnabled` by `passkey-speed-up-state.ts` from the config the
   transaction page and the desk load; off, absent, not loaded or a failed read: nothing of the speed-up is offered.
@@ -1647,25 +1689,25 @@ reason to leave the bug unreported.
 
 ### npm audit findings
 
-The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` on
-every pull request into `develop` or `main` and reports its high and critical
-findings: the count, and a table of the packages that carry the advisories
-(the first 60 packages, then the number of the rest), with their advisory ids,
-followed by the direct dependencies that pull them in. A package counts when it
-has such an advisory or depends on a package that has one, never above the
-severity `npm audit` gives it, so the count equals npm's when nothing is
-excepted. The column "In dependencies" says whether a high advisory of the
-package is also in `npm audit --omit=dev`, the `dependencies` tree of
-`package.json`. That tree includes build tooling such as `react-scripts`; it is
-not the browser bundle. The section goes into the bot's comment and into the
-job summary; a pull request from a fork gets no comment (its token is
-read-only), only the job summary. A comment longer than GitHub allows is cut
-at 60,000 characters with a note at its top; the job summary keeps the full
-security section. Advisory titles, reasons and commit subjects show without
-HTML, markdown formatting or @-mentions (issue numbers and bare links may still
-link). `scripts/checks/npm-audit-report.mjs` builds
-the section and `scripts/checks/pr-review-bot-comment.mjs` the comment; the
-lint job tests both at full coverage and checks the exceptions file.
+The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` for
+the pull request into `develop` or `main` it is started for (a heavy suite,
+started by hand only; see [CI start rule](#ci-start-rule) and [Tests on
+demand](#tests-on-demand)) and reports its high and critical findings: the
+count, and a table of the packages that carry the advisories (the first 60
+packages, then the number of the rest), with their advisory ids, followed by the
+direct dependencies that pull them in. A package counts when it has such an
+advisory or depends on a package that has one, never above the severity
+`npm audit` gives it, so the count equals npm's when nothing is excepted. The
+column "In dependencies" says whether a high advisory of the package is also in
+`npm audit --omit=dev`, the `dependencies` tree of `package.json`. That tree
+includes build tooling such as `react-scripts`; it is not the browser bundle.
+The section goes into the bot's comment and into the job summary. A comment
+longer than GitHub allows is cut at 60,000 characters with a note at its top;
+the job summary keeps the full security section. Advisory titles, reasons and
+commit subjects show without HTML, markdown formatting or @-mentions (issue
+numbers and bare links may still link). `scripts/checks/npm-audit-report.mjs`
+builds the section and `scripts/checks/pr-review-bot-comment.mjs` the comment;
+the lint job tests both at full coverage and checks the exceptions file.
 
 A finding is fixed, in this order of preference: by upgrading or removing the
 dependency, by an `overrides` entry in `package.json` that keeps the dependent
@@ -3276,6 +3318,21 @@ committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
 entry.
 
+## Agent skills
+
+Shared agent skills live under `skills/<name>/` and follow the open
+[Agent Skills](https://agentskills.io) `SKILL.md` standard, so they are not tied to one tool. Point your
+agent at `skills/`, or link a skill into your agent's own folder; the configuration of your agent stays
+local. Keep the frontmatter to `name` and `description`, and name scripts by their path in the repository.
+
+A skill is a short procedure and no second rule book: this file stays authoritative. A pull request that
+changes what a skill describes updates the skill as well.
+
+- `skills/synpress-e2e/`: run the MetaMask end-to-end tests by hand (pinned Chrome 126 and MetaMask
+  11.9.1, headed, serial).
+- `skills/visual-baselines/`: update the visual baselines in CI after a UI change (see
+  [Visual regression tests](#visual-regression-tests-playwright)).
+
 ## No forced backup in the passkey wallet
 
 Creating a passkey wallet does **not** offer, require or chase a backup of the
@@ -3910,6 +3967,14 @@ compliance and staff pages and the widget build:
    dialog) and by screen reader (it has an accessible name), and it works also
    when the page was opened directly by its URL or after a reload with no
    history before it: it then leads to the nearest parent page, never nowhere.
+4. **The very top left, before anything else.** The way back stands at the very
+   top left of its page, card, sheet, dialog or overlay and is the first element
+   there: no title, logo, text or empty row stands above it, and nothing stands
+   to its left. A title stands beside it on its right, or below it, never above
+   it. A screen nested in a card that has its own header puts its way back into
+   that header, not into its content. The rule comes from the sign-in on
+   `/wallet`, where a back arrow stood in a row of its own below the card's
+   title (owner order of 2026-12-26).
 
 The shared controls keep the rule by construction, so a screen brings only its
 content:
