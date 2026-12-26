@@ -15,6 +15,7 @@
   "hardware-key.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "hardware-wallet.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "kyc-continue-race.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "kyc-tax-residence.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "kyc.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "live-topics.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "offline-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
