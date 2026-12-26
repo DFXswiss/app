@@ -2766,7 +2766,14 @@ describe('Waystone as a network of the shared Testnet', () => {
 
     it('tells the Send page its step, its way back and that a running payment holds the page', async () => {
       let finish!: (value: WaystoneResult<never>) => void;
-      const step = { report: jest.fn(), setBack: jest.fn(), setBusy: jest.fn(), barHidden: false, formShown: false };
+      const step = {
+        report: jest.fn(),
+        setBack: jest.fn(),
+        setBusy: jest.fn(),
+        name: jest.fn(),
+        barHidden: false,
+        formShown: false,
+      };
       wallet.send = jest.fn(async () => {
         await confirm(PAYMENT);
         return new Promise<WaystoneResult<never>>((resolve) => {
@@ -2889,7 +2896,14 @@ describe('Waystone as a network of the shared Testnet', () => {
     });
 
     it("cancels the review with the page's way back: nothing is signed", async () => {
-      const step = { report: jest.fn(), setBack: jest.fn(), setBusy: jest.fn(), barHidden: false, formShown: false };
+      const step = {
+        report: jest.fn(),
+        setBack: jest.fn(),
+        setBusy: jest.fn(),
+        name: jest.fn(),
+        barHidden: false,
+        formShown: false,
+      };
       let outcome: unknown;
       wallet.send = jest.fn(async () => {
         try {

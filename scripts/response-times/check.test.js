@@ -33,14 +33,11 @@ function run({ text, router = ROUTER, args }) {
 }
 
 describe('the verdict on the file', () => {
-  test('passes when every page has a measurement within the limit, and names until when', () => {
+  test('passes when every page has a measurement within the limit', () => {
     const { code, verdict } = run({ text: csv(A, `/b/{id},45.0,${hoursAgo(2)}`) });
 
     assert.equal(code, 0);
-    assert.equal(
-      verdict,
-      'All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored; valid until 2026-02-03T10:00:00.000Z',
-    );
+    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored');
   });
 
   test('the limit is 72 hours without a margin: exactly 72 hours pass, a millisecond more does not', () => {
@@ -150,21 +147,16 @@ describe('an ignored page', () => {
       const { code, verdict, report } = run({ text: csv(`${A},`, `/b/{id},${row},${UNTIL}`) });
 
       assert.equal(code, 0);
-      assert.match(
-        verdict,
-        /^1 of 2 pages measured within 72 h, \d over 100 ms, 1 ignored; valid until 2026-02-03T11:/,
-      );
+      assert.match(verdict, /^1 of 2 pages measured within 72 h, \d over 100 ms, 1 ignored$/);
       assert.ok(report.includes(`## Pages ignored\n\n- /b/{id}: ignored until ${UNTIL}, ${result}`), report);
     }
   });
 
-  test('ends the green verdict with the first of them', () => {
-    const { verdict } = run({ text: csv(`/a,0,0,${UNTIL}`, '/b/{id},0,0,2026-01-31T13:00:00Z') });
+  test('passes when every page is ignored', () => {
+    const { code, verdict } = run({ text: csv(`/a,0,0,${UNTIL}`, `/b/{id},0,0,${UNTIL}`) });
 
-    assert.equal(
-      verdict,
-      '0 of 2 pages measured within 72 h, 0 over 100 ms, 2 ignored; valid until 2026-01-31T13:00:00.000Z',
-    );
+    assert.equal(code, 0);
+    assert.equal(verdict, '0 of 2 pages measured within 72 h, 0 over 100 ms, 2 ignored');
   });
 
   test('is red beyond 30 days or without a time, and counts again once it expired', () => {
@@ -193,7 +185,7 @@ describe('an ignored page', () => {
   test('is none in a file from before the column', () => {
     const { verdict } = run({ text: csv(A, `/b/{id},1.0,${hoursAgo(1)}`).replace(',ignored_until', '') });
 
-    assert.match(verdict, /^All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored;/);
+    assert.match(verdict, /^All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored$/);
   });
 });
 
@@ -215,6 +207,6 @@ describe('what cannot be judged', () => {
     const result = spawnSync(process.execPath, [path.join(__dirname, 'check.js')], { encoding: 'utf8' });
 
     assert.match(result.stdout, /^((All|\d+ of) \d+ pages measured|\d+ pages: )/);
-    assert.equal(result.status, result.stdout.includes('valid until') ? 0 : 1);
+    assert.equal(result.status, result.stdout.includes('pages measured within') ? 0 : 1);
   });
 });
