@@ -44,20 +44,21 @@ test('every container of the project is asked for at once, also the services not
   assert.deepEqual(lines, ['info: Every container of the stack is running and not unhealthy (3 containers).']);
 });
 
-test('a container still starting or without a healthcheck, a finished one-shot job and the tests are no break', (t) => {
+test('a container still starting or without a healthcheck and the containers of the tests are no break', (t) => {
   const { status, lines } = check(t, [
     'api|running|starting|0',
     'db|running||0',
-    'seed|exited||0',
     'tests|exited||1',
     'tests|running||0',
   ]);
   assert.equal(status, 0);
-  assert.deepEqual(lines, ['info: Every container of the stack is running and not unhealthy (3 containers).']);
+  assert.deepEqual(lines, ['info: Every container of the stack is running and not unhealthy (2 containers).']);
 });
 
-test('a container that stopped, restarts, is unhealthy, dead or never started breaks the stack, each one named', (t) => {
+// A service that exited with code 0 shut down: the stack has no one-shot job.
+test('a container that stopped, also with code 0, restarts, is unhealthy, dead or never started is a break', (t) => {
   const { status, lines } = check(t, [
+    'api|exited||0',
     'api|running|unhealthy|0',
     'wallet-api-dev-waystone|exited||1',
     'front-api-locstg|restarting|healthy|0',
@@ -67,6 +68,7 @@ test('a container that stopped, restarts, is unhealthy, dead or never started br
   ]);
   assert.equal(status, 1);
   assert.deepEqual(lines, [
+    "warn: Service 'api' is broken (exited none, exit code 0).",
     "warn: Service 'api' is broken (running unhealthy, exit code 0).",
     "warn: Service 'wallet-api-dev-waystone' is broken (exited none, exit code 1).",
     "warn: Service 'front-api-locstg' is broken (restarting healthy, exit code 0).",
