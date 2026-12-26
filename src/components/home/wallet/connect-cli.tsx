@@ -40,7 +40,6 @@ const Wallets = [
   WalletType.CLI_ZANO,
   WalletType.CLI_ICP,
   WalletType.CLI_ADA,
-  WalletType.CLI_AR,
   WalletType.CLI_SOL,
   WalletType.CLI_TRX,
   WalletType.CLI_SPARK,
@@ -92,7 +91,6 @@ const signatureRegex: { [wallet in WalletType]?: RegExp } = {
   [WalletType.CLI_XMR]: signatureFormat('SigV\\d[0-9a-zA-Z]{88}'),
   [WalletType.CLI_ETH]: signatureFormat(evmSignatureFormat),
   [WalletType.CLI_TRX]: signatureFormat(evmSignatureFormat),
-  [WalletType.CLI_AR]: signatureFormat('[\\w-]{683}'),
   [WalletType.CLI_ADA]: signatureFormat('[a-fA-F0-9]+'),
   [WalletType.CLI_SOL]: signatureFormat('[1-9A-HJ-NP-Za-km-z]{87,88}'),
   [WalletType.CLI_ZANO]: signatureFormat('[a-fA-F0-9]{128}'),
@@ -160,7 +158,6 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
     [WalletType.CLI_ICP]: /^[a-z0-9]{5}(-[a-z0-9]{5}){1,10}(-[a-z0-9]{3})?$/,
     [WalletType.CLI_ETH]: /^0x\w{40}$/,
     [WalletType.CLI_ADA]: /^(stake[a-z0-9]+|addr1[a-z0-9]+)$/,
-    [WalletType.CLI_AR]: /^[\w-]{43}$/,
     [WalletType.CLI_SOL]: /^[1-9A-HJ-NP-Za-km-z]{43,44}$/,
     [WalletType.CLI_TRX]: /^T[1-9A-HJ-NP-Za-km-z]{32,34}$/,
     [WalletType.CLI_SPARK]: /^spark1[a-z0-9]{6,250}$/,
@@ -195,7 +192,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
   const [refresh, setRefresh] = useState(0);
   const signMessageRef = useRef<string>();
 
-  const requiresKey = [Blockchain.CARDANO, Blockchain.ARWEAVE, Blockchain.INTERNET_COMPUTER].includes(blockchain);
+  const requiresKey = [Blockchain.CARDANO, Blockchain.INTERNET_COMPUTER].includes(blockchain);
   const hasKey = !requiresKey || key;
 
   useEffect(() => {

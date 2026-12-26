@@ -227,7 +227,6 @@ const CONNECTOR: Record<WalletType, string> = {
   [WalletType.CLI_ICP]: 'cli',
   [WalletType.CLI_ETH]: 'cli',
   [WalletType.CLI_ADA]: 'cli',
-  [WalletType.CLI_AR]: 'cli',
   [WalletType.CLI_LN]: 'cli',
   [WalletType.CLI_SOL]: 'cli',
   [WalletType.CLI_TRX]: 'cli',

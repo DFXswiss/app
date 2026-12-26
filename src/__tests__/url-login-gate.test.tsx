@@ -99,17 +99,20 @@ describe('isAddressShape', () => {
     ['Bitcoin legacy', '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2'],
     ['Solana', '7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV'],
     ['Internet Computer', 'rrkah-fqaaa-aaaaa-aaaaq-cai'],
-    ['Arweave', 'vh-NTHVvlKZqRxc8LyyTNok65yQ55a_PJ1zWLb9G2JI'],
   ])('accepts a %s address', (_name, address) => {
     expect(isAddressShape(address)).toBe(true);
   });
 
-  it.each(['', 'not an address', 'bc1', '0xZZ00000000000000000000000000000000000000', '<b>1BvBMSEY</b>'])(
-    'refuses %p',
-    (address) => {
-      expect(isAddressShape(address)).toBe(false);
-    },
-  );
+  it.each([
+    '',
+    'not an address',
+    'bc1',
+    '0xZZ00000000000000000000000000000000000000',
+    '<b>1BvBMSEY</b>',
+    'vh-NTHVvlKZqRxc8LyyTNok65yQ55a_PJ1zWLb9G2JI', // Arweave, not supported
+  ])('refuses %p', (address) => {
+    expect(isAddressShape(address)).toBe(false);
+  });
 });
 
 describe('UrlLoginGate decisions', () => {

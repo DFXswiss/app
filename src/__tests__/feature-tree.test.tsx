@@ -19,7 +19,6 @@ jest.mock('@dfx.swiss/react', () => ({
   Blockchain: {
     ARBITRUM: 'Arbitrum',
     ARKADE: 'Arkade',
-    ARWEAVE: 'Arweave',
     BASE: 'Base',
     BINANCE_SMART_CHAIN: 'Bsc',
     BITCOIN: 'Bitcoin',
