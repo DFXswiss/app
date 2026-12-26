@@ -612,6 +612,38 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
+  // An account-type tab also shows when the account has its step, so a step opened on another
+  // account type (e.g. Statutes on a personal account) can still be reviewed and rejected
+  // A tab of a step the API switches itself (onlyWithStep) shows only when the account has that step
+  const accountType = String(data.userData.accountType ?? '');
+  const visibleTabs = reviewTabs.filter((t) => {
+    const hasStep = data.kycSteps.some((s) => s.name === t.stepName);
+    if (t.onlyWithStep) return hasStep;
+    return !t.accountTypes || t.accountTypes.includes(accountType) || hasStep;
+  });
+
+  const effectiveTab = activeTab && visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0].key;
+  if (effectiveTab && effectiveTab !== activeTab) setActiveTab(effectiveTab);
+
+  const activeConfig = visibleTabs.find((t) => t.key === effectiveTab) as ReviewTabConfig;
+
+  // An account can have several attempts of a step in review at once, and the Pending Reviews overview lists each: a
+  // link that names a step opens exactly that step of this account and of the tab, for its result, checks, decision,
+  // read-back and status. A step the account does not have under that name is said so, and no other attempt is shown
+  // in its place.
+  const namesStep = !!activeConfig.stepFromUrl && !!stepParam;
+
+  // The step of a step tab: the open tab that takes its step from the URL (stepFromUrl) reviews the step named there;
+  // every other tab reviews the step findLatestStep picks. The tab's dot and colour and its panel all read this step,
+  // so they always speak about the same step.
+  function stepOfTab(tab: ReviewTabConfig): KycStepInfo | undefined {
+    if (!tab.stepName) return undefined;
+    if (namesStep && tab.key === effectiveTab) {
+      return account.kycSteps.find((s) => s.name === tab.stepName && String(s.id) === stepParam);
+    }
+    return findLatestStep(account.kycSteps, tab.stepName);
+  }
+
   function getTabBadge(tab: ReviewTabConfig): JSX.Element | null {
     if (tab.key === 'bankDataReview') {
       const count = account.bankDatas.filter((b) => b.status === 'ManualReview').length;
@@ -633,7 +665,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
     // KYC step-based tabs
     if (tab.stepName) {
-      const step = findLatestStep(account.kycSteps, tab.stepName);
+      const step = stepOfTab(tab);
       return step ? (
         <span
           className={`ml-1 inline-block w-2 h-2 rounded-full ${
@@ -679,7 +711,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
 
     if (tab.stepName) {
-      const step = findLatestStep(account.kycSteps, tab.stepName);
+      const step = stepOfTab(tab);
       if (step?.status === 'Completed') return green;
       if (step?.status === 'Failed') return red;
     }
@@ -687,29 +719,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     return gray;
   }
 
-  // An account-type tab also shows when the account has its step, so a step opened on another
-  // account type (e.g. Statutes on a personal account) can still be reviewed and rejected
-  // A tab of a step the API switches itself (onlyWithStep) shows only when the account has that step
-  const accountType = String(data.userData.accountType ?? '');
-  const visibleTabs = reviewTabs.filter((t) => {
-    const hasStep = data.kycSteps.some((s) => s.name === t.stepName);
-    if (t.onlyWithStep) return hasStep;
-    return !t.accountTypes || t.accountTypes.includes(accountType) || hasStep;
-  });
-
-  const effectiveTab = activeTab && visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0].key;
-  if (effectiveTab && effectiveTab !== activeTab) setActiveTab(effectiveTab);
-
-  const activeConfig = visibleTabs.find((t) => t.key === effectiveTab) as ReviewTabConfig;
-
-  // The step the generic panel reviews. An account can have several attempts of a step in review at once, and the
-  // Pending Reviews overview lists each: a link that names a step opens exactly that step of this account and of the
-  // tab, for its result, checks, decision, read-back and status. A step the account does not have under that name is
-  // said so, and no other attempt is shown in its place. Without the parameter the tab reviews the newest attempt.
-  const namesStep = !!activeConfig.stepFromUrl && !!stepParam;
-  const reviewStep = namesStep
-    ? data.kycSteps.find((s) => s.name === activeConfig.stepName && String(s.id) === stepParam)
-    : findLatestStep(data.kycSteps, activeConfig.stepName);
+  const reviewStep = stepOfTab(activeConfig);
 
   return (
     <div className="w-full flex flex-col gap-4">
@@ -754,7 +764,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
           {/* Active Panel */}
           {effectiveTab === 'freigabe' ? (
             <ComplianceReviewFreigabePanel
-              step={findLatestStep(data.kycSteps, 'DfxApproval')}
+              step={reviewStep}
               userData={data.userData}
               kycSteps={data.kycSteps}
               kycFiles={data.kycFiles ?? []}

@@ -2095,6 +2095,30 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
       expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
     });
 
+    // Dot, colour and panel of the open tab speak about the step of the link, not about the step findLatestStep picks
+    it('gives the dot and the colour of the tab the older completed attempt of the link beside a newer one in review', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '21';
+      await renderLoaded(mockData({ kycSteps: [older('Completed'), newer()] }));
+
+      const button = tab('Steuerlicher Wohnsitz');
+      expect(button.querySelector('span')).toHaveClass('bg-dfxGreen-100');
+      expect(button.querySelector('span')).not.toHaveClass('bg-dfxYellow-500');
+      // the open tab carries the active colour, never the colour of another attempt
+      expect(button).toHaveClass('bg-white');
+      expect(button).not.toHaveClass('bg-dfxGray-300');
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'Completed' }));
+    });
+
+    it('gives the dot of the tab the step of the link, not the newer completed attempt', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '21';
+      await renderLoaded(mockData({ kycSteps: [older('Failed'), newer('Completed')] }));
+
+      expect(tab('Steuerlicher Wohnsitz').querySelector('span')).toHaveClass('bg-dfxRed-100');
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'Failed' }));
+    });
+
     it('still opens the older attempt in review after the newer one was decided', async () => {
       mockTabParam = 'taxResidence';
       mockStepParam = '21';
