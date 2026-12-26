@@ -85,7 +85,7 @@ tooling/light checks,2026-12-26T08:44:15Z,98.894,2,pass,
 tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass,
 tooling/release gate,2026-12-26T12:54:21Z,34.722,2,pass,
 visual/account,2026-12-25T12:59:26Z,93.518,16,pass,
-visual/buy and sell,2026-12-26T04:49:38Z,86.845,16,pass,
+visual/buy and sell,2026-12-26T16:22:42Z,147.779,8,pass,
 visual/compliance,2026-12-26T04:51:05Z,70.660,16,pass,
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
 visual/kyc,2026-12-26T04:47:31Z,127.196,16,pass,
@@ -93,7 +93,7 @@ visual/layout,2026-12-24T21:13:06Z,140.813,4,fail,2027-01-24T00:00:00Z
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/passkey settings,2026-12-25T16:06:16Z,230.058,8,fail,
 visual/passkey sign-in,2026-12-24T21:23:22Z,108.757,4,fail,2027-01-24T00:00:00Z
-visual/passkey wallet,2026-12-26T04:54:59Z,143.715,16,pass,
+visual/passkey wallet,2026-12-26T16:15:25Z,220.594,8,pass,
 visual/passkey wallet states,2026-12-25T16:11:00Z,275.945,8,fail,
 visual/payment links,2026-12-23T18:00:28Z,59.300,4,pass,
 visual/realunit,2026-12-25T14:21:35Z,138.975,16,pass,
