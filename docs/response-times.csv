@@ -35,7 +35,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /compliance/scorechain/user/{id},60.8,2026-12-24T21:37:20.464Z,
 /compliance/transactions,50.4,2026-12-24T21:39:19.159Z,
 /compliance/user/{id},126.3,2026-12-25T16:18:20.557Z,2027-01-24T00:00:00Z
-/compliance/user/{id}/kyc,87.1,2026-12-25T16:19:13.486Z,
+/compliance/user/{id}/kyc,74.8,2026-12-26T09:38:13.311Z,
 /compliance/user/{id}/kyc-step/{stepId},109.0,2026-12-24T21:42:55.384Z,2027-01-24T00:00:00Z
 /compliance/user/{id}/support-issue/{issueId},107.8,2026-12-24T21:38:58.428Z,2027-01-24T00:00:00Z
 /connect,27.3,2026-12-24T20:20:22.554Z,
