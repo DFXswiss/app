@@ -1842,7 +1842,9 @@ test.describe('Auth area e2e', () => {
 
   // The wallet tiles of /login/wallet without a session: shared/login.spec.ts.
 
-  test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {
+  test('/login/wallet?feature=Passkey offers no DFX Wallet tile, /connect?feature=Passkey offers it and it opens /wallet', async ({
+    page,
+  }) => {
     // The switch walletEntryPoints (on in test.json) would show the tile without the flag; switched off, only
     // ?feature=Passkey can, because the harness's page host frontend.e2e.test is no test host (a test host shows
     // this tile anyway, openOnTestNetwork).
@@ -1850,6 +1852,14 @@ test.describe('Auth area e2e', () => {
       (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
     });
     await page.goto('/login/wallet?feature=Passkey');
+    await page.waitForLoadState('networkidle');
+
+    // The login's wallet selection: without the tile.
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+
+    // The wallet selection of /connect offers it.
+    await page.goto('/connect?feature=Passkey');
     await page.waitForLoadState('networkidle');
 
     const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });

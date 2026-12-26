@@ -5,7 +5,8 @@ import { useAppHandlingContext } from '../contexts/app-handling.context';
 /**
  * The passkey entry points: the passkey login tile, the home Wallet tile, the menu entry Wallet and the DFX
  * Wallet tile of the wallet selection (which DEV/STG/localhost show anyway). The switch `walletEntryPoints`
- * (src/config/features/) shows them to every visitor of the standalone app. With it off, they show only with the
+ * (src/config/features/) shows them to every visitor of the standalone app; the login's wallet selection offers no DFX
+ * Wallet tile in either position (home.screen.tsx). With it off, they show only with the
  * URL flag `?feature=Passkey` (case-insensitive, comma-separated list). Neither gates /wallet: /wallet and its
  * subpages open the passkey wallet on every host without them.
  *
