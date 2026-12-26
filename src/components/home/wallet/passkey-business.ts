@@ -186,6 +186,7 @@ export const DFX_REASON_TEXTS: Record<string, string> = {
   PhoneVerificationNeeded: 'Verification by phone required',
   BankReleasePending: 'Bank release pending',
   InputNotConfirmed: 'Input not yet confirmed',
+  TaxResidenceNeeded: 'Tax self-certification required',
 };
 
 // The DFX state and reason texts of an entry (untranslated), when the DFX API reported a known state.
