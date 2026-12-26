@@ -120,6 +120,8 @@
   "wallet-link.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "wallet-login-metrics.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "wallet-login.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "wallet-support-timing.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "wallet-support.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "waystone-dev-run.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "waystone-triple-witness.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "widget.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false }
