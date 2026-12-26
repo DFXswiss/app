@@ -544,4 +544,50 @@
       padding-bottom: 4px;
     }
   }
+
+  /* The support pages of the wallet (/wallet/support and below) fill the screen like Receive: the page bar stays on top,
+     the content scrolls, and the main button or the chat's input line stays visible at the bottom, on every height. The
+     dynamic viewport height follows the browser bars and, where the browser resizes the page for it, the on-screen
+     keyboard. */
+  main.passkey-support-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+    height: calc(100dvh - 24px);
+    font-family: var(--passkey-font);
+  }
+
+  /* Inside the wallet shell every control's focus ring sits 3px outside it (wallet-design.css), above the support
+     pages' own ring. A row of a support card would lose it to the card's clipped edges (overflow-hidden), so there the
+     ring, in the wallet's colour, sits inside the row. */
+  .dfx-wallet-shell
+    .dfx-wallet-content
+    main.passkey-support-main
+    .passkey-support-card
+    :where(button, input, select, textarea, a, [role='button']):focus-visible {
+    outline-offset: -3px;
+  }
+
+  @media (min-width: 640px) {
+    main.passkey-support-main {
+      margin-top: calc(24px - var(--dfx-page-padding-top, 20px));
+    }
+  }
+
+  /* On a phone the support page reaches the screen edges, as in the approved design: it cancels the layout's inline
+     page padding, so the page bar (8px), the content and the main button (20px) and the chat's input line (12px) keep
+     the design's own distances from the edge. From 640px it stays the wallet's centred column. */
+  @media (max-width: 639px) {
+    main.passkey-support-main {
+      height: 100dvh;
+      width: calc(100% + 2 * var(--dfx-page-padding-inline, 1.25rem));
+      max-width: none;
+      margin-left: calc(-1 * var(--dfx-page-padding-inline, 1.25rem));
+      margin-right: calc(-1 * var(--dfx-page-padding-inline, 1.25rem));
+    }
+  }
 }
