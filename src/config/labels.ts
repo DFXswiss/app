@@ -82,6 +82,7 @@ export const PaymentFailureReasons = {
   [TransactionFailureReason.PHONE_VERIFICATION_NEEDED]: 'Verification by phone required',
   [TransactionFailureReason.BANK_RELEASE_PENDING]: 'Bank release pending',
   [TransactionFailureReason.INPUT_NOT_CONFIRMED]: 'Input not yet confirmed',
+  [TransactionFailureReason.TAX_RESIDENCE_NEEDED]: 'Tax residence required',
 };
 
 export const PaymentQuoteStatusLabels = {

@@ -2137,6 +2137,7 @@
     "we will call you at {{phone}}": "wir werden Dich unter {{phone}} anrufen",
     "Bank release pending": "Bankfreigabe ausstehend",
     "Input not yet confirmed": "Einzahlung noch nicht bestätigt",
+    "Tax residence required": "Steuerlicher Wohnsitz erforderlich",
     "Loading countries...": "Länder werden geladen...",
     "Payment method": "Zahlungsmethode",
     "Standard bank transaction": "Standard-Banktransaktion",
