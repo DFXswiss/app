@@ -1,7 +1,7 @@
 test,last_run,duration_seconds,cpu_cores,result,ignored_until
 build/app,2026-12-24T20:41:04Z,68.670,4,fail,2027-01-24T00:00:00Z
 build/widget,2026-12-24T20:42:36Z,63.305,4,pass,
-codeql,2026-12-24T21:51:43Z,162.000,4,pass,
+codeql,2026-12-24T21:51:43Z,162.000,4,pass,2027-01-02T00:00:00Z
 e2e/account,2026-12-25T12:39:43Z,877.528,16,pass,
 e2e/app shell,2026-12-24T16:57:18Z,94.233,4,pass,
 e2e/buy,2026-12-26T10:19:39Z,1176.654,16,pass,
@@ -44,7 +44,7 @@ e2e/wallet connections,2026-12-24T16:55:16Z,363.135,4,pass,
 e2e/wallet entry points,2026-12-24T16:57:07Z,116.157,4,pass,
 e2e/wallet support,0,0,0,,
 e2e/widget,2026-12-24T17:05:53Z,38.780,4,pass,
-handbook image,2026-12-26T11:42:01Z,13.922,2,pass,
+handbook image,2026-12-26T12:54:28Z,16.133,2,pass,
 jest/account,2026-12-25T11:34:52Z,10.516,2,pass,
 jest/account settings,2026-12-24T20:45:03Z,2.822,4,pass,
 jest/app shell,2026-12-26T12:51:41Z,5.477,4,pass,
@@ -80,7 +80,7 @@ jest/transactions,2026-12-25T11:35:54Z,5.311,2,pass,
 jest/wallet client,2026-12-26T12:55:52Z,6.555,4,pass,
 jest/wallet connections,2026-12-26T12:56:26Z,26.176,4,pass,
 jest/wallet support,0,0,0,,
-pr review bot,2026-12-26T10:51:44Z,103.000,4,pass,
+pr review bot,2026-12-26T10:51:44Z,103.000,4,pass,2027-01-02T00:00:00Z
 tooling/light checks,2026-12-26T08:44:15Z,98.894,2,pass,
 tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass,
 tooling/release gate,2026-12-26T12:54:21Z,34.722,2,pass,
