@@ -103,7 +103,7 @@ export default function PasskeyWalletPage({
 
   useEffect(() => {
     const previous = document.title;
-    document.title = `${shownTitle} · DFX ${translate('screens/home', 'Wallet')}`;
+    document.title = `${shownTitle} · DFX Web Wallet`;
     return () => {
       document.title = previous;
     };

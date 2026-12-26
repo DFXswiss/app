@@ -321,8 +321,8 @@ describe('parsers', () => {
     expect(walletPaymentText(refusedSubmit('The payment cannot be sent.', false), translate)).toBe(
       'screens/home:The payment cannot be sent.',
     );
-    expect(walletPaymentText(new Error('Open your passkey wallet first.'), translate)).toBe(
-      'screens/home:Open your passkey wallet first.',
+    expect(walletPaymentText(new Error('Open your DFX Web Wallet first.'), translate)).toBe(
+      'screens/home:Open your DFX Web Wallet first.',
     );
     expect(walletPaymentText(Object.assign(new Error('x'), { code: 'InsufficientFunds' }), translate)).toBe(
       'screens/fiat-balance:Your wallet does not hold enough for this payment and its network fee.',
@@ -681,7 +681,7 @@ describe('FiatBalanceScreen', () => {
 
     it('keeps the sale when the payment fails', async () => {
       mockSell.mockResolvedValue(SELL);
-      mockSendTransaction.mockRejectedValue(new Error('Open your passkey wallet first.'));
+      mockSendTransaction.mockRejectedValue(new Error('Open your DFX Web Wallet first.'));
       renderAt('?action=sell&currency=CHF');
       fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
       type('Amount of the asset', '1');
@@ -689,7 +689,7 @@ describe('FiatBalanceScreen', () => {
 
       await press('Pay from wallet');
       // Translated with the passkey desk's texts.
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your passkey wallet first.');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your DFX Web Wallet first.');
       expect(screen.getByTestId('fiat-sell-details')).toBeInTheDocument();
 
       // Nothing was signed: the next try is a new payment.
@@ -720,9 +720,9 @@ describe('FiatBalanceScreen', () => {
       expect(screen.queryByRole('button', { name: 'Pay from wallet' })).not.toBeInTheDocument();
 
       // The wallet was closed in between: the kept payment stays the only one that is ever submitted.
-      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
       await press('[home] Try again');
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your passkey wallet first.');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your DFX Web Wallet first.');
 
       mockResubmitSellPayment.mockResolvedValueOnce('txid-kept');
       await press('[home] Try again');
@@ -737,7 +737,7 @@ describe('FiatBalanceScreen', () => {
 
       // The wallet is locked meanwhile: it can no longer submit, and the next answer re-renders the page.
       mockCanSendTransaction.mockReturnValue(false);
-      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
       await press('[home] Try again');
 
       expect(screen.getByText(KEPT_PAYMENT_WAITS)).toBeInTheDocument();
@@ -803,9 +803,9 @@ describe('FiatBalanceScreen', () => {
       expect(mockSell).not.toHaveBeenCalled();
 
       // A resubmission that gets no answer about the payment keeps it.
-      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+      mockResubmitSellPayment.mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
       await press('[home] Try again');
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your passkey wallet first.');
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('[home] Open your DFX Web Wallet first.');
       expect(keptSellPayment(WALLET)).toMatchObject({ failure });
 
       mockResubmitSellPayment.mockResolvedValueOnce('txid-kept');

@@ -366,7 +366,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     // A warning, never a forced step: blocking works as before.
     await page.getByLabel('I understand that this cannot be undone.').check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
 
     // The slot of the blocked passkey is gone; the ciphertext is left that no passkey of the account can open.
     expect(await slotsOfImport(stored.id)).toEqual([]);
@@ -390,7 +390,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
       await addImport(
         sheet,
         { words, name: 'E2E taken import' },
-        'This wallet belongs to another DFX wallet. It cannot be added here.',
+        'This wallet belongs to another DFX Web Wallet. It cannot be added here.',
       );
       // The other account's refused copy was deleted again; the owner keeps the one import.
       expect(await importsOfAccount(await accountOf(other.device))).toEqual([]);

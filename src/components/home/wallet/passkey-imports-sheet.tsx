@@ -67,7 +67,7 @@ const MESSAGES: Record<string, string> = {
   'mnemonic-electrum': 'These are Electrum recovery words. Only BIP39 recovery words can be added.',
   'invalid-import-name': 'Give the wallet a name of 1 to 64 characters.',
   'import-duplicate': 'This wallet is already in your account.',
-  'import-registered-elsewhere': 'This wallet belongs to another DFX wallet. It cannot be added here.',
+  'import-registered-elsewhere': 'This wallet belongs to another DFX Web Wallet. It cannot be added here.',
   'import-limit-reached': 'You can add up to {{count}} wallets.',
   'import-unavailable-no-prf': 'This passkey cannot open imported wallets.',
   'import-not-found': 'This wallet is no longer there.',
@@ -315,7 +315,7 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
     content = (
       <>
         <p className="mb-4 text-sm leading-[1.43] text-dfxGray-800">
-          {t('Add an existing Bitcoin wallet with its recovery words. It appears here next to your passkey wallet.')}
+          {t('Add an existing Bitcoin wallet with its recovery words. It appears here next to your DFX Web Wallet.')}
         </p>
         {entries && entries.length > 0 && (
           <div className={`${card} mb-4`}>

@@ -19,7 +19,7 @@ import {
   type PreparedBitcoinSend,
 } from './wallet-client';
 
-export const PASSKEY_LOCKED = 'Open your passkey wallet first.';
+export const PASSKEY_LOCKED = 'Open your DFX Web Wallet first.';
 // While this tab's own payment request is in flight, a bank sale is refused with the sentence wallet-api answers for
 // its 409 PaymentUnresolved: the same situation, in the same words.
 export const PASSKEY_PAYMENT_IN_FLIGHT =

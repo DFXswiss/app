@@ -25,7 +25,7 @@ describe('PasskeyUltra', () => {
     expect(within(intro).getByRole('heading', { name: 'A separate high-security wallet' })).not.toHaveFocus();
     expect(
       within(intro).getByText(
-        /separate high-security wallet for Bitcoin and Ethereum\. Your passkey wallet stays as it is\./,
+        /separate high-security wallet for Bitcoin and Ethereum\. Your DFX Web Wallet stays as it is\./,
       ),
     ).toBeInTheDocument();
     const keys = within(intro).getByRole('list', { name: 'The three keys' });
@@ -55,7 +55,7 @@ describe('PasskeyUltra', () => {
     expect(recommended).toHaveTextContent('Recommended');
     expect(recommended).toHaveTextContent('Two devices from the same maker are allowed too.');
     expect(recommended).not.toHaveTextContent('recommended maximum security standard');
-    expect(alternative).toHaveTextContent('DFX key + one hardware wallet + your passkey wallet');
+    expect(alternative).toHaveTextContent('DFX key + one hardware wallet + your DFX Web Wallet');
     expect(alternative).not.toHaveTextContent('Recommended');
     expect(alternative).toHaveTextContent('This setup does not meet the recommended maximum security standard.');
     expect(recommended).toHaveAttribute('aria-pressed', 'false');
@@ -98,7 +98,7 @@ describe('PasskeyUltra', () => {
       within(summary)
         .getAllByRole('listitem')
         .map((key) => key.textContent),
-    ).toEqual(['Hardware wallet (Ledger, Trezor or BitBox)', 'Your passkey wallet', 'DFX key']);
+    ).toEqual(['Hardware wallet (Ledger, Trezor or BitBox)', 'Your DFX Web Wallet', 'DFX key']);
 
     click('Change setup');
     expect(screen.getByRole('heading', { name: 'Choose your setup' })).toHaveFocus();
@@ -158,7 +158,7 @@ describe('PasskeyUltra', () => {
       'DFX key + two hardware wallets',
       'Hardware wallet 1 (Ledger, Trezor or BitBox)',
       'Hardware wallet (Ledger, Trezor or BitBox)',
-      'Your passkey wallet takes the place of the second hardware wallet.',
+      'Your DFX Web Wallet takes the place of the second hardware wallet.',
     ];
     const word: [Record<string, string>, RegExp][] = [
       [fr['screens/home'] as Record<string, string>, /portefeuilles? matériels?/i],

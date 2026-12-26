@@ -109,7 +109,7 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   },
 }));
 jest.mock('../components/home/wallet/passkey-payment', () => ({
-  PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  PASSKEY_LOCKED: 'Open your DFX Web Wallet first.',
   PASSKEY_PAYMENT_IN_FLIGHT: 'Another payment from this wallet is still being sent.',
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
@@ -3167,7 +3167,7 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       const ultra = page('DFX Ultra');
       expect(screen.getByRole('heading', { level: 1, name: 'DFX Ultra' })).toHaveFocus();
-      expect(document.title).toBe('DFX Ultra · DFX Wallet');
+      expect(document.title).toBe('DFX Ultra · DFX Web Wallet');
       expect(within(ultra).getByTestId('passkey-ultra-intro')).toBeInTheDocument();
       expect(screen.queryByRole('navigation', { name: 'Actions' })).not.toBeInTheDocument();
 
@@ -3234,7 +3234,7 @@ describe('PasskeyDesk', () => {
         expect(pathname()).toBe('/wallet/referral');
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(screen.getByRole('heading', { level: 1, name: 'Recommendations' })).toHaveFocus();
-        expect(document.title).toBe('Recommendations · DFX Wallet');
+        expect(document.title).toBe('Recommendations · DFX Web Wallet');
         // The page signs in with the wallet's own login, the existing way of buy and sell, and only then shows its content.
         expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
         expect(within(page('Recommendations')).getByTestId('referral-content')).toBeInTheDocument();
@@ -3405,7 +3405,7 @@ describe('PasskeyDesk', () => {
     await renderDesk({}, '/wallet/send/address');
     expect(page('Send Bitcoin to an address')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Send Bitcoin to an address' })).toHaveFocus();
-    expect(document.title).toBe('Send Bitcoin to an address · DFX Wallet');
+    expect(document.title).toBe('Send Bitcoin to an address · DFX Web Wallet');
     expect(screen.getByTestId('send-panel')).toBeInTheDocument();
 
     await click('Back');
@@ -4208,7 +4208,7 @@ describe('PasskeyDesk', () => {
     expect(mockConnect).not.toHaveBeenCalled();
     expect(pathname()).toBe('/wallet/buy');
     // A ring without keys has nothing to sign in with: no form, no status to wait for, but a note what is missing.
-    expect(within(page('Buy')).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+    expect(within(page('Buy')).getByRole('alert')).toHaveTextContent('Open your DFX Web Wallet first.');
     expect(screen.queryByTestId('dfx-spinner')).not.toBeInTheDocument();
     expect(screen.queryByTestId('trade-buy')).not.toBeInTheDocument();
     expect(mockIsOwnSession).not.toHaveBeenCalledWith(undefined);
@@ -4785,7 +4785,7 @@ describe('PasskeyDesk', () => {
     expect(mockGetAccount.mock.calls.length).toBe(accountCalls);
     expect(getDeskSend()).toBeUndefined();
 
-    await expect(props.resubmit(refused, input, review)).rejects.toThrow('Open your passkey wallet first.');
+    await expect(props.resubmit(refused, input, review)).rejects.toThrow('Open your DFX Web Wallet first.');
     expect(mockPasskeyResubmit).toHaveBeenCalledTimes(2);
   });
 
@@ -5180,7 +5180,7 @@ describe('PasskeyDesk', () => {
     const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
     await act(async () => setOpenPasskey(undefined));
     await expect(send({ destination: 'd', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
-      'Open your passkey wallet first.',
+      'Open your DFX Web Wallet first.',
     );
     expect(mockPasskeySend).not.toHaveBeenCalled();
 
