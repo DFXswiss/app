@@ -26,7 +26,7 @@ alone. In this repository:
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
-  than its base; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
+  than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
   CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
@@ -123,6 +123,8 @@ binds in this repository; a change of the rule comes into this section through a
   switches](#staging-and-production-have-identical-feature-switches), which also gives the interpretation: at every
   commit of every branch).
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
+- An app pull request never waits for the backend (see [No app pull request waits for the
+  backend](#no-app-pull-request-waits-for-the-backend)).
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
   only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
   deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
@@ -403,9 +405,10 @@ build with the switch off has them; the routes of the support pages follow the s
   loading) keeps the request, and the prompt then opens once after it. When the switch is off, the wallet reads no
   request either (`passkeyTilePromptOn` on both sides), and with no fresh sign-in target waiting the tile is a plain
   link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most
-  30 minutes old, not consumed or replaced) the tile, like DFX Web Wallet of the wallet selection (`walletType`
-  passkey), signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either position of
-  this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
+  30 minutes old, not consumed or replaced) the tile signs in on `/login` itself with its prompt at once (`loginReturn`,
+  #2183, #2189), in either position of this switch, as DFX Web Wallet (`walletType` passkey) does in place on the
+  wallet selections that still offer it (`/connect`, `/?mode=wallets`, Buy and Sell -> Bitcoin; not the login's).
+  The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
   only, `loginReturn` comes only outside the wallet pages, and its start stays off while a request was read. It has no
   route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and the DFX Web Wallet tile
   of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
@@ -624,7 +627,7 @@ build with the switch off has them; the routes of the support pages follow the s
 - The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
   feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
-  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's
+  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's
   features). While that answer has it
   off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
@@ -767,6 +770,18 @@ build with the switch off has them; the routes of the support pages follow the s
   When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
   `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
   the request.
+- The list of every history API key on the CoinTracking screen of `/tx` has no switch in this app: it follows the DFX
+  API switch `historyApiKeyList` (DFXswiss/backend#7225) through the capability `canManageHistoryApiKeys` of
+  `GET /v2/user` (`src/util/cointracking-key-list-capability.util.ts`), read like `canViewPartnerCustomerOverview`.
+  While the API reports it `true`, the screen lists the account key and each old key of a wallet address
+  (`GET /v1/user/apiKeys/CT`), with its wallet, filter and last use, and a delete per key that asks for a confirmation
+  and deletes exactly that key (`DELETE /v1/user/apiKeys/CT/account` or
+  `DELETE /v1/user/apiKeys/CT/addresses/:address`); a key of a wallet can only be viewed and deleted, and generating a key and the import filter stay as before. While
+  the user has not arrived or failed to load, or the capability is `false`, missing (an older API) or no boolean, the
+  screen shows the one key of `keyCT` with its delete (`DELETE /v1/user/apiKey/CT`) as before and makes no request to
+  the list. `src/__tests__/cointracking-key-list-capability.util.test.ts` and `src/__tests__/cointracking.test.tsx` test
+  every position, and `e2e-stack/specs/transactions.spec.ts` the list and the delete while the harness's API reports
+  it on.
 - `walletEntryPoints` (the entry points of the DFX Web Wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Web Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -916,6 +931,35 @@ build with the switch off has them; the routes of the support pages follow the s
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.
+- `walletKyc` (identity verification in the DFX Web Wallet, the owner's decision of 2026-12-17): when it is on, the
+  route `/wallet/kyc` is a wallet page titled "Verify identity" with the wallet's own Back at the top left. It signs in
+  to the DFX API with the wallet's own login address like `/wallet/buy` and `/wallet/sell`, and then frames the app's
+  KYC flow (`src/screens/kyc.screen.tsx` with its `wallet` mode, through `src/components/home/wallet-kyc.tsx`), not a
+  second one. The page that opens it names itself as the return target in the URL (`?return=buy`, `walletKycPath` and
+  `walletKycReturn` of `passkey-wallet-routes.ts`; only the names of the wallet pages count, anything else returns to
+  `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
+  return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
+  [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
+  authentication before it continues past the identification (the financial data). The product owner decided on
+  2026-12-17 that the mail address the customer gives in the contact step is that second factor, with no change of the
+  API: for an account with a mail address that is no staff account and has a wallet address, the API sends a mail code
+  and logs its verification as strict (`tfa.service.ts`, `setup` and `verify`). The page shows the app's two-factor
+  screen (`src/screens/tfa.screen.tsx`, its `wallet` mode) in place, and the verified code continues the flow with the
+  step that asked for it. An account without a mail address does not reach that step, because the contact step comes
+  first in the API's order of steps. The authenticator app is the factor of staff accounts only; the wallet does not
+  set it up and shows a hint without a way out instead (`WALLET_TFA_APP_HINT`). Back inside a step, the mail hint or
+  the consent returns to the overview of the page, as on `/kyc`, and only then leaves it: the flow registers that Back
+  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. Every step of the flow
+  works there, the tax residence declaration included. The page shows in every mode of the wallet, Testnet included,
+  like `/wallet/referral` and `/wallet/support`, because it holds the DFX account and no chain data. The code of the
+  flow is requested beside the sign-in on arrival (`kycCode`, `preloadWalletKyc`), as the support code is, so no load
+  waits for the other ([The 100 ms rule](docs/100-ms-rule.md)). When it is off, `/wallet/kyc` answers like an unknown
+  path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's buy and
+  sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
+  `src/__tests__/tfa-screen-wallet.test.tsx`, `src/__tests__/passkey-desk.test.tsx` ("the KYC page"),
+  `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
+  and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
+  both positions of the switch, and `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -977,7 +1021,7 @@ also when the backend offered it before the feature. A feature that only changes
 has anyway, for example an icon, lives entirely in the app.
 
 For wallet-api the state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
-`src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
+`src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's features, where only a switch
 the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
 full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
 Where a switch of the DFX API decides what the API hands out (a KYC step, an error, review entries), that data is the
@@ -1159,6 +1203,77 @@ rolled out. Until the tool exists, it is rolled out only by hand, after the two 
 
 ## Pull requests
 
+### No app pull request waits for the backend
+
+Owner rule of 2026-12-26, binding, without exception. In the owner's words:
+
+> der app teil kann so gebaut sein dass er sich an der api orientiert. die api signalisiert welche features zur
+> verfügung stehen. ein feature kann in der api noch fehlen weil ein feature schalter noch aus ist oder weil die api
+> noch nicht auf die neuste version updatet wurde, egal was der grund ist, die app hat sich danach zu richten und
+> abhängigkeiten dass die app erst gemerged werden darf wen nbackend soweit ist, sind vollständig verboten. das muss
+> unmissverständlich klar als regel festgeschrieben sein
+
+Meaning: the app follows the API, and the API signals which features are available. A feature may be missing in the
+API because its feature switch is off or because the API is not on the newest version yet; whatever the reason, the app
+follows the API. A dependency by which the app may be merged only once the backend is ready is completely forbidden.
+
+- **Forbidden:** an app pull request that may be merged, or an app that may be deployed, only once the backend (the DFX
+  API or wallet-api) is ready. No pull request text, review, task or rule demands such an order, in words or in fact.
+  "Merge after <pull request of another repository>", "backend first", "after the backend is deployed" and the like are
+  forbidden.
+- An app pull request and a backend pull request are each mergeable and deployable on their own, in any order.
+- The API signals which features are available. The app follows that signal, always and at runtime.
+- The reason a feature is missing does not matter: its switch in the backend is off, or the API is not on the newest
+  version yet. The app treats both the same way, as not available. It does not guess the reason, does not report it and
+  shows no error for it: no load error, no broken page, no change of existing behaviour.
+- An API that does not know a feature sends no signal for it. A missing signal means not available, exactly like a
+  signal that says off (the same as in [A feature switch exists only once](#a-feature-switch-exists-only-once): a
+  missing or unknown state means off). The API side signals every new feature that the app uses.
+- The backend changes its API for the app in use only additively: a new backend works with the old app, and a removal
+  or a breaking change comes only once no app in use needs the old form. A backend pull request therefore never waits
+  for an app pull request either.
+- The checks and tests of an app pull request are green against the current `develop` of the backend repositories and
+  cover both states: the backend does not offer the feature yet, and it offers it (below). No test is skipped silently.
+- Review: such a dependency is a merge blocker. Its fix removes the dependency; waiting for the other pull request is no
+  fix.
+- Naming a companion pull request of another repository for information is allowed.
+- Existing code that breaks this rule is debt and is changed only by an order of its own.
+
+Forbidden: `Merge order: after DFXswiss/backend#1234`. Right: `Merge order: none – the KYC screen shows the new step only
+when the API hands it out; DFXswiss/backend#1234 adds it (companion, for information)`.
+
+How the API signals availability today:
+
+- wallet-api: `features` of `GET /v1/wallet/config`, read only with `isWalletFeatureEnabled`
+  (`src/components/home/wallet/passkey-wallet-feature-switch.ts`, passed on by `passkey-wallet-features.ts`). Only a
+  switch the answer names as `true` is on; an absent `features` or switch (an older wallet-api), a config not loaded yet
+  and a failed load are off.
+- DFX API: it has no general list of features. It signals availability through fields of the answers the app loads
+  anyway, and these are the forms that count: the `capabilities` of every UserV2 answer (`GET /v2/user`) and the
+  `permissions` of `GET support/:id`, read by fail-closed readers such as `src/util/realunit-capability.util.ts` and
+  `src/util/staff-action-capability.util.ts`, where a missing or malformed field grants nothing; and the data itself (a
+  KYC step the API hands out, an error code of a quote answer, review entries), where the app shows the feature only
+  where the data carries it. A new feature of the DFX API that the app uses comes with such a field. A 404 is no signal:
+  a route the API does not have or has switched off answers 404 (`e2e-stack/README.md`, "Switches"), which a call cannot
+  tell from a missing record, so the app reads availability from a field before it calls the feature's routes.
+
+How the tests cover both states:
+
+- Unit tests set the API's answer themselves and cover the feature available, off and absent (for wallet-api a
+  `features` without the switch, for the DFX API an answer without the field or the data), as
+  `src/__tests__/realunit-access.test.tsx` and `src/__tests__/passkey-speed-up.test.tsx` do.
+- [Full-stack E2E](#tests-on-demand) runs every repository at the head of the input `branch`, by default `develop`.
+  The evidence for an app pull request is a run that overrides only `app`; a run that also names a backend pull request
+  (`backend`, `wallet_api`, `front_api`) may be made in addition and is no evidence for the merge.
+- A full-stack case reads the position from the harness's backend and checks the app in the position it finds: for
+  wallet-api with `walletApiFeature` of `e2e-stack/specs/fixtures/wallet-api.ts`, as `passkey-cancel.spec.ts` (one
+  passkey confirmation when `transactionPasskeyConfirmation` is on, none when it is off) and
+  `passkey-speed-up-switch.spec.ts` (its on case checks the off position when the harness answers off) do. A case that
+  can run only in the available position is skipped with its reason and records the position (`test.skip` with the
+  reason and an annotation `switch`, as `followFeature` of `e2e-stack/specs/spark-lightning.spec.ts` does); the state
+  without the feature is then checked by a case that runs. A case that fails because the harness's backend lacks the
+  feature breaks this rule.
+
 ### A task opens only the pull requests of its job
 
 A task opens only the pull requests of its job; side findings are recorded and reported, not built. An answer of the
@@ -1270,6 +1385,14 @@ gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the fir
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
 It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
 for seconds; the new commit needs its own Review 1 record.
+
+**A head that only takes `develop` in** keeps both review records when the pull request's own change is the same as at
+the reviewed head: the Hub proves that and carries the records over to the new head, which then name it
+([the rule](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/2930-a-review-stays-valid-when-the-head-only-takes-develop-in.md)).
+No new review is needed there; the light checks must run and be green, and what this file asks for beside the reviews
+stays. A conflict resolved in a code file needs new reviews; one that keeps
+both sides of a list or a Markdown file does not. A row of `docs/test-results.csv` or `docs/response-times.csv` the
+branch renewed before it took `develop` in stays renewed when the newer row of `develop` replaced it.
 
 The Hub also judges A38 with its check run `agent/approval` and merges a pull request into `develop` where its
 conditions hold; Draft and Ready stay the author's (see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
@@ -1547,7 +1670,7 @@ Review 1 record for that head, draft or not, or a light run a person started by 
 - a heavy job can start automatically; a light job uses a service container, a job container, Docker (also a
   `docker://<image>` step), a service started on the runner or a browser (any `playwright test` command but the route
   ownership gate `--project=coverage-gate --no-deps` alone); a light job uses any action but exactly
-  `actions/checkout@v4` and `actions/setup-node@v4` (local actions and `docker://` images included: an action's `pre:`
+  `actions/checkout@v7` and `actions/setup-node@v7` (local actions and `docker://` images included: an action's `pre:`
   hook runs before the fail-closed first step and could write `BASH_ENV` or `PATH` through `$GITHUB_ENV` or
   `$GITHUB_PATH`, or start a container); a workflow outside the control list has `schedule` or
   `workflow_run`; a condition reacts to a label other than `ci`; a deploy or serialized control workflow changes its
@@ -1563,6 +1686,9 @@ A pull request lands complete or it does not land. Findings raised in review on
 your own pull request are fixed in that pull request — never deferred to a
 follow-up. Deferring a fix requires an explicit exception from the reviewer,
 granted in writing on the pull request.
+
+Complete means complete in this repository: a pull request never waits for a pull request of the backend (see [No app
+pull request waits for the backend](#no-app-pull-request-waits-for-the-backend)).
 
 A follow-up that exists only as an intention is a follow-up nobody opens. The
 next reviewer then finds the same points again and the work is done twice.
@@ -1981,9 +2107,9 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows, the orders of the EUR and CHF balances, the invoice of a scanned DFX payment link (D1),
-and the support tickets of the signed-in DFX account with the first e-mail address that a ticket needs may use the DFX
-API (the exceptions below); swap, KYC, and other banking are not part of it.
+existing buy and sell flows, the existing KYC flow, the orders of the EUR and CHF balances, the invoice of a scanned DFX
+payment link (D1), and the support tickets of the signed-in DFX account with the first e-mail address that a ticket
+needs may use the DFX API (the exceptions below); swap and other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -2176,7 +2302,11 @@ first e-mail address of that account (`useUser().updateMail` and `useUser().getU
 the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
 frames those pages, which live
 outside the wallet files (`src/components/wallet-support/`, handed to the wallet by `src/components/home/wallet-support.tsx`).
-Nothing else: not swap, not KYC, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
+The owner's decision of 2026-12-17 extends it, as narrowly, to the app's
+existing KYC flow on the wallet's own page `/wallet/kyc` (switch `walletKyc`): the wallet signs in the same way, and
+the flow (`src/screens/kyc.screen.tsx`, framed through `src/components/home/wallet-kyc.tsx` outside the wallet files)
+runs on the DFX API.
+Nothing else: not swap, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
 never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
@@ -2577,6 +2707,21 @@ history state or a store of the device; `/wallet/support/ticket` opened without 
 `/wallet/support`. The mail the DFX API sends when the support answers still links the chat of the main app
 (`/support/chat/<uid>`); a link into the wallet needs a change of the DFX API (see the pull request of these pages).
 
+Whether the wallet gets entries of its own is decided for KYC (the owner's decision of 2026-12-17: the wallet's buy and
+sell flows have no exits into the main app, and identity verification, the confirmation mail included, happens inside
+the wallet): `/wallet/kyc` (switch `walletKyc`) frames the app's KYC flow in its `wallet` mode, and that mode leads
+nowhere into the main app. Where the flow on `/kyc` leaves the page, the wallet page stays in place: the sign-in guard
+to `/login`, the KYC code and wallet address of the URL or of sessionStorage with their prompts (another account's link,
+"sign out and connect that wallet"), the partner return `kyc-redirect`, the two-factor page `/2fa` (the same screen in
+place, with the mail code; a hint without a way out for an authenticator app, the factor of staff accounts), the hand-over of a merged account to `?code=` (the wallet's DFX session ends and the wallet signs in again
+with its own address), the limit request `/support/issue` after the last step (none; Continue returns to the wallet
+page instead), and the link of the change notice of the financial data to `/support/issue` (plain text instead). The
+links to other sites stay: the terms and conditions of the financial data, the document templates of the file steps,
+and the identification provider inside the page. The confirmation mail of an account merge returns to the wallet page
+(`return-url`, sent as `redirectUri` with the contact data); its link opens `/account-merge`, the confirmation page of
+the app that every merge mail opens. The hint of the buy and sell pages links to `/wallet/kyc` in their own pull
+requests once this page is merged.
+
 ## Password wallets are equal to PRF wallets
 
 **A password wallet is a full DFX Web Wallet.** This is binding, decided by the owner on 2026-12-11, and every review
@@ -2828,8 +2973,9 @@ no role list, switch or prerequisite of its own for it.
   roles (`STAFF_HOME`) and lands on `/realunit` only when the proven session's capabilities say so.
 - The API's routes stay the authority: a screen shown by mistake still meets the route's 403. Since the app renders
   what the API grants, a session the API admits on these routes (also SuperAdmin) sees the dashboard.
-- Rollout: the API with the capabilities goes first; an app with this rule in front of an older API shows the
-  dashboard to nobody until the API is updated.
+- Rollout: no order between app and API (see [No app pull request waits for the
+  backend](#no-app-pull-request-waits-for-the-backend)). In front of an API without these fields the reader grants
+  nothing, as for any missing signal.
 - Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
   granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
   `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
@@ -3135,7 +3281,13 @@ section there does not relax [Real tests](#real-tests).
   that can express it by replacing part of it is not coverage. A failure that
   is not a website function, and that is reachable against a real database,
   does not belong in a browser test. The processing chain behind the API is
-  not testable from this repository at all.
+  not testable from this repository, with one exception: one BitcoinRegtest
+  BTC buy and one sell against CHF on the harness's own payment API
+  (`api-payments` on `db-payments`; `e2e-stack/specs/buy-payment-chain.spec.ts`,
+  `e2e-stack/specs/sell-payment-chain.spec.ts`; see the reality-declaration
+  entry "The payment chain runs on an API of its own" in
+  `docs/test-architecture.md`). Everything else of the chain belongs to the
+  integration layer in `DFXswiss/backend`.
 - **A fake test of a website function is forbidden, not declared.** A reality
   declaration does not permit one. Where the harness replaces something that
   is not the website function — an external provider, a cron job, or the
@@ -4311,6 +4463,23 @@ with the heads of `develop`:
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=<your branch> -f backend=6731
 ```
 
+The optional input `specs` makes it a partial run: only the named files of
+`e2e-stack/specs/` (bare file names, or `shared/<name>` for a file of
+`e2e-stack/specs/shared/`, separated by spaces or commas) run, on one
+stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
+checks every name with `scripts/test-runs/specs.js` of the resolved app commit
+before any image is built and fails on a name that is not a file there. A
+partial run is never a full run: its run name starts with
+`Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its route gate
+over the whole suite are skipped, its report is the artifact
+`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` enters no
+partial run into `docs/test-results.csv`. Start it from the branch that holds
+the files, with that branch as `app`, for example:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
+```
+
 - `Resolve heads` fixes one commit per repository at the start, and every later
   job uses exactly those commits. There is no pinned revision and no fallback:
   a ref that does not exist fails the run.
@@ -4332,9 +4501,10 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   `e2e-stack/public-log-services.txt` only (public code, no private data); a
   service that is not listed is not published. The logs of the private API
   processes
-  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`)
-  and of its database (`db`) and the build output of the API image are never
-  published, neither in an artifact nor in a job log.
+  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`,
+  `api-payments`) and of their databases (`db`, `db-payments`) and the build
+  output of the API image are never published, neither in an artifact nor in a
+  job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
@@ -4416,8 +4586,10 @@ profile (`frontend-locdev` on `http://localhost:3005`, against `wallet-api-locde
 `http://localhost:3006`, against `wallet-api-locstg`); e2e-stack/README.md, "No hosted Regtest".
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
-branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
-both an app and a backend pull request is tested together by naming both as overrides in one run.
+branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). An app pull request and a
+backend pull request of one change may also run together, with both as overrides in one run; that run comes in
+addition, because each pull request is green against the current `develop` of the other repositories (see [No app pull
+request waits for the backend](#no-app-pull-request-waits-for-the-backend)).
 
 front-api runs with its own switch set for test harnesses, `FEATURE_ENV=test` (its `config/features/test.json`, every
 feature on), whenever the front-api commit under test ships it. A front-api commit from before that set existed (for
