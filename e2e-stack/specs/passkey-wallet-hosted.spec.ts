@@ -43,6 +43,7 @@ import {
   openReceiveAddress,
   openSendAmount,
   registerWallet,
+  SIGN_IN,
   signOutWallet,
 } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -89,7 +90,7 @@ async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string,
   // After "Use another passkey" a reload asks for the passkey; the same passkey opens the same wallet.
   await signOutWallet(page);
   await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   await loginWallet(page);
   const [login] = await ceremonyAnswers(answers, 'authenticate/finish');
   expect(login.url.origin).toBe(`https://${apiHost}`);

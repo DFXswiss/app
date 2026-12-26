@@ -11,14 +11,19 @@
 
 import { devices, type Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
-import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import {
+  ensurePasskeyPage,
+  installVirtualPasskey,
+  PASSKEY_PAGE_ORIGIN,
+  SIGN_IN,
+} from './passkey-virtual-authenticator';
 
 const WORKER_URL = `${PASSKEY_PAGE_ORIGIN}/service-worker.js`;
 const WALLET_URL = `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`;
 
 async function openWallet(page: Page): Promise<void> {
   await page.goto(WALLET_URL);
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
 }
 
 /**
@@ -38,7 +43,7 @@ async function startUnderWorker(page: Page): Promise<number> {
   await page.waitForTimeout(2000);
   const installed = Date.now() - 1000;
   await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
   expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBe(WORKER_URL);
   return installed;
 }
@@ -143,7 +148,7 @@ test.describe('Installable wallet', () => {
     const online = await page.goto(WALLET_URL);
     expect(online?.status()).toBe(200);
     expect(Date.parse(online?.headers()['date'] ?? '')).toBeGreaterThanOrEqual(afterInstall);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
   });
 
   test('an iPhone keeps form fields from zooming in, a desktop browser keeps its viewport', async ({

@@ -72,6 +72,7 @@ import {
   installPrfAuthenticator,
   loginWallet,
   registerWallet,
+  SIGN_IN,
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
 import {
@@ -183,7 +184,7 @@ async function reopen(page: Page, kind: Kind): Promise<void> {
     // only where no session was restored.
     // The account never kept the wallet unlocked (declined at creation and at every unlock), so an open desk here is a
     // broken lock guarantee and fails at once with that reason instead of waiting for a locked screen.
-    const login = page.getByText('Log in with your passkey');
+    const login = page.getByText(SIGN_IN);
     const unlock = page.getByRole('heading', { name: UNLOCK_HEADING });
     const desk = page.getByRole('button', { name: 'Settings' });
     await expect(login.or(unlock).or(desk).first()).toBeVisible({ timeout: 60_000 });
@@ -206,7 +207,7 @@ async function reopen(page: Page, kind: Kind): Promise<void> {
     await expectDesk(page);
     return;
   }
-  const login = page.getByText('Log in with your passkey');
+  const login = page.getByText(SIGN_IN);
   const desk = page.getByRole('button', { name: 'Settings' });
   await expect(login.or(desk).first()).toBeVisible({ timeout: 60_000 });
   if (await login.isVisible()) await loginWallet(page);

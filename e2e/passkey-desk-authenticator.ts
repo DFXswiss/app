@@ -17,7 +17,10 @@ export function deskBase64Url(bytes: number[]): string {
 }
 
 /**
- * In-page authenticator for the handbook shots. It is not a virtual authenticator and it does not
+ * In-page authenticator for the handbook shots. `/wallet` opens the passkey prompt by itself: by default the device
+ * refuses a prompt before the first click or key press of the page, as some browsers do, so a case starts on the choice
+ * ("Do you already have a DFX wallet?") and signs in with its own click. `answersWithoutClick` answers that prompt too,
+ * for the cases about the automatic start. It is not a virtual authenticator and it does not
  * produce a signature the API would accept. The full-stack spec covers that path.
  */
 export async function installDeskAuthenticator(
@@ -26,9 +29,10 @@ export async function installDeskAuthenticator(
   dismissFirstGet = false,
   // Also answer the second PRF output (only the wallet list's private keys need it).
   prfSecondBytes?: number[],
+  answersWithoutClick = false,
 ): Promise<void> {
   await page.addInitScript(
-    ({ credentialBytes, prfBytes, secondBytes, withPrf, dismissFirstGet: dismissGet }) => {
+    ({ credentialBytes, prfBytes, secondBytes, withPrf, dismissFirstGet: dismissGet, withoutClick }) => {
       const flag = '__passkeyPlatformReady';
 
       function bufferFrom(bytes: number[]): ArrayBuffer {
@@ -109,6 +113,10 @@ export async function installDeskAuthenticator(
 
       const create = () => Promise.resolve(credential('create', true));
       let firstGet = dismissGet;
+      let clicked = withoutClick;
+      for (const type of ['pointerdown', 'keydown']) {
+        window.addEventListener(type, () => (clicked = true), { capture: true });
+      }
       // A spec sets window.__deskGetMode to keep the next prompts open ('hold') or to dismiss them ('fail').
       const get = () => {
         const mode = (window as unknown as { __deskGetMode?: 'hold' | 'fail' }).__deskGetMode;
@@ -118,8 +126,9 @@ export async function installDeskAuthenticator(
             new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'),
           );
         }
-        if (firstGet) {
-          firstGet = false;
+        // The refusal before a click leaves `firstGet` for the prompt of the case's own click.
+        if (firstGet || !clicked) {
+          if (clicked) firstGet = false;
           return Promise.reject(
             new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError'),
           );
@@ -140,6 +149,7 @@ export async function installDeskAuthenticator(
       secondBytes: prfSecondBytes ?? null,
       withPrf: getReturnsPrf,
       dismissFirstGet,
+      withoutClick: answersWithoutClick,
     },
   );
 }

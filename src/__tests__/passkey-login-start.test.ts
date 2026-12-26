@@ -1,7 +1,10 @@
 import {
   asksPasskeyLogin,
+  loginStartEnd,
   PASSKEY_LOGIN_START,
   passkeyTilePromptOn,
+  quietLoginStarts,
+  rememberLoginStart,
 } from '../components/home/wallet/passkey-login-start';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -51,6 +54,24 @@ describe('passkeyTilePromptOn', () => {
     FeatureFlags.walletPasskeyTilePrompt = false;
     window.__dfxWalletPasskeyTilePromptOff = false;
     expect(passkeyTilePromptOn('development', 'test')).toBe(false);
+  });
+});
+
+describe('the end of the automatic start per opening of /wallet', () => {
+  it('keeps the end of each history entry, and none without an entry', () => {
+    rememberLoginStart(undefined, 'prompted');
+    expect(loginStartEnd(undefined)).toBeUndefined();
+    expect(loginStartEnd('entry-a')).toBeUndefined();
+    rememberLoginStart('entry-a', 'prompted');
+    rememberLoginStart('entry-b', 'quiet');
+    expect(loginStartEnd('entry-a')).toBe('prompted');
+    expect(loginStartEnd('entry-b')).toBe('quiet');
+  });
+
+  it('forgets once a wallet opened that an entry rests on the choice, not that its start is over', () => {
+    rememberLoginStart('entry-c', 'prompted');
+    quietLoginStarts();
+    expect(loginStartEnd('entry-c')).toBe('quiet');
   });
 });
 

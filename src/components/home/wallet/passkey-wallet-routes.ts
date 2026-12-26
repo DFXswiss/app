@@ -117,6 +117,11 @@ export function isWalletNewPath(pathname: string): boolean {
   return trimSlash(pathname).toLowerCase() === WALLET_NEW;
 }
 
+// /wallet itself, with or without a trailing slash and in any letter case, like the router.
+export function isWalletRootPath(pathname: string): boolean {
+  return trimSlash(pathname).toLowerCase() === WALLET_ROOT;
+}
+
 // True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
 export function isWalletPath(pathname: string): boolean {
   return findPage(trimSlash(pathname)) !== undefined || isWalletNewPath(pathname) || isWalletTxPath(pathname);

@@ -12,8 +12,9 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
-  walletPage,
+  SIGN_IN,
   type VirtualPasskeyDevice,
+  walletPage,
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
 import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, walletDb } from './wallet-api';
@@ -283,7 +284,7 @@ export async function followWalletReload(): Promise<boolean> {
 
 /**
  * Reloads the page as a visitor does and waits until `reopened` holds, following the reload of the open wallet
- * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the login form
+ * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the sign-in
  * shows and «Log in» signs in with the passkey once. A kept wallet also needs activity of the user within the idle limit
  * of a reload (SEC-260, 15 minutes, passkey-reload.ts); the cases reload a few minutes after their sign-in and clicks,
  * well within it.
@@ -293,9 +294,10 @@ export async function reloadOpenWallet(page: Page, reopened: () => Promise<void>
   const signIns = countPasskeySignIns(page);
   await page.reload();
   if (!kept) {
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    // The reload itself asked for no passkey; only «Log in» does.
-    expect(signIns(), 'passkey sign-ins before «Log in»').toBe(0);
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+    // The reload itself asked for no passkey, except on /wallet, whose own prompt the device refused; «Log in» does.
+    const refused = /^\/wallet\/?$/.test(new URL(page.url()).pathname) ? 1 : 0;
+    expect(signIns(), 'passkey sign-ins before «Log in»').toBe(refused);
     await page.getByRole('button', { name: 'Log in' }).click();
   }
   await reopened();

@@ -905,7 +905,10 @@ export function createWalletClient() {
     reloadStore: passwordDeviceStore,
     // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.
     keysFromWords: (words: string): KeyRing => KeyRing.fromMnemonic(words, { bitcoinNetwork, env }),
-    login: async (): Promise<OpenPasskey> => open(await auth.login()),
+    // `automatic`: the sign-in /wallet starts by itself (connect-passkey.tsx). No click precedes its prompt, so the
+    // package is asked to leave out its user-activation check for this one login; the browser still applies its own rule.
+    login: async (automatic = false): Promise<OpenPasskey> =>
+      open(await (automatic ? auth.login(undefined, { withoutUserActivation: true }) : auth.login())),
     // The welcome step hands over the wallet name the customer chose; the SDK sets it as the WebAuthn user
     // name and display name of the new passkey. An invalid name throws a WalletError before the ceremony.
     // With `allowPassword` (switch passwordWallet), a passkey without PRF registers a password account

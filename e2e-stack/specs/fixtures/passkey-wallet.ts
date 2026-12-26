@@ -1,5 +1,10 @@
 import { expect, type CDPSession, type Locator, type Page } from '@playwright/test';
-import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from '../passkey-virtual-authenticator';
+import {
+  ensurePasskeyPage,
+  PASSKEY_PAGE_ORIGIN,
+  refusePromptBeforeClick,
+  SIGN_IN,
+} from '../passkey-virtual-authenticator';
 import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
 
 /**
@@ -12,7 +17,7 @@ import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
  * specs that never reach wallet-api: it adds a fixed PRF result in the page, which a wallet-api run does not need.
  */
 
-export { PASSKEY_PAGE_ORIGIN };
+export { PASSKEY_PAGE_ORIGIN, SIGN_IN };
 
 export type StoredPasskey = {
   credentialId: string;
@@ -68,11 +73,16 @@ function base64UrlOfBase64(value: string): string {
  * hmac-secret), as a phone or laptop passkey provider. Chromium computes the PRF output itself, the same for
  * registration and every login of that passkey. With `prf: false` it is a passkey without PRF, as many password
  * managers are: the app then opens the wallet as a password account (switch passwordWallet).
+ *
+ * The prompt /wallet opens by itself is refused by default until the visitor's first click in the document
+ * (refusePromptBeforeClick), so /wallet rests on its choice and the case signs in itself. With `promptByItself: true`
+ * the browser stays as it is: a passkey on the device then opens the wallet without a click.
  */
 export async function installPrfAuthenticator(
   page: Page,
-  options: { prf?: boolean } = {},
+  options: { prf?: boolean; promptByItself?: boolean } = {},
 ): Promise<VirtualPasskeyDevice> {
+  if (!options.promptByItself) await refusePromptBeforeClick(page);
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -139,11 +149,34 @@ export async function installPrfAuthenticator(
   };
 }
 
-/** Opens `/wallet` (or a wallet subpage) on the loc relying party and waits for the passkey login form. */
+/**
+ * Opens `/wallet` (or a wallet subpage) on the loc relying party and waits for the sign-in: the choice of /wallet, whose
+ * own prompt the device refuses, or the login card of a subpage.
+ */
 export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await ensurePasskeyPage();
   await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * The sign-in at rest while wallet-api cannot be reached. The prompt /wallet opens by itself asks wallet-api for its
+ * challenge first, so the error card shows, and its Back leads to the choice; every other page rests on the login card.
+ */
+export async function expectSignInUnreachable(page: Page): Promise<void> {
+  if (/^\/wallet\/?$/.test(new URL(page.url()).pathname)) {
+    await expect(page.getByRole('alert')).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
+  }
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
+}
+
+/** The question between an existing and a new wallet: at rest on /wallet already, else after Log in finds no passkey. */
+export async function showChoice(page: Page): Promise<void> {
+  const question = page.getByText('Do you already have a DFX wallet?');
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+  if (!(await question.isVisible())) await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(question).toBeVisible({ timeout: 30_000 });
 }
 
 /**
@@ -158,13 +191,13 @@ export async function expectDesk(page: Page): Promise<void> {
 }
 
 /**
- * Creates a new wallet the way a visitor does on a device without a passkey of this site: Log in finds no
- * passkey, the choice asks whether the visitor already has a DFX wallet (M-14 wording), the visitor creates a new
- * one, names it and confirms; the browser saves a new passkey, wallet-api registers it and the desk opens.
+ * Creates a new wallet the way a visitor does on a device without a passkey of this site: no prompt finds a passkey
+ * (the one /wallet opens by itself, or that of Log in), the choice asks whether the visitor already has a DFX wallet
+ * (M-14 wording), the visitor creates a new one, names it and confirms; the browser saves a new passkey, wallet-api
+ * registers it and the desk opens.
  */
 export async function registerWallet(page: Page, walletName?: string): Promise<void> {
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
@@ -184,8 +217,7 @@ export async function registerPasswordWallet(
   password: string,
   keepUnlocked = false,
 ): Promise<void> {
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -233,7 +265,8 @@ export async function signOutWallet(page: Page): Promise<void> {
 
 /**
  * Counts the passkey sign-ins the page starts from now on: each one asks wallet-api for its challenge
- * (`authenticate/begin`) before the browser's passkey prompt.
+ * (`authenticate/begin`) before the browser's passkey prompt. The prompt /wallet opens by itself counts too, also when
+ * the browser refuses it.
  */
 export function countPasskeySignIns(page: Page): () => number {
   let signIns = 0;

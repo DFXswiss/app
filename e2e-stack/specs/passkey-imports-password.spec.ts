@@ -29,7 +29,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup, showChoice } from './fixtures/passkey-wallet';
 import {
   setPriceMockMode,
   setWalletApiReachable,
@@ -161,8 +161,7 @@ test.describe('Imported wallets of a password account', () => {
     await openWalletAt(page, origin);
 
     // A new wallet with a passkey without PRF: the app asks for a password and keeps the wallet unlocked on this device.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password imports');
     await page.getByRole('button', { name: 'Create wallet' }).click();

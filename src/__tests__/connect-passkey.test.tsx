@@ -23,10 +23,12 @@ let mockPathname = '/login';
 // The history state of the page: a tap on the history row of a payment wallet-api still sends or could not send hands
 // `{ payment: true }` to the transaction page.
 let mockState: unknown = null;
+// The history entry of the page: undefined (no entry is remembered) but in the cases of a second mount on one entry.
+let mockKey: string | undefined;
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => mockParams,
-  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState }),
+  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState, key: mockKey }),
 }));
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
@@ -94,7 +96,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   PASSWORD_DEVICE_UNLOCK_DAYS: 7,
   createWalletClient: () => ({
     unlockFromDevice: (...args: unknown[]) => mockUnlockFromDevice(...args),
-    login: () => mockLogin(),
+    login: (...args: unknown[]) => mockLogin(...args),
     register: (name: string, allowPassword: boolean) => {
       mockRegisterAllowsPassword(allowPassword);
       return mockRegister(name);
@@ -355,13 +357,6 @@ async function createWallet(): Promise<void> {
   await click('Create wallet');
 }
 
-// "Create a new wallet" of the first-visit login card, then Back of the welcome step.
-async function createWalletBack(): Promise<void> {
-  await click('Create a new wallet');
-  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
-  await click('Back');
-}
-
 const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
 // Expert mode (switch walletExpertMode) is off in every case of this file but the block of the transaction page in Expert
@@ -385,96 +380,24 @@ describe('ConnectPasskey', () => {
     mockCheckPasskeyPlatform.mockImplementation(() => new Promise(() => undefined));
   });
 
-  // #2225, switch walletLoginCreate: a visitor without a passkey chooses a new wallet before any passkey prompt opens.
-  // The card is the same for every account type, as it reads nothing on the device; only the lock reasons inactivity
-  // and another tab and a sign-out of the wallet in this tab keep the single Unlock or Log in, and a lock without a
-  // reason leaves Create a new wallet visible. Log in opens the prompt at once in every case.
-  describe('the login card with the switch walletLoginCreate', () => {
-    const walletLoginCreateDefault = FeatureFlags.walletLoginCreate;
-
-    // The cases set the switch they need themselves (on here, off in the cases of the off position).
-    beforeEach(() => {
-      FeatureFlags.walletLoginCreate = true;
-    });
-
-    afterEach(() => {
-      FeatureFlags.walletLoginCreate = walletLoginCreateDefault;
-    });
-
-    it('offers Log in and a new wallet on a first visit, before any passkey prompt', async () => {
-      await renderReady();
-      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
-      expect(mockLogin).not.toHaveBeenCalled();
-      expect(mockRegister).not.toHaveBeenCalled();
-    });
-
-    it('opens the welcome step from the first-visit card and creates the wallet without a login prompt', async () => {
-      const opened = session();
-      mockRegister.mockResolvedValueOnce(opened);
-      await renderReady();
-      await click('Create a new wallet');
-      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
-      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
-      expect(mockRegister).not.toHaveBeenCalled();
-      await click('Create wallet');
-      expect(mockRegister).toHaveBeenCalledTimes(1);
-      expect(mockLogin).not.toHaveBeenCalled();
-      expect(getOpenPasskey()).toBe(opened);
-    });
-
-    it('goes back from the welcome step to the first-visit card without a ceremony', async () => {
-      await renderReady();
-      await createWalletBack();
-      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
-      expect(mockLogin).not.toHaveBeenCalled();
-      expect(mockRegister).not.toHaveBeenCalled();
-    });
-
-    it('returns from a dismissed registration of the first-visit card to the welcome step', async () => {
-      mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
-      await renderReady();
-      await createWallet();
-      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
-      await click('Back');
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
-    });
-
-    it('opens the passkey prompt with one click of Log in on a first visit and keeps the choice after a dismissal', async () => {
-      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
-      await renderReady();
-      await click('Log in');
-      expect(mockLogin).toHaveBeenCalledTimes(1);
-      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
-      expect(buttonNames()).toEqual(['Log in with existing wallet', 'Create a new wallet']);
-    });
-
-    it('opens a returning wallet with one click of Log in from the same card', async () => {
-      const opened = session();
-      mockLogin.mockResolvedValueOnce(opened);
-      await renderReady();
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
-      await click('Log in');
-      expect(mockLogin).toHaveBeenCalledTimes(1);
-      expect(mockRegister).not.toHaveBeenCalled();
-      expect(getOpenPasskey()).toBe(opened);
-    });
-
-    it('offers only Log in while the switch is off, and Log in opens the passkey prompt at once', async () => {
-      FeatureFlags.walletLoginCreate = false;
+  // The login card holds Log in alone (owner order of 2026-12-26); a new wallet is offered by the choice after a
+  // dismissed prompt and by /wallet/new.
+  describe('the login card', () => {
+    it('offers only Log in, which opens the passkey prompt with one click', async () => {
       const opened = session();
       mockLogin.mockResolvedValueOnce(opened);
       await renderReady();
       expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
       expect(buttonNames()).toEqual(['Log in']);
+      expect(mockLogin).not.toHaveBeenCalled();
       await click('Log in');
       expect(mockLogin).toHaveBeenCalledTimes(1);
+      // a click of its own: the user-activation check of the package stays on
+      expect(mockLogin).toHaveBeenCalledWith(false);
       expect(getOpenPasskey()).toBe(opened);
     });
 
-    it('keeps the choice after a dismissed login while the switch is off, as before', async () => {
-      FeatureFlags.walletLoginCreate = false;
+    it('shows the choice after a dismissed login, whose new wallet leads back to it', async () => {
       mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
       await renderReady();
       await click('Log in');
@@ -984,9 +907,11 @@ describe('ConnectPasskey', () => {
   });
 
   // Cancel gives a running ceremony up (on a wallet page it starts the wallet over); a screen without one has none.
+  // The page is one below /wallet, whose login card waits for a click; /wallet itself opens the prompt by itself (its
+  // own describe at the end of this file).
   describe('on a wallet page', () => {
     beforeEach(() => {
-      mockPathname = '/wallet';
+      mockPathname = '/wallet/receive';
     });
     afterEach(() => {
       mockPathname = '/login';
@@ -3597,7 +3522,7 @@ describe('ConnectPasskey after a reload', () => {
 
   // On a wallet page Close starts the wallet over, which would only run the same check again: none while it runs.
   it('offers no Close on a wallet page while the kept session is checked, and the login after it', async () => {
-    mockPathname = '/wallet';
+    mockPathname = '/wallet/receive';
     const kept = deferred<OpenPasskey | undefined>();
     mockRestore.mockReturnValue(kept.promise);
     await renderReady();
@@ -3840,7 +3765,8 @@ describe('ConnectPasskey: back/forward cache during a restore with walletPasskey
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = {};
-    mockPathname = '/wallet';
+    // below /wallet, so a restore that opens nothing leaves the login card and no prompt opens by itself
+    mockPathname = '/wallet/receive';
     mockRemovals = 0;
     mockUnreachable = false;
     setOpenPasskey(undefined);
@@ -4019,7 +3945,8 @@ describe('ConnectPasskey: the end of a reload’s restore with walletPasskeyOnOp
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = {};
-    mockPathname = '/wallet';
+    // below /wallet, so a restore that opens nothing leaves the login card and no prompt opens by itself
+    mockPathname = '/wallet/receive';
     mockRemovals = 0;
     mockUnreachable = false;
     setOpenPasskey(undefined);
@@ -4182,7 +4109,8 @@ describe('ConnectPasskey offline after a reload', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = {};
-    mockPathname = '/wallet';
+    // below /wallet, so a restore that opens nothing leaves the login card and no prompt opens by itself
+    mockPathname = '/wallet/receive';
     mockRemovals = 0;
     mockUnreachable = true;
     setOpenPasskey(undefined);
@@ -4576,11 +4504,13 @@ describe('ConnectPasskey offline after a reload', () => {
   });
 });
 
-// Product owner order of 2026-12-17 (switch walletPasskeyTilePrompt, which the tile reads: home-screen.test.tsx): the
-// Passkey tile of /login opens /wallet with the request of the passkey sign-in in its history state
-// (passkey-login-start.ts). The prompt opens once, from the place of the login card, without a click; the card does not
-// render meanwhile, and the other views of the sign-in these cases name stay as they were, without a prompt.
-describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked for', () => {
+// Owner decision of 2026-12-26: whoever opens /wallet and would see the login card gets the passkey prompt at once,
+// without a click. The prompt opens once per opening, from the place of the login card; the card does not render
+// meanwhile, a dismissed or refused prompt ends on the choice, and the other views of the sign-in these cases name stay
+// as they were, without a prompt. The cases open /wallet directly unless they set the request the Passkey tile of
+// /login hands over in the history state (owner order of 2026-12-17, passkey-login-start.ts; the tile itself:
+// home-screen.test.tsx).
+describe('ConnectPasskey: the passkey prompt /wallet opens by itself', () => {
   const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
   const configured = {
     password: FeatureFlags.passwordWallet,
@@ -4642,7 +4572,8 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     jest.clearAllMocks();
     mockParams = {};
     mockPathname = '/wallet';
-    mockState = PASSKEY_LOGIN_START;
+    mockState = null;
+    mockKey = undefined;
     mockRemovals = 0;
     mockUnreachable = false;
     setOpenPasskey(undefined);
@@ -4657,11 +4588,35 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
       if (options?.replace) mockState = options.state ?? null;
     });
     FeatureFlags.walletReload = true;
-    // The switch these cases need, set here and never taken from the value loc.json gives Jest.
-    FeatureFlags.walletPasskeyTilePrompt = true;
+    // Off, so a plain opening of /wallet is seen to need no switch; the cases of the tile's request switch it on.
+    FeatureFlags.walletPasskeyTilePrompt = false;
   });
 
+  // The request of the Passkey tile of /login, as its click hands it over.
+  function openFromTile(): void {
+    FeatureFlags.walletPasskeyTilePrompt = true;
+    mockState = PASSKEY_LOGIN_START;
+  }
+
+  function setVisibility(state: 'visible' | 'hidden'): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  }
+
+  // The choice as the resting view of /wallet: an existing or a new wallet, and the way back out of the wallet.
+  function expectRestingChoice(): void {
+    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Back to DFX', 'Log in with existing wallet', 'Create a new wallet']);
+    expect(screen.queryByTestId('passkey-login-card')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  }
+
   afterEach(() => {
+    delete (document as { visibilityState?: unknown }).visibilityState;
+    setWalletLockReason(undefined);
+    mockKey = undefined;
     jest
       .requireActual<typeof import('../components/home/wallet/passkey-offline')>(
         '../components/home/wallet/passkey-offline',
@@ -4683,6 +4638,10 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     const card = watchLoginCard();
     await renderReady();
     expect(mockLogin).toHaveBeenCalledTimes(1);
+    // the package is asked to start without a click
+    expect(mockLogin).toHaveBeenCalledWith(true);
+    // a plain opening leaves its history entry alone
+    expect(mockNavigate).not.toHaveBeenCalled();
     // the restore of a kept session had its turn first
     expect(mockRestore.mock.invocationCallOrder[0]).toBeLessThan(mockLogin.mock.invocationCallOrder[0]);
     expect(preparingStatus()).toBeDefined();
@@ -4705,7 +4664,9 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     card.stop();
   });
 
-  it('takes the request out of the history entry before the prompt starts: a later reload, Back or Forward show the login card', async () => {
+  it('takes the request of the tile out of the history entry before the prompt starts, and a return to the entry shows the choice', async () => {
+    openFromTile();
+    mockKey = 'tile-entry';
     const first = await renderReady();
     expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true, state: null });
     expect(mockNavigate).toHaveBeenCalledTimes(1);
@@ -4713,23 +4674,138 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockState).toBeNull();
     first.unmount();
 
-    // the same history entry again, as after a reload or a return to it
+    // the same history entry again, as after Cancel, Back or Forward
     await renderReady();
     expect(mockLogin).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expectRestingChoice();
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
-  // A reload while the platform check or the restore still runs: the first render took the request out already, so the
-  // page after the reload opens no prompt, and there is never more than one.
-  it('opens no prompt after a reload that comes while the platform check still runs', async () => {
+  // One prompt per opening (history entry): the screen mounted again on it (Cancel starts the wallet over, Back or
+  // Forward returns) rests on the choice, and a new opening gets its own prompt.
+  it('opens no second prompt on the same history entry, and one on the next opening', async () => {
+    mockKey = 'first-opening';
+    mockLogin.mockRejectedValue(namedError('NotAllowedError'));
+    const first = await renderReady();
+    expectRestingChoice();
+    first.unmount();
+
+    const again = await renderReady();
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expectRestingChoice();
+    again.unmount();
+
+    mockKey = 'second-opening';
+    await renderReady();
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+  });
+
+  // The screen removed before its prompt could start (the app's spinner while the DFX session loads): the start is not
+  // used up, so the prompt opens once on the next mount.
+  it('opens the one prompt on the next mount when the screen was removed while the platform check still ran', async () => {
+    mockKey = 'early-removal';
     renderPasskey().unmount();
-    expect(mockState).toBeNull();
     expect(mockLogin).not.toHaveBeenCalled();
 
     await renderReady();
-    expect(mockLogin).not.toHaveBeenCalled();
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  // Once a wallet opened, an opening that rests on the choice no longer counts: after the wallet closed without a
+  // sentence (a DFX logout, the revoked passkey), a new mount on the entry shows the login card and opens no prompt.
+  it('shows the login card, with no prompt, on an entry whose wallet opened and closed again', async () => {
+    mockKey = 'opened-entry';
+    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+    const first = await renderReady();
+    mockLogin.mockResolvedValueOnce(session());
+    await click('Log in with existing wallet');
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    await click('desk-revoked');
+    expect(screen.getByText('The passkey wallet was revoked.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    first.unmount();
+
+    await renderReady();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['signed-out', 'Log in', 'You signed out of your wallet.'],
+    ['idle', 'Unlock', 'Your wallet was locked after 15 minutes without activity.'],
+    ['other-tab', 'Unlock', 'Your wallet was opened in another tab.'],
+  ] as const)('opens no prompt after a lock of this tab (%s): the login card says why', async (reason, label, text) => {
+    setWalletLockReason(reason);
+    await renderReady();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(buttonNames()).toEqual(['Back to DFX', label]);
+    expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent(text);
+  });
+
+  // The click on the tile is the visitor's own choice of the passkey sign-in.
+  it('opens the prompt for the request of the tile also after a sign-out of this tab', async () => {
+    openFromTile();
+    setWalletLockReason('signed-out');
+    await renderReady();
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no prompt on a page that came with an invitation', async () => {
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    render(
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        invited
+        onLogin={mockOnLogin}
+        onCancel={mockOnCancel}
+        onSwitch={mockOnSwitch}
+      />,
+    );
+    await act(async () => undefined);
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(buttonNames()).toEqual(['Back to DFX', 'Log in']);
+  });
+
+  it('waits in a background tab until the page is visible, then opens the prompt once', async () => {
+    setVisibility('hidden');
+    const card = watchLoginCard();
+    await renderReady();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(preparingStatus()).toBeDefined();
+    // still hidden: a change of the visibility alone starts nothing
+    setVisibility('hidden');
+    expect(mockLogin).not.toHaveBeenCalled();
+
+    setVisibility('visible');
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(card.shown()).toBe(false);
+    card.stop();
+  });
+
+  it('opens no prompt when the screen is left in a background tab', async () => {
+    setVisibility('hidden');
+    const view = await renderReady();
+    view.unmount();
+    setVisibility('visible');
+    await act(async () => undefined);
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('opens the prompt on /wallet/ and /Wallet as on /wallet', async () => {
+    for (const path of ['/wallet/', '/Wallet']) {
+      mockLogin.mockClear();
+      mockPathname = path;
+      const view = await renderReady();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      view.unmount();
+    }
   });
 
   it('opens the prompt once also under StrictMode', async () => {
@@ -4779,22 +4855,25 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     card.stop();
   });
 
-  // A direct /wallet, its reload, the home Wallet tile, the menu entry and DFX Bitcoin Wallet carry no request.
+  // A direct /wallet, its reload, the home Wallet tile, the menu entry and DFX Bitcoin Wallet carry no request; another
+  // state of the history entry is none. After a sign-out only a request opens a prompt, so these show the login card.
   it.each([
     ['no state', null],
     ['the payment hand-off', { payment: true }],
     ['a flag that is not exactly true', { passkeyLogin: 'true' }],
     ['a flag of another type', { passkeyLogin: 1 }],
-  ])('shows the login card and opens no prompt with %s', async (_name, state) => {
+  ])('reads no request from %s', async (_name, state) => {
+    openFromTile();
     mockState = state;
+    setWalletLockReason('signed-out');
     await renderReady();
     expect(mockLogin).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it.each(['/login', '/wallet/receive'])('reads no request on %s and leaves its history entry alone', async (path) => {
+  it.each(['/login', '/wallet/receive'])('opens no prompt on %s and leaves its history entry alone', async (path) => {
+    openFromTile();
     mockPathname = path;
     await renderReady();
     expect(mockLogin).not.toHaveBeenCalled();
@@ -4804,20 +4883,26 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
   });
 
   // The switch gates the receiving side too: with it off, a history entry that still carries the request (written
-  // while the switch was on) changes nothing, exactly as on a build without the switch.
+  // while the switch was on) is a plain opening: a prompt, but none after a sign-out.
   it('reads no request and leaves its history entry alone while the switch walletPasskeyTilePrompt is off', async () => {
+    openFromTile();
     FeatureFlags.walletPasskeyTilePrompt = false;
-    const card = watchLoginCard();
-    await renderReady();
+    setWalletLockReason('signed-out');
+    const locked = await renderReady();
     expect(mockLogin).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
-    expect(card.shown()).toBe(true);
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockState).toBe(PASSKEY_LOGIN_START);
-    card.stop();
+    locked.unmount();
+
+    setWalletLockReason(undefined);
+    await renderReady();
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('opens no prompt while the wallet is open in this tab, also after it closes again', async () => {
+    openFromTile();
     setOpenPasskey(session());
     await renderReady();
     expect(screen.getByTestId('desk')).toBeInTheDocument();
@@ -4844,7 +4929,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
   });
 
   // The open wallet shows before the platform check is in, so it ends the request at once: a lock that comes before
-  // the check leaves the login card once the check is in, not the tile's prompt.
+  // the check leaves the login card once the check is in, never a prompt.
   it('opens no prompt when the wallet open at mount locks while the platform check still runs', async () => {
     setOpenPasskey(session());
     const check = deferred<unknown>();
@@ -4933,7 +5018,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
   });
 
   // The password step of a kept session also shows before the platform check is in: its Back before the check leaves
-  // the login card, not the tile's prompt.
+  // the login card, never a prompt.
   it('opens no prompt when the password step is left while the platform check still runs', async () => {
     FeatureFlags.passwordWallet = true;
     mockRestore.mockResolvedValue(lockedSession());
@@ -4952,6 +5037,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
   });
 
   it('opens no prompt for the e-mail account of this tab, and still takes the request out of the history', async () => {
+    openFromTile();
     rememberEmailAccount({ address: 'customer@example.com' });
     await renderReady();
     expect(mockLogin).not.toHaveBeenCalled();
@@ -4961,8 +5047,9 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
   });
 
   // wallet-api offers the e-mail sign-in: the e-mail step of this tab's account shows, and leaving it for the passkey
-  // login card while the platform check still runs reaches the card, never the tile's prompt.
+  // login card while the platform check still runs reaches the card, never a prompt.
   it("shows the e-mail step of this tab's e-mail account, and no prompt after leaving it for the card", async () => {
+    openFromTile();
     FeatureFlags.passwordWallet = true;
     resetWalletFeatures();
     mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
@@ -4998,54 +5085,97 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(preparingStatus()).toBeUndefined();
   });
 
-  // A refused prompt of the tile's start (NotAllowedError: a dismissal, or a prompt Safari blocks) shows the login
-  // card with its own Log in, as /wallet without the request, never the choice; the request is used up.
-  it('a refused prompt of the tile start ends on the login card, not the choice, and opens no second one', async () => {
+  // The two ways to a prompt that opens by itself end alike.
+  const OPENINGS: [string, () => void][] = [
+    ['/wallet opened directly', () => undefined],
+    ['the request of the tile', openFromTile],
+  ];
+
+  // NotAllowedError: a dismissal, or a browser that refuses a prompt without a click; the page cannot tell them apart.
+  it.each(OPENINGS)(
+    'ends a dismissed or refused prompt on the choice (%s), with no second one',
+    async (_name, open) => {
+      open();
+      const card = watchLoginCard();
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderReady();
+      expectRestingChoice();
+      await act(async () => undefined);
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+
+      // Log in with existing wallet is a click of its own; refused again, the choice stays
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await click('Log in with existing wallet');
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+      expect(mockLogin).toHaveBeenLastCalledWith();
+      expectRestingChoice();
+      expect(card.shown()).toBe(false);
+      card.stop();
+    },
+  );
+
+  it('leads from the choice to a new wallet and back, and out to DFX', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
-    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
+    await click('Create a new wallet');
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    await flowBack();
+    expectRestingChoice();
+    await click('Back to DFX');
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it.each([
+    ['the error card', new Error('boom')],
+    ['the unknown passkey', UNKNOWN_PASSKEY_REFUSAL],
+  ])('returns from %s of the prompt to the choice, never to the login card', async (_name, error) => {
+    mockLogin.mockRejectedValueOnce(error);
+    await renderReady();
     expect(screen.queryByTestId('passkey-choice-card')).not.toBeInTheDocument();
-    await act(async () => undefined);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    await flowBack();
+    expectRestingChoice();
     expect(mockLogin).toHaveBeenCalledTimes(1);
-
-    // its Log in is a real gesture and runs the login as on /wallet without the request: refused again, the choice
-    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
-    await click('Log in');
-    expect(mockLogin).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
   });
 
-  it('keeps the choice for a refused prompt of Log in without the request', async () => {
-    mockState = null;
-    mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+  it('keeps the sentence of a passkey that did not unlock the wallet on the login card', async () => {
+    mockLogin.mockResolvedValueOnce({ ...session(), keys: undefined });
     await renderReady();
-    expect(mockLogin).not.toHaveBeenCalled();
-    await click('Log in');
-    expect(mockLogin).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(DID_NOT_UNLOCK);
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
   });
 
-  // The user-activation check of @dfx.swiss/wallet (UserActivationMissingError, `code` 'user-activation-missing')
-  // refuses the tile's start before any prompt when the click's activation expired on the way to the prompt.
+  it('shows the other-tab view when another tab holds the wallet, and the login card after its Back', async () => {
+    FeatureFlags.walletReload = false;
+    mockClaim.mockResolvedValue('busy');
+    await renderReady();
+    expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.');
+    expect(mockLogin).not.toHaveBeenCalled();
+    await flowBack();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  // The user-activation check of @dfx.swiss/wallet (UserActivationMissingError, `code` 'user-activation-missing'), which
+  // the automatic start asks the package to leave out: should it refuse all the same, the end is the same.
   const activationMissing = (): Error =>
     Object.assign(new Error('The passkey ceremony must start from a user gesture'), {
       name: 'UserActivationMissingError',
       code: 'user-activation-missing',
     });
 
-  it('a tile start without user activation ends on the login card and opens no second prompt', async () => {
+  it.each(OPENINGS)('ends a refusal by the library on the choice (%s), with no second prompt', async (_name, open) => {
+    open();
     mockLogin.mockRejectedValueOnce(activationMissing());
     await renderReady();
-    expect(screen.getByTestId('passkey-login-card')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expectRestingChoice();
     expect(screen.queryByText('The passkey was not confirmed. Please try again.')).not.toBeInTheDocument();
     await act(async () => undefined);
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the error card for a Log in without user activation', async () => {
-    mockState = null;
+    setWalletLockReason('signed-out');
     mockLogin.mockRejectedValueOnce(activationMissing());
     await renderReady();
     await click('Log in');
@@ -5054,19 +5184,16 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(screen.queryByTestId('passkey-login-card')).not.toBeInTheDocument();
   });
 
-  // Only NotAllowedError and 'user-activation-missing' of the tile start change; another dismissal of it (AbortError)
-  // keeps the choice.
-  it('keeps the choice for an AbortError of the tile start', async () => {
+  it('shows the choice for an AbortError of the prompt', async () => {
     mockLogin.mockRejectedValueOnce(namedError('AbortError'));
     await renderReady();
     expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
-  // The two automatic starts of the screen (this request and loginReturn of a fresh sign-in target, #2183, #2189) never
-  // come together in the app; given both, still at most one prompt opens by itself, also after the visitor returns to
-  // the login card.
-  it('opens at most one prompt when the request and loginReturn come together', async () => {
+  // The two automatic starts of the screen (this one and loginReturn of a fresh sign-in target, #2183, #2189) never
+  // come together in the app; given both, still at most one prompt opens by itself.
+  it('opens at most one prompt when the start of /wallet and loginReturn come together', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     mockCheckPasskeyPlatform.mockResolvedValue(READY);
     render(
@@ -5082,15 +5209,16 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     );
     await act(async () => undefined);
     expect(mockLogin).toHaveBeenCalledTimes(1);
-    // the request's start ran (loginReturn's stays off), so its refused prompt ends on the login card
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    // the start of /wallet ran (loginReturn's stays off)
+    expect(mockLogin).toHaveBeenCalledWith(true);
+    expectRestingChoice();
     await act(async () => undefined);
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
-  // The request ended without a prompt (the password step of the kept session): loginReturn, given as well, opens none
+  // The start ended without a prompt (the password step of the kept session): loginReturn, given as well, opens none
   // on the later return to the login card either.
-  it('opens no prompt with the request and loginReturn after the password step and its Back', async () => {
+  it('opens no prompt with loginReturn on /wallet after the password step and its Back', async () => {
     FeatureFlags.passwordWallet = true;
     mockRestore.mockResolvedValue(lockedSession());
     mockSeedState.mockResolvedValue({ seedProtection: 'password' });
@@ -5115,8 +5243,8 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockLogin).not.toHaveBeenCalled();
   });
 
-  // A password account (switch passwordWallet) gets the same prompt: the request starts the same login as Log in, and
-  // its password step follows as after Log in. The login card never shows, and Back of the step opens no second prompt.
+  // A password account (switch passwordWallet) gets the same prompt, the same login as Log in, and its password step
+  // follows as after Log in. The login card never shows, and Back of the step leads to the choice, with no second prompt.
   it.each([
     ['a stored seed', { id: 'seed' }, 'Unlock your wallet'],
     ['no seed yet', null, 'Set your wallet password'],
@@ -5138,7 +5266,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
       card.stop();
 
       await flowBack();
-      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expectRestingChoice();
       await act(async () => undefined);
       expect(mockLogin).toHaveBeenCalledTimes(1);
     },
@@ -5170,13 +5298,11 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     expect(mockCancelCeremony).toHaveBeenCalledTimes(1);
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     await act(async () => undefined);
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
-    expect(screen.queryByTestId('passkey-choice-card')).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expectRestingChoice();
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
-  // Cancel while the tab claim of the tile's sign-in is still pending: no login starts once the claim is granted, and
+  // Cancel while the tab claim of the automatic sign-in is still pending: no login starts once the claim is granted, and
   // the claim goes back.
   it('starts no login after Cancel during its tab claim, and releases the claim', async () => {
     const claims: { resolve: (value: string) => void }[] = [];
@@ -5186,7 +5312,7 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
       return claim.promise;
     });
     await renderReady();
-    // The first claim is the restore of a kept session (none here), the second the tile's sign-in.
+    // The first claim is the restore of a kept session (none here), the second the automatic sign-in.
     await act(async () => claims[0].resolve('acquired'));
     expect(claims).toHaveLength(2);
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
@@ -5219,10 +5345,9 @@ describe('ConnectPasskey: the passkey prompt the Passkey tile of /login asked fo
     opened.unmount();
 
     setOpenPasskey(undefined);
-    mockState = PASSKEY_LOGIN_START;
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     const refused = await renderReady();
-    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    expectRestingChoice();
     refused.unmount();
     expect(mockCancelCeremony).not.toHaveBeenCalled();
   });

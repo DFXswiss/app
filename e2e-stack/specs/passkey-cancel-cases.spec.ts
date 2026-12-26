@@ -85,6 +85,7 @@ import {
   openReceiveAddress,
   openSendAmount,
   reloadUntilShown,
+  SIGN_IN,
   type StoredPasskey,
 } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
@@ -412,7 +413,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     const reloadOn = followAppSwitch('walletReload') && (await walletApiFeatureOn('sessionReloadSecret'));
     await page.reload();
     if (!reloadOn) {
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
       await expect(review).toHaveCount(0);
       expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
       return;

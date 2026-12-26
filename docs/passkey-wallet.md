@@ -4,9 +4,10 @@
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
 
-Mit dem Schalter `walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet die Wallet
-nach dem Klick auf **Passkey** die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst,
-ohne weiteren Klick auf **Log in**. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
+Öffnest du `/wallet` (über **Passkey**, die Adresse, einen Link, ein Lesezeichen, die installierte App, die
+Wallet-Kachel der Startseite, den Menüpunkt Wallet oder **DFX Bitcoin Wallet** der Wallet-Auswahl), öffnet die Wallet
+die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst, ohne Klick auf **Log in**. In
+einem Tab im Hintergrund wartet sie, bis du ihn ansiehst. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
 geht es weiter wie nach **Log in**: Die Wallet ist offen; bei einem Konto mit Passwort öffnet sie der auf dem Gerät
 gemerkte Schlüssel („Keep the wallet unlocked on this device“), sonst folgt zuerst sein Passwortschritt.
 Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
@@ -14,19 +15,22 @@ Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzte
 weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in einem anderen Tab offen ist, dieser Browser
 oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
 (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
-wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
-you already have a DFX wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
-(du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange zurückliegt
-(`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bei einem anderen Abbruch (etwa
-`AbortError`) erscheint wie nach **Log in** die Auswahl; scheitert die Abfrage (etwa ohne Verbindung oder mit einem
-unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder die Karte zum unbekannten Passkey. Mit
-**Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
-nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
-Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
-Anmeldekarte mit **Log in**, ebenso über **DFX Bitcoin Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
-(siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
+wird). Auch wenn die Wallet in diesem Tab gesperrt oder abgemeldet wurde, und auf einer Seite mit einer Einladung,
+öffnet sich keine Abfrage von selbst: Dann zeigt die Wallet ihre Anmeldekarte. Mit dem Schalter
+`walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet der Klick auf **Passkey** die
+Abfrage auch in diesen drei Fällen.
+
+Lehnst du die Abfrage ab, weist der Browser sie zurück oder wählst du **Cancel**, erscheint die Auswahl **Do you already
+have a DFX wallet?** mit **Log in with existing wallet** und **Create a new wallet** und, wo angeboten, **Use e-mail and
+password**; **Back to DFX** führt aus der Wallet hinaus. Scheitert die Abfrage (etwa ohne Verbindung oder mit einem
+unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder die Karte zum unbekannten Passkey;
+**Back** führt von dort zur Auswahl. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch nicht mit
+**Zurück** und **Vorwärts** im Browser. Lädst du die Seite neu oder öffnest du `/wallet` erneut, ist das ein neues
+Öffnen mit einer eigenen Abfrage.
+
+Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
 `/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey**
-und **DFX Bitcoin Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
+und **DFX Bitcoin Wallet** der Wallet-Auswahl direkt in `/login` an: Die Passkey-Abfrage
 öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
 sich beide wie ohne Ziel.
 
@@ -39,8 +43,9 @@ kommt die Passkey-Anmeldung, danach öffnet der auf dem Gerät gemerkte Schlüss
 device“) die Wallet, sonst fragt sie nach dem Passwort. Ohne Verbindung zum Wallet-Server erscheint beim Öffnen nur die
 Passkey-Anmeldung, keine gespeicherte Ansicht.
 
-Eine Wallet mit E-Mail und Passwort hat keinen Passkey: Beim Öffnen meldest du dich mit **Use e-mail and password** an,
-mit deiner E-Mail-Adresse und deinem Passwort; nach einem Passkey fragt sie nie. Sperrt die Wallet in demselben Tab
+Eine Wallet mit E-Mail und Passwort hat keinen Passkey. In einem neuen Tab weiss die Wallet das nicht und öffnet
+trotzdem die Passkey-Abfrage: Lehne sie ab und melde dich in der Auswahl mit **Use e-mail and password** an, mit deiner
+E-Mail-Adresse und deinem Passwort. Sperrt die Wallet in demselben Tab
 (auch wenn du mit **Zurück** auf die Seite zurückkehrst), zeigt sie wieder den Anmeldeschritt mit E-Mail und Passwort.
 Lädst du denselben, noch offenen Tab neu, bleibt sie offen, wenn du sie auf diesem Gerät entsperrt gelassen hast, sonst
 fragt sie nur nach dem Passwort (**Enter the password of your e-mail wallet.**).
@@ -62,15 +67,11 @@ Passkey-Anmeldung. Weitere Wallets
 kommt aus der Passkey-Anmeldung und bleibt nur im Speicher des Tabs. Wähle **Use another passkey** und melde dich mit
 dem Passkey an, dann sind sie wieder da.
 
-![Anmeldung mit Wallet-Vorschau und den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
+![Anmeldekarte mit Wallet-Vorschau und der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-available-chromium-linux.png)
 
-Die Anmeldung bietet neben **Log in** auch **Create a new wallet** an (Schalter `walletLoginCreate`, sein Wert je
-Umgebung steht in `src/config/features/`). So erstellst du eine Wallet, ohne vorher eine Passkey-Anfrage des Browsers
-zu öffnen (#2225). Die Karte ist für jede Wallet gleich, ob Passkey, Passwort oder E-Mail: Die App liest dafür nichts
-auf dem Gerät. Nur wenn die Wallet in diesem Tab gesperrt (Inaktivität, ein anderer Tab) oder abgemeldet wurde, zeigt
-die Karte allein **Unlock** oder **Log in**; eine E-Mail-Wallet zeigt dann ihren E-Mail-Schritt. Nach dem Neuladen der
-Seite, nach **Use another passkey** und nach **Block passkey** bietet die Karte wieder beide an. **Log in** öffnet
-immer sofort die Passkey-Anfrage.
+Die Anmeldekarte erscheint nur, wo sich keine Abfrage von selbst öffnet, etwa nach einer Sperre oder einer Abmeldung in
+diesem Tab. Sie zeigt **Unlock** oder **Log in**, das immer sofort die Passkey-Abfrage öffnet; eine E-Mail-Wallet zeigt
+dann ihren E-Mail-Schritt. Eine neue Wallet erstellst du über die Auswahl oder über `/wallet/new`, wo eingeschaltet.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
 have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
@@ -109,7 +110,7 @@ Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation: Die B
 
 Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **Log in** und bestätige den Passkey dieser Wallet.
 
-![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit den Schaltflächen Log in und Create a new wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-linux.png)
+![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-linux.png)
 
 Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder **Create a new wallet**
 für eine neue Wallet (Schalter `walletCreateOnError`, sein Wert je Umgebung steht in `src/config/features/`): Das führt in denselben

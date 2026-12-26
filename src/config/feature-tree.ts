@@ -1637,9 +1637,10 @@ export const FeatureTree: Page[] = [
         // A link to the passkey wallet like its other entries: it opens /wallet, signs in to no DFX account itself (the
         // wallet does when it needs one) and, like every passkey entry, is not offered with an integrator's redirect-uri
         // (home.screen.tsx). For a fresh sign-in target of LOGIN_RETURN_PATHS it signs in on /login instead
-        // (loginReturn). Without one, also with an expired target, with the switch walletPasskeyTilePrompt, unlike the
-        // other entries, its click asks /wallet to open the passkey prompt itself instead of its login card (product
-        // owner order of 2026-12-17; handleNext of home.screen.tsx, passkey-login-start.ts).
+        // (loginReturn). Without one, also with an expired target, /wallet opens the passkey prompt itself, as for every
+        // opening (owner decision of 2026-12-26); with the switch walletPasskeyTilePrompt, unlike the other entries, the
+        // click asks for it also after a lock or a sign-out of this tab and with an invitation (product owner order of
+        // 2026-12-17; handleNext of home.screen.tsx, passkey-login-start.ts).
         id: 'login-with-passkey',
         img: '/images/login-passkey.jpg',
         feature: 'passkey',
