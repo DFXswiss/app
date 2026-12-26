@@ -118,6 +118,7 @@ jest.mock('@dfx.swiss/react', () => ({
   KycStepStatus: {
     NOT_STARTED: 'NotStarted',
     IN_PROGRESS: 'InProgress',
+    IN_REVIEW: 'InReview',
     FAILED: 'Failed',
     COMPLETED: 'Completed',
   },
@@ -1846,6 +1847,36 @@ describe('KycScreen reload, back, status, and cancellation', () => {
     await renderStep('PersonalData', step('PersonalData', { status: 'Completed' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Continue' }, { timeout: 10000 }));
     await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledWith('CODE'), { timeout: 10000 });
+  });
+
+  // A Recommendation step in review still needs the confirmation of the existing DFX customer: it does not read as
+  // finished. The API reports more than one review state as InReview, so the text names only what the step needs.
+  const RECOMMENDATION_IN_REVIEW =
+    'This step is not finished yet. Your recommendation request must be confirmed by the existing DFX customer.';
+  const STEP_RESULTS = [RECOMMENDATION_IN_REVIEW, 'This step has already been finished.', 'This step has failed.'];
+
+  it.each([
+    ['Recommendation', 'InReview', RECOMMENDATION_IN_REVIEW],
+    ['Recommendation', 'Completed', 'This step has already been finished.'],
+    ['Recommendation', 'Failed', 'This step has failed.'],
+    ['PersonalData', 'InReview', 'This step has already been finished.'],
+  ])('renders the result of the %s step in status %s', async (name, status, text) => {
+    await renderStep(name, step(name, { status }));
+    expect(await screen.findByText(text, undefined, { timeout: 10000 })).toBeInTheDocument();
+    for (const other of STEP_RESULTS.filter((result) => result !== text)) {
+      expect(screen.queryByText(other)).not.toBeInTheDocument();
+    }
+  });
+
+  it('leads a recommendation in review to the overview from Continue', async () => {
+    mockGetKycInfo.mockResolvedValueOnce(info({ kycSteps: [step('Recommendation', { status: 'InReview' })] }));
+    await renderStep('Recommendation', step('Recommendation', { status: 'InReview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }, { timeout: 10000 }));
+    expect(await screen.findByTestId('kyc-status', undefined, { timeout: 10000 })).toBeInTheDocument();
+    expect(mockGetKycInfo).toHaveBeenCalledWith('CODE');
+    expect(mockStartStep).toHaveBeenCalledTimes(1);
+    expect(mockContinueKyc).not.toHaveBeenCalled();
+    expect(screen.queryByText(RECOMMENDATION_IN_REVIEW)).not.toBeInTheDocument();
   });
 
   it('cancels and reloads a cancelable step', async () => {

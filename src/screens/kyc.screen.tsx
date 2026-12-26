@@ -720,6 +720,15 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
                 <p className="text-dfxRed-100">{translate('screens/kyc', 'This step has failed.')}</p>
                 {stepInProgress.reason && <p className="text-dfxGray-800 text-sm">{stepInProgress.reason}</p>}
               </>
+            ) : stepInProgress.name === KycStepName.RECOMMENDATION &&
+              stepInProgress.status === KycStepStatus.IN_REVIEW ? (
+              // the API reports more than one review state as InReview, so the text names only what the step needs
+              <p className="text-dfxGray-700">
+                {translate(
+                  'screens/kyc',
+                  'This step is not finished yet. Your recommendation request must be confirmed by the existing DFX customer.',
+                )}
+              </p>
             ) : (
               <p className="text-dfxGray-700">{translate('screens/kyc', 'This step has already been finished.')}</p>
             )}

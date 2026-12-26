@@ -102,6 +102,7 @@
     "KYC progress": "Progression du KYC",
     "This step has already been finished.": "Cette étape est déjà terminée.",
     "This step has failed.": "Cette étape a échoué.",
+    "This step is not finished yet. Your recommendation request must be confirmed by the existing DFX customer.": "Cette étape n'est pas encore terminée. Votre demande de recommandation doit être confirmée par le client DFX existant.",
     "This page was opened for wallet {{address}}. Sign out and connect that wallet.": "Cette page a été ouverte pour le portefeuille {{address}}. Déconnectez-vous et connectez ce portefeuille.",
     "This link belongs to a different account than the one you are signed in with. If you open the link, the data you enter is saved to that account.": "Ce lien appartient à un autre compte que celui avec lequel vous êtes connecté. Si vous ouvrez le lien, les données saisies sont enregistrées dans cet autre compte.",
     "Continue with my account": "Continuer avec mon compte",
