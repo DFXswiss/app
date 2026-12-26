@@ -164,10 +164,10 @@ export async function expectDesk(page: Page): Promise<void> {
  */
 export async function registerWallet(page: Page, walletName?: string): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
   if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);
@@ -185,7 +185,7 @@ export async function registerPasswordWallet(
   keepUnlocked = false,
 ): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
