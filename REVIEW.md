@@ -36,6 +36,23 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-100-m
 - A higher bound, an exemption not decided by the owner, or a slow request explained with the test machine is a
   defect.
 
+## No app switch for a feature that depends on the backend
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#a-feature-switch-exists-only-once).
+
+- A new switch in `src/config/features/` for a feature that depends on the backend is a merge blocker. A feature without
+  any switch is no defect.
+
+## No app pull request waits for the backend
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend).
+
+- A pull request that may be merged or deployed only once a backend pull request or deployment is ready is a merge
+  blocker: in its text ("Merge order: after DFXswiss/backend#1234", "backend first") or in fact (against the current
+  `develop` of the backend it fails a check, breaks a page or changes existing behaviour). The fix removes the
+  dependency; waiting for the backend is no fix.
+- A companion pull request named for information is no defect.
+
 ## Switching a feature on or off is a one-line change
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#switching-a-feature-on-or-off-is-a-one-line-change). The configuration files are

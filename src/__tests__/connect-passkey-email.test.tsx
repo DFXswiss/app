@@ -192,7 +192,7 @@ async function toWelcome(): Promise<void> {
   mockLogin.mockRejectedValue(Object.assign(new Error('NotAllowedError'), { name: 'NotAllowedError' }));
   await click('Log in');
   await click('Create a new wallet');
-  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
 }
 
 async function logIn(address = ADDRESS, password = PASSWORD): Promise<void> {
@@ -326,7 +326,7 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       await click('Create a new wallet');
       expect(screen.getByRole('heading', { name: 'Create a wallet with e-mail and password' })).toBeInTheDocument();
       expect(screen.getByLabelText('E-mail address')).toHaveValue(ADDRESS);
-      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(/^DFX Wallet \d{4}-\d{2}-\d{2}/);
+      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(/^DFX Web Wallet \d{4}-\d{2}-\d{2}/);
       type('Password', PASSWORD);
       type('Confirm password', PASSWORD);
       type('Wallet name', 'Savings');
@@ -369,7 +369,7 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       await toWelcome();
       fireEvent.change(screen.getByLabelText('Wallet name'), { target: { value: '' } });
       await click('Use e-mail and password instead');
-      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(/^DFX Wallet /);
+      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(/^DFX Web Wallet /);
     });
 
     it('goes back to the passkey login', async () => {
