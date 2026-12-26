@@ -68,7 +68,7 @@ describe('hardware device transport', () => {
     expect(mockTrezor).toHaveBeenCalledWith({
       bitcoinNetwork: 'mainnet',
       gate: undefined,
-      manifest: { appName: 'DFX Wallet', email: 'support@dfx.swiss', appUrl: window.location.origin },
+      manifest: { appName: 'DFX Web Wallet', email: 'support@dfx.swiss', appUrl: window.location.origin },
       settings: { debug: false, coreMode: 'auto' },
     });
     expect(trezorManifest('https://app.example')).toEqual(expect.objectContaining({ appUrl: 'https://app.example' }));
