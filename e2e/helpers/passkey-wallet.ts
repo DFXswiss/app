@@ -1262,9 +1262,9 @@ export async function openDesk(
 // name; its "Create wallet" button starts the passkey ceremony.
 export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 

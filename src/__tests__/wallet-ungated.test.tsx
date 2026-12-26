@@ -204,7 +204,7 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
   it('shows the DFX Wallet tile first in the wallet selection on PRD without the flag, and it opens /wallet', () => {
     renderAt(PRD_HOST, '/connect');
 
-    const tile = screen.getByAltText('DFX Wallet');
+    const tile = screen.getByAltText('DFX Web Wallet');
     expect(document.querySelector('[data-dfx-tile]')).toBe(tile);
     fireEvent.click(tile);
 
@@ -233,7 +233,7 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
     home.unmount();
 
     const selection = renderAt(PRD_HOST, '/connect');
-    expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+    expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
     selection.unmount();
 
     renderAt(PRD_HOST, '/login');
@@ -264,7 +264,7 @@ describe('the wallet entry points keep the flag while the switch walletEntryPoin
     home.unmount();
 
     const selection = renderAt(PRD_HOST, '/connect', '?lang=en');
-    expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+    expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
     expect(document.querySelector('img[src="/images/wallet.jpg"]')).toBeNull();
     selection.unmount();
 
@@ -291,7 +291,7 @@ describe('the wallet entry points keep the flag while the switch walletEntryPoin
   it('opens /wallet from the DFX Wallet selection tile on PRD with the flag and keeps the query', () => {
     renderAt(PRD_HOST, '/connect', '?feature=Passkey');
 
-    fireEvent.click(screen.getByAltText('DFX Wallet'));
+    fireEvent.click(screen.getByAltText('DFX Web Wallet'));
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet\?feature=Passkey$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
@@ -300,7 +300,7 @@ describe('the wallet entry points keep the flag while the switch walletEntryPoin
   it('opens /wallet from the DFX Wallet selection tile on a test network host without any query', () => {
     renderAt(STG_HOST, '/connect');
 
-    fireEvent.click(screen.getByAltText('DFX Wallet'));
+    fireEvent.click(screen.getByAltText('DFX Web Wallet'));
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');

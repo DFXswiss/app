@@ -162,7 +162,7 @@ async function loginCardShown(page: Page): Promise<boolean> {
 
 /** The choice between an existing and a new wallet, where a prompt that opened by itself ends: no login card, no error. */
 async function expectChoice(page: Page): Promise<void> {
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30000 });
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
   await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
@@ -616,7 +616,7 @@ test.describe('Passkey wallet entry points', () => {
 
         // /connect, a wallet selection that offers the DFX Wallet (the login's does not).
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/connect${entryQuery(position)}`);
-        const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
+        const dfxWallet = page.getByRole('button', { name: 'DFX Web Wallet', exact: true });
         await expect(dfxWallet).toBeVisible({ timeout: 15000 });
         await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
         await dfxWallet.click();
@@ -626,10 +626,10 @@ test.describe('Passkey wallet entry points', () => {
       });
 
       for (const { lang, label } of [
-        { lang: 'en', label: 'DFX Bitcoin Wallet' },
-        { lang: 'de', label: 'DFX Bitcoin Wallet' },
-        { lang: 'fr', label: 'Portefeuille Bitcoin DFX' },
-        { lang: 'it', label: 'Portafoglio Bitcoin DFX' },
+        { lang: 'en', label: 'DFX Web Wallet' },
+        { lang: 'de', label: 'DFX Web Wallet' },
+        { lang: 'fr', label: 'DFX Web Wallet' },
+        { lang: 'it', label: 'DFX Web Wallet' },
       ]) {
         test(`on a production-like host the wallet selection of /connect offers the DFX Wallet first and it opens /wallet (${lang})`, async ({
           page,

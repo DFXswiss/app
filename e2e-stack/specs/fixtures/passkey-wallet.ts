@@ -173,7 +173,7 @@ export async function expectSignInUnreachable(page: Page): Promise<void> {
 
 /** The question between an existing and a new wallet: at rest on /wallet already, else after Log in finds no passkey. */
 export async function showChoice(page: Page): Promise<void> {
-  const question = page.getByText('Do you already have a DFX wallet?');
+  const question = page.getByText('Do you already have a DFX Web Wallet?');
   await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   if (!(await question.isVisible())) await page.getByRole('button', { name: 'Log in' }).click();
   await expect(question).toBeVisible({ timeout: 30_000 });
@@ -192,7 +192,7 @@ export async function expectDesk(page: Page): Promise<void> {
 
 /**
  * Creates a new wallet the way a visitor does on a device without a passkey of this site: no prompt finds a passkey
- * (the one /wallet opens by itself, or that of Log in), the choice asks whether the visitor already has a DFX wallet
+ * (the one /wallet opens by itself, or that of Log in), the choice asks whether the visitor already has a DFX Web Wallet
  * (M-14 wording), the visitor creates a new one, names it and confirms; the browser saves a new passkey, wallet-api
  * registers it and the desk opens.
  */
@@ -200,7 +200,7 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
   await showChoice(page);
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
   if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);

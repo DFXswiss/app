@@ -270,7 +270,7 @@ export function passwordStep(page: Page, mode: 'set' | 'unlock'): Locator {
 export async function startPasswordRegistration(page: Page, walletName: string): Promise<Locator> {
   await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });

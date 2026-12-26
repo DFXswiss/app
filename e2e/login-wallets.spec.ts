@@ -459,7 +459,7 @@ test.describe('Login wallet selection', () => {
     const prompts = await countPasskeyPrompts(page);
     await page.goto('/connect?feature=Passkey&lang=en');
 
-    await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
+    await page.getByRole('button', { name: 'DFX Web Wallet', exact: true }).click();
 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');

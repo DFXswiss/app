@@ -6,10 +6,10 @@ import type { Page } from '@playwright/test';
 export const PASSKEY_PAGE_ORIGIN = 'http://localhost:3001';
 
 /**
- * The sign-in of the passkey wallet at rest: the choice /wallet rests on after the prompt it opened by itself was
+ * The sign-in of the DFX Web Wallet at rest: the choice /wallet rests on after the prompt it opened by itself was
  * refused or dismissed, or the login card (a wallet subpage, a signed-out or locked tab).
  */
-export const SIGN_IN = /^(Log in with your passkey|Do you already have a DFX wallet\?)$/;
+export const SIGN_IN = /^(Log in with your passkey|Do you already have a DFX Web Wallet\?)$/;
 
 /**
  * /wallet opens the passkey prompt by itself (CONTRIBUTING.md, "The passkey prompt of `/wallet`"). The page's browser

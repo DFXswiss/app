@@ -235,6 +235,89 @@ async function shoot(
   await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
+// CONTRIBUTING.md, "Navigation: the way back" (#2433): the way back of a sign-in step is the first element at the very
+// top left of the sign-in card. Nothing of the card lies above it or to its left, the title stands beside it on the
+// right without touching it, its touch target is 44px, and the arrow stands at the card's left content edge. Measured
+// in the browser, so it holds the layout and not only the order of the elements.
+async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
+  const problems = await page.locator('.dfx-wallet-auth').evaluate((card) => {
+    const found: string[] = [];
+    const backs = card.querySelectorAll('[data-testid=passkey-flow-back] > button');
+    const back = backs[0];
+    if (backs.length !== 1 || !(back instanceof HTMLElement)) return [`${backs.length} ways back in the card`];
+    const box = back.getBoundingClientRect();
+    if (Math.round(box.width) < 44 || Math.round(box.height) < 44)
+      found.push(`touch target ${box.width}x${box.height}`);
+    const describe = (node: Element): string =>
+      `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}${
+        typeof node.className === 'string' && node.className ? `.${node.className.trim().split(/\s+/)[0]}` : ''
+      }`;
+    for (const node of Array.from(card.querySelectorAll('*'))) {
+      if (node.contains(back) || back.contains(node)) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0 || getComputedStyle(node).visibility === 'hidden') continue;
+      if (rect.top < box.top - 0.5) found.push(`${describe(node)} above the way back (${rect.top} < ${box.top})`);
+      const beside = rect.top < box.bottom - 0.5 && rect.bottom > box.top + 0.5;
+      if (beside && rect.left < box.left - 0.5) found.push(`${describe(node)} left of the way back`);
+      if (beside && rect.left < box.right - 0.5 && rect.right > box.left + 0.5) {
+        found.push(`${describe(node)} overlaps the way back`);
+      }
+    }
+    const arrow = back.querySelector('svg')?.getBoundingClientRect();
+    const content = card.querySelector('.dfx-wallet-auth-content')?.getBoundingClientRect();
+    if (arrow === undefined || content === undefined) found.push('arrow or card content missing');
+    else if (Math.abs(arrow.left - content.left) > 1)
+      found.push(`arrow at ${arrow.left}, content edge at ${content.left}`);
+    return found;
+  });
+  expect(problems, view).toEqual([]);
+}
+
+test.describe('/wallet sign-in: the way back at the very top left of the card', () => {
+  test.beforeEach(async ({ context }) => {
+    await installPasskeyBrandAssets(context);
+  });
+
+  for (const width of [390, 1280]) {
+    test(`login card, error card and choice at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await stubPasskeyPlatform(page);
+      await installRoutes(page);
+      // a wallet page below /wallet opens no prompt by itself: it rests on the login card
+      await page.goto('/wallet/receive?lang=en');
+      await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
+      await expectWayBackAtTopLeft(page, `login card at ${width}px`);
+
+      // the mocked wallet-api answers no login options to the sign-in /wallet starts by itself: the error card, whose
+      // way back returns to the choice
+      await page.goto('/wallet?lang=en');
+      await expect(page.getByRole('alert')).toBeVisible();
+      const back = page.getByRole('button', { name: 'Back', exact: true });
+      await expect(back).toBeVisible();
+      await expectWayBackAtTopLeft(page, `error card at ${width}px`);
+
+      await back.click();
+      await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
+      await expectWayBackAtTopLeft(page, `choice at ${width}px`);
+    });
+
+    test(`blocked platform at ${width}px, also with the German title`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await stubPasskeyPlatform(page, false);
+      await installRoutes(page);
+      await page.goto('/wallet?lang=en');
+      await expect(page.getByText('This browser has no passkey support')).toBeVisible();
+      await expectWayBackAtTopLeft(page, `blocked platform at ${width}px`);
+
+      await page.goto('/wallet?lang=de');
+      await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
+      await expect(page.locator('#dfx-wallet-auth-title')).toHaveText('Verbinde Deine Wallet');
+      await expectWayBackAtTopLeft(page, `blocked platform in German at ${width}px`);
+    });
+  }
+});
+
 test.describe('/wallet passkey entry', () => {
   test.beforeEach(async ({ context }) => {
     await installPasskeyBrandAssets(context);
@@ -282,7 +365,7 @@ test.describe('/wallet passkey entry', () => {
     await refusePrompt(page);
     await page.goto('/wallet?lang=en');
 
-    const heading = page.getByText('Do you already have a DFX wallet?');
+    const heading = page.getByText('Do you already have a DFX Web Wallet?');
     const login = page.getByRole('button', { name: 'Log in with existing wallet' });
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();
@@ -307,7 +390,7 @@ test.describe('/wallet passkey entry', () => {
     await page.goto('/wallet?lang=en');
     // A DFX session that existed when /wallet opened shows the choice of the passkey sign-in, without the main app's header: the
     // wallet is a product of its own, no logo link to / and no menu.
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
     await expect(page.locator('a[href="/"]')).toHaveCount(0);
     await page.waitForFunction(() => typeof (window as unknown as PasskeyWindow).__dfxSetOpenPasskey === 'function');
@@ -322,7 +405,7 @@ test.describe('/wallet passkey entry', () => {
     const settings = page.getByRole('button', { name: 'Settings' });
     await expect(settings).toBeVisible();
     await expect(page.getByRole('img', { name: 'DFX' })).toHaveCount(0);
-    await expect(page.getByText('Do you already have a DFX wallet?')).toHaveCount(0);
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
     await expectWalletAddress(page);
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
   });
@@ -363,7 +446,7 @@ test.describe('/wallet passkey entry', () => {
     await refusePrompt(page);
     await page.goto('/wallet?lang=en');
 
-    const heading = page.getByText('Do you already have a DFX wallet?');
+    const heading = page.getByText('Do you already have a DFX Web Wallet?');
     const login = page.getByRole('button', { name: 'Log in with existing wallet' });
     await expect(heading).toBeVisible();
     await expect(login).toBeVisible();

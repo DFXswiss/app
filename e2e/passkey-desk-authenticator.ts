@@ -19,7 +19,7 @@ export function deskBase64Url(bytes: number[]): string {
 /**
  * In-page authenticator for the handbook shots. `/wallet` opens the passkey prompt by itself: by default the device
  * refuses a prompt before the first click or key press of the page, as some browsers do, so a case starts on the choice
- * ("Do you already have a DFX wallet?") and signs in with its own click. `answersWithoutClick` answers that prompt too,
+ * ("Do you already have a DFX Web Wallet?") and signs in with its own click. `answersWithoutClick` answers that prompt too,
  * for the cases about the automatic start. It is not a virtual authenticator and it does not
  * produce a signature the API would accept. The full-stack spec covers that path.
  */

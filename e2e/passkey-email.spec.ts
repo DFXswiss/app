@@ -390,7 +390,7 @@ test.describe('Wallet with e-mail and password', () => {
       if (request.url().includes('/v1/wallet/email/')) emailRequests.push(request.url());
     });
     await openEmail(page, false);
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toHaveCount(0);
     expect(emailRequests).toEqual([]);
   });
@@ -400,12 +400,12 @@ test.describe('Wallet with e-mail and password', () => {
     await page.clock.setFixedTime(new Date('2026-12-15T09:00:00Z'));
     await openDesk(page, 'unlocked', false, { features: { emailPasswordLogin: true } });
     // The choice the prompt of /wallet ends on is the start screen, with the e-mail account as its third way.
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-start.png', { fullPage: true });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password instead' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-welcome.png', { fullPage: true });
     await page.getByRole('button', { name: 'Use e-mail and password instead' }).click();
@@ -489,7 +489,7 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByText('Please enter the password.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-login-invalid.png', { fullPage: true });
     await page.getByRole('button', { name: 'Use a passkey instead' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible();
   });
 
   test('creates a wallet, signs out, and opens it again with the e-mail address and the password', async ({ page }) => {
