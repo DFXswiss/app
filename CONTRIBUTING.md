@@ -538,10 +538,10 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   or request runs for it, and `/wallet` is the same in both positions. Neither position has a backend request of its
   own; `src/__tests__/app-routes.test.tsx`, `src/__tests__/connect-passkey-new-entry.test.tsx` and
   `src/__tests__/wallet-entry.test.tsx` test both positions.
-- `walletLoginCreate`: when it is on, the passkey login card shows "Create a new wallet" under Log in, which opens the
-  existing welcome step without a passkey prompt before Create wallet; a lock of the tab for inactivity or by another
-  tab and a sign-out of the wallet hide it, a lock without a reason leaves it. When it is off, the card has no "Create a
-  new wallet", as before. Neither position has a route or a backend request of its own;
+- `walletLoginCreate`: when it is on, the passkey login card shows "Register" (German "Neu registrieren") under Log in,
+  which opens the existing welcome step without a passkey prompt before Create wallet; a lock of the tab for inactivity
+  or by another tab and a sign-out of the wallet hide it, a lock without a reason leaves it. When it is off, the card
+  has no "Register", as before. Neither position has a route or a backend request of its own;
   `src/__tests__/connect-passkey.test.tsx` tests both positions, and `src/__tests__/connect-passkey-email.test.tsx` the
   position on beside the e-mail sign-in.
 - `walletReload` (a reload keeps the open passkey wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):

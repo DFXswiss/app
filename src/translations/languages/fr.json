@@ -858,6 +858,7 @@
     "Do you already have a DFX wallet?": "Avez-vous déjà un wallet DFX ?",
     "Log in with existing wallet": "Se connecter avec un wallet existant",
     "Create a new wallet": "Créer un nouveau wallet",
+    "Register": "S’inscrire",
     "Continue": "Continuer",
     "This passkey does not belong to a DFX wallet": "Cette clé d’accès n’appartient à aucun wallet DFX",
     "This device offered a passkey that DFX does not recognize. Create a new wallet. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.": "Cet appareil a proposé une clé d’accès que DFX ne reconnaît pas. Créez un nouveau wallet. Si la même clé est proposée à nouveau, supprimez la clé DFX enregistrée dans vos réglages de mots de passe, puis réessayez.",

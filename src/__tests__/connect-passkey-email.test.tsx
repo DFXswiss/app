@@ -260,7 +260,7 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       const names = screen
         .getAllByRole('button')
         .map((button) => button.textContent || button.getAttribute('aria-label'));
-      expect(names).toEqual(['Back to DFX', 'Log in', 'Create a new wallet', 'Use e-mail and password']);
+      expect(names).toEqual(['Back to DFX', 'Log in', 'Register', 'Use e-mail and password']);
       expect(mockLogin).not.toHaveBeenCalled();
     });
 

@@ -348,16 +348,16 @@ async function click(name: string): Promise<void> {
   });
 }
 
-// "Create a new wallet" opens the welcome step; its button starts the passkey ceremony.
-async function createWallet(): Promise<void> {
-  await click('Create a new wallet');
+// "Create a new wallet" (Register on the login card) opens the welcome step; its button starts the passkey ceremony.
+async function createWallet(label = 'Create a new wallet'): Promise<void> {
+  await click(label);
   expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
   await click('Create wallet');
 }
 
-// "Create a new wallet" of the first-visit login card, then Back of the welcome step.
+// Register of the first-visit login card, then Back of the welcome step.
 async function createWalletBack(): Promise<void> {
-  await click('Create a new wallet');
+  await click('Register');
   expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
   await click('Back');
 }
@@ -388,7 +388,7 @@ describe('ConnectPasskey', () => {
   // #2225, switch walletLoginCreate: a visitor without a passkey chooses a new wallet before any passkey prompt opens.
   // The card is the same for every account type, as it reads nothing on the device; only the lock reasons inactivity
   // and another tab and a sign-out of the wallet in this tab keep the single Unlock or Log in, and a lock without a
-  // reason leaves Create a new wallet visible. Log in opens the prompt at once in every case.
+  // reason leaves Register visible. Log in opens the prompt at once in every case.
   describe('the login card with the switch walletLoginCreate', () => {
     const walletLoginCreateDefault = FeatureFlags.walletLoginCreate;
 
@@ -404,7 +404,7 @@ describe('ConnectPasskey', () => {
     it('offers Log in and a new wallet on a first visit, before any passkey prompt', async () => {
       await renderReady();
       expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(buttonNames()).toEqual(['Log in', 'Register']);
       expect(mockLogin).not.toHaveBeenCalled();
       expect(mockRegister).not.toHaveBeenCalled();
     });
@@ -413,7 +413,7 @@ describe('ConnectPasskey', () => {
       const opened = session();
       mockRegister.mockResolvedValueOnce(opened);
       await renderReady();
-      await click('Create a new wallet');
+      await click('Register');
       expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
       expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
       expect(mockRegister).not.toHaveBeenCalled();
@@ -427,7 +427,7 @@ describe('ConnectPasskey', () => {
       await renderReady();
       await createWalletBack();
       expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(buttonNames()).toEqual(['Log in', 'Register']);
       expect(mockLogin).not.toHaveBeenCalled();
       expect(mockRegister).not.toHaveBeenCalled();
     });
@@ -435,10 +435,10 @@ describe('ConnectPasskey', () => {
     it('returns from a dismissed registration of the first-visit card to the welcome step', async () => {
       mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
       await renderReady();
-      await createWallet();
+      await createWallet('Register');
       expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
       await click('Back');
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(buttonNames()).toEqual(['Log in', 'Register']);
     });
 
     it('opens the passkey prompt with one click of Log in on a first visit and keeps the choice after a dismissal', async () => {
@@ -454,7 +454,7 @@ describe('ConnectPasskey', () => {
       const opened = session();
       mockLogin.mockResolvedValueOnce(opened);
       await renderReady();
-      expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
+      expect(buttonNames()).toEqual(['Log in', 'Register']);
       await click('Log in');
       expect(mockLogin).toHaveBeenCalledTimes(1);
       expect(mockRegister).not.toHaveBeenCalled();

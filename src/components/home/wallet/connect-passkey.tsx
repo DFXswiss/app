@@ -69,6 +69,7 @@ import {
   PASSKEY_PLATFORM_BLOCK,
   PASSKEY_PREPARING,
   PASSKEY_PRF_UNSUPPORTED,
+  PASSKEY_REGISTER,
   PASSKEY_RETRY,
   PASSKEY_SEED_MISMATCH,
   PASSKEY_UNKNOWN_BODY,
@@ -1086,7 +1087,8 @@ export default function ConnectPasskey(
     );
   }
 
-  // "Create a new wallet" first shows the welcome step; the passkey prompt only opens from its button.
+  // "Create a new wallet" (Register on the login card) first shows the welcome step; the passkey prompt only opens
+  // from its button.
   // No forced backup, on purpose: creating the wallet neither asks for nor chases a backup of the recovery
   // words, and the wallet is usable at once. Whether to transact without a backup is the user's decision.
   // This is a business decision, not a defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md.
@@ -1706,7 +1708,7 @@ export default function ConnectPasskey(
           {offerNewWallet ? (
             <PasskeyFlowButton
               tone="secondary"
-              label={translate('screens/home', PASSKEY_CREATE)}
+              label={translate('screens/home', PASSKEY_REGISTER)}
               onClick={() => openWelcome('idle')}
             />
           ) : null}

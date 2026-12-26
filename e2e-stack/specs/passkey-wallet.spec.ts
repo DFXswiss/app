@@ -2204,7 +2204,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       const device = await installPrfAuthenticator(page, { prf: kind === 'PRF' });
       const requests = recordWalletRequests(page);
       const ceremonies = () => requests.filter((request) => /\/v1\/wallet\/(register|authenticate)\//.test(request));
-      const create = page.getByRole('button', { name: 'Create a new wallet' });
+      const create = page.getByRole('button', { name: 'Register' });
       await openWallet(page);
       await expect(page.getByRole('button', { name: 'Log in', exact: true })).toBeVisible();
       if (!switchOn('walletLoginCreate')) {

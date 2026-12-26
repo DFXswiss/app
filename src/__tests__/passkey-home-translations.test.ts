@@ -67,6 +67,8 @@ const addedHomeKeys = [
   'Do you already have a DFX wallet?',
   'Log in with existing wallet',
   'Create a new wallet',
+  // The way to a new wallet on the login card of /wallet (switch walletLoginCreate).
+  'Register',
   'Continue',
   'This passkey does not belong to a DFX wallet',
   'This device offered a passkey that DFX does not recognize. Create a new wallet. If the device offers that same passkey again, delete the saved DFX passkey in your password settings, then try again.',

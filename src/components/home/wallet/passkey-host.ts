@@ -19,6 +19,8 @@ export const PASSKEY_PREPARING = 'Preparing your login…';
 export const PASSKEY_CHOICE_HEADING = 'Do you already have a DFX wallet?';
 export const PASSKEY_EXISTING = 'Log in with existing wallet';
 export const PASSKEY_CREATE = 'Create a new wallet';
+// The same way to a new wallet on the login card of /wallet (switch walletLoginCreate), worded as the owner asked.
+export const PASSKEY_REGISTER = 'Register';
 export const PASSKEY_RETRY = 'Try again';
 export const PASSKEY_UNKNOWN_HEADING = PASSKEY_ERROR_UNKNOWN_PASSKEY;
 export const PASSKEY_UNKNOWN_BODY =
