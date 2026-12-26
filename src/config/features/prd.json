@@ -13,6 +13,7 @@
   "walletPasskeyOnOpen": false,
   "realunitCustomerExport": false,
   "walletTradePages": true,
+  "walletBuyFlow": false,
   "walletFiatValues": true,
   "walletCustomFee": true,
   "walletUltraFee": true,
@@ -45,5 +46,6 @@
   "walletReferral": false,
   "complianceBankDataReReview": true,
   "walletSupport": false,
-  "walletGlassDesign": false
+  "walletGlassDesign": false,
+  "walletKyc": false
 }

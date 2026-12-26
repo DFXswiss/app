@@ -377,6 +377,13 @@
     }
   }
 
+  /* The way back of a sign-in step in the card's header (CONTRIBUTING.md, "Navigation: the way back"): the glass arrow
+   is 34px wide (20px, scaled by 1.7) in its 44px circle, so the row reaches 5px past the card's content edge, not the
+   13px of the 18px arrow, and the arrow stands at that edge. */
+  .dfx-wallet-glass .dfx-wallet-auth .dfx-wallet-auth-back {
+    margin-inline-start: calc(-5px - var(--dfx-auth-header-inset));
+  }
+
   .dfx-wallet-glass
     :is(
       [data-glass='primary'],

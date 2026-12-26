@@ -3,8 +3,11 @@ import {
   isWalletPath,
   isWalletTxPath,
   openedFromParent,
+  walletKycPath,
+  walletKycReturn,
   walletPage,
   WALLET_NEW,
+  walletParent,
   WALLET_PARENT,
   WALLET_PATHS,
   WALLET_ROUTES,
@@ -27,6 +30,7 @@ describe('passkey wallet routes', () => {
       support: '/wallet/support',
       'support-new': '/wallet/support/new',
       'support-ticket': '/wallet/support/ticket',
+      kyc: '/wallet/kyc',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
@@ -45,6 +49,7 @@ describe('passkey wallet routes', () => {
       support: 'home',
       'support-new': 'support',
       'support-ticket': 'support',
+      kyc: 'home',
     });
     expect(WALLET_TITLES.ultra).toBe('DFX Ultra');
     expect(WALLET_TITLES.referral).toBe('Recommendations');
@@ -52,6 +57,7 @@ describe('passkey wallet routes', () => {
     expect(WALLET_TITLES.support).toBe('Support');
     expect(WALLET_TITLES['support-new']).toBe('Create ticket');
     expect(WALLET_TITLES['support-ticket']).toBe('Support ticket');
+    expect(WALLET_TITLES.kyc).toBe('Verify identity');
     expect(
       new Set([
         WALLET_TITLES.receive,
@@ -130,8 +136,8 @@ describe('passkey wallet routes', () => {
   it('knows a page was opened by its parent only from the parent marker', () => {
     expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-address')).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send-address')).toBe(false);
-    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', true)).toBe(false);
-    expect(openedFromParent({ walletParent: '/wallet' }, 'receive-address', true)).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', '', true)).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'receive-address', '', true)).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);
     expect(openedFromParent(null, 'send')).toBe(false);
@@ -141,22 +147,22 @@ describe('passkey wallet routes', () => {
 
   it.each(['send', 'receive'] as const)('accepts home path variants for %s only in the glass design', (page) => {
     for (const walletParent of ['/wallet/', '/Wallet']) {
-      expect(openedFromParent({ walletParent }, page, true)).toBe(true);
-      expect(openedFromParent({ walletParent }, page, false)).toBe(false);
+      expect(openedFromParent({ walletParent }, page, '', true)).toBe(true);
+      expect(openedFromParent({ walletParent }, page, '', false)).toBe(false);
     }
   });
 
   it('recognizes a mixed-case Send parent with a trailing slash only in the glass design', () => {
     const state = { walletParent: '/Wallet/Send/' };
-    expect(openedFromParent(state, 'send-address', true)).toBe(true);
-    expect(openedFromParent(state, 'send-address', false)).toBe(false);
+    expect(openedFromParent(state, 'send-address', '', true)).toBe(true);
+    expect(openedFromParent(state, 'send-address', '', false)).toBe(false);
   });
 
   it('never treats a transaction as a parent', () => {
     for (const page of Object.keys(WALLET_PARENT) as (keyof typeof WALLET_PARENT)[]) {
       const state = { walletParent: '/wallet/tx/abc' };
-      expect(openedFromParent(state, page, true)).toBe(false);
-      expect(openedFromParent(state, page, false)).toBe(false);
+      expect(openedFromParent(state, page, '', true)).toBe(false);
+      expect(openedFromParent(state, page, '', false)).toBe(false);
     }
   });
 
@@ -164,18 +170,47 @@ describe('passkey wallet routes', () => {
     ['buy', '/wallet/receive'],
     ['sell', '/wallet/send'],
   ] as const)('accepts only the dock and the original tile as parents of %s', (page, tile) => {
-    expect(openedFromParent({ walletParent: '/wallet' }, page, true)).toBe(true);
-    expect(openedFromParent({ walletParent: '/wallet' }, page, false)).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, page, '', true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet' }, page, '', false)).toBe(false);
     for (const walletParent of ['/wallet/', '/Wallet']) {
-      expect(openedFromParent({ walletParent }, page, true)).toBe(true);
-      expect(openedFromParent({ walletParent }, page, false)).toBe(false);
+      expect(openedFromParent({ walletParent }, page, '', true)).toBe(true);
+      expect(openedFromParent({ walletParent }, page, '', false)).toBe(false);
     }
-    expect(openedFromParent({ walletParent: '/wallet/unknown' }, page, true)).toBe(false);
-    expect(openedFromParent({}, page, true)).toBe(false);
-    expect(openedFromParent({ walletParent: tile }, page, true)).toBe(true);
-    expect(openedFromParent({ walletParent: '/login' }, page, true)).toBe(false);
-    expect(openedFromParent(null, page, true)).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet/unknown' }, page, '', true)).toBe(false);
+    expect(openedFromParent({}, page, '', true)).toBe(false);
+    expect(openedFromParent({ walletParent: tile }, page, '', true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/login' }, page, '', true)).toBe(false);
+    expect(openedFromParent(null, page, '', true)).toBe(false);
     expect(WALLET_PATHS[WALLET_PARENT[page]]).toBe(tile);
+  });
+
+  it('opens the KYC page with the page that opened it as its return target', () => {
+    expect(walletKycPath('buy')).toBe('/wallet/kyc?return=buy');
+    expect(walletKycPath('sell')).toBe('/wallet/kyc?return=sell');
+    expect(walletKycPath('home')).toBe('/wallet/kyc?return=home');
+    // the KYC page is no return target of its own
+    expect(walletKycPath('kyc')).toBe('/wallet/kyc?return=home');
+  });
+
+  it('reads the return target of the KYC page only from the names of the wallet pages', () => {
+    expect(walletKycReturn('?return=buy')).toBe('buy');
+    expect(walletKycReturn('?return=sell&session=x')).toBe('sell');
+    expect(walletKycReturn('?return=send-address')).toBe('send-address');
+    expect(walletKycReturn('')).toBe('home');
+    expect(walletKycReturn('?return=kyc')).toBe('home');
+    expect(walletKycReturn('?return=/kyc')).toBe('home');
+    expect(walletKycReturn('?return=https%3A%2F%2Fexample.com')).toBe('home');
+    expect(walletKycReturn('?return=constructor')).toBe('home');
+    expect(walletKycReturn('?return=BUY')).toBe('home');
+  });
+
+  it('returns the KYC page to its return target and every other page to its parent', () => {
+    expect(walletParent('kyc', '?return=buy')).toBe('buy');
+    expect(walletParent('kyc', '')).toBe('home');
+    expect(walletParent('buy', '?return=sell')).toBe('receive');
+    expect(openedFromParent({ walletParent: '/wallet/buy' }, 'kyc', '?return=buy')).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/sell' }, 'kyc', '?return=buy')).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'kyc')).toBe(true);
   });
 
   it('does not recognize the removed pay page', () => {
