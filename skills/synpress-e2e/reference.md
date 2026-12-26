@@ -21,15 +21,15 @@ pull request.
 
 `playwright.synpress.config.ts` runs only the files in its `testMatch`:
 
-| Spec                              | Needs                                                                |
-| --------------------------------- | -------------------------------------------------------------------- |
-| `eip5792-custom.spec.ts`          | `TEST_SEED`                                                          |
-| `login-redirect-metamask.spec.ts` | `TEST_SEED`, `REACT_APP_API_URL=https://dev.api.dfx.swiss`           |
-| `sepolia-usdt-sell.spec.ts`       | `TEST_SEED`, funded on Sepolia                                       |
-| `sepolia-full-metamask.spec.ts`   | `TEST_SEED`, `TEST_EMAIL`                                            |
-| `sepolia-sell-e2e.spec.ts`        | `TEST_SEED`, funded with Sepolia ETH and USDT                        |
-| `sell-complete.spec.ts`           | `TEST_SEED` and `TEST_SEED_2`, both funded with Sepolia ETH and USDT |
-| `sepolia-real-tx.spec.ts`         | the prepared profile of `npx ts-node e2e/synpress/setup-wallet.ts`   |
+| Spec                              | Needs                                                                                                                       |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `eip5792-custom.spec.ts`          | `TEST_SEED`                                                                                                                 |
+| `login-redirect-metamask.spec.ts` | `TEST_SEED`, `REACT_APP_API_URL=https://dev.api.dfx.swiss`                                                                  |
+| `sepolia-usdt-sell.spec.ts`       | `TEST_SEED`, funded on Sepolia                                                                                              |
+| `sepolia-full-metamask.spec.ts`   | `TEST_SEED`, `TEST_EMAIL`                                                                                                   |
+| `sepolia-sell-e2e.spec.ts`        | `TEST_SEED`, funded with Sepolia ETH and USDT                                                                               |
+| `sell-complete.spec.ts`           | `TEST_SEED` and `TEST_SEED_2`, both funded with Sepolia ETH and USDT                                                        |
+| `sepolia-real-tx.spec.ts`         | the prepared profile of `npx ts-node e2e/synpress/setup-wallet.ts`, its `TEST_SEED` wallet funded with Sepolia ETH and USDT |
 
 `eip5792-basic.spec.ts` and `eip5792-real-metamask.spec.ts` are in no `testMatch`. MetaMask 11.9.1 has no
 EIP-5792 support, so they do not reach the gasless path.

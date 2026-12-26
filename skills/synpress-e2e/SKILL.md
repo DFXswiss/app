@@ -24,13 +24,13 @@ commit `.env`.
 
 ## Choose what to run
 
-| Goal                                                    | Command                                                                                                                                               |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prove the driver itself (local anvil chain, no app)     | `npm run test:e2e:metamask-driver`                                                                                                                    |
-| Check only that Chrome and MetaMask start (macOS arm64) | `npx playwright test --config=playwright.metamask-debug.config.ts`                                                                                    |
-| Real MetaMask login against the dev API                 | `REACT_APP_API_URL=https://dev.api.dfx.swiss npx playwright test --config=playwright.synpress.config.ts e2e/synpress/login-redirect-metamask.spec.ts` |
-| One other spec of the suite                             | `npx playwright test --config=playwright.synpress.config.ts e2e/synpress/<spec>`                                                                      |
-| Every spec of the suite                                 | `npm run test:e2e:metamask`                                                                                                                           |
+| Goal                                                                                       | Command                                                                                                                                               |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Prove the driver itself (local anvil chain, no app)                                        | `npm run test:e2e:metamask-driver`                                                                                                                    |
+| Check that Chrome and MetaMask start and import `TEST_SEED`, without the app (macOS arm64) | `npx playwright test --config=playwright.metamask-debug.config.ts`                                                                                    |
+| Real MetaMask login against the dev API                                                    | `REACT_APP_API_URL=https://dev.api.dfx.swiss npx playwright test --config=playwright.synpress.config.ts e2e/synpress/login-redirect-metamask.spec.ts` |
+| One other spec of the suite                                                                | `npx playwright test --config=playwright.synpress.config.ts e2e/synpress/<spec>`                                                                      |
+| Every spec of the suite                                                                    | `npm run test:e2e:metamask`                                                                                                                           |
 
 Prefer one spec. The whole suite includes the Sepolia sell specs, which can send real testnet
 transactions from the `TEST_SEED` wallets and need them funded.

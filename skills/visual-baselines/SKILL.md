@@ -38,5 +38,7 @@ rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The 
   `page.route` and sets no tolerance of its own.
 - Fix the clock (`page.clock`) when the page shows today's date or a time span up to now. Wait for the
   last part of the page to appear before the screenshot.
-- Specs in `e2e/visual/live-backend-specs.json` are not in the gate. Their old `-chromium-darwin.png`
-  baselines are compared nowhere.
+- Specs in `e2e/visual/live-backend-specs.json` are not in the gate. No CI run compares their old
+  `-chromium-darwin.png` baselines.
+- A new or changed state of the passkey wallet also needs its entry in `e2e/visual/passkey-catalog.json`
+  (see `CONTRIBUTING.md`, "Passkey wallet coverage").
