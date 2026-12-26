@@ -113,6 +113,43 @@ describe('hardware-key WebAuthn', () => {
     expect(publicKey.rpId).toBe('app.dfx.swiss');
     expect(publicKey.userVerification).toBe('discouraged');
     expect(publicKey.hints).toBeUndefined();
+    // without a signal the request names none
+    expect(mockGet.mock.calls[0][0]).not.toHaveProperty('signal');
+  });
+
+  it('hands the signal to the browser, and an aborted prompt fails like a cancelled one', async () => {
+    const controller = new AbortController();
+    mockGet.mockImplementation(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))),
+        ),
+    );
+
+    const assertion = getHardwareKeyAssertion(loginOptions, controller.signal);
+    expect(mockGet.mock.calls[0][0].signal).toBe(controller.signal);
+    controller.abort();
+
+    await expect(assertion).rejects.toMatchObject({ kind: 'cancelled' });
+  });
+
+  it('hands the hints of the login options to the browser', async () => {
+    mockGet.mockResolvedValue({
+      rawId: bytes(7, 8, 9),
+      response: { clientDataJSON: bytes(1), authenticatorData: bytes(2), signature: bytes(3) },
+    });
+
+    await getHardwareKeyAssertion({ ...loginOptions, hints: ['security-key'] });
+
+    expect(mockGet.mock.calls[0][0].publicKey.hints).toEqual(['security-key']);
+  });
+
+  it('names a refusal without a message as failed, with a message of its own', async () => {
+    mockGet.mockRejectedValueOnce(undefined);
+    await expect(getHardwareKeyAssertion(loginOptions)).rejects.toMatchObject({
+      kind: 'failed',
+      message: 'WebAuthn failed',
+    });
   });
 
   it.each([

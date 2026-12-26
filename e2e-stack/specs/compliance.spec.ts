@@ -1625,11 +1625,10 @@ test.describe('Compliance area (overview)', () => {
     // Visitor path: compliance dashboard → quick link → pending merges.
     await page.goto('/compliance');
     await page.waitForLoadState('networkidle');
+    // the gate proves the session by itself (the stand-in helper; a confirmation in the browser would start its prompt by
+    // itself as well): nothing to click
     const quickLinks = page.getByText('Quick links', { exact: true });
-    const confirm = page.getByRole('button', { name: 'Confirm with YubiKey' });
-    await expect(quickLinks.or(confirm)).toBeVisible({ timeout: 20000 });
-    if (await confirm.isVisible()) await confirm.click();
-    await expect(quickLinks).toBeVisible({ timeout: 20000 });
+    await expect(quickLinks).toBeVisible({ timeout: 40000 });
     await page.getByText('Pending Merges', { exact: true }).click();
 
     await expect(page).toHaveURL(/\/compliance\/pending-merges(\?|$)/);
