@@ -61,6 +61,15 @@ const AML_REASON_OPTIONS: AmlReason[] = [
 
 const AML_NOTE_MAX_LENGTH = 500;
 
+// The entry saveCallOutcome writes for a call with an AML action (buildKycLogMessage). It names only what the call
+// changed; the clerk's note is in the entry the API wrote with the AML action, just before it.
+function isCallEntryWithoutNote(comment: string): boolean {
+  return (
+    Object.values(CallQueue).some((queue) => comment.startsWith(`Services - ${queue}; `)) &&
+    !comment.includes('; comment: ')
+  );
+}
+
 // The clerk's note every manual AML decision needs. The API writes it into the customer's KYC log with the decision.
 function AmlNoteField({
   txId,
@@ -441,7 +450,7 @@ export function AmlCheckPendingPanel({
 
   const walletNames = Array.from(new Set(data.users.map((u) => u.walletName).filter((n): n is string => !!n)));
   const latestManualLogComment = (data.kycLogs ?? [])
-    .filter((l) => l.type === 'ManualLog' && l.comment)
+    .filter((l) => l.type === 'ManualLog' && l.comment && !isCallEntryWithoutNote(l.comment))
     .sort((a, b) => new Date(b.created).getTime() - new Date(a.created).getTime())[0]?.comment;
 
   // User context info

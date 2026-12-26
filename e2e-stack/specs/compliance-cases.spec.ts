@@ -443,12 +443,13 @@ test.describe('Compliance area (cases)', () => {
     await resetButton.click();
 
     await waitForRow(`SELECT id FROM buy_fiat WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyFiatId], 20000);
+    // the entry leaves with the reload, after every request of the save
+    await expect(heading).toHaveCount(0);
     await expectNoteLoggedOnce(customer.userDataId, note);
     const after = await queryOne<{ comment: string | null }>(`SELECT comment FROM buy_fiat WHERE id = $1`, [
       tx.buyFiatId,
     ]);
     expect(after?.comment ?? '').not.toContain(note);
-    await expect(heading).toHaveCount(0);
   });
 
   // -------------------------------------------------------------------------
@@ -487,8 +488,8 @@ test.describe('Compliance area (cases)', () => {
     await resetButton.click();
 
     await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyCryptoId], 20000);
-    await expectNoteLoggedOnce(customer.userDataId, note);
     await expect(heading).toHaveCount(0);
+    await expectNoteLoggedOnce(customer.userDataId, note);
   });
 
   test('/compliance/user/:id/kyc fails a pending ManualCheck with a note via UI and logs it', async ({ page }) => {
@@ -526,6 +527,7 @@ test.describe('Compliance area (cases)', () => {
     );
     await save.click();
     expect((await answer).status()).toBe(200);
+    await expect(save).toHaveCount(0);
 
     await waitForRow(
       `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'HighRiskKycNeeded'`,

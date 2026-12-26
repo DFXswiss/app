@@ -832,6 +832,16 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
+- **The full-stack AML note specs SQL-seed the purchase.**
+  `e2e-stack/specs/compliance-cases.spec.ts`
+  (`resets a failed BuyCrypto AML check with a note via UI and logs it`,
+  `fails a pending ManualCheck with a note via UI and logs it` and
+  `fails the AML check with the note of the call`) writes, through `createTransaction` with state `pending_buy`, a
+  `buy_crypto` row with `amlCheck` `Fail` and `amlReason` `HighRiskKycNeeded`, or `Pending` with `ManualCheck` or
+  `ManualCheckPhone`. For the two manual Fail cases `setOutputAssetOfRoute` also SQL-writes `outputAssetId` from the
+  buy route, which the API sets when it creates the purchase. A green run proves that the API stores the decision and
+  the note together. It does **not** prove that the AML pipeline creates these states, that the API sets that asset, or
+  that the pipeline re-runs the check after the reset, because the AML processes are off during the run.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,

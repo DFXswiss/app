@@ -713,6 +713,22 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     expect(screen.getByText('Keine pendenten AML-Prüfungen vorhanden.')).toBeInTheDocument();
   });
 
+  it.each([
+    ['skips the entry of a call without its note', '', 'note of the AML action'],
+    ['shows the entry of a call with its note', '; comment: no answer', /comment: no answer/],
+  ])('%s', (_case, suffix, shown) => {
+    const call = `Services - ManualCheckPhone; Editor: Alice; result: userData-phoneCallStatus-Unavailable${suffix}`;
+    renderPanel({
+      transactions: [],
+      kycLogs: [
+        { id: 1, type: 'ManualLog', comment: 'note of the AML action', created: '2026-01-01T00:00:00.000Z' },
+        { id: 2, type: 'ManualLog', comment: call, created: '2026-01-01T00:00:01.000Z' },
+      ],
+    });
+
+    expect(screen.getByText(shown)).toBeInTheDocument();
+  });
+
   it('lists call-queue transactions with a deep link to the queue', () => {
     renderPanel({
       transactions: [
