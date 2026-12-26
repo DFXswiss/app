@@ -1,6 +1,6 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo } from 'react';
-import Chart from 'react-apexcharts';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { BalanceByGroup } from 'src/dto/dashboard.dto';
 
 interface BalanceBarChartProps {

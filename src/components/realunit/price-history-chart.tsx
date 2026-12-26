@@ -1,6 +1,6 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo, useState } from 'react';
-import Chart from 'react-apexcharts';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { PriceHistoryEntry } from 'src/dto/realunit.dto';
 import { FiatCurrency } from 'src/dto/safe.dto';
