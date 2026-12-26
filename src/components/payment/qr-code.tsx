@@ -1,5 +1,6 @@
 import { CopyButton } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
+import type { JSX } from 'react';
 import QRCode from 'react-qr-code';
 
 interface QrCopyProps {
@@ -33,10 +34,16 @@ function stringIsSVG(value: string): boolean {
 }
 
 export function QrBasic({ data, isLoading, frame = true }: QrBasicProps): JSX.Element {
-  if (!frame) {
-    return <QRCode value={data} fgColor="#072440" bgColor="#ffffff" style={{ width: '100%', height: '100%' }} />;
-  }
   const isSVG = stringIsSVG(data);
+  if (!frame) {
+    // Without the frame the code fills its container: a finished Swiss QR bill (SVG) as it is, a payment text (a
+    // GiroCode) drawn as a QR code.
+    return isSVG ? (
+      <img className="h-full w-full" src={`data:image/svg+xml;utf8,${encodeURIComponent(data)}`} alt="Swiss QR Bill" />
+    ) : (
+      <QRCode value={data} fgColor="#072440" bgColor="#ffffff" style={{ width: '100%', height: '100%' }} />
+    );
+  }
 
   return (
     <div
