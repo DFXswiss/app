@@ -207,8 +207,17 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     );
   }
 
+  // Whether the answer carries the fields of the customer confirmation (DFXswiss/backend#7140), which an API that has them
+  // always sends as booleans. An API without them says nothing about the binding or the mail, so the app states nothing
+  // ("No app pull request waits for the backend", CONTRIBUTING.md): no binding, no mail date, no resend.
+  function hasConfirmationFields(entry: UnassignedBankTx): boolean {
+    return typeof entry.boundByStaff === 'boolean' || typeof entry.mailResendAllowed === 'boolean';
+  }
+
   // Who the credit waits for, whether staff bound it, the last mail and the resend the API allows.
   function renderConfirmation(entry: UnassignedBankTx): JSX.Element {
+    if (!hasConfirmationFields(entry)) return <>-</>;
+
     const feedback = resendFeedback?.id === entry.id ? resendFeedback : undefined;
 
     return (

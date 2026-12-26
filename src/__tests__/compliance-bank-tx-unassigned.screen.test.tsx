@@ -835,6 +835,33 @@ describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend
     expect(row.queryByRole('button', { name: /Customer/ })).not.toBeInTheDocument();
   });
 
+  it('states no binding, no mail and no resend for an answer without the confirmation fields', async () => {
+    await renderWithData([
+      baseEntry({ id: 42 }),
+      baseEntry({ id: 43, boundUserDataId: 447637, mailSendDate: '2026-12-20T10:00:00.000Z' }),
+    ]);
+
+    for (const id of [42, 43]) {
+      const row = within(rowOf(id));
+      const cells = row.getAllByRole('cell');
+      expect(cells[7].textContent).toBe('-');
+      expect(row.queryByText('Not bound to a customer')).not.toBeInTheDocument();
+      expect(row.queryByText('Waits for customer confirmation')).not.toBeInTheDocument();
+      expect(row.queryByText('No mail sent yet')).not.toBeInTheDocument();
+      expect(row.queryByText(/Mail sent/)).not.toBeInTheDocument();
+      expect(row.queryByRole('button', { name: /Customer/ })).not.toBeInTheDocument();
+      expect(row.queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
+    }
+  });
+
+  it('states the binding and the mail when the answer carries only one of the confirmation fields', async () => {
+    await renderWithData([baseEntry({ id: 42, mailResendAllowed: false })]);
+
+    const row = within(rowOf(42));
+    expect(row.getByText('Not bound to a customer')).toBeInTheDocument();
+    expect(row.getByText('No mail sent yet')).toBeInTheDocument();
+  });
+
   it.each([
     ['the API refuses it', { ...BOUND, mailResendAllowed: false }],
     ['an older API leaves the field out', { ...BOUND, mailResendAllowed: undefined }],
