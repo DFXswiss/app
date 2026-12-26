@@ -262,6 +262,7 @@ describe('checkedFeatureFlags', () => {
       walletReferral: true,
       complianceBankDataReReview: false,
       walletSupport: true,
+      walletKyc: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -312,6 +313,7 @@ describe('checkedFeatureFlags', () => {
       walletReferral: true,
       complianceBankDataReReview: false,
       walletSupport: true,
+      walletKyc: true,
     });
     expect(flags).not.toBe(config);
   });
