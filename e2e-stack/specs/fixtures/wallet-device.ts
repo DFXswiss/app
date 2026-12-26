@@ -2,8 +2,9 @@ import type { Page } from '@playwright/test';
 
 /**
  * What the browser keeps of the passkey wallet, read through the page the way the app reads it (the IndexedDB store
- * `dfx-wallet` and the reload marker in localStorage; src/components/home/wallet/passkey-reload.ts). A test only
- * reads here: the app alone writes and removes these entries.
+ * `dfx-wallet` and the reload marker in localStorage; src/components/home/wallet/passkey-reload.ts). This fixture only
+ * reads. The app alone writes and removes these entries, except that PW-OF-011 in `passkey-offline-kept.spec.ts`
+ * removes `ownTitle` from each merged row of the display copy.
  *
  * - the reload entry (switch `walletReload`): the entry with a session `token`;
  * - the display copy of the offline view (switch `walletOfflineView`): the entry with `syncedAt` and `accountId`;

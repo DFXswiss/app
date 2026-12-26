@@ -17,14 +17,15 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // source, balance, value and state) or the account's own Bitcoin row (balance in sats and its fiat value), and the
 // rows of the history list the desk showed, with the mark that wallet-api cut the list: the Bitcoin history
 // (confirmation, time, amount, direction) while that list shows, or the merged history of wallet-api (switch
-// `walletBusinessHistory`) as its rows read on the screen (icon kind, title, date, amounts, direction, state labels)
-// while that list shows, never both. No txid and no history entry id, since the offline view opens no transaction. No
-// key, no words, no session token, no address, nothing the user typed.
+// `walletBusinessHistory`) as its rows read on the screen (icon kind, title, ownTitle flag, date, amounts,
+// direction, state labels and on-chain mark) while that list shows, never both. No txid and no history entry id, since
+// the offline view opens no transaction. No key, no words, no session token, no address, nothing the user typed.
 //
 // It lives in this tab's memory while the wallet is open, and passkey-reload.ts keeps one copy on the device for the
 // open wallet only, beside the reload entry (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`),
 // while switches `walletReload` and `walletOfflineView` are on; every removal of the reload entry removes it too.
-// Version 2: the history names its list (`list`); a copy of version 1 is not shown and is replaced on the next sync.
+// Version 2 names the history list (`list`). A merged row records in `ownTitle` whether its title names its kind.
+// Rows kept before that flag show their stored title.
 export const DISPLAY_VERSION = 2;
 
 // A history row as the list shows it: direction, date from its time, amount and the pending mark, and for a row of a sale
@@ -79,9 +80,10 @@ export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): DisplayHis
 // label only of a pending row: the list shows it nowhere else.
 export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
   return rows.map(
-    ({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel, onchain }) => ({
+    ({ type, title, ownTitle, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel, onchain }) => ({
       type,
       title,
+      ownTitle: ownTitle === true,
       date,
       amount,
       direction,

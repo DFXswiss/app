@@ -495,6 +495,60 @@
       "description": "Welcome step after the wallet package rejected the name"
     },
     {
+      "id": "dock-bank-phone",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-dock-bank-phone",
+      "description": "Home with Buy and Sell on the two dock buttons (phone)"
+    },
+    {
+      "id": "choice-receive-phone",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-phone",
+      "description": "Receive Bitcoin and Buy sheet (phone)"
+    },
+    {
+      "id": "choice-send-phone",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-send-phone",
+      "description": "Send Bitcoin, Sell and disabled contact entry (phone)"
+    },
+    {
+      "id": "dock-bank-desk",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-dock-bank-desk",
+      "description": "Home with Buy and Sell on the two dock buttons (desk)"
+    },
+    {
+      "id": "choice-receive-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-desk",
+      "description": "Receive Bitcoin and Buy sheet (desk)"
+    },
+    {
+      "id": "choice-send-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-send-desk",
+      "description": "Send Bitcoin, Sell and disabled contact entry (desk)"
+    },
+    {
+      "id": "dock-direct-desk",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-dock-direct-desk",
+      "description": "Desktop home with direct actions on a wallet without Bitcoin"
+    },
+    {
+      "id": "dock-direct",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-dock-direct",
+      "description": "Home without bank options on a wallet without Bitcoin"
+    },
+    {
+      "id": "wallet-history-expanded-desk",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-expanded-desk",
+      "description": "Expanded transaction history on desktop"
+    },
+    {
       "id": "desk-home",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-unlocked",
@@ -768,7 +822,7 @@
       "id": "history-populated",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
-      "description": "Five rows and Show more, with a pending payout"
+      "description": "The first two transactions and Show all"
     },
     {
       "id": "history-expanded",
@@ -967,6 +1021,84 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-required",
       "description": "The tab read wallet-api's transactionPasskeyConfirmation as off while wallet-api has it on: wallet-api refused the submit without a confirmation, nothing was sent"
+    },
+    {
+      "id": "glass-settings-on",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-on",
+      "description": "Display with the glass effect on"
+    },
+    {
+      "id": "glass-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-off",
+      "description": "Display with the glass effect off"
+    },
+    {
+      "id": "glass-home-off",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-off",
+      "description": "Wallet home with opaque controls"
+    },
+    {
+      "id": "glass-settings-forced",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-forced",
+      "description": "Display with the glass effect disabled by forced colours"
+    },
+    {
+      "id": "glass-home-forced",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-forced",
+      "description": "Wallet home in forced colours"
+    },
+    {
+      "id": "glass-choice-off",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off",
+      "description": "Receive Bitcoin and Buy sheet with the glass effect off"
+    },
+    {
+      "id": "glass-home-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error",
+      "description": "Wallet home after the DFX sign-in for Sell failed"
+    },
+    {
+      "id": "glass-settings-off-desk",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-off-desk",
+      "description": "Display with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "glass-home-off-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-off-desk",
+      "description": "Wallet home with opaque controls (1280 × 720)"
+    },
+    {
+      "id": "glass-settings-forced-desk",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-forced-desk",
+      "description": "Display with the glass effect disabled by forced colours (1280 × 720)"
+    },
+    {
+      "id": "glass-home-forced-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-forced-desk",
+      "description": "Wallet home in forced colours (1280 × 720)"
+    },
+    {
+      "id": "glass-choice-off-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk",
+      "description": "Receive Bitcoin and Buy sheet with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "glass-home-dfx-error-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-desk",
+      "description": "Wallet home after the DFX sign-in for Sell failed (1280 × 720)"
     },
     {
       "id": "settings",
@@ -1368,7 +1500,7 @@
       "id": "business-history",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history",
-      "description": "Merged history of a linked DFX account: a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit (a returned bank deposit and a received payment behind Show more), without export buttons"
+      "description": "Expanded merged history with swaps, pending purchases, failed sales, bank transfers and payments"
     },
     {
       "id": "business-history-chain-only",

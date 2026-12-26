@@ -1,5 +1,5 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { backToDesk, expectDesk } from './passkey-wallet';
+import { chooseDeskAction, backToDesk, expectDesk } from './passkey-wallet';
 
 /**
  * The harness builds every app with the test switch set (src/config/features/test.json), where the switch
@@ -70,10 +70,15 @@ export function testnetRow(page: Page, network: 'mutinynet' | 'waystone'): Locat
   return page.locator(`[data-testid="passkey-asset-row"][data-network="${network}"]`);
 }
 
+export async function expandHistory(history: Locator): Promise<void> {
+  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
+  if (await more.isVisible()) await more.click();
+}
+
 /**
  * The rows of a network in the common history, with or without a link to its explorer: `kind` (Waystone: welcomeGrant,
  * received, change, payment) and `status` (queued, confirmed, rejected, a grant's pending, queued, failed or retired)
- * narrow them. The history shows five rows until Show more lists all of them; this opens it first.
+ * narrow them. The history shows a preview until Show more or Show all lists all of them; this opens it first.
  */
 export async function historyRows(
   page: Page,
@@ -81,8 +86,7 @@ export async function historyRows(
   filter: { kind?: string; status?: string } = {},
 ): Promise<Locator> {
   const history = page.getByRole('region', { name: 'History' });
-  const more = history.getByRole('button', { name: 'Show more', exact: true });
-  if (await more.isVisible()) await more.click();
+  await expandHistory(history);
   let marks = `[data-network="${network}"]`;
   if (filter.kind) marks += `[data-kind="${filter.kind}"]`;
   if (filter.status) marks += `[data-status="${filter.status}"]`;
@@ -96,7 +100,7 @@ export async function historyRows(
  * payment link `https://<app host>/pl?lightning=LNURL1…` instead), then back to the desk.
  */
 export async function depositAddress(page: Page, network: string): Promise<string> {
-  await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive', exact: true }).click();
+  await chooseDeskAction(page, 'Receive');
   const choice = page.getByRole('group', { name: 'Network' });
   const direct = page.getByTestId('passkey-deposit-network');
   await expect(choice.or(direct).first()).toBeVisible({ timeout: 120_000 });

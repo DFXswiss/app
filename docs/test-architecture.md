@@ -1355,7 +1355,14 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   throttles, that the real wallet-api ends the session, or two windows of a real browser profile;
   `e2e-stack/specs/passkey-wallet-lock.spec.ts` checks the session end against the real wallet-api.
 - **`e2e/passkey-wallet.spec.ts`: DFX account sign-in is not exercised.**
-  Receive opens the QR page at `/wallet/receive` and Send opens the camera at `/wallet/send`. There is no choice list and no `/wallet/pay` route. `Bank purchase` and `To bank` are pressed. While `**/v1/**` outside `/wallet/` and every `**/v2/**` never answer, the page stays on Receive or Send and the button stays disabled. When those routes answer 400 `PasskeyInvalid`, the same pages show `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` The error shots assert `DFX sign-in failed.` is absent. The shots never reach `/buy`, `/sell`, `/wallet/buy` or `/wallet/sell`. So the `LoginAutoSigner` sign-in (BIP-137 P2WPKH) of the passkey Bitcoin login address to the DFX API never runs in a browser. A green run does not prove that the backend accepts the `bcrt1` address or its signature, or that the SDK accepts the login text the backend sends. It does not prove that the buy or sell page opens, or a reload on an unlocked subpage followed by a real unlock. `e2e/wallet-entry.spec.ts` is not this declaration.
+  The glass dock's choice sheets offer Receive Bitcoin and Buy, Send Bitcoin and Sell, with Send to a contact disabled.
+  On the networks in these fixtures, Scan opens the camera directly. The Bitcoin entries open `/wallet/receive` and
+  `/wallet/send`. The shots of the bank tiles press Bank purchase and To bank on those pages. While the DFX requests wait,
+  the tile stays disabled.
+  A 400 `PasskeyInvalid` shows `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` on the same
+  page. These fixtures prove neither a real DFX sign-in nor the opening of a trade form. The full-stack cases of
+  `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services with one connection failure
+  planted in the browser (see "wallet-api in the harness" below).
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
   Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame only (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture); the forms inside are the app's buy and sell screens with their own baselines.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
@@ -1776,6 +1783,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   for a list of unfinished payments read before the switch changed: after the change wallet-api itself no longer lists
   such a send (it filters its list by the send's stored network), so a fresh read never reaches that gate; Jest proves
   it (`src/__tests__/passkey-spark-open.test.tsx`, `src/__tests__/passkey-spark-send.test.tsx`).
+- **`e2e-stack/specs/passkey-wallet.spec.ts`: pull to reload in the installed app.**
+  The case emulates an installed app in Chromium with standalone display mode and a finger with touch events.
+  A green run does not prove that the gesture works in an app installed on the home screen of a real phone.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
@@ -1785,8 +1795,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   A green run does not prove Bitcoin mainnet or testnet4, real fee estimates (regtest has none, wallet-api
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
-  STG and PRD, so a green run of these cases proves none of them. The DFX sign-in of the passkey address (buy and sell
-  from the wallet) is not exercised by these cases yet. The case with a failing price source
+  STG and PRD, so a green run of these cases proves none of them.
+  With `walletGlassDesign` on, "the desk opens the Bitcoin pages and the bank pages it offers" in
+  `e2e-stack/specs/passkey-wallet.spec.ts` signs in to DFX once against the harness services on the second Sell attempt
+  with the wallet address, and Buy reuses that session while it still belongs to the wallet.
+  It runs with PRF and, when the app and the local wallet-api both enable `passwordWallet`, with a
+  password. On the first Sell attempt, Playwright's `page.route` aborts `**/v1/auth/signMessage*` with
+  `connectionfailed`. The case checks "DFX could not be reached" on the wallet home, removes the route and retries.
+  Sell and Buy then open on the wallet's pages with `walletTradePages` on or the app's pages with it off.
+  The case proves recovery from a lost connection. It does not prove a refusal by the DFX API or a completed trade.
+  The case with a failing price source
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api. The
@@ -2451,7 +2469,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `walletOfflineView`).**
   The read-only case counts every request the page sends to the API origin while the browser is offline (none) and,
   while wallet-api cannot be reached, every request other than a GET (none). The kept cases run on the DEV build like
-  `passkey-reload.spec.ts`. The end of the offline view when its entry becomes idle (SEC-260: 15 minutes after the last
+  `passkey-reload.spec.ts`. For PW-OF-011, when the merged history shows, `passkey-offline-kept.spec.ts` removes only
+  `ownTitle` from each merged row of the version 2 display copy the app saved in IndexedDB after a confirmed regtest
+  payment. When the Bitcoin history shows, the test leaves the copy intact. A green run does not prove an update of a
+  real installed app.
+  The end of the offline view when its entry becomes idle (SEC-260: 15 minutes after the last
   activity with the open wallet before the reload; a key in the view is no activity) runs on Playwright's clock,
   installed with the real navigation timing kept (`installClock` of `e2e-stack/specs/fixtures/passkey-open.ts`, which
   the cases of `passkey-open.spec.ts` use too): Playwright 1.56.0 replaces `performance` with the clock, and its

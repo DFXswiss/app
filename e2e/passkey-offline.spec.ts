@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './visual/fixtures';
+import { waitForGlassRest } from './helpers/passkey-spec';
 import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // Baselines of the offline view of the passkey wallet (switch walletOfflineView): the wallet loaded from wallet-api,
@@ -46,6 +47,7 @@ test.describe('Passkey wallet offline states', () => {
     await openOffline(page);
     await page.getByRole('button', { name: 'Show wallet' }).first().click();
     await expect(page.locator('#passkey-wallet-details')).toContainText('BTC');
+    await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-offline-bitcoin.png', { fullPage: true });
   });
 });

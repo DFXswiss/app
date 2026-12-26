@@ -23,8 +23,8 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   referral: `${WALLET_ROOT}/referral`,
 };
 
-// Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
-// Sell (opened from Send), /wallet for those pages.
+// Back defaults to the QR or camera page for an address, Buy or Sell, and to /wallet for the other pages.
+// Buy and Sell opened from the glass dock return directly to the wallet home.
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
@@ -117,10 +117,11 @@ export interface WalletNavigationState {
   walletParent?: string;
 }
 
-export function openedFromParent(state: unknown, page: WalletSubpage): boolean {
-  return (
-    typeof state === 'object' &&
-    state !== null &&
-    (state as WalletNavigationState).walletParent === WALLET_PATHS[WALLET_PARENT[page]]
-  );
+export function openedFromParent(state: unknown, page: WalletSubpage, glass = false): boolean {
+  if (typeof state !== 'object' || state === null) return false;
+  const parent = (state as WalletNavigationState).walletParent;
+  if (!glass) return parent === WALLET_PATHS[WALLET_PARENT[page]];
+  if (typeof parent !== 'string') return false;
+  const from = findPage(trimSlash(parent));
+  return from === WALLET_PARENT[page] || ((page === 'buy' || page === 'sell') && from === 'home');
 }

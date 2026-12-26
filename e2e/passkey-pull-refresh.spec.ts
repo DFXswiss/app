@@ -1,5 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, test } from './visual/fixtures';
+import { waitForGlassRest } from './helpers/passkey-spec';
 import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // The reload of the passkey wallet home in the installed app (switch walletPullToRefresh, on in the test switch set
@@ -159,6 +160,7 @@ test.describe('Passkey wallet reload of the home', () => {
     await expect(button).toHaveAttribute('aria-busy', 'true');
     await expect(button).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeDisabled();
+    await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-reload-button-reloading.png', {
       clip: { x: 0, y: 0, width: 390, height: 240 },
     });

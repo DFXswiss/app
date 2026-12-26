@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyWalletPage, { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { LayoutContextProvider } from '../contexts/layout.context';
 
@@ -46,6 +47,15 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 describe('PasskeyWalletPage', () => {
+  it('marks the route back control inside the glass layout', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyWalletPage title="Send" onBack={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.getByRole('button', { name: 't:Back' })).toHaveAttribute('data-glass', 'back');
+  });
+
   beforeEach(() => {
     document.title = 'DFX Services';
   });
@@ -65,7 +75,9 @@ describe('PasskeyWalletPage', () => {
     expect(screen.getByRole('region', { name: 'Send' })).toContainElement(screen.getByText('content'));
     expect(document.title).toBe('Send · DFX t:Wallet');
 
-    fireEvent.click(screen.getByRole('button', { name: 't:Back' }));
+    const back = screen.getByRole('button', { name: 't:Back' });
+    expect(back).not.toHaveAttribute('data-glass');
+    fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(1);
 
     view.rerender(

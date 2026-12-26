@@ -20,7 +20,13 @@ import { expect } from '@playwright/test';
 import QRCode from 'qrcode';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED, HOSTED_RESOLVER_ARGS } from './hosted-wallet';
 import { isolateFromExternalHosts } from './index';
-import { expectDesk, installPrfAuthenticator, registerWallet, type VirtualPasskeyDevice } from './passkey-wallet';
+import {
+  chooseDeskAction,
+  expectDesk,
+  installPrfAuthenticator,
+  registerWallet,
+  type VirtualPasskeyDevice,
+} from './passkey-wallet';
 import { fakeCameraArgs } from './qr-camera';
 import { type LnurlServer, standInLnurlServer } from './third-party';
 import { walletAccountOfCredential, walletApiGet, walletApiPost, walletDb } from './wallet-api';
@@ -269,7 +275,7 @@ export async function expectSparkBalance(page: Page, expected: number, timeout =
  * the page Lightning carries the invoice. wallet-api in DEV offers both since DFXswiss/wallet-api#233.
  */
 export async function openSparkReceive(page: Page): Promise<ReturnType<Page['getByTestId']>> {
-  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await chooseDeskAction(page, 'Receive');
   const choice = page.getByRole('group', { name: 'Network' });
   await expect(choice).toBeVisible({ timeout: 30_000 });
   const spark = choice.getByRole('button', { name: 'Spark', exact: true });
@@ -347,7 +353,7 @@ export async function receiveFromFaucet(page: Page, sats: number): Promise<void>
 
 /** Send from the desk: the camera opens by itself and reads the image the case put in front of it. */
 export async function scan(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await chooseDeskAction(page, 'Send');
 }
 
 export type SparkOffer = { amount: number; fee: number; total: number; text: string };
@@ -431,7 +437,7 @@ export async function backToDesk(page: Page): Promise<void> {
     ) {
       if (
         await page
-          .getByRole('button', { name: 'Send', exact: true })
+          .getByRole('button', { name: /^Send( or sell)?$/ })
           .isVisible()
           .catch(() => false)
       )
