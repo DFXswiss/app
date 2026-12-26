@@ -3,7 +3,8 @@
  * - the app built for STG on https://stg-app.dfx.swiss and for DEV on https://dev-app.dfx.swiss, whose relying party
  *   is that host;
  * - the same builds on http://localhost (README, "Developing against STG"), whose relying party is `localhost`.
- * Each runs against wallet-api in that environment (ENVIRONMENT=stg or dev, its own database and sync service)
+ * Each runs against wallet-api with that environment's relying parties and switches (ENVIRONMENT=loc with the test
+ * profile of STG or DEV, DFXswiss/wallet-api#232: no hosted environment answers regtest; its own database and sync service)
  * behind that environment's front-api (front-api-stg, front-api-dev) on the hosted API name (stg.api.dfx.swiss,
  * dev.api.dfx.swiss), which forwards /v1/wallet/* to it. The hosted
  * names resolve to tls-edge in the sandbox network, over HTTPS with a certificate authority made for this run
@@ -14,7 +15,8 @@
  *
  * Covered per case: a new wallet is registered with a PRF passkey, the device stores it for the expected relying
  * party, wallet-api in that environment names that relying party and accepts the ceremonies, and after a reload the
- * same passkey logs in again and shows the same receive address. On localhost, a cache the build kept under the
+ * same passkey logs in again and shows the same receive address, a Bitcoin mainnet one (no hosted Regtest). On localhost,
+ * a cache the build kept under the
  * app-host key before it got its own key is moved there on the next start.
  *
  * Not covered here (docs/test-architecture.md, reality declaration "Hosted relying parties in the harness"): the
@@ -39,10 +41,16 @@ import {
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
+  openSendAmount,
   registerWallet,
+  signOutWallet,
 } from './fixtures/passkey-wallet';
+import { setWalletApiReachable } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** A Bitcoin mainnet address of no wallet of this harness, the destination of the Send case on a hosted build. */
+const MAINNET_DESTINATION = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 
 /**
  * Registers a new wallet on `origin`, checks the relying party on the device and in wallet-api's answers, then
@@ -72,17 +80,21 @@ async function registerAndLogInAgain(page: Page, env: HostedEnv, origin: string,
   expect(finish.url.origin).toBe(`https://${apiHost}`);
   expect(finish.status).toBe(200);
 
-  const address = await openReceiveAddress(page);
+  // The STG and DEV builds are Bitcoin mainnet, as deployed (no hosted Regtest): a mainnet receive address, and no
+  // Regtest anywhere on the page.
+  const address = await openReceiveAddress(page, 'mainnet');
+  await expect(page.getByText(/regtest/i)).toHaveCount(0);
   await backToDesk(page, 'Receive');
 
-  // A reload ends the session; the same passkey opens the same wallet.
+  // After "Use another passkey" a reload asks for the passkey; the same passkey opens the same wallet.
+  await signOutWallet(page);
   await page.reload();
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
   await loginWallet(page);
   const [login] = await ceremonyAnswers(answers, 'authenticate/finish');
   expect(login.url.origin).toBe(`https://${apiHost}`);
   expect(login.status).toBe(200);
-  expect(await openReceiveAddress(page)).toBe(address);
+  expect(await openReceiveAddress(page, 'mainnet')).toBe(address);
   expect(await device.passkeys()).toHaveLength(1);
 
   // The wallet's credential cache sits under the relying party of the ceremonies; a STG or DEV build on localhost
@@ -112,6 +124,12 @@ async function cacheValues(page: Page): Promise<Record<string, string>> {
 }
 
 test.describe('Passkey wallet on the hosted relying parties', () => {
+  // The outage case of passkey-portfolio.spec.ts switches wallet-link-dev off; one that timed out may not have reached
+  // its finally, so every case starts with wallet-api in DEV reachable behind front-api-dev.
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, 'dev');
+  });
+
   for (const env of ['stg', 'dev'] as const) {
     const { appHost, apiHost, localPort } = HOSTED[env];
 
@@ -130,12 +148,32 @@ test.describe('Passkey wallet on the hosted relying parties', () => {
       await registerAndLogInAgain(page, env, origin, 'localhost');
     });
 
+    test(`${env.toUpperCase()}: the build is Bitcoin mainnet, and with no mainnet chain in the sandbox Send says fee estimates are not available`, async ({
+      page,
+    }) => {
+      test.setTimeout(180_000);
+      // Owner decision of 2026-12-20, no hosted Regtest: the STG and DEV builds run Bitcoin mainnet (DFXswiss/packages#393).
+      // No chain of this sandbox serves mainnet, so wallet-api has no mainnet fee estimates (503 FeeEstimatesUnavailable)
+      // and the amount step of Send says so; the onchain cases run on the isolated loc builds (compose.yml frontend-locdev,
+      // frontend-locstg) instead.
+      const origin = await ensureLocalBuildPage(env);
+      await registerAndLogInAgain(page, env, origin, 'localhost');
+      await backToDesk(page, 'Receive');
+      const amount = await openSendAmount(page, MAINNET_DESTINATION, env);
+      await expect(amount.getByText('Fee estimates are not available.')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(/regtest/i)).toHaveCount(0);
+    });
+
     test(`${env.toUpperCase()}: the build on http://localhost:${localPort} moves the cache it kept under the ${appHost} key`, async ({
       page,
     }) => {
       test.setTimeout(180_000);
       const origin = await ensureLocalBuildPage(env);
       const address = await registerAndLogInAgain(page, env, origin, 'localhost');
+      // The next start must ask for the passkey, not open the session this browser kept. registerAndLogInAgain ends on
+      // the Receive page, which has no Settings; the desk has.
+      await backToDesk(page, 'Receive');
+      await signOutWallet(page);
 
       // The state a build of the previous app version left: the SDK's own cache entries under the app-host key.
       const ownKey = `dfx.wallet.credentials.v1.${env}.localhost`;
@@ -153,7 +191,7 @@ test.describe('Passkey wallet on the hosted relying parties', () => {
       // The next start moves them to the build's own key; the same passkey still opens the same wallet.
       await openWalletAt(page, origin);
       await loginWallet(page);
-      expect(await openReceiveAddress(page)).toBe(address);
+      expect(await openReceiveAddress(page, 'mainnet')).toBe(address);
       const after = await cacheValues(page);
       expect(Object.keys(after)).toEqual([ownKey]);
       const ids = (raw: string) => (JSON.parse(raw) as { credentialId: string }[]).map((entry) => entry.credentialId);

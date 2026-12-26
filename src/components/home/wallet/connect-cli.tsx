@@ -1,4 +1,4 @@
-import { Blockchain, Utils, Validations, useAuth, useAuthContext } from '@dfx.swiss/react';
+import { Blockchain, Utils, Validations, useAuthContext } from '@dfx.swiss/react';
 import {
   CopyButton,
   Form,
@@ -10,13 +10,14 @@ import {
   StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletBlockchains, WalletType, useWalletContext } from '../../../contexts/wallet.context';
 import { useAppParams } from '../../../hooks/app-params.hook';
 import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { useClipboard } from '../../../hooks/clipboard.hook';
+import { SignInfo, signsStaticMessage, useSignInChallenge } from '../../../hooks/sign-in-challenge.hook';
 import { Lnurl } from '../../../util/lnurl';
 import { ConnectBase } from '../connect-base';
 import { Account, ConnectContentProps, ConnectError, ConnectProps } from '../connect-shared';
@@ -26,6 +27,8 @@ interface FormData {
   address: string;
   signature: string;
   key?: string;
+  // the sign info of the text shown to sign, which the login sends with the signature
+  signInfo?: SignInfo;
 }
 
 const Wallets = [
@@ -47,6 +50,28 @@ const Wallets = [
 const SupportedBlockchains = Wallets.map((w) => WalletBlockchains[w])
   .filter((c) => c)
   .flat() as Blockchain[];
+
+// The CLI login holds no password: the address is no username and the signature (or a custody provider key) must
+// never land in a password manager, where it would be saved as a login of this origin and later offered for other
+// passwords. StyledInput's `autocomplete` only sets the field's name; these attributes reach the input through its
+// spread of further props.
+const NO_PASSWORD_MANAGER = {
+  autoComplete: 'off',
+  autoCapitalize: 'off',
+  autoCorrect: 'off',
+  spellCheck: false,
+  'data-1p-ignore': 'true',
+  'data-lpignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
+// Masked by style, not a password field: browsers ignore autocomplete="off" on password fields and offer to save them.
+// StyledInput's style is replaced as a whole, so its default padding (12px without prefix or button) is kept here.
+const MASKED_SIGNATURE = {
+  ...NO_PASSWORD_MANAGER,
+  type: 'text',
+  style: { paddingLeft: 12, paddingRight: 12, WebkitTextSecurity: 'disc' },
+} as const;
 
 // a custody provider key is accepted in place of a signature for any address
 const masterKeyFormat = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -73,6 +98,9 @@ const signatureRegex: { [wallet in WalletType]?: RegExp } = {
   [WalletType.CLI_ZANO]: signatureFormat('[a-fA-F0-9]{128}'),
   [WalletType.CLI_ICP]: signatureFormat('[a-fA-F0-9]{128,144}'),
 };
+
+// the longest delay setTimeout keeps; a longer one would fire at once
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 function encodeAddress(address: string): string {
   return /^\S+@\S+\.\S+$/.test(address) ? Lnurl.addressToLnurl(address) : address;
@@ -120,7 +148,7 @@ interface ContentProps extends ConnectContentProps {
 function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef }: ContentProps): JSX.Element {
   const { translate, translateError, language } = useSettingsContext();
   const { copy } = useClipboard();
-  const { getSignMessage } = useAuth();
+  const { getSignInfo } = useSignInChallenge();
   const { toString } = useBlockchain();
 
   const addressRegex: { [wallet in WalletType]?: RegExp } = {
@@ -161,7 +189,11 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
   const { setParams } = useAppParams();
 
   const [signMessage, setSignMessage] = useState<string>();
+  const [signInfoError, setSignInfoError] = useState<string>();
   const [isLoading, setIsLoading] = useState(false);
+  // raised to load a new sign info for the same address: at the challenge's expiry and after a failed sign-in
+  const [refresh, setRefresh] = useState(0);
+  const signMessageRef = useRef<string>();
 
   const requiresKey = [Blockchain.CARDANO, Blockchain.ARWEAVE, Blockchain.INTERNET_COMPUTER].includes(blockchain);
   const hasKey = !requiresKey || key;
@@ -174,16 +206,62 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
     }
   }, [blockchain]);
 
+  function showSignMessage(text?: string, info?: SignInfo) {
+    // a signature made for another text cannot sign in, so a new text clears the signature field
+    if (text !== signMessageRef.current) form.resetField('signature');
+    signMessageRef.current = text;
+    setSignMessage(text);
+    form.setValue('signInfo', info);
+  }
+
   useEffect(() => {
     address && hasKey && trigger();
 
-    if (addressValid && hasKey) {
-      setIsLoading(true);
-      getSignMessage(encodeAddress(address))
-        .then(setSignMessage)
-        .finally(() => setIsLoading(false));
+    // an answer that arrives after the address, wallet or key changed, or after a newer request, is ignored
+    let isSuperseded = false;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    setSignInfoError(undefined);
+    if (!addressValid || !hasKey) {
+      setIsLoading(false);
+      return;
     }
-  }, [address, wallet, hasKey]);
+
+    setIsLoading(true);
+    getSignInfo(encodeAddress(address))
+      .then((info) => {
+        if (isSuperseded) return;
+
+        // A custodial Lightning address signs the static message (its stored signature was made over it); every
+        // other address signs the single-use challenge when the API issues one, otherwise the static message.
+        const challenge = signsStaticMessage(address) ? undefined : info.challenge;
+        showSignMessage(challenge ?? info.message, challenge ? info : { message: info.message });
+
+        // The challenge is valid until its expiry only: then a new one replaces it. A challenge that looks expired
+        // already means a clock that runs ahead of the API's; reloading it would only repeat, so it stays until a
+        // failed sign-in replaces it.
+        const validMs = challenge && info.challengeExpiryDate ? Date.parse(info.challengeExpiryDate) - Date.now() : 0;
+        if (validMs > 0) expiryTimer = setTimeout(() => setRefresh((r) => r + 1), Math.min(validMs, MAX_TIMER_MS));
+      })
+      .catch((e?: Error) => {
+        if (isSuperseded) return;
+        showSignMessage(undefined, undefined);
+        setSignInfoError(e?.message || 'Unknown error');
+      })
+      .finally(() => {
+        if (!isSuperseded) setIsLoading(false);
+      });
+
+    return () => {
+      isSuperseded = true;
+      clearTimeout(expiryTimer);
+    };
+  }, [address, wallet, hasKey, refresh]);
+
+  // A failed sign-in may have spent the challenge, so the next attempt signs a new one.
+  useEffect(() => {
+    if (error && form.getValues('signInfo')?.challenge) setRefresh((r) => r + 1);
+  }, [error]);
 
   const rules = Utils.createRules({
     blockchain: Validations.Required,
@@ -217,6 +295,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
           disabled={isConnecting}
           full
           smallLabel
+          {...NO_PASSWORD_MANAGER}
         />
 
         {requiresKey && (
@@ -227,6 +306,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
             disabled={isConnecting}
             full
             smallLabel
+            {...NO_PASSWORD_MANAGER}
           />
         )}
 
@@ -241,17 +321,20 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
             </div>
 
             <StyledInput
-              type="password"
               name="signature"
+              // StyledInput puts this into the input's name only: the stable selector of the signature field.
+              autocomplete="signature"
               label={translate('screens/home', 'Signature')}
               disabled={isConnecting}
               full
               smallLabel
+              {...MASKED_SIGNATURE}
             />
           </>
         )}
 
         {error && <ConnectError error={error} />}
+        {signInfoError && <ConnectError error={signInfoError} />}
 
         <StyledButton
           type="submit"

@@ -1,17 +1,104 @@
+import {
+  isWalletNetworkEnabled,
+  type WalletBitcoinCancellationState,
+  type WalletBitcoinOutgoing,
+  type WalletBitcoinSpeedUpState,
+} from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
-  discoverAccount,
   formatBtc,
   formatSignedBtc,
   HISTORY_TITLES,
+  isHistoryId,
+  opaqueTxLinks,
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
+import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
+import { useLiveVersion } from './passkey-live';
+import { useOnline } from './passkey-offline';
+import PasskeyOnchainIcon from './passkey-onchain-icon';
+import { CANCEL_PAYMENT, cancelTxid, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
+import {
+  SALE_CANCEL,
+  SALE_CANCEL_HINT,
+  SALE_CANCELLATION_TEXTS,
+  SALE_CONFIRMED,
+  SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  SALE_PAYOUT_ACCOUNT,
+  SALE_PROCEEDS,
+  SALE_PROCEEDS_ABOUT,
+  SALE_SOLD,
+  SALE_SPEED_UP_TEXTS,
+  SALE_SPEEDING_UP,
+  SALE_TITLE,
+  SALE_UNCONFIRMED,
+  saleOf,
+  saleProceedsText,
+  type PasskeySale,
+} from './passkey-sale';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+import PasskeySpeedUp, {
+  SPEED_UP_END_LEAD,
+  SPEED_UP_EXPIRED,
+  SPEED_UP_EXPIRED_NEW,
+  SPEED_UP_NOT_OFFERED_NOW,
+  SPEED_UP_READ_FAILED,
+  SPEED_UP_SENT,
+  SPEED_UP_SWITCHED_OFF,
+  type SpeedUpAccount,
+} from './passkey-speed-up';
+import {
+  CHILD_TEXTS,
+  childOf,
+  childOutcome,
+  childOwnText,
+  childState,
+  confirmedVersion,
+  CONFIRMED_WITHOUT_SPEED_UP,
+  INCOMING_TX,
+  isCancellationRow,
+  followWalletConfig,
+  isChildRow,
+  isSpeedUpRow,
+  offersSpeedUp,
+  paymentOfRow,
+  SPED_UP_TX,
+  SPEED_UP,
+  SPEED_UP_TEXTS,
+  SPEEDING_UP_TITLE,
+  speedUpOf,
+  speedUpReasonText,
+  useSpeedUpEnabled,
+  type SpeedUpState,
+  type SpeedUpView,
+} from './passkey-speed-up-state';
+import { rememberWalletConfig } from './passkey-transaction-gate';
+import {
+  CANCELLATION_TX,
+  cancelPair,
+  childPair,
+  ORIGINAL_TX,
+  RECIPIENT,
+  REFUND,
+  speedUpPair,
+  TOTAL,
+  txAmounts,
+  txRecipients,
+  type CancelTx,
+  type TxAmounts,
+  type TxPair,
+  type TxRecipient,
+} from './passkey-tx-breakdown';
+import { createWalletClient } from './wallet-client';
+
+// The outbox states of a version that is still on its way.
+const OPEN_STATUSES: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
 
 export const TX_NOT_FOUND = 'Transaction not found';
 export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
@@ -19,16 +106,315 @@ export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this
 export const TX_NOT_LOADED_BODY =
   'This transaction is not in the loaded history. Only your most recent transactions are loaded.';
 export const TX_LOAD_ERROR = 'Could not load the transaction.';
+// How often the page reads wallet-api's answer again while the transaction it shows waits for a block.
+export const TX_REFRESH_MS = 30_000;
+// wallet-api's statuses of a payment that will never be in a block: the page stops asking for news of it.
+const FINAL_SENDING: WalletBitcoinOutgoing['status'][] = ['rejected', 'failed', 'replaced'];
+// wallet-api's statuses of a payment it still sends: not final, whatever the chain view says.
+const OPEN_SENDING: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
+
+// A row of the history with wallet-api's word on a speed-up (wallet-api's bitcoinSpeedUp; absent while it is off).
+type ShownRow = PasskeyBitcoinHistoryRow & { speedUp?: WalletBitcoinSpeedUpState };
 
 type View =
   | { status: 'loading' }
   | { status: 'error' }
   | { status: 'missing'; capped?: boolean }
-  | { status: 'found'; row: PasskeyBitcoinHistoryRow };
+  | {
+      status: 'found';
+      row: ShownRow;
+      sending?: WalletBitcoinOutgoing['status'];
+      // wallet-api's outbox row of this payment, when it has one: its cancellation and whether it can be cancelled.
+      payment?: WalletBitcoinOutgoing;
+      // Every outbox row of the answer: the other transaction of a cancelled payment is found among them.
+      payments: WalletBitcoinOutgoing[];
+      // The loaded history: wallet-api's bitcoinSpeedUp finds the incoming payment of a child (by its `parentTxid`) and
+      // the chain row of a child in it.
+      history: ShownRow[];
+    };
+
+// wallet-api's state of the newest cancellation of a payment (`cancellation.state`), in the words of the wallet.
+export const CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, string> = {
+  pending: 'A cancellation of this payment is being sent. It waits for confirmation.',
+  cancelled: 'This payment was cancelled. {{amount}} came back to your wallet.',
+  confirmedFirst: 'This payment was confirmed before its cancellation. It was not cancelled.',
+  failed: 'The Bitcoin network refused the cancellation. The payment is still waiting for confirmation.',
+};
+
+// A payment wallet-api received but the chain does not show yet (or never will: rejected, failed) is not in the
+// history; its outbox row in the account answer describes it, with wallet-api's status. A payment wallet-api already
+// saw confirmed but the loaded history does not hold (capped, or behind the outbox) is shown as confirmed.
+// Its date is wallet-api's: when a confirmed payment was confirmed, and when a rejected, failed or cancelled (replaced)
+// one was made (it will never be in a block). A payment still being sent has none yet ("Not yet in a block").
+function outgoingTime(payment: WalletBitcoinOutgoing): number | null {
+  const at =
+    payment.status === 'confirmed'
+      ? payment.confirmedAt
+      : payment.status === 'rejected' || payment.status === 'failed' || payment.status === 'replaced'
+        ? payment.createdAt
+        : null;
+  const ms = at ? Date.parse(at) : NaN;
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
+export function outgoingRow(payment: WalletBitcoinOutgoing, ofChild = false): PasskeyBitcoinHistoryRow {
+  // A cancelling replacement and a child that pays for an incoming payment (wallet-api's bitcoinSpeedUp) pay the wallet
+  // itself: only their fee leaves the wallet, as in wallet-api's history; so does a faster version of a child (`ofChild`).
+  // A speed-up of a payment is still the payment to its recipient.
+  const toSelf = ofChild || isCancellationRow(payment) || isChildRow(payment);
+  return {
+    txid: payment.txid,
+    confirmed: payment.status === 'confirmed',
+    height: payment.blockHeight,
+    time: outgoingTime(payment),
+    netAmount: toSelf ? -payment.fee : -(payment.amount + payment.fee),
+    fee: payment.fee,
+    direction: toSelf ? 'self' : 'outgoing',
+    historyId: (payment as { historyId?: string }).historyId,
+  };
+}
+
+// The one status of a shown entry, from one wallet-api answer: the title, the status line (null: the confirmations of the
+// chain view, txStatus), whether it still waits for a block (shown as pending), and whether it is over (the page stops
+// reading wallet-api again). A cancellation that waits for a block or is done decides title and status of its payment
+// (outgoingTitle: «Cancelling…», then «Cancelled»), whether the chain view still lists the payment or not; so does the
+// outbox status of a payment the chain view does not list (`sending`). Otherwise the chain view decides: a cancellation
+// that failed, or lost against the payment (`confirmedFirst`), leaves the payment's own status.
+export interface EntryStatus {
+  title: string;
+  status: string | null;
+  waiting: boolean;
+  over: boolean;
+}
+
+// wallet-api's bitcoinSpeedUp: the state of the payment's speed-up (speedUpOf) decides while a faster version is on its
+// way («Speeding up…») or once a version is in a block (the faster one: «Confirmed»; the payment itself: «Confirmed,
+// without the speed-up»). A refused faster version leaves the payment's own status. A sale keeps SALE_TITLE and names
+// these states in the words of a sale («Sale is being sped up…», then confirmed and processed by DFX).
+export function entryStatus(
+  row: PasskeyBitcoinHistoryRow,
+  payment?: WalletBitcoinOutgoing,
+  sending?: WalletBitcoinOutgoing['status'],
+  speedUp?: SpeedUpState,
+): EntryStatus {
+  // A sale and its faster version are the sale (passkey-sale.ts): SALE_TITLE in every state, the status in its words.
+  const sale = pageSale(row, payment) !== undefined;
+  if (speedUp === 'pending') {
+    return sale
+      ? { title: SALE_TITLE, status: SALE_SPEEDING_UP, waiting: true, over: false }
+      : { title: SPEEDING_UP_TITLE, status: SPEEDING_UP_TITLE, waiting: true, over: false };
+  }
+  if (speedUp === 'spedUp' || speedUp === 'confirmedFirst') {
+    if (sale) {
+      return {
+        title: SALE_TITLE,
+        status: speedUp === 'spedUp' ? SALE_CONFIRMED : SALE_CONFIRMED_WITHOUT_SPEED_UP,
+        waiting: false,
+        over: true,
+      };
+    }
+    // The direction of the shown row: a payment's versions are «Sent Bitcoin», a child's «Sent to yourself».
+    return {
+      title: HISTORY_TITLES[row.direction],
+      status: speedUp === 'spedUp' ? OUTGOING_TITLES.confirmed : CONFIRMED_WITHOUT_SPEED_UP,
+      waiting: false,
+      over: true,
+    };
+  }
+  const cancel = payment?.cancellation?.state;
+  // A chain row of the payment in a block means the payment won: never «Cancelling…» next to it, also while the outbox
+  // still says otherwise.
+  const own =
+    payment && (sending || (!row.confirmed && (cancel === 'pending' || cancel === 'cancelled'))) ? payment : undefined;
+  const cancelled = payment?.status === 'replaced' || cancel === 'cancelled';
+  // A sale (passkey-sale.ts) is titled a sale in every state, and its status line names the state of the sale.
+  if (sale) {
+    return {
+      title: SALE_TITLE,
+      status: own ? outgoingTitle(own) : row.confirmed ? SALE_CONFIRMED : SALE_UNCONFIRMED,
+      waiting: !row.confirmed && !cancelled,
+      over: overOf(row, payment, cancelled),
+    };
+  }
+  const title = own ? outgoingTitle(own) : HISTORY_TITLES[row.direction];
+  return {
+    title,
+    status: own ? title : null,
+    waiting: !row.confirmed && !cancelled,
+    over: overOf(row, payment, cancelled),
+  };
+}
+
+// Whether the shown entry is over (the page stops reading wallet-api again). wallet-api updates its chain view and its
+// outbox in separate jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or
+// waits for its cancellation: the page keeps reading until both agree.
+function overOf(
+  row: PasskeyBitcoinHistoryRow,
+  payment: WalletBitcoinOutgoing | undefined,
+  cancelled: boolean,
+): boolean {
+  const outboxOpen =
+    payment !== undefined && (OPEN_SENDING.includes(payment.status) || payment.cancellation?.state === 'pending');
+  return (
+    (row.confirmed || cancelled || (payment !== undefined && FINAL_SENDING.includes(payment.status))) && !outboxOpen
+  );
+}
+
+// The sale of the shown transaction: wallet-api names it on the history row and on the outbox row of its payment. A
+// cancelling replacement of a sale is no sale (it pays the wallet back).
+export function pageSale(row: PasskeyBitcoinHistoryRow, payment?: WalletBitcoinOutgoing): PasskeySale | undefined {
+  if (row.direction !== 'outgoing') return undefined;
+  return saleOf(row) ?? (payment && !payment.replacesTxid ? saleOf(payment) : undefined);
+}
+
+// The cancellation of `payment` as a page shows it, and the version of the payment its first card shows.
+interface ShownCancellation {
+  // The payment has a faster version (a speed-up row of it, read from the rows' own fields), or is a child of this wallet.
+  hasFaster: boolean;
+  // Any chain row in a block of a version of the payment, also on the page of another version (confirmedVersion).
+  versionInBlock?: string;
+  // The state of the payment's newest cancellation the page shows (wallet-api's, where the page knows no better).
+  shown?: WalletBitcoinCancellationState;
+  // The speed-up of the payment while no cancellation waits or is done (speedUpOf).
+  speedUp?: SpeedUpView;
+  // The faster version every figure of the payment's page and the first card of its cancellation pair belong to.
+  live?: WalletBitcoinOutgoing;
+}
+
+// `row`: the chain or outbox row the page shows (on the payment's page, the payment or a version of it).
+function shownCancellation(
+  payment: WalletBitcoinOutgoing | undefined,
+  payments: WalletBitcoinOutgoing[],
+  history: ShownRow[],
+  row?: PasskeyBitcoinHistoryRow,
+  // On the page of a cancellation: the row the payment's own page would show (its chain row, else its outbox row), read
+  // only for a payment with a faster version, so both pages decide alike; a payment never sped up reads as on develop.
+  paymentRow?: PasskeyBitcoinHistoryRow,
+): ShownCancellation {
+  const hasFaster =
+    payment !== undefined &&
+    (isChildRow(payment) || payments.some((r) => isSpeedUpRow(r) && r.replacesTxid === payment.txid));
+  const seen = row ?? (hasFaster ? paymentRow : undefined);
+  const versionInBlock = confirmedVersion(payment, payments, history) ?? (seen?.confirmed ? seen.txid : undefined);
+  // The shown state of the cancellation: a chain row in a block decides before wallet-api's outbox, which may lag
+  // behind it (the two are updated by separate jobs), as for a child (liveChild). The cancellation in a block is
+  // `cancelled`; a version of the payment in a block (the payment or a faster version) beats a cancellation that waits,
+  // was refused, or that wallet-api answers `cancelled` while the cancellation itself is in no block (after a reorg the
+  // chain view may hold the version first): `confirmedFirst`, as wallet-api answers once its outbox follows
+  // (cancellationState).
+  // These rules apply only to a payment with a faster version (a speed-up row of it, read from the rows' own fields): a
+  // cancellation of a payment never sped up shows exactly as before the speed-up, also while wallet-api's switch is off:
+  // only the payment's own chain row in a block while the cancellation waits says `confirmedFirst`.
+  // A child of this wallet (its rows exist only while wallet-api's switch is on) follows the same rules: the chain row
+  // of a version in a block decides for it as well, so its page never says confirmed next to a refused cancellation.
+  // Every chain row has a txid, so a payment without a cancellation has none in a block.
+  const cancelTxidOf = payment?.cancellation?.txid;
+  const cancelInBlock = history.some((r) => r.confirmed && r.txid === cancelTxidOf);
+  const answered = payment?.cancellation?.state;
+  const shown: WalletBitcoinCancellationState | undefined = !hasFaster
+    ? row?.confirmed === true && answered === 'pending'
+      ? 'confirmedFirst'
+      : answered
+    : cancelInBlock
+      ? 'cancelled'
+      : // Also over an answered `cancelled` while the cancellation itself is in no block: after a reorg the chain view
+        // may hold a version in a block before the outbox follows (as liveChild).
+        versionInBlock !== undefined && (answered === 'pending' || answered === 'failed' || answered === 'cancelled')
+        ? 'confirmedFirst'
+        : answered;
+  const cancelling = shown === 'pending' || shown === 'cancelled';
+  const speedUp = cancelling ? undefined : speedUpOf(payment, payments, versionInBlock);
+  // While a cancellation of a sped-up payment waits, it competes with the payment's live version: wallet-api's
+  // `currentTxid`, a faster version of this payment that is still on its way (queued or broadcast). A refused or unsent
+  // faster version is no live version; without `currentTxid` (wallet-api's switch off) there is none.
+  // wallet-api's `currentTxid` names a version of this payment: the payment itself (no speed-up row) or its speed-up.
+  const cancelledLive =
+    shown === 'pending' && hasFaster
+      ? payments.find(
+          (candidate) =>
+            candidate.txid === payment.currentTxid &&
+            isSpeedUpRow(candidate) &&
+            OPEN_STATUSES.includes(candidate.status),
+        )
+      : undefined;
+  // With a faster version on its way or in a block, every figure and date of the page is that version's (the version
+  // that counts): its chain row when the history holds it, else its outbox row. Headline, network fee, total, date,
+  // block height and transaction ID then belong to one transaction; the cards below show both. While a cancellation
+  // waits, that is the live version the cancellation competes with (`cancelledLive`): its fee is paid if the
+  // cancellation loses, the replaced payment's in no outcome.
+  const live =
+    speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp') ? speedUp.replacement : cancelledLive;
+  return { hasFaster, versionInBlock, shown, speedUp, live };
+}
+
+// The row the page id names. With opaque links (opaqueTxLinks) the id is wallet-api's historyId and a row is found only
+// by it; without them it is the txid, as before.
+function matches(candidate: { txid: string; historyId?: string }, id: string, opaque: boolean): boolean {
+  return opaque ? candidate.historyId === id : candidate.txid === id;
+}
+
+// The page of `id` in one account answer of wallet-api: the page's own reads and the opening read of the speed-up review
+// (onAccount) build it alike.
+function viewOfAnswer(answer: SpeedUpAccount, id: string, opaque: boolean): View {
+  // The receive index stays the wallet screen's business; this page only reads the history and the payments wallet-api
+  // still sends.
+  const rows: ShownRow[] = answer.history;
+  const row = rows.find((candidate) => matches(candidate, id, opaque));
+  const payments: (WalletBitcoinOutgoing & { historyId?: string })[] = [
+    ...(answer.unresolvedPayment ? [answer.unresolvedPayment] : []),
+    ...(answer.outgoing ?? []),
+  ];
+  // wallet-api's bitcoinSpeedUp: a faster version stands for the payment it speeds up (one entry), found by its own
+  // outbox row. wallet-api lists a live version's row whenever it lists its payment (outgoingOfAccount, newest first: a
+  // newer row of the same account and wallet, its inputs being the payment's, queued, broadcast, or confirmed in the
+  // same pass that marks the payment replaced).
+  const payment = paymentOfRow(
+    payments.find((candidate) => matches(candidate, id, opaque)),
+    payments,
+  );
+  if (row) return { status: 'found', row, payment, payments, history: rows };
+  if (payment) {
+    return { status: 'found', row: outgoingRow(payment), sending: payment.status, payment, payments, history: rows };
+  }
+  // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
+  return { status: 'missing', capped: answer.historyComplete === false };
+}
+
+// Speed up (wallet-api's bitcoinSpeedUp) with the gates of Cancel payment: no version in a block and wallet-api's answer
+// that it is possible now (`speedUp.possible`): for a payment of the account by a replacement (also a child of this
+// wallet, which wallet-api sends and speeds up like any payment), for any other transaction that pays the wallet
+// (incoming, or a transfer of its own not sent here) by a child. Never after a cancellation. One rule for the button and
+// for the review's opening answer (onAccount).
+function speedUpOfferOf(view: View): BitcoinSpeedUpTarget | undefined {
+  if (view.status !== 'found') return undefined;
+  const { row, payment, payments, history } = view;
+  const { versionInBlock, shown } = shownCancellation(payment, payments, history, row);
+  // Nothing is offered once a version is in a block, whatever the outbox still says (while a cancellation waits or is
+  // done, wallet-api offers neither: CancelPending, PaymentCancelled).
+  if (versionInBlock !== undefined || shown === 'pending' || shown === 'cancelled') return undefined;
+  if (payment) {
+    return !isCancellationRow(payment) && offersSpeedUp(payment.speedUp)
+      ? { direction: 'outgoing', txid: payment.txid }
+      : undefined;
+  }
+  return row.direction !== 'outgoing' && offersSpeedUp(row.speedUp)
+    ? { direction: 'incoming', txid: row.txid }
+    : undefined;
+}
 
 // One entry of the passkey Bitcoin history. Everything shown comes from the wallet-api account
-// answer (POST /v1/wallet/bitcoin/:blockchain/account); the page only picks the row by its txid.
-export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack: () => void }): JSX.Element {
+// answer (POST /v1/wallet/bitcoin/:blockchain/account); the page only picks the row by its page id (txPageId). With
+// opaque links an id that is no historyId (an old /wallet/tx/<txid> link) opens no page: onUnknown leaves it for the
+// wallet home, and the txid is never looked up.
+export default function PasskeyTxDetail({
+  id,
+  onBack,
+  onUnknown,
+}: {
+  id: string;
+  onBack: () => void;
+  onUnknown: () => void;
+}): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
   const walletApi = useWalletApi(open?.token);
@@ -36,56 +422,352 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
   walletApiRef.current = walletApi;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // A read of wallet-api's answer in the background (the poll while the transaction waits for a block, or a refusal of
+  // the cancellation that speaks of the payment's state): it keeps the shown page, also when it fails.
+  const [refresh, setRefresh] = useState(0);
+  const background = useRef(false);
+  const online = useOnline();
+  // The attempt whose read ended, and whether that read succeeded (`read`) or failed and the page kept an older answer.
+  const [loaded, setLoaded] = useState({ attempt: -1, read: false });
   const [copied, setCopied] = useState<string>();
+  // The txid of the payment whose review of Cancel payment is open, kept from the moment it opened: a later answer of
+  // wallet-api without that payment (for example after a refusal) keeps the review and its Close. `cancelNote` says
+  // that the cancellation was sent.
+  const [reviewTxid, setReviewTxid] = useState<string>();
+  // The live version a refused cancellation named (`replacedBy` of PaymentSpedUp), with the payment it belongs to: the
+  // next click on Cancel payment requests it while wallet-api's answer names no newer live version of that payment
+  // (`currentTxid`, absent while its switch bitcoinSpeedUp is off). One hop per refusal; nothing without the click.
+  const [namedLive, setNamedLive] = useState<{ payment: string; txid: string }>();
+  // The payment whose cancellation the open review requests.
+  const cancelFor = useRef<string | undefined>(undefined);
+  // wallet-api's bitcoinSpeedUp: the transaction whose review of Speed up is open. Only the click on Speed up sets it;
+  // no route, query parameter, history state or stored value does, and nothing of it is kept beyond this page.
+  const [speedUpTarget, setSpeedUpTarget] = useState<BitcoinSpeedUpTarget>();
+  const reviewing = reviewTxid !== undefined || speedUpTarget !== undefined;
+  const [cancelNote, setCancelNote] = useState<string>();
+  // The sentence that ended the review of Speed up (its onEnded or onWithdrawn), shown on the page in the review's place.
+  // One rule keeps every end sentence true: a sentence that reports what happened (wallet-api's refusal of the click,
+  // a failed read that stopped the review, nothing sent) stays until the next click on Speed up or Cancel payment; a
+  // sentence the page derives from a state of now (`untilOffered`: SPEED_UP_SWITCHED_OFF from the config,
+  // SPEED_UP_NOT_OFFERED_NOW from the newest answer) is shown only until the page offers Speed up again. A sentence the
+  // review ended with (`leadIn`: every onEnded sentence but SPEED_UP_SWITCHED_OFF, which clears) may speak of the
+  // transaction as it was at the click («is already confirmed», «spends part of it», …): once a read after the end
+  // offers Speed up again it is shown below SPEED_UP_END_LEAD, which names it the answer to the last attempt, until the
+  // next click (`offeredSince` keeps the lead-in when a later answer withdraws the offer again). SPEED_UP_READ_FAILED
+  // reports in the past itself and needs none. A row's reason (speedUpReason) is no end sentence and follows the
+  // newest answer. SPEED_UP_EXPIRED names no button; SPEED_UP_EXPIRED_NEW stands below it only while Speed up is shown.
+  const [speedUpEnd, setSpeedUpEnd] = useState<{
+    text: string;
+    values?: Record<string, string>;
+    untilOffered?: boolean;
+    leadIn?: boolean;
+    offeredSince?: boolean;
+  }>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const speedUpButton = useRef<HTMLButtonElement>(null);
+  // Set when the review closed: focus returns to Cancel payment, or to the heading when it is not offered any more.
+  const [refocus, setRefocus] = useState(false);
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
 
   const token = open?.token;
   const keys = open?.keys;
+  const onUnknownRef = useRef(onUnknown);
+  onUnknownRef.current = onUnknown;
+  // A live event of wallet-api (passkey-live.ts) reads the transaction again in the background: confirmation, a
+  // replacement or the state of the payment change on the open page, and a failed read keeps what it shows.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+  // wallet-api's bitcoinSpeedUp as the last read config says: the page renders again when it changes.
+  const speedUpOn = useSpeedUpEnabled();
+  // Whether the shown answer counts as read after the last close or send, the condition of every button. With the
+  // switch on only a read of this attempt that succeeded counts: after a failed read the page keeps an older answer,
+  // whose buttons stay hidden until a read succeeds. With the switch off (off, absent, not read or a failed config read)
+  // a failed read of this attempt counts too, exactly as on develop, which then offers Cancel payment from the older
+  // answer again (a behaviour of develop this pull request leaves unchanged).
+  const readAfterClose = loaded.attempt === attempt && (loaded.read || !speedUpOn);
+  // The id of the last run: a background read keeps only a page shown for the same id.
+  const viewId = useRef<string | undefined>(undefined);
+  // Whether the last config read asked for opaque links (opaqueTxLinks): the review's opening answer is read with it.
+  const opaqueRef = useRef(false);
+  // The page's reads are numbered at their start (`readStarts`). The review's opening answer is newer than every read
+  // that started before the click on Speed up (`openingAfter`, the count at the click): once the page took that answer
+  // (onAccount), such a read ends without effect (`supersededUpTo`), also when it answers later, so an older answer never
+  // replaces the newer one.
+  const readStarts = useRef(0);
+  const openingAfter = useRef(0);
+  const supersededUpTo = useRef(0);
 
   useEffect(() => {
     const session = getOpenPasskey();
     if (!session) return;
-    // A new token, key ring or txid re-runs this effect, which cancels the answer of the old one.
+    const liveRun = liveSeen.current !== live;
+    liveSeen.current = live;
+    // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
-    setView({ status: 'loading' });
+    const started = ++readStarts.current;
+    // Cancelled, or older than the review's opening answer the page took meanwhile: this read sets nothing.
+    const stale = () => cancelled || started <= supersededUpTo.current;
+    // The poll while the transaction waits for a block and a live event read in the background.
+    const sameId = viewId.current === id;
+    viewId.current = id;
+    const quiet = (background.current || liveRun) && sameId;
+    background.current = false;
+    // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer, and
+    // so does a background read of any shown page of this id (also «not found» or a failed load): no loading state.
+    setView((current) =>
+      (current.status === 'found' && (current.row.txid === id || current.row.historyId === id)) ||
+      (quiet && current.status !== 'loading')
+        ? current
+        : { status: 'loading' },
+    );
     (async () => {
       const api = walletApiRef.current;
-      const config = await api.getConfig();
+      // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of this run switches the offer off, as
+      // without the feature. A run that was cancelled meanwhile (a newer one started) leaves it as it is. No read changes
+      // how a shown answer is read (passkey-speed-up-state.ts).
+      const config = await api.getConfig().catch((error: unknown) => {
+        if (!cancelled) followWalletConfig(undefined);
+        throw error;
+      });
+      // The gate of a cancellation or a speed-up from this page follows this answer (passkey-transaction-gate.ts).
+      rememberWalletConfig(session.token, config);
       if (cancelled) return;
-      if (config.families.bitcoin !== true || !session.keys) {
+      followWalletConfig(config);
+      const opaque = opaqueTxLinks(config);
+      if (opaque && !isHistoryId(id)) {
+        onUnknownRef.current();
+        return;
+      }
+      // No transaction of a Bitcoin chain wallet-api does not offer (`networks`): nothing of it is read or shown.
+      if (
+        config.families.bitcoin !== true ||
+        !isWalletNetworkEnabled(config, bitcoinBlockchain(session.bitcoinNetwork)) ||
+        !session.keys
+      ) {
         setView({ status: 'missing' });
         return;
       }
-      const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
-      const found = await discoverAccount(session.keys, session.receiveIndex ?? 0, (addresses) =>
-        api.getBitcoinAccount(blockchain, { addresses }),
-      );
-      if (cancelled) return;
-      // The receive index stays the wallet screen's business; this page only reads the history.
-      const rows: PasskeyBitcoinHistoryRow[] = found.account.history;
-      const row = rows.find((candidate) => candidate.txid === txid);
-      // A capped history cannot say a txid is not this wallet's, only that it is not among the loaded rows.
-      const capped = 'historyComplete' in found.account && found.account.historyComplete === false;
-      setView(row ? { status: 'found', row } : { status: 'missing', capped });
-    })().catch(() => {
-      if (!cancelled) setView({ status: 'error' });
-    });
+      opaqueRef.current = opaque;
+      const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
+      if (stale()) return;
+      setView(viewOfAnswer(answer, id, opaque));
+    })()
+      // Whether this attempt's read succeeded is kept with it (`readAfterClose` above decides what that offers).
+      .then(() => {
+        if (!stale()) setLoaded({ attempt, read: true });
+      })
+      .catch(() => {
+        // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
+        // transaction reports the failure.
+        if (!stale()) {
+          setView((current) =>
+            quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
+          );
+          setLoaded({ attempt, read: false });
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, [token, keys, txid, attempt]);
+  }, [token, keys, id, attempt, refresh, live]);
+
+  function refreshView(): void {
+    background.current = true;
+    setRefresh((n) => n + 1);
+  }
+
+  // While the shown transaction waits for a block, the page reads wallet-api's answer again, so it shows the
+  // confirmation (status, date, block height) and stops offering Cancel payment without a reload. It stops once the
+  // transaction is in a block or will never be, while the review of Cancel payment is open (the review's own answer
+  // tells), while the browser is offline (nothing is sent then), and when the page is left. A payment whose cancellation
+  // waits for a block is read again until the cancellation or the payment is in one.
+  const payment = view.status === 'found' ? view.payment : undefined;
+  const payments = view.status === 'found' ? view.payments : [];
+  const row = view.status === 'found' ? view.row : undefined;
+  // wallet-api's bitcoinSpeedUp: the speed-up of the payment, unless a cancellation of it is on its way or done (then the
+  // cancellation decides, as before). A chain row in a block names the version that won.
+  const history = view.status === 'found' ? view.history : [];
+  const {
+    hasFaster,
+    versionInBlock,
+    shown: shownCancel,
+    speedUp,
+    live: liveVersion,
+  } = shownCancellation(payment, payments, history, row);
+  const cancelling = shownCancel === 'pending' || shownCancel === 'cancelled';
+  // Nothing is offered once a version is in a block, whatever the outbox still says (while a cancellation waits or is
+  // done, wallet-api offers neither: CancelPending, PaymentCancelled).
+  const settled = versionInBlock !== undefined;
+  // The page of a cancellation (opened by its own id): its pair is the pair of the payment it cancels, read by the same
+  // rules as on that payment's page, so both pages show the same two transactions with one state each. wallet-api
+  // records a cancellation against the payment (`replacesTxid`), also after a speed-up, when it replaces the payment's
+  // live version in the mempool; the payment's `cancellation` names its newest one. An older cancellation of the
+  // payment reads its own outbox status, as before the speed-up. For a payment never sped up (every one while
+  // wallet-api's switch is off) the rules give what the cancellation's page showed before the speed-up: wallet-api's
+  // state, the payment first. Only the payment a cancellation replaces names it as its newest (`cancellation.txid`).
+  const cancelled =
+    payment && isCancellationRow(payment)
+      ? payments.find((candidate) => candidate.cancellation?.txid === payment.txid)
+      : undefined;
+  const pairOf = cancelled
+    ? shownCancellation(
+        cancelled,
+        payments,
+        history,
+        undefined,
+        history.find((candidate) => candidate.txid === cancelled.txid) ?? outgoingRow(cancelled),
+      )
+    : { hasFaster, shown: shownCancel, live: liveVersion };
+  // A faster version of a child pays the wallet itself, as the child does. A page opened by the id of a version that is
+  // neither the live nor the winning one (a faster version typed into the address bar) shows the payment itself, so
+  // every figure comes from one version.
+  const rowOf = (version: WalletBitcoinOutgoing) =>
+    history.find((candidate) => candidate.txid === version.txid) ??
+    outgoingRow(version, isChildRow(payment as WalletBitcoinOutgoing));
+  const shownRow = liveVersion
+    ? rowOf(liveVersion)
+    : payment && row && row.txid !== payment.txid
+      ? rowOf(payment)
+      : row;
+  // The child that pays for an incoming transaction shown here (not for a payment of the account), with its live version
+  // (childOf: the child, its faster version that waits or is in a block, or its cancellation). That version's chain row,
+  // in a block, decides (wallet-api's outbox may lag behind it); its height is the chain row's, else the outbox row's.
+  const child = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments, history) : undefined;
+  const childChain = child && history.find((candidate) => candidate.txid === child.version.txid);
+  const childText =
+    child && row
+      ? CHILD_TEXTS[childOutcome(row, child.state, childChain?.height ?? child.version.blockHeight)]
+      : undefined;
+  // The page of a child of this wallet: its own state and the incoming payment it pays for (when the loaded history
+  // holds it). A child that was itself replaced pays for nothing any more and says nothing of it.
+  // While the child itself is sped up, its speed-up says what happens (the block of the speed-up below).
+  // While the child is being cancelled or was cancelled, the cancellation says what happens, as for any payment.
+  const ownState =
+    row && payment && isChildRow(payment) && !speedUp && !cancelling
+      ? row.confirmed
+        ? 'confirmed'
+        : childState(payment)
+      : undefined;
+  const ownChild = ownState && payment ? { state: ownState, child: payment, version: payment } : undefined;
+  const parent = ownChild && history.find((candidate) => candidate.txid === ownChild.child.parentTxid);
+  const ownChildText =
+    ownChild && row
+      ? childOwnText(childOutcome(parent, ownChild.state, row.height ?? ownChild.child.blockHeight), ownChild.state)
+      : undefined;
+  const entry =
+    view.status === 'found' && shownRow
+      ? {
+          row: shownRow,
+          // The payment with the shown state of its cancellation (shownCancel), so the title follows it too.
+          ...entryStatus(
+            shownRow,
+            hasFaster && view.payment && shownCancel && view.payment.cancellation
+              ? { ...view.payment, cancellation: { ...view.payment.cancellation, state: shownCancel } }
+              : view.payment,
+            view.sending,
+            speedUp?.state,
+          ),
+        }
+      : undefined;
+  const waiting = entry !== undefined && (!entry.over || child?.state === 'pending' || child?.state === 'cancelling');
+  useEffect(() => {
+    if (!waiting || reviewing || !online) return;
+    const timer = setInterval(refreshView, TX_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reviewing, online]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {
     if (view.status !== 'loading') heading.current?.focus();
   }, [view.status]);
 
-  async function copyTxid(value: string): Promise<void> {
+  // Cancel payment is offered only while wallet-api answers that the payment can be cancelled, and never next to a chain
+  // row in a block (the outbox may lag behind it); the review opens on it.
+  const cancellable =
+    view.status === 'found' && !settled && payment !== undefined && offersCancel(payment) ? payment : undefined;
+  // Speed up (speedUpOfferOf). Where wallet-api says no and its reason helps the customer, the page shows that reason
+  // instead.
+  const speedUpOffer = speedUpOfferOf(view);
+  // A sale has no recipient for the customer: DFX's deposit address is never shown as one.
+  const sale = view.status === 'found' ? pageSale(view.row, view.payment) : undefined;
+  // A child of this wallet already pays for the incoming transaction: its state says enough (its outputs are spent by
+  // that child, so wallet-api's OutputAlreadySpent would read as if the amount had been sent elsewhere). The reason shows
+  // only while no version is in a block, on no cancelling replacement, which says what it is itself, and not while a
+  // cancellation of the payment waits or is done: its note says what happens (a payment the network refused while its
+  // cancellation waits carries SpeedUpNotPossible, which has a sentence); a faster version stands for its payment,
+  // `payment`.
+  const speedUpReason =
+    row && !settled && !speedUpOffer && !cancelling && !child && !(payment && isCancellationRow(payment))
+      ? speedUpReasonText(payment ? payment.speedUp : row.speedUp)
+      : undefined;
+  // The page offers Speed up now: an answer read after the last close offers it (the button besides needs no open
+  // review and a connection). An end sentence of now (`untilOffered`) is false from this moment on: it is not shown in
+  // the same render, and it is cleared, so it does not come back with a later answer that withdraws the offer again. A
+  // sentence of the review's end (`leadIn`) gets its lead-in in the same render and keeps it until the next click.
+  const offeredNow = speedUpOffer !== undefined && readAfterClose;
+  // The Speed up button is shown: offered now, no review open and online (nothing can be sent offline).
+  const speedUpShown = offeredNow && !reviewing && online;
+  useEffect(() => {
+    if (!offeredNow) return;
+    setSpeedUpEnd((end) =>
+      end?.untilOffered ? undefined : end?.leadIn && !end.offeredSince ? { ...end, offeredSince: true } : end,
+    );
+  }, [offeredNow]);
+  // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
+  // With a faster version on its way or in a block, the fee is the one of that version: the fee really paid.
+  const paid = payment && liveVersion ? { ...payment, fee: liveVersion.fee } : payment;
+  const amounts = shownRow ? txAmounts(shownRow, paid) : undefined;
+  const recipients = shownRow && !sale ? txRecipients(shownRow, paid) : [];
+  // One shown state of the cancellation (shownCancel) for the note and both transaction cards. With a faster version
+  // waiting or in a block, the first card is that version (it is what the cancellation competes with, and what won).
+  const cancellation =
+    payment?.cancellation && shownCancel ? { ...payment.cancellation, state: shownCancel } : undefined;
+  const pair =
+    view.status === 'found'
+      ? cancelPair(
+          view.payment,
+          view.payments,
+          // The shown state equals wallet-api's where the page knows no better (cancelPair takes either).
+          pairOf.shown,
+          pairOf.live,
+          pairOf.hasFaster,
+          history,
+        )
+      : undefined;
+  // The page of a cancellation of a payment with a faster version, opened while the chain view does not list it: its
+  // title and status are its card's (cancelPair), which knows the version that won, so the page and the payment's page
+  // name it alike. A cancellation of a payment never sped up keeps the title of its outbox status, as on develop.
+  const ownCancellation =
+    view.status === 'found' &&
+    view.sending !== undefined &&
+    payment !== undefined &&
+    isCancellationRow(payment) &&
+    pairOf.hasFaster &&
+    pair !== undefined
+      ? pair.replacement.status
+      : undefined;
+  const shown = entry && ownCancellation ? { ...entry, title: ownCancellation, status: ownCancellation } : entry;
+  // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
+  const cancelSend = useMemo(
+    () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
+    [reviewing, open],
+  );
+  // The review closed: its focused section is gone, so focus goes to Cancel payment (or Speed up), or to the heading, once
+  // the read after the close ended, as on develop. With wallet-api's switch on a failed read shows no button, so the
+  // focus goes to the heading then, and a later read that brings the buttons back leaves the focus where the customer
+  // has it by then.
+  useEffect(() => {
+    if (!refocus || loaded.attempt !== attempt) return;
+    setRefocus(false);
+    (cancelButton.current ?? speedUpButton.current ?? heading.current)?.focus();
+  }, [refocus, loaded.attempt, attempt]);
+
+  async function copyTxid(value: string, done = 'Transaction ID copied'): Promise<void> {
     try {
       if (!navigator.clipboard?.writeText) throw new Error();
       await navigator.clipboard.writeText(value);
-      setCopied('Transaction ID copied');
+      setCopied(done);
     } catch {
       setCopied('Clipboard is not available.');
     }
@@ -94,12 +776,7 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
   const network = open?.bitcoinNetwork ?? 'mainnet';
   const button =
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-  const title =
-    view.status === 'found'
-      ? t(HISTORY_TITLES[view.row.direction])
-      : view.status === 'missing'
-        ? t(TX_NOT_FOUND)
-        : t('Transaction');
+  const title = shown ? t(shown.title) : view.status === 'missing' ? t(TX_NOT_FOUND) : t('Transaction');
 
   return (
     <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
@@ -133,15 +810,283 @@ export default function PasskeyTxDetail({ txid, onBack }: { txid: string; onBack
           </button>
         </div>
       )}
-      {view.status === 'found' && (
+      {shown && (
         <TxFacts
-          row={view.row}
+          row={shown.row}
+          status={shown.status}
+          waiting={shown.waiting}
           network={network}
           locale={locale}
           t={t}
           button={button}
           copied={copied}
           onCopy={(value) => void copyTxid(value)}
+          amounts={amounts}
+          recipients={recipients}
+          sale={sale}
+          onCopyAddress={(value) => void copyTxid(value, 'Address copied')}
+        />
+      )}
+      {cancellation && (
+        <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-cancellation">
+          {t((sale ? SALE_CANCELLATION_TEXTS : CANCELLATION_TEXTS)[cancellation.state], {
+            amount: formatBtc(cancellation.refund),
+          })}
+        </p>
+      )}
+      {pair && (
+        <CancelTxs
+          pair={pair}
+          labels={[pairOf.live ? SPED_UP_TX : ORIGINAL_TX, CANCELLATION_TX]}
+          testId="passkey-cancel-txs"
+          // The note above already says how much came back once the payment is cancelled: the card does not repeat it.
+          // Whether anything comes back at all is cancelPair's (no refund for confirmedFirst or failed).
+          refund={cancellation?.state !== 'cancelled' ? pair.refund : undefined}
+          network={network}
+          locale={locale}
+          t={t}
+          button={button}
+          onCopy={(value) => void copyTxid(value)}
+        />
+      )}
+      {speedUp && (
+        <>
+          <p
+            role="status"
+            className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
+            data-testid="passkey-speed-up-state"
+          >
+            {t((sale ? SALE_SPEED_UP_TEXTS : SPEED_UP_TEXTS)[speedUp.state])}
+          </p>
+          <CancelTxs
+            pair={speedUpPair(speedUp, sale !== undefined, history)}
+            labels={[ORIGINAL_TX, SPED_UP_TX]}
+            testId="passkey-speed-up-txs"
+            network={network}
+            locale={locale}
+            t={t}
+            button={button}
+            onCopy={(value) => void copyTxid(value)}
+          />
+        </>
+      )}
+      {child && row && (
+        <>
+          <p
+            role="status"
+            className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
+            data-testid="passkey-speed-up-state"
+          >
+            {t(childText as string)}
+          </p>
+          <CancelTxs
+            pair={childPair(row, child, history)}
+            labels={[INCOMING_TX, SPED_UP_TX]}
+            testId="passkey-speed-up-txs"
+            network={network}
+            locale={locale}
+            t={t}
+            button={button}
+            onCopy={(value) => void copyTxid(value)}
+          />
+        </>
+      )}
+      {ownChild && (
+        <>
+          <p
+            role="status"
+            className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
+            data-testid="passkey-speed-up-state"
+          >
+            {t(ownChildText as string)}
+          </p>
+          {parent && (
+            <CancelTxs
+              pair={childPair(parent, ownChild, history)}
+              labels={[INCOMING_TX, SPED_UP_TX]}
+              testId="passkey-speed-up-txs"
+              network={network}
+              locale={locale}
+              t={t}
+              button={button}
+              onCopy={(value) => void copyTxid(value)}
+            />
+          )}
+        </>
+      )}
+      {cancelNote && (
+        <p role="status" className="mt-4 text-dfxGray-800">
+          {t(cancelNote)}
+        </p>
+      )}
+      {speedUpEnd && !(speedUpEnd.untilOffered && offeredNow) && (
+        <>
+          {/* Next to a Speed up offered again, the kept sentence of the review's end says which attempt it belongs to. */}
+          {speedUpEnd.leadIn && (speedUpEnd.offeredSince || offeredNow) && (
+            <p className="mt-4 text-dfxGray-800" data-testid="passkey-speed-up-end-lead">
+              {t(SPEED_UP_END_LEAD)}
+            </p>
+          )}
+          <p
+            role="alert"
+            className={`${speedUpEnd.leadIn && (speedUpEnd.offeredSince || offeredNow) ? 'mt-1' : 'mt-4'} text-dfxRed-150`}
+            data-testid="passkey-speed-up-end"
+          >
+            {t(speedUpEnd.text, speedUpEnd.values)}
+          </p>
+          {/* The expiry names the button that prepares a new speed-up only while that button is shown. */}
+          {speedUpEnd.text === SPEED_UP_EXPIRED && speedUpShown && (
+            <p className="mt-1 text-dfxGray-800" data-testid="passkey-speed-up-end-new">
+              {t(SPEED_UP_EXPIRED_NEW)}
+            </p>
+          )}
+        </>
+      )}
+      {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
+      {cancellable && !reviewing && readAfterClose && (
+        <>
+          {/* On a sale it is named as what it does: the BTC come back, DFX pays nothing out (passkey-sale.ts). */}
+          {sale && (
+            <p className="mt-4 text-dfxGray-800" data-testid="passkey-sale-cancel-hint">
+              {t(SALE_CANCEL_HINT)}
+            </p>
+          )}
+          <button
+            ref={cancelButton}
+            type="button"
+            className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+            onClick={() => {
+              setCancelNote(undefined);
+              setSpeedUpEnd(undefined);
+              // A sped-up payment is cancelled by its live version (wallet-api's bitcoinSpeedUp, cancelTxid), or by the one
+              // a refused cancellation named while the answer names none newer.
+              const own = cancelTxid(cancellable);
+              cancelFor.current = cancellable.txid;
+              setReviewTxid(
+                namedLive && namedLive.payment === cancellable.txid && own === cancellable.txid ? namedLive.txid : own,
+              );
+            }}
+          >
+            {t(sale ? SALE_CANCEL : CANCEL_PAYMENT)}
+          </button>
+        </>
+      )}
+      {reviewTxid && cancelSend && (
+        <PasskeyCancelPayment
+          // wallet-api names the payment to cancel by its txid (a request, not a URL of this browser).
+          txid={reviewTxid}
+          send={cancelSend}
+          sale={sale !== undefined}
+          t={t}
+          // wallet-api refused it for the payment's state (for example confirmed meanwhile): the page reads wallet-api's
+          // answer at once, so its status matches the refusal while the review still shows it.
+          onRefused={(replacedBy) => {
+            if (replacedBy) setNamedLive({ payment: cancelFor.current as string, txid: replacedBy });
+            refreshView();
+          }}
+          onClose={() => {
+            // wallet-api's answer is read again, so Cancel payment is offered only as it says now (for example not
+            // after a submit without an answer that did queue the cancellation). Cancel payment may be pressed again
+            // before the SDK's release of a kept cancellation is answered: a new prepare of wallet-api ends the older
+            // unsubmitted one itself (wallet-api#134, "Cancel a payment").
+            setReviewTxid(undefined);
+            setRefocus(true);
+            setAttempt((n) => n + 1);
+          }}
+          onSent={() => {
+            setReviewTxid(undefined);
+            setRefocus(true);
+            setCancelNote(CANCEL_SENT);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      )}
+      {speedUpReason && (
+        <p className="mt-4 text-dfxGray-800" data-testid="passkey-speed-up-reason">
+          {t(speedUpReason)}
+        </p>
+      )}
+      {/* Only from an answer read after the last close or send, and only online: nothing can be sent offline. */}
+      {speedUpShown && (
+        <button
+          ref={speedUpButton}
+          type="button"
+          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+          onClick={() => {
+            setCancelNote(undefined);
+            setSpeedUpEnd(undefined);
+            openingAfter.current = readStarts.current;
+            setSpeedUpTarget(speedUpOffer);
+          }}
+        >
+          {t(SPEED_UP)}
+        </button>
+      )}
+      {speedUpTarget && cancelSend && (
+        <PasskeySpeedUp
+          target={speedUpTarget}
+          send={cancelSend}
+          t={t}
+          locale={locale}
+          online={online}
+          // The review and every request of it follow the last config read: a read that says off or fails ends it.
+          switchOn={speedUpOn}
+          sale={sale !== undefined}
+          // The newest answer of this page (a live event or a refresh reads it while the review is open) still offers
+          // this speed-up, read as the Speed up button is (`readAfterClose`): after a failed read the capability is
+          // unknown, and an unknown capability is not offered (REVIEW.md, "The app holds no authority"). A review that
+          // has signed nothing ends once it is not (onWithdrawn below). An answer that no longer lists the transaction
+          // (the page says it is not found) closes the review instead.
+          offered={
+            readAfterClose &&
+            speedUpOffer?.direction === speedUpTarget.direction &&
+            speedUpOffer.txid === speedUpTarget.txid
+          }
+          listed={view.status !== 'missing'}
+          // The review's opening answer is the page's newest read of this attempt: the page shows it and applies its
+          // own rule to it, so page and review agree before anything is prepared. Withdrawn there, the review ends
+          // itself (onWithdrawn) with the row's reason or SPEED_UP_NOT_OFFERED_NOW; without the transaction, `listed`
+          // closes it. A read of the page that started before the click answers nothing after this one.
+          onAccount={(account) => {
+            supersededUpTo.current = openingAfter.current;
+            const next = viewOfAnswer(account, id, opaqueRef.current);
+            setView(next);
+            setLoaded({ attempt, read: true });
+            const offer = speedUpOfferOf(next);
+            return offer?.direction === speedUpTarget.direction && offer.txid === speedUpTarget.txid;
+          }}
+          onRefused={refreshView}
+          onClose={() => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            setAttempt((n) => n + 1);
+          }}
+          onSent={() => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            setCancelNote(SPEED_UP_SENT);
+            setAttempt((n) => n + 1);
+          }}
+          onEnded={(message, values) => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            // The switch read off speaks of now; every other sentence is the answer to this attempt, shown with its
+            // lead-in once Speed up is offered again (the rule of the end sentences above).
+            const now = message === SPEED_UP_SWITCHED_OFF;
+            setSpeedUpEnd({ text: message, values, untilOffered: now, leadIn: !now });
+            setAttempt((n) => n + 1);
+          }}
+          // The speed-up is no longer offered. A failed read of this attempt: the capability is unknown, and the
+          // sentence says what happened. Else the newest answer was read: where the page shows the row's own reason
+          // (speedUpReason, which follows the newest answer itself) that sentence says why, else the general one. The
+          // page reads wallet-api's answer again, as after any end.
+          onWithdrawn={() => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            if (loaded.attempt === attempt && !loaded.read) setSpeedUpEnd({ text: SPEED_UP_READ_FAILED });
+            else setSpeedUpEnd(speedUpReason ? undefined : { text: SPEED_UP_NOT_OFFERED_NOW, untilOffered: true });
+            setAttempt((n) => n + 1);
+          }}
         />
       )}
     </main>
@@ -154,6 +1099,8 @@ interface Fact {
   label: string;
   value: string;
   pending?: boolean;
+  // The network of a transaction on the blockchain: marked with the chain icon (switch walletOnchainIcon).
+  onchain?: boolean;
 }
 
 // Pending or confirmed, with the confirmation count wallet-api reports. The count is not derived here.
@@ -166,24 +1113,43 @@ export function txStatus(row: PasskeyBitcoinHistoryRow, t: Translate): string {
 
 function TxFacts({
   row,
+  status,
+  waiting,
   network,
   locale,
   t,
   button,
   copied,
   onCopy,
+  amounts,
+  recipients,
+  sale,
+  onCopyAddress,
 }: {
   row: PasskeyBitcoinHistoryRow;
+  // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
+  status: string | null;
+  waiting: boolean;
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
   t: Translate;
   button: string;
   copied?: string;
   onCopy: (txid: string) => void;
+  // Payment amount, network fee and total of a sent payment (txAmounts); without them the net amount and the fee.
+  amounts?: TxAmounts;
+  recipients: TxRecipient[];
+  // The sale this transaction pays (pageSale): the coins sold, the proceeds «about», the payout account; no recipient.
+  sale?: PasskeySale;
+  onCopyAddress: (address: string) => void;
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
   const facts: Fact[] = [
-    { label: t('Status'), value: txStatus(row, t), pending: !row.confirmed },
+    {
+      label: t('Status'),
+      value: status ? t(status) : txStatus(row, t),
+      pending: waiting,
+    },
     {
       label: t('Date'),
       value:
@@ -191,24 +1157,47 @@ function TxFacts({
           ? new Date(row.time * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
           : t('Not yet in a block'),
     },
-    { label: t('Amount'), value: formatSignedBtc(row.netAmount) },
   ];
-  // wallet-api reports the fee of a payment this wallet paid; a received payment's fee is the sender's.
-  if (row.direction !== 'incoming' && typeof row.fee === 'number') {
-    facts.push({ label: t('Network fee'), value: formatBtc(row.fee) });
+  if (amounts) {
+    // A sent payment: what reached the recipient, the network fee and the total that left the wallet, each on its own. A
+    // sale: the coins sold instead of an amount to a recipient.
+    facts.push(
+      { label: t(sale ? SALE_SOLD : 'Amount'), value: formatBtc(amounts.amount) },
+      { label: t('Network fee'), value: formatBtc(amounts.fee) },
+      { label: t(TOTAL), value: formatBtc(amounts.total) },
+    );
+  } else {
+    facts.push({ label: t('Amount'), value: formatSignedBtc(row.netAmount) });
+    // wallet-api reports the fee of a payment this wallet paid; a received payment's fee is the sender's.
+    if (row.direction !== 'incoming' && typeof row.fee === 'number') {
+      facts.push({ label: t('Network fee'), value: formatBtc(row.fee) });
+    }
   }
-  facts.push({ label: t('Network'), value: t(bitcoinLabel(network)) });
+  if (sale) {
+    // The proceeds DFX quoted when the sale was made («about» until DFX fixed the rate) and the account it pays them to.
+    facts.push({
+      label: t(SALE_PROCEEDS),
+      value: t(SALE_PROCEEDS_ABOUT, { amount: sale.amount, currency: sale.currency }),
+    });
+    if (sale.payoutAccount) facts.push({ label: t(SALE_PAYOUT_ACCOUNT), value: sale.payoutAccount });
+  }
+  facts.push({ label: t('Network'), value: t(bitcoinLabel(network)), onchain: true });
   if (typeof row.height === 'number') facts.push({ label: t('Block height'), value: String(row.height) });
 
   return (
     <>
       <p
         className={`mt-4 text-3xl font-bold ${
-          !row.confirmed ? 'text-[#8A5A00]' : row.direction === 'incoming' ? 'text-dfxGreen-300' : ''
+          waiting ? 'text-[#8A5A00]' : row.direction === 'incoming' ? 'text-dfxGreen-300' : ''
         }`}
       >
         {formatSignedBtc(row.netAmount)}
       </p>
+      {sale && (
+        <p className="mt-1 text-xl font-semibold" data-testid="passkey-sale-proceeds">
+          {saleProceedsText(sale)}
+        </p>
+      )}
       <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">
         {facts.map((fact) => (
           <div
@@ -216,7 +1205,33 @@ function TxFacts({
             className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
           >
             <dt className="text-dfxGray-800">{fact.label}</dt>
-            <dd className={`text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>{fact.value}</dd>
+            <dd className={`text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>
+              {fact.value}
+              {fact.onchain && <PasskeyOnchainIcon className="ml-1" />}
+            </dd>
+          </div>
+        ))}
+        {recipients.map((recipient) => (
+          <div
+            key={recipient.address}
+            className="grid grid-cols-[1fr_auto] items-center gap-x-3 border-b border-white px-4 py-3"
+            data-testid="passkey-tx-recipient"
+          >
+            <dt className="text-dfxGray-800">{t(RECIPIENT)}</dt>
+            <dd className="text-right font-semibold">{formatBtc(recipient.amount)}</dd>
+            <dd className="col-span-2 mt-1 flex items-start justify-between gap-2">
+              <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">
+                {recipient.address}
+              </span>
+              <button
+                type="button"
+                className={button}
+                aria-label={t('Copy address')}
+                onClick={() => onCopyAddress(recipient.address)}
+              >
+                ⧉
+              </button>
+            </dd>
           </div>
         ))}
         <div className="px-4 py-3">
@@ -248,5 +1263,88 @@ function TxFacts({
         </a>
       )}
     </>
+  );
+}
+
+// Both transactions of a cancelled payment, of a payment with its faster version, or of an incoming payment with the
+// child that pays for it (wallet-api's bitcoinSpeedUp), each labelled, with its full txid to copy, its explorer link, its
+// fee, its status and when this wallet sent it (wallet-api's outbox time; none for an incoming payment, whose block time
+// is the page's «Date»); a cancellation also with the refund it pays back to the wallet. Its labels are
+// not the fact labels of TxFacts (Status, Date), so the page keeps one status line.
+function CancelTxs({
+  pair,
+  labels,
+  testId,
+  refund,
+  network,
+  locale,
+  t,
+  button,
+  onCopy,
+}: {
+  pair: TxPair;
+  labels: [string, string];
+  testId: string;
+  refund?: number;
+  network: Parameters<typeof bitcoinLabel>[0];
+  locale: string;
+  t: Translate;
+  button: string;
+  onCopy: (txid: string) => void;
+}): JSX.Element {
+  const card = (cardId: string, title: string, tx: CancelTx, refund?: number) => {
+    const explorer = bitcoinExplorerTxUrl(network, tx.txid);
+    const lines: { label: string; value: string }[] = [];
+    if (typeof tx.fee === 'number') lines.push({ label: t('Network fee'), value: formatBtc(tx.fee) });
+    if (refund !== undefined) lines.push({ label: t(REFUND), value: formatBtc(refund) });
+    if (tx.sent !== null) {
+      lines.push({
+        label: t('Sent'),
+        value: new Date(tx.sent * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }),
+      });
+    }
+    return (
+      <li className="rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid={cardId}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{t(title)}</h2>
+          <span className="text-right font-semibold" data-testid={`${cardId}-status`}>
+            {t(tx.status)}
+          </span>
+        </div>
+        <div className="mt-2 flex items-start justify-between gap-2">
+          <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">{tx.txid}</span>
+          <button
+            type="button"
+            className={button}
+            aria-label={t('Copy transaction ID')}
+            onClick={() => onCopy(tx.txid)}
+          >
+            ⧉
+          </button>
+        </div>
+        {lines.map((line) => (
+          <p key={line.label} className="mt-1 flex justify-between gap-3">
+            <span className="text-dfxGray-800">{line.label}</span>
+            <span className="text-right font-semibold">{line.value}</span>
+          </p>
+        ))}
+        {explorer && (
+          <a
+            href={explorer}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+          >
+            {t('View in block explorer')}
+          </a>
+        )}
+      </li>
+    );
+  };
+  return (
+    <ul className="mt-4 flex flex-col gap-3" data-testid={testId}>
+      {card('passkey-tx-original', labels[0], pair.original)}
+      {card('passkey-tx-replacement', labels[1], pair.replacement, refund)}
+    </ul>
   );
 }

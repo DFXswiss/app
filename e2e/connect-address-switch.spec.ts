@@ -1,4 +1,5 @@
 import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * Visual variants of address-switch / custody failures on /connect:
@@ -36,6 +37,7 @@ const USER = {
   language: { id: 1, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
   currency: { id: 1, name: 'CHF', buyable: true, sellable: true },
   kyc: { hash: 'synthetic-kyc-hash', level: 0, dataComplete: false },
+  capabilities: { screeningNoticeRequired: true },
   volumes: { buy: { total: 0, annual: 0 }, sell: { total: 0, annual: 0 }, swap: { total: 0, annual: 0 } },
   addresses: [ADDRESS],
   activeAddress: undefined,
@@ -79,6 +81,7 @@ async function installSyntheticApi(
   const state = { changeCalls: 0, custodyCalls: 0, unexpectedRequests, reports: [] as unknown[] };
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const method = request.method();

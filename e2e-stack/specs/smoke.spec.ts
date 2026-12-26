@@ -9,6 +9,9 @@ import {
   testWallet,
   waitForRow,
 } from './fixtures';
+import { testSwitch } from './fixtures/feature-switches';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
@@ -16,8 +19,10 @@ function apiBase(): string {
 
 /**
  * Smoke chain only — proves frontend, API, DB, signature login, and mail login work end to end.
- * Navigates only to `/` so the route registry claim in specs/registry/smoke.ts stays accurate;
- * later lanes own the rest of the route tree.
+ * Opens `/` signed out, which leads to `/login` while `rootLoginRedirect` is on, and then `/?session=…` through
+ * gotoWithSession, where a query keeps the home screen.
+ * specs/registry/smoke.ts claims no route: auth.spec.ts owns `/`, other suites own the sign-in routes, and duplicate
+ * claims would make the route gate fail.
  */
 test.describe('e2e-stack smoke', () => {
   test('frontend loads, API assets, signature login, mail login', async ({ page }) => {
@@ -35,6 +40,13 @@ test.describe('e2e-stack smoke', () => {
 
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
+    if (ROOT_LOGIN_REDIRECT) {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/login');
+      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    } else {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/');
+      await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 15000 });
+    }
     // Root shell is present (#app-root from layout.tsx) — not just a non-empty body (nginx errors count too).
     await expect(page.locator('#app-root')).toBeVisible({ timeout: 15000 });
     expect(pageErrors, `uncaught pageerror during load: ${pageErrors.join('; ')}`).toEqual([]);

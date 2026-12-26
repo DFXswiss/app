@@ -1,19 +1,37 @@
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
-const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({ send: mockSend, submit: mockSubmit }));
+const mockReceiveAccount = jest.fn();
+const mockOutcome = jest.fn();
+const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({
+  send: mockSend,
+  submit: mockSubmit,
+  outcome: mockOutcome,
+  receiveAccount: mockReceiveAccount,
+}));
+
+const mockRelease = jest.fn();
+const mockHold = jest.fn(() => mockRelease);
 
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({ bitcoinSend: mockBitcoinSend }),
 }));
+jest.mock('../components/home/wallet/passkey-guard', () => ({
+  holdWalletLock: () => mockHold(),
+}));
+// passkey-submit reads the generic text of passkey-host, which names the package's relying parties.
+jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 
 import {
   PASSKEY_LOCKED,
   PASSKEY_PAYMENT_IN_FLIGHT,
   passkeyResubmit,
   passkeySend,
+  resubmitSellPayment,
   sendAmount,
   sendPasskeyPayment,
 } from '../components/home/wallet/passkey-payment';
+import type { WalletBitcoinPackageFee } from '@dfx.swiss/core';
+import { RECEIVE_MISMATCH, RECEIVE_PENDING } from '../components/home/wallet/passkey-bitcoin';
 import { FEE_RATE_TOO_HIGH, FEE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
 import {
   getDeskSend,
@@ -30,6 +48,18 @@ import {
 // wallet's own receive addresses, the current one of which is the change address.
 const DEPOSIT = `bcrt1q${'d'.repeat(38)}`;
 const own = (index: number) => `bcrt1q${'o'.repeat(37)}${index}`;
+
+// wallet-api's answer to the receive addresses: the watched window (max(5, index + 5)) and the receive index.
+function receiveAnswer(receiveIndex: number, fields: Record<string, unknown> = {}) {
+  const size = Math.max(5, receiveIndex + 5);
+  return {
+    addresses: Array.from({ length: size }, (_, index) => ({ address: own(index), used: index < receiveIndex })),
+    receiveIndex,
+    receiveAddress: own(receiveIndex),
+    receiveAddressReused: false,
+    ...fields,
+  };
+}
 
 // What BitcoinSend hands to confirm(): the prepare response (with the fee rate wallet-api reports) and
 // the verified PSBT summary: the payment to the deposit address and the rest back to the own change
@@ -62,13 +92,61 @@ describe('passkey payment', () => {
     // CRA's Jest config resets mock implementations before each test.
     mockSend.mockReset();
     mockSubmit.mockReset();
-    mockBitcoinSend.mockImplementation(() => ({ send: mockSend, submit: mockSubmit }));
+    mockReceiveAccount.mockReset();
+    mockOutcome.mockReset();
+    mockReceiveAccount.mockImplementation(async () => receiveAnswer(0));
+    mockBitcoinSend.mockImplementation(() => ({
+      send: mockSend,
+      submit: mockSubmit,
+      outcome: mockOutcome,
+      receiveAccount: mockReceiveAccount,
+    }));
+    mockHold.mockImplementation(() => mockRelease);
+    mockRelease.mockReset();
     const pending = getDeskSend();
     if (pending?.operation) {
       if (pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
       else settleSellPayment(pending.session, pending.operation);
     }
     setOpenPasskey(undefined);
+  });
+
+  it('holds the wallet lock from the confirmed review to the end of the payment', async () => {
+    setOpenPasskey(session);
+    const events: string[] = [];
+    mockHold.mockImplementation(() => {
+      events.push('hold');
+      return () => events.push('release');
+    });
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      expect(await confirm({})).toBe(true);
+      events.push('signed and submitted');
+      return { txid: 'txid-1' };
+    });
+    await expect(passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true)).resolves.toEqual({
+      txid: 'txid-1',
+    });
+    expect(events).toEqual(['hold', 'signed and submitted', 'release']);
+  });
+
+  it('ends the hold when the payment fails, and holds nothing for a declined review', async () => {
+    setOpenPasskey(session);
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm({});
+      throw new Error('submit failed');
+    });
+    await expect(passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true)).rejects.toThrow(
+      'submit failed',
+    );
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+
+    mockHold.mockClear();
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      expect(await confirm({})).toBe(false);
+      return { txid: '' };
+    });
+    await passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => false);
+    expect(mockHold).not.toHaveBeenCalled();
   });
 
   it('refuses without an unlocked passkey wallet', async () => {
@@ -103,8 +181,71 @@ describe('passkey payment', () => {
       changeAddress: own(0),
       destination: DEPOSIT,
       amount: BigInt(12345),
+      // The shown balance counts unconfirmed outputs, so a sell may spend them too.
+      includeUnconfirmed: true,
       feeRate: 'normal',
     });
+  });
+
+  // The sale the Sell page names reaches BitcoinSend's request, for a PRF session and a password session alike (it needs
+  // no key); a payment without one names none, as before.
+  it.each([
+    ['a PRF session', session],
+    ['a password session', { ...session, password: {} as NonNullable<OpenPasskey['password']> }],
+  ])('names the sale of a sell in the payment request with %s', async (_, open) => {
+    setOpenPasskey(open);
+    const sale = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      return { txid: 'txid-sale' };
+    });
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, sale)).resolves.toBe('txid-sale');
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ destination: DEPOSIT, amount: BigInt(12345), sale });
+
+    mockSend.mockClear();
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('txid-sale');
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('sale');
+    await passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true);
+    expect(mockSend.mock.calls[1][0]).not.toHaveProperty('sale');
+  });
+
+  it('signs a sell that pays for an unconfirmed parent within the fast rate, and refuses more', async () => {
+    setOpenPasskey(session);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    // The whole balance is an unconfirmed output whose parent (200 vB) pays nothing: 705 sats for the payment's own
+    // 141 vB plus 1000 sats (5 sat/vB × 200 vB) for the parent are within the fast rate; one sat more is not.
+    // A sell of 20,000 sats, so the fee stays within MAX_FEE_SHARE.
+    const withParent = (fee: number, parent: number, ancestorVsize = 200, ancestorCount = 1) => {
+      const sample = prepared([30000], fee, 3, 20000) as { prepare: Record<string, unknown> };
+      // The shape @dfx.swiss/core names for wallet-api's prepare (WalletBitcoinPrepare.packageFee).
+      const packageFee: WalletBitcoinPackageFee = { fee: parent, ancestorCount, ancestorVsize };
+      sample.prepare.packageFee = packageFee;
+      return sample;
+    };
+    let sample = withParent(1705, 1000);
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(sample);
+      return { txid: 'sent-cpfp' };
+    });
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).resolves.toBe('sent-cpfp');
+    // The same fee without the parent's part: above the fast rate for the payment alone.
+    sample = prepared([30000], 1705, 3, 20000) as typeof sample;
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // A parent's part above the fast rate over the parent's vsize.
+    sample = withParent(1706, 1001);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // The payment's own part above the fast rate over its vsize.
+    sample = withParent(1706, 1000);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // A parent that confirmed meanwhile: wallet-api reports no ancestors and nothing for them, the payment alone counts.
+    sample = withParent(705, 0, 0, 0);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).resolves.toBe('sent-cpfp');
+    sample = withParent(706, 0, 0, 0);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // A parent's part that is no whole, non-negative number of sats is no payment this device signs.
+    sample = withParent(1705, -1);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(PAYMENT_MISMATCH);
   });
 
   it('refuses a sell payment whose PSBT pays above the fast rate or whose fee is out of proportion', async () => {
@@ -258,8 +399,9 @@ describe('passkey payment', () => {
     await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('sent-normal');
   });
 
-  it('uses the discovered receive index and hands its change address to the confirm callback', async () => {
-    setOpenPasskey({ ...session, receiveIndex: 2, bitcoinNetwork: 'mainnet' });
+  it("offers wallet-api's watched addresses, changes to the answered receive index and hands it to confirm", async () => {
+    mockReceiveAccount.mockImplementation(async () => receiveAnswer(2));
+    setOpenPasskey({ ...session, bitcoinNetwork: 'mainnet' });
     const confirm = jest.fn(async () => false);
     const sample = { summary: 'psbt' };
     mockSend.mockImplementation(async (_params: unknown, check: Confirm) => {
@@ -275,11 +417,40 @@ describe('passkey payment', () => {
       changeAddress: own(2),
       amount: 'max',
       feeRate: 'slow',
+      // Send everything means the whole shown balance, unconfirmed outputs included.
+      includeUnconfirmed: true,
     });
     // BitcoinSend derives the blockchain from the ring; the request carries none.
     expect(mockSend.mock.calls[0][0]).not.toHaveProperty('blockchain');
     expect(mockSend.mock.calls[0][0].addresses).toHaveLength(7);
     expect(confirm).toHaveBeenCalledWith(sample, own(2));
+  });
+
+  it('sends a custom fee rate as feeRateSatPerVb, unchecked, and a choice as feeRate (switch walletCustomFee)', async () => {
+    setOpenPasskey(session);
+    mockSend.mockImplementation(async () => ({ txid: 'txid-custom' }));
+    await expect(
+      passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { custom: 1234 } }, async () => true),
+    ).resolves.toEqual({ txid: 'txid-custom' });
+    // The bounds are wallet-api's: the app passes the number on as it was typed, also one wallet-api will refuse.
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ amount: BigInt(5000), feeRateSatPerVb: 1234 });
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('feeRate');
+    await passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: 'slow' }, async () => true);
+    expect(mockSend.mock.calls[1][0]).toMatchObject({ feeRate: 'slow' });
+    expect(mockSend.mock.calls[1][0]).not.toHaveProperty('feeRateSatPerVb');
+  });
+
+  it("sends the Ultra rate as feeRateSatPerVb, wallet-api's next-block rate unchanged (switch walletUltraFee)", async () => {
+    setOpenPasskey(session);
+    mockSend.mockImplementation(async () => ({ txid: 'txid-ultra' }));
+    await expect(
+      passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { ultra: 37 } }, async () => true),
+    ).resolves.toEqual({ txid: 'txid-ultra' });
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ amount: BigInt(5000), feeRateSatPerVb: 37 });
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('feeRate');
+    // No integer is assumed: a fractional next-block rate goes on as it is.
+    await passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { ultra: 1.5 } }, async () => true);
+    expect(mockSend.mock.calls[1][0]).toMatchObject({ feeRateSatPerVb: 1.5 });
   });
 
   it('converts the sats string to bigint, keeps max and rejects anything else', async () => {
@@ -316,6 +487,61 @@ describe('passkey payment', () => {
       expect(mockSend).not.toHaveBeenCalled();
     });
 
+    it('sends the passkey confirmation the payment was signed after again: no second ceremony for a retry', async () => {
+      setOpenPasskey(session);
+      const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+      mockSubmit.mockResolvedValue({ txid: keptSigned.txid, alreadySubmitted: true });
+      await passkeyResubmit(Object.assign(failure('submit-unknown'), { confirmation }));
+      expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: true, confirmation });
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    // A refused confirmation after a lost answer (packages#358): the lost attempt may have been queued, so wallet-api is
+    // asked for the outcome of the payment, never for a second submit.
+    describe('after a refused confirmation that followed a lost answer', () => {
+      const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+      const refusedAfterLoss = () =>
+        Object.assign(failure('submit-unknown'), {
+          confirmation,
+          refusal: { code: 'TransactionConfirmationInvalid', userMessage: 'x', retryable: false },
+        });
+
+      it('answers a queued payment as sent', async () => {
+        setOpenPasskey(session);
+        mockOutcome.mockResolvedValueOnce({ txid: keptSigned.txid, status: 'queued' });
+        await expect(passkeyResubmit(refusedAfterLoss())).resolves.toEqual({
+          txid: keptSigned.txid,
+          alreadySubmitted: true,
+        });
+        expect(mockOutcome).toHaveBeenCalledWith('prep-1');
+        expect(mockSubmit).not.toHaveBeenCalled();
+        expect(mockRelease).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        [409, 'PaymentNotSubmitted'],
+        [410, 'PrepareExpired'],
+        [404, 'PrepareNotFound'],
+      ])('ends the payment as refused when wallet-api answers %s %s', async (statusCode, code) => {
+        setOpenPasskey(session);
+        const answer = Object.assign(new Error(code), { statusCode, code, userMessage: `${code}.`, retryable: false });
+        mockOutcome.mockRejectedValueOnce(answer);
+        await expect(passkeyResubmit(refusedAfterLoss())).rejects.toMatchObject({
+          code: 'submit-refused',
+          refusal: { code, userMessage: `${code}.`, retryable: false },
+        });
+        expect(mockSubmit).not.toHaveBeenCalled();
+      });
+
+      it('keeps the payment as it was when the outcome cannot be read', async () => {
+        setOpenPasskey(session);
+        const kept = refusedAfterLoss();
+        mockOutcome.mockRejectedValueOnce(new Error('offline'));
+        await expect(passkeyResubmit(kept)).rejects.toBe(kept);
+        expect(mockSubmit).not.toHaveBeenCalled();
+      });
+    });
+
     it('submits a refused payment again without an unknown outcome', async () => {
       setOpenPasskey(session);
       const refused = Object.assign(new Error('refused again'), { code: 'submit-refused' });
@@ -323,6 +549,22 @@ describe('passkey payment', () => {
       await expect(passkeyResubmit(failure('submit-refused'))).rejects.toBe(refused);
       expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: false });
       expect(mockSend).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the wallet lock until the resubmit ends', async () => {
+      setOpenPasskey(session);
+      const events: string[] = [];
+      mockHold.mockImplementation(() => {
+        events.push('hold');
+        return () => events.push('release');
+      });
+      mockSubmit.mockImplementation(async () => {
+        events.push('submitted');
+        return { txid: keptSigned.txid };
+      });
+      await expect(passkeyResubmit(failure('submit-unknown'))).resolves.toEqual({ txid: keptSigned.txid });
+      expect(events).toEqual(['hold', 'submitted', 'release']);
     });
 
     it('throws any other error back and never prepares a payment', async () => {
@@ -334,6 +576,7 @@ describe('passkey payment', () => {
       const withoutPrepared = Object.assign(new Error('x'), { code: 'submit-unknown', signed: keptSigned });
       await expect(passkeyResubmit(withoutPrepared)).rejects.toBe(withoutPrepared);
       expect(mockBitcoinSend).not.toHaveBeenCalled();
+      expect(mockHold).not.toHaveBeenCalled();
     });
 
     it('refuses without an unlocked passkey wallet', async () => {
@@ -342,5 +585,101 @@ describe('passkey payment', () => {
       await expect(passkeyResubmit(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
       expect(mockBitcoinSend).not.toHaveBeenCalled();
     });
+  });
+
+  // A password wallet is a full passkey wallet: the kept sale payment goes out the same way for a session the
+  // password opened (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+  describe.each([
+    ['a PRF session', session],
+    [
+      'a password session',
+      {
+        ...session,
+        accountId: 'account-1',
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      },
+    ],
+  ])('resubmitSellPayment with %s', (_kind, wallet: OpenPasskey) => {
+    const keptPrepared = { prepare: { prepareId: 'prep-2' } };
+    const keptSigned = { txid: 'c'.repeat(64), hex: '02cd' };
+    const failure = (code: string) =>
+      Object.assign(new Error('submit failed'), { code, prepared: keptPrepared, signed: keptSigned });
+
+    it('submits the kept signed transaction while it holds the sell slot, then releases it', async () => {
+      setOpenPasskey(wallet);
+      mockSubmit.mockImplementation(async () => {
+        expect(getDeskSend()).toMatchObject({ kind: 'sell', session: wallet });
+        return { txid: keptSigned.txid };
+      });
+
+      await expect(resubmitSellPayment(failure('submit-unknown'))).resolves.toBe(keptSigned.txid);
+      expect(mockBitcoinSend).toHaveBeenCalledWith(wallet, wallet.keys);
+      expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: true });
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(getDeskSend()).toBeUndefined();
+    });
+
+    it('releases the slot when the resubmission fails again', async () => {
+      setOpenPasskey(wallet);
+      const refused = Object.assign(new Error('refused again'), { code: 'submit-refused' });
+      mockSubmit.mockRejectedValue(refused);
+
+      await expect(resubmitSellPayment(failure('submit-refused'))).rejects.toBe(refused);
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(getDeskSend()).toBeUndefined();
+    });
+
+    it('submits nothing while another payment holds the slot', async () => {
+      setOpenPasskey(wallet);
+      const operation = new Promise(() => undefined);
+      expect(reserveDeskSend(wallet, operation, 'submitting')).toBe(true);
+
+      await expect(resubmitSellPayment(failure('submit-unknown'))).rejects.toThrow(PASSKEY_PAYMENT_IN_FLIGHT);
+      expect(mockBitcoinSend).not.toHaveBeenCalled();
+      expect(getDeskSend()).toMatchObject({ kind: 'desk', operation });
+
+      settleDeskSend(wallet, operation, undefined);
+    });
+
+    it('refuses without an unlocked wallet', async () => {
+      await expect(resubmitSellPayment(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
+      setOpenPasskey({ ...wallet, keys: undefined });
+      await expect(resubmitSellPayment(failure('submit-unknown'))).rejects.toThrow(PASSKEY_LOCKED);
+      expect(mockBitcoinSend).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the last receive index for an answer without one and refuses when none is known', async () => {
+    const withoutIndex = { addresses: [{ address: own(0) }, { address: own(1) }] };
+    mockReceiveAccount.mockImplementation(async () => withoutIndex);
+    mockSend.mockImplementation(async () => ({ txid: 'kept' }));
+    setOpenPasskey({ ...session, receiveIndex: 1 });
+    await expect(passkeySend({ destination: 'x', amount: '5', feeRate: 'fast' }, async () => true)).resolves.toEqual({
+      txid: 'kept',
+    });
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ addresses: [own(0), own(1)], changeAddress: own(1) });
+
+    mockSend.mockClear();
+    setOpenPasskey({ ...session, receiveIndex: undefined });
+    await expect(passkeySend({ destination: 'x', amount: '5', feeRate: 'fast' }, async () => true)).rejects.toThrow(
+      RECEIVE_PENDING,
+    );
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it('refuses a receive index outside the scanned addresses or an address this device does not derive', async () => {
+    setOpenPasskey(session);
+    for (const answer of [
+      receiveAnswer(0, { receiveIndex: 50, receiveAddress: undefined }),
+      receiveAnswer(0, { receiveIndex: 1.5, receiveAddress: undefined }),
+      receiveAnswer(0, { receiveIndex: -1, receiveAddress: undefined }),
+      receiveAnswer(2, { receiveAddress: DEPOSIT }),
+    ]) {
+      mockReceiveAccount.mockImplementation(async () => answer);
+      await expect(passkeySend({ destination: 'x', amount: '5', feeRate: 'fast' }, async () => true)).rejects.toThrow(
+        RECEIVE_MISMATCH,
+      );
+    }
+    expect(mockSend).not.toHaveBeenCalled();
   });
 });

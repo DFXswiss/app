@@ -1,8 +1,14 @@
-import { useAuthContext, UserRole, useSessionContext, useUserContext } from '@dfx.swiss/react';
+import { useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { useEffect } from 'react';
-import { REALUNIT_DASHBOARD_ROLES, REALUNIT_QUOTES_ROLES } from '../config/realunit-dashboard-roles';
+import { useLocation } from 'react-router-dom';
+import { useAppHandlingContext } from '../contexts/app-handling.context';
+import { useSessionUser } from '../contexts/session-user.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { loginReturnPath } from '../util/login-return';
+import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.util';
+import { staffSessionCapabilities } from '../util/staff-action-capability.util';
 import { useNavigation } from './navigation.hook';
+import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
 
 export function useAddressGuard(redirectPath = '/', isActive = true) {
   useSessionGuard(true, redirectPath, isActive);
@@ -13,86 +19,109 @@ export function useUserGuard(redirectPath = '/', isActive = true) {
 }
 
 export function useAdminGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard([UserRole.ADMIN], redirectPath, isActive);
-}
-
-export function useRealunitGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(REALUNIT_DASHBOARD_ROLES, redirectPath, isActive);
-}
-
-export function useRealunitQuotesGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(REALUNIT_QUOTES_ROLES, redirectPath, isActive);
+  useStaffAreaGuard('canOpenAdminArea', redirectPath, isActive);
 }
 
 export function useComplianceGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard([UserRole.ADMIN, UserRole.COMPLIANCE], redirectPath, isActive);
+  useStaffAreaGuard('canOpenComplianceArea', redirectPath, isActive);
 }
-
-export const SUPPORT_DASHBOARD_ROLES = [UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.SUPPORT, UserRole.MARKETING];
 
 export function useSupportDashboardGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(SUPPORT_DASHBOARD_ROLES, redirectPath, isActive);
+  useStaffAreaGuard('canOpenSupportDashboard', redirectPath, isActive);
 }
-
-export const SUPPORT_STAFF_ROLES = [UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.SUPPORT];
 
 export function useSupportStaffGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(SUPPORT_STAFF_ROLES, redirectPath, isActive);
+  useStaffAreaGuard('canOpenSupportStaffArea', redirectPath, isActive);
 }
-
-// The roles of the API's RoleGuard(UserRole.DEBUG) on POST support/debug: Debug and every role above it in the API's
-// hierarchy. Debug and SuperAdmin are not members of UserRole of @dfx.swiss/react, but the API issues both, so they are
-// named here by their string values (as in HARDWARE_KEY_ROLES of src/util/hardware-key-session.ts).
-export const DEBUG_QUERY_ROLES: readonly string[] = ['Debug', 'Support', 'Compliance', 'Admin', 'SuperAdmin'];
 
 export function useDebugQueryGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard(DEBUG_QUERY_ROLES, redirectPath, isActive);
+  useStaffAreaGuard('canUseDebugQuery', redirectPath, isActive);
 }
 
-export function usePartnerGuard(redirectPath = '/', isActive = true) {
-  useUserRoleGuard([UserRole.PARTNER], redirectPath, isActive);
-}
+type StaffArea =
+  | 'canOpenAdminArea'
+  | 'canOpenComplianceArea'
+  | 'canOpenSupportDashboard'
+  | 'canOpenSupportStaffArea'
+  | 'canUseDebugQuery';
 
-// No default arguments here: every caller above is a public guard that already applies its own
-// defaults and passes both values on, so defaults on this one would be unreachable branches.
-function useUserRoleGuard(requiresUserRoles: readonly string[], redirectPath: string, isActive: boolean) {
+// A staff page opens for whoever the API grants its area in the capabilities of the session's user
+// (staff-action-capability.util.ts): the API decides, the app holds no role list for it. Logged out sends the visitor
+// to `redirectPath` with the sign-in target kept, as before. Until the user of the current session is loaded (also
+// after a switch of the session, see SessionUserProvider) the guard waits and decides nothing; a user without the
+// capability, also one of an older API that does not send it, and a session whose user could not be loaded, is sent to
+// `redirectPath` (fail closed).
+function useStaffAreaGuard(area: StaffArea, redirectPath: string, isActive: boolean) {
   const { isLoggedIn } = useSessionContext();
   const { isInitialized } = useWalletContext();
-  const { navigate } = useNavigation();
   const { session } = useAuthContext();
+  const { user, isSettled } = useSessionUser();
+  const { navigate } = useNavigation();
 
   useEffect(() => {
-    if (isActive && isInitialized && (!isLoggedIn || (session && !requiresUserRoles.includes(session.role)))) {
+    if (!isActive || !isInitialized) return;
+    if (!isLoggedIn || !session) {
       navigate(redirectPath, { setRedirect: true });
+      return;
     }
-  }, [session, isLoggedIn, isInitialized, navigate, isActive]);
+    // A failed or empty answer settles without a user and denies like a missing capability (fail closed).
+    if (isSettled && !staffSessionCapabilities(user)[area]) navigate(redirectPath, { setRedirect: true });
+  }, [user, isSettled, session, isLoggedIn, isInitialized, navigate, isActive]);
 }
 
+// The partner onboarding-fee screen is open to whoever the API grants the capability: the API
+// decides, the app holds no role list for it. Logged out sends the visitor to the sign-in at once,
+// which returns to this page after any sign-in (LOGIN_RETURN_PATHS); the address bar's query stays
+// behind, so /login opens with its own defaults. The user of the current session without the
+// capability is sent to `deniedPath` and the sign-in target is dropped, so no later sign-in leads back
+// into a page that sends it away again. Until that user is loaded (also after a switch of the
+// session, see SessionUserProvider) the guard waits and decides nothing. An allowed user consumes the
+// target.
+export function usePartnerOnboardingFeeGuard(deniedPath = '/', isActive = true) {
+  const { isLoggedIn } = useSessionContext();
+  const { isInitialized } = useWalletContext();
+  const { user, isSettled } = useSessionUser();
+  const { redirectPath, setRedirectPath } = useAppHandlingContext();
+  const { pathname, search } = useLocation();
+  const { navigate } = useNavigation();
+
+  useEffect(() => {
+    if (!isActive || !isInitialized) return;
+    if (!isLoggedIn) {
+      navigate(
+        { pathname: '/login' },
+        { setRedirect: true, replace: true, clearParams: Array.from(new URLSearchParams(search).keys()) },
+      );
+      return;
+    }
+    if (!isSettled) return;
+    // A failed or empty answer settles without a user: no capability, so the page is left (fail closed).
+    if (!user) {
+      navigate(deniedPath, { replace: true });
+      return;
+    }
+    const target = loginReturnPath(redirectPath);
+    if (target && target === loginReturnPath(pathname)) setRedirectPath(undefined);
+    if (!onboardingFeeCapabilities(user).canManagePartnerOnboardingFee) navigate(deniedPath, { replace: true });
+  }, [user, isSettled, isLoggedIn, isInitialized, navigate, isActive]);
+}
+
+// A pending staff session has no address before its hardware-key proof, and /connect cannot give it one (it would only
+// ask the API for another pending token): it is not sent there, but to the staff sign-in (usePendingHardwareKeyRedirect).
 function useSessionGuard(requireActiveAddress: boolean, redirectPath: string, isActive: boolean) {
   const { isLoggedIn } = useSessionContext();
   const { session } = useAuthContext();
   const { isInitialized } = useWalletContext();
   const { navigate } = useNavigation();
+  const pendingProof = usePendingHardwareKeySession();
 
   useEffect(() => {
     if (isActive && isInitialized) {
       if (!isLoggedIn) {
         navigate(redirectPath, { setRedirect: true });
-      } else if (isLoggedIn && requireActiveAddress && !session?.address) {
+      } else if (isLoggedIn && requireActiveAddress && !session?.address && !pendingProof) {
         navigate('/connect', { setRedirect: true });
       }
     }
-  }, [session, isInitialized, isLoggedIn, navigate, isActive]);
-}
-
-export function useKycLevelGuard(minLevel: number, redirectPath = '/') {
-  const { isInitialized } = useWalletContext();
-  const { user, isUserLoading } = useUserContext();
-  const { navigate } = useNavigation();
-
-  useEffect(() => {
-    if (user && !isUserLoading && isInitialized && user.kyc.level < minLevel) {
-      navigate(redirectPath, { setRedirect: true });
-    }
-  }, [isInitialized, user, isUserLoading, navigate]);
+  }, [session, isInitialized, isLoggedIn, navigate, isActive, pendingProof]);
 }

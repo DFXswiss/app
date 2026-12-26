@@ -1,6 +1,7 @@
 jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
 
 import { renderHook, act } from '@testing-library/react';
+import { FeatureFlags } from '../config/feature-flags';
 import { useStore } from '../hooks/store.hook';
 
 // Mock localStorage
@@ -69,11 +70,11 @@ describe('useStore', () => {
 
     it('should set and get redirectUri', () => {
       const { result } = renderHook(() => useStore());
-      
+
       act(() => {
         result.current.redirectUri.set('https://example.com/redirect');
       });
-      
+
       expect(result.current.redirectUri.get()).toBe('https://example.com/redirect');
     });
 
@@ -84,12 +85,12 @@ describe('useStore', () => {
 
     it('should remove redirectUri', () => {
       const { result } = renderHook(() => useStore());
-      
+
       act(() => {
         result.current.redirectUri.set('https://example.com');
         result.current.redirectUri.remove();
       });
-      
+
       expect(result.current.redirectUri.get()).toBeUndefined();
     });
   });
@@ -97,11 +98,11 @@ describe('useStore', () => {
   describe('balances', () => {
     it('should set and get balances', () => {
       const { result } = renderHook(() => useStore());
-      
+
       act(() => {
         result.current.balances.set('100.50');
       });
-      
+
       expect(result.current.balances.get()).toBe('100.50');
     });
 
@@ -120,20 +121,20 @@ describe('useStore', () => {
   describe('language', () => {
     it('should set and get language', () => {
       const { result } = renderHook(() => useStore());
-      
+
       act(() => {
         result.current.language.set('de');
       });
-      
+
       expect(result.current.language.get()).toBe('de');
     });
 
     it('should support different languages', () => {
       const { result } = renderHook(() => useStore());
-      
+
       const languages = ['en', 'de', 'fr', 'it'];
-      
-      languages.forEach(lang => {
+
+      languages.forEach((lang) => {
         act(() => {
           result.current.language.set(lang);
         });
@@ -156,11 +157,11 @@ describe('useStore', () => {
   describe('activeWallet', () => {
     it('should set and get activeWallet', () => {
       const { result } = renderHook(() => useStore());
-      
+
       act(() => {
         result.current.activeWallet.set('MetaMask' as any);
       });
-      
+
       expect(result.current.activeWallet.get()).toBe('MetaMask');
     });
 
@@ -179,13 +180,13 @@ describe('useStore', () => {
   describe('infoBanner', () => {
     it('should set and get infoBanner as JSON', () => {
       const { result } = renderHook(() => useStore());
-      
+
       const banner = { message: 'Test banner', type: 'info' };
-      
+
       act(() => {
         result.current.infoBanner.set(banner as any);
       });
-      
+
       expect(result.current.infoBanner.get()).toEqual(banner);
     });
 
@@ -209,30 +210,30 @@ describe('useStore', () => {
   describe('queryParams', () => {
     it('should set and get queryParams as JSON', () => {
       const { result } = renderHook(() => useStore());
-      
+
       const params = { mode: 'buy', blockchain: 'Bitcoin' };
-      
+
       act(() => {
         result.current.queryParams.set(params as any);
       });
-      
+
       expect(result.current.queryParams.get()).toEqual(params);
     });
 
     it('should handle complex objects', () => {
       const { result } = renderHook(() => useStore());
-      
+
       const params = {
         mode: 'sell',
         blockchain: 'Ethereum',
         nested: { value: 123 },
         array: [1, 2, 3],
       };
-      
+
       act(() => {
         result.current.queryParams.set(params as any);
       });
-      
+
       expect(result.current.queryParams.get()).toEqual(params);
     });
 
@@ -282,7 +283,10 @@ describe('useStore', () => {
     });
 
     it('drops a hideTargetSelection an older version stored, when it is read', () => {
-      localStorageMock.setItem('dfx.srv.queryParams', JSON.stringify({ wallet: 'Stored', hideTargetSelection: 'true' }));
+      localStorageMock.setItem(
+        'dfx.srv.queryParams',
+        JSON.stringify({ wallet: 'Stored', hideTargetSelection: 'true' }),
+      );
       const { result } = renderHook(() => useStore());
 
       expect(result.current.queryParams.get()).toEqual({ wallet: 'Stored' });
@@ -304,18 +308,65 @@ describe('useStore', () => {
       expect(result.current.queryParams.get()).toBeNull();
       expect(localStorageMock.getItem('dfx.srv.queryParams')).toBe('null');
     });
+
+    describe('the lang parameter', () => {
+      const initial = FeatureFlags.languageFromAccount;
+
+      afterEach(() => {
+        FeatureFlags.languageFromAccount = initial;
+      });
+
+      it('never stores lang while languageFromAccount is on', () => {
+        FeatureFlags.languageFromAccount = true;
+        const { result } = renderHook(() => useStore());
+
+        act(() => {
+          result.current.queryParams.set({ wallet: 'Partner', lang: 'de' });
+        });
+
+        expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Partner' });
+      });
+
+      it('drops a lang an earlier version stored, when it is read while languageFromAccount is on', () => {
+        FeatureFlags.languageFromAccount = true;
+        localStorageMock.setItem('dfx.srv.queryParams', JSON.stringify({ wallet: 'Stored', lang: 'de' }));
+        const { result } = renderHook(() => useStore());
+
+        expect(result.current.queryParams.get()).toEqual({ wallet: 'Stored' });
+        expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({ wallet: 'Stored' });
+      });
+
+      it('stores and returns lang as before while languageFromAccount is off', () => {
+        FeatureFlags.languageFromAccount = false;
+        const { result } = renderHook(() => useStore());
+
+        act(() => {
+          result.current.queryParams.set({ wallet: 'Partner', lang: 'de' });
+        });
+
+        expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({
+          wallet: 'Partner',
+          lang: 'de',
+        });
+        expect(result.current.queryParams.get()).toEqual({ wallet: 'Partner', lang: 'de' });
+        expect(JSON.parse(localStorageMock.getItem('dfx.srv.queryParams') as string)).toEqual({
+          wallet: 'Partner',
+          lang: 'de',
+        });
+      });
+    });
   });
 
   describe('persistence', () => {
     it('should persist data across hook instances', () => {
       const { result: result1 } = renderHook(() => useStore());
-      
+
       act(() => {
         result1.current.language.set('de');
       });
-      
+
       const { result: result2 } = renderHook(() => useStore());
-      
+
       expect(result2.current.language.get()).toBe('de');
     });
   });

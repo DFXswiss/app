@@ -24,6 +24,7 @@ import PasskeyPassword, {
   passkeyPasswordError,
   passkeyPasswordFeatureOff,
   passkeyPasswordRateLimited,
+  passkeyPasswordUsername,
   passkeyPasswordWrong,
 } from '../components/home/wallet/passkey-password';
 
@@ -42,6 +43,7 @@ function Screen({
   rememberDays: number;
   onSubmit: (password: string, remember: boolean) => void;
   onCancel: () => void;
+  accountId?: string;
 }): JSX.Element {
   const [remember, setRemember] = useState(true);
   return (
@@ -69,6 +71,7 @@ describe('password errors', () => {
     expect(passkeyPasswordWrong({ code: 'encrypted-secret-unreadable', reason: 'no-slot' })).toBe(false);
     expect(passkeyPasswordWrong(new Error('x'))).toBe(false);
     expect(passkeyPasswordWrong(undefined)).toBe(false);
+    expect(passkeyPasswordWrong(null)).toBe(false);
     expect(passkeyPasswordWrong('slot-auth-failed')).toBe(false);
   });
 
@@ -183,7 +186,10 @@ describe('PasskeyPassword', () => {
     fireEvent.keyDown(screen.getByLabelText('Password'), { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledWith('short', true);
 
-    press('Cancel');
+    // The way back of the step is at the top left; the form has no Cancel of its own.
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-flow-back')).toContainElement(screen.getByRole('button', { name: 'Back' }));
+    press('Back');
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
@@ -210,6 +216,64 @@ describe('PasskeyPassword', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
     expect(screen.getByLabelText('Password')).toHaveValue('');
     expect(screen.getByLabelText('Password')).toHaveFocus();
+  });
+});
+
+// Without a username next to the password field, Chrome offered to update an unrelated saved login of this origin (an
+// address of the CLI login) with the wallet password. Every password step names the wallet for the password manager.
+function expectWalletUsername(accountId?: string): void {
+  const usernames = document.querySelectorAll('input[autocomplete="username"]');
+  expect(usernames).toHaveLength(1);
+  const username = usernames[0] as HTMLInputElement;
+  expect(username).toHaveAttribute('type', 'text');
+  expect(username).toHaveValue(accountId ? `DFX Wallet ${accountId}` : 'DFX Wallet');
+  expect(username.readOnly).toBe(true);
+  expect(username).toHaveAttribute('tabindex', '-1');
+  expect(username).toHaveAttribute('aria-hidden', 'true');
+  // Present in the page, only visually hidden: a field with display:none is skipped by some password managers.
+  expect(username).toHaveClass('sr-only');
+  expect(username).not.toHaveAttribute('hidden');
+  expect(username.style.display).not.toBe('none');
+  // It comes before the password fields, as a password manager expects the username.
+  const firstPassword = document.querySelector('input[type="password"]') as HTMLInputElement;
+  expect(username.compareDocumentPosition(firstPassword) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
+describe('the username for the password manager', () => {
+  it('names the wallet by its wallet-api account, or the app alone without one', () => {
+    expect(passkeyPasswordUsername('account-1')).toBe('DFX Wallet account-1');
+    expect(passkeyPasswordUsername(undefined)).toBe('DFX Wallet');
+    expect(passkeyPasswordUsername('')).toBe('DFX Wallet');
+  });
+
+  it.each(['set', 'unlock'] as const)('is part of the login step in the mode %s', (mode) => {
+    render(
+      <Screen mode={mode} busy={false} rememberDays={7} onSubmit={jest.fn()} onCancel={jest.fn()} accountId="acc-7" />,
+    );
+    expectWalletUsername('acc-7');
+    // The password field keeps its focus and the hidden field is no textbox of the screen.
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('is part of the change sheet', async () => {
+    await act(async () => {
+      render(
+        <PasskeyPasswordSheet
+          onChange={jest.fn()}
+          loadDeviceUntil={() => Promise.resolve(undefined)}
+          onForgetDevice={() => Promise.resolve()}
+          onClose={jest.fn()}
+          accountId="acc-8"
+        />,
+      );
+    });
+    expectWalletUsername('acc-8');
+  });
+
+  it('falls back to the app name when the form gets no account', () => {
+    render(<PasskeyPasswordForm mode="unlock" busy={false} onSubmit={jest.fn()} onCancel={jest.fn()} />);
+    expectWalletUsername(undefined);
   });
 });
 
@@ -289,7 +353,8 @@ describe('PasskeyPasswordSheet', () => {
 
     await fill();
 
-    expect(onChange).toHaveBeenCalledWith('old password 1', GOOD);
+    // No address: the account is a password wallet of a passkey, not an e-mail account.
+    expect(onChange).toHaveBeenCalledWith('old password 1', GOOD, undefined);
     expect(screen.getByRole('status')).toHaveTextContent('The password was changed.');
     expect(screen.getByLabelText('New password')).toHaveValue('');
   });
@@ -309,7 +374,10 @@ describe('PasskeyPasswordSheet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
 
     await fill();
-    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(screen.queryByText('offline')).not.toBeInTheDocument();
   });
 
   it('runs one change at a time and ignores the answer after it closed', async () => {
@@ -329,11 +397,12 @@ describe('PasskeyPasswordSheet', () => {
     await act(async () => press('Change password'));
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    // Both Close buttons wait while the change runs, so the sheet shows which password is valid afterwards.
-    const [header, bottom] = screen.getAllByRole('button', { name: 'Close' });
-    expect(header).toBeDisabled();
-    expect(bottom).toBeDisabled();
-    fireEvent.click(bottom);
+    // The Close at the top left (the only one) waits while the change runs, so the sheet shows which password is valid
+    // afterwards; Escape does nothing either.
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toBeDisabled();
+    fireEvent.click(close);
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     unmount();
     await act(async () => finish());
@@ -446,7 +515,9 @@ describe('PasskeyPasswordSheet', () => {
     await act(async () => press('Ask for the password on this device'));
     expect(onForgetDevice).toHaveBeenCalledTimes(1);
     await act(async () => fail(new Error('blocked')));
-    expect(screen.getByRole('status')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
     expect(screen.getByTestId('passkey-password-device')).toBeInTheDocument();
   });
 

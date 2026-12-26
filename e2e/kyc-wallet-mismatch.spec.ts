@@ -1,4 +1,5 @@
 import { test, expect } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 // Utils.isJwt rejects "="
 function handbookJwt(): string {
@@ -8,6 +9,7 @@ function handbookJwt(): string {
 
 test('KYC wallet mismatch names the requested address and shows Logout', async ({ page }) => {
   await page.route('**/*', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const url = new URL(route.request().url());
     if (url.hostname !== '127.0.0.1' || url.port !== '9') {
       // fallback, not continue: the gate fixture answers pictures of other hosts from their copies.
@@ -41,6 +43,7 @@ test('KYC wallet mismatch names the requested address and shows Logout', async (
         },
         tradingLimit: { limit: 0, period: 'Year' },
         kyc: { hash: 'handbook', level: 0, dataComplete: false, preferredPhoneTimes: [] },
+        capabilities: { screeningNoticeRequired: true },
         volumes: {
           buy: { total: 0, annual: 0 },
           sell: { total: 0, annual: 0 },

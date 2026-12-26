@@ -9,11 +9,7 @@ export interface BlockchainBalanceInterface {
 export function useBlockchainBalance(): BlockchainBalanceInterface {
   const { getBalances } = useBlockchain();
 
-  async function getAddressBalances(
-    assets: Asset[],
-    address: string,
-    blockchain: Blockchain,
-  ): Promise<AssetBalance[]> {
+  async function getAddressBalances(assets: Asset[], address: string, blockchain: Blockchain): Promise<AssetBalance[]> {
     const response = await getBalances({ address, blockchain, assetIds: assets.map((a) => a.id) });
 
     return response.balances

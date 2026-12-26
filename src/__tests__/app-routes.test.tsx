@@ -3,12 +3,13 @@
 // app-widget-rerender.test.tsx, and every lazily imported screen module is replaced by stubs
 // before App is required, so the test checks App.tsx's own wiring, not the screens.
 
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { PropsWithChildren } from 'react';
-import { LoaderFunctionArgs, RouteObject } from 'react-router-dom';
-import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
+import { PropsWithChildren, type JSX } from 'react';
+import { createMemoryRouter, LoaderFunctionArgs, RouteObject, RouterProvider } from 'react-router-dom';
+import { WALLET_ROUTES, WALLET_SCREEN_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
+import { isOwnPage, useBackNavigation, useTrackAppHistory } from '../hooks/back-navigation.hook';
 
 type AppModule = typeof import('../App');
 
@@ -35,6 +36,8 @@ jest.mock('../contexts/order-ui.context', () => ({
 }));
 jest.mock('../contexts/app-handling.context', () => ({
   AppHandlingContextProvider: ({ children }: PropsWithChildren) => children,
+  // the way back of every route below (useBackNavigation -> useNavigation)
+  useAppHandlingContext: () => ({ params: {}, redirectPath: undefined, setRedirectPath: () => undefined }),
 }));
 jest.mock('../contexts/settings.context', () => ({
   SettingsContextProvider: ({ children }: PropsWithChildren) => children,
@@ -64,6 +67,7 @@ jest.mock('../components/hardware-key/hardware-key-gate', () => ({
 jest.mock('../components/realunit/workspace', () => ({
   RealunitWorkspace: ({ children }: PropsWithChildren) => children,
 }));
+jest.mock('../components/root-route', () => ({ __esModule: true, default: () => <div>root route</div> }));
 jest.mock('../screens/home.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/error.screen', () => ({ __esModule: true, default: () => null }));
 jest.mock('../screens/compliance-user.screen', () => ({ __esModule: true, default: () => null }));
@@ -116,10 +120,19 @@ function collectPaths(routes: RouteObject[]): string[] {
 
 async function load(path: string, url: string): Promise<Response> {
   const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => Promise<Response>;
-  return loader({ request: new Request(url), params: {} });
+  return loader({ request: new Request(url), url: new URL(url), params: {}, pattern: path, context: undefined });
 }
 
 describe('App routes', () => {
+  it('renders the root route at the index', () => {
+    const root = (Routes as RouteObject[])[0].children?.find((route) => route.index);
+
+    expect(root).toBeDefined();
+    const { unmount } = render(<>{root?.element}</>);
+    expect(screen.getByText('root route')).toBeInTheDocument();
+    unmount();
+  });
+
   it('loads the intended export for every lazily loaded screen', async () => {
     expect(lazyScreenLoads.length).toBeGreaterThan(0);
     expect(lazyScreenImports).toHaveLength(lazyScreenLoads.length);
@@ -160,6 +173,11 @@ describe('App routes', () => {
     expect(response.headers.get('Location')).toBe('/account?code=xyz');
   });
 
+  // No app switch gates the fiat balance orders: the DFX API refuses its routes while its own switch is off.
+  it('opens the fiat balance orders without a loader of the app', () => {
+    expect(findRoute(Routes as RouteObject[], 'wallet/fiat-balance').loader).toBeUndefined();
+  });
+
   it('opens a passkey transaction page on the same home screen as /wallet', () => {
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
     const transaction = findRoute(Routes as RouteObject[], 'wallet/tx/:txid');
@@ -168,18 +186,199 @@ describe('App routes', () => {
   });
 
   it('declares exactly the passkey wallet routes that getMode treats as the wallet', () => {
+    // /wallet/hardware is a screen of its own behind the switch hardwareWallets (tested below), not a desk page.
     const declared = collectPaths(Routes as RouteObject[]).filter(
-      (path) => path === 'wallet' || path.startsWith('wallet/'),
+      (path) => (path === 'wallet' || path.startsWith('wallet/')) && path !== 'wallet/hardware',
     );
     const wallet = findRoute(Routes as RouteObject[], 'wallet');
 
-    expect([...declared].sort()).toEqual(WALLET_ROUTES.map((route) => route.slice(1)).sort());
-    for (const path of declared) {
+    // The wallet pages with a screen of their own (WALLET_SCREEN_ROUTES) are wallet routes too, but not desk pages.
+    expect([...declared].sort()).toEqual(
+      [...WALLET_ROUTES, ...WALLET_SCREEN_ROUTES].map((route) => route.slice(1)).sort(),
+    );
+    for (const path of WALLET_ROUTES.map((route) => route.slice(1))) {
       expect((findRoute(Routes as RouteObject[], path).element as JSX.Element).type).toBe(
         (wallet.element as JSX.Element).type,
       );
     }
     expect(searchRoute(Routes as RouteObject[], `wallet/${String.fromCharCode(112, 97, 121)}`)).toBeUndefined();
+  });
+
+  describe('hardware wallets route (switch hardwareWallets)', () => {
+    const shipped = FeatureFlags.hardwareWallets;
+
+    afterEach(() => {
+      FeatureFlags.hardwareWallets = shipped;
+    });
+
+    function loadHardware(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/hardware').loader as () => unknown;
+      return loader();
+    }
+
+    it('opens the hardware wallet screen, not the wallet desk', () => {
+      const hardware = findRoute(Routes as RouteObject[], 'wallet/hardware');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect((hardware.element as JSX.Element).type).not.toBe((wallet.element as JSX.Element).type);
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-wallet.screen');
+    });
+
+    it('lets the route through while the switch is on', () => {
+      FeatureFlags.hardwareWallets = true;
+
+      expect(loadHardware()).toBeNull();
+    });
+
+    it('answers 404 like an unknown path while the switch is off', () => {
+      FeatureFlags.hardwareWallets = false;
+
+      let thrown: unknown;
+      try {
+        loadHardware();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+
+    it('gates any switch the same way', () => {
+      const serviceNotice = FeatureFlags.serviceNotice;
+      try {
+        FeatureFlags.serviceNotice = false;
+        expect(() => featureRoute('serviceNotice')).toThrow(Response);
+        FeatureFlags.serviceNotice = true;
+        expect(featureRoute('serviceNotice')).toBeNull();
+      } finally {
+        FeatureFlags.serviceNotice = serviceNotice;
+      }
+    });
+  });
+
+  // Waystone is a network of the main wallet (/wallet), no page of its own: the old route /wallet/waystone is gone and
+  // answers like any unknown path.
+  it('declares no route /wallet/waystone and loads no Waystone screen', () => {
+    expect(searchRoute(Routes as RouteObject[], 'wallet/waystone')).toBeUndefined();
+    expect(lazyScreenLoads.map(({ path }) => path)).not.toContain('screens/waystone-experiment.screen');
+  });
+
+  // /wallet/new (switch walletNewEntry): the direct entry for a new wallet, on the same home screen as /wallet.
+  describe('new-wallet entry route (switch walletNewEntry)', () => {
+    const original = FeatureFlags.walletNewEntry;
+
+    afterEach(() => {
+      FeatureFlags.walletNewEntry = original;
+    });
+
+    function loadNewEntry(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/new').loader as () => unknown;
+      return loader();
+    }
+
+    it('opens on the same home screen as /wallet while the switch is on', () => {
+      FeatureFlags.walletNewEntry = true;
+      const entry = findRoute(Routes as RouteObject[], 'wallet/new');
+      const wallet = findRoute(Routes as RouteObject[], 'wallet');
+
+      expect(loadNewEntry()).toBeNull();
+      expect((entry.element as JSX.Element).type).toBe((wallet.element as JSX.Element).type);
+      // /wallet itself stays without a loader of the app: it opens whatever the switch says
+      expect(wallet.loader).toBeUndefined();
+    });
+
+    it('answers 404 like an unknown path while the switch is off', () => {
+      FeatureFlags.walletNewEntry = false;
+
+      let thrown: unknown;
+      try {
+        loadNewEntry();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
+  describe('DFX Ultra route', () => {
+    const original = FeatureFlags.ultra;
+
+    afterEach(() => {
+      FeatureFlags.ultra = original;
+    });
+
+    function loadUltraRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (args: LoaderFunctionArgs) => unknown;
+      const url = 'https://app.example/wallet/ultra';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/ultra',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/ultra while the switch is on', () => {
+      FeatureFlags.ultra = true;
+
+      expect(loadUltraRoute()).toBeNull();
+    });
+
+    it('answers /wallet/ultra like an unknown path while the switch is off', () => {
+      FeatureFlags.ultra = false;
+      let thrown: unknown;
+      try {
+        loadUltraRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
+  });
+
+  describe('wallet referral route', () => {
+    const original = FeatureFlags.walletReferral;
+
+    afterEach(() => {
+      FeatureFlags.walletReferral = original;
+    });
+
+    function loadReferralRoute(): unknown {
+      const loader = findRoute(Routes as RouteObject[], 'wallet/referral').loader as (
+        args: LoaderFunctionArgs,
+      ) => unknown;
+      const url = 'https://app.example/wallet/referral';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/referral',
+        context: undefined,
+      });
+    }
+
+    it('opens /wallet/referral while the switch is on', () => {
+      FeatureFlags.walletReferral = true;
+
+      expect(loadReferralRoute()).toBeNull();
+    });
+
+    it('answers /wallet/referral like an unknown path while the switch is off', () => {
+      FeatureFlags.walletReferral = false;
+      let thrown: unknown;
+      try {
+        loadReferralRoute();
+      } catch (caught) {
+        thrown = caught;
+      }
+
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
   });
 
   describe('hardware-key gate', () => {
@@ -243,6 +442,47 @@ describe('App routes', () => {
     it('serves the staff sign-in screen itself without a second gate', () => {
       expect(gated).not.toContain('hardware-key');
     });
+
+    it('serves the page for a further YubiKey without the gate: the pending session adds a key there', () => {
+      expect(gated).not.toContain('hardware-key/add');
+    });
+
+    // the admin area (canOpenAdminArea) is open to Admin and SuperAdmin, and the endpoints of the page need a proven
+    // session of either
+    it('asks Admin and SuperAdmin for the proof on the admin page, the roles the admin area admits', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
+      const gate = element.props.children as JSX.Element;
+
+      expect(gate.type).toBe(HardwareKeyGate);
+      expect(gate.props.proofFor).toEqual(['Admin', 'SuperAdmin']);
+    });
+
+    // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the
+    // sitemap's gate, so only its own key keeps it from taking over that open gate
+    it('gives the gate of /admin/hardware-keys its own identity', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
+
+      expect((element.props.children as JSX.Element).key).toBe('admin-hardware-keys');
+    });
+  });
+
+  // The staff sign-in has no switch of this app: the API's switch hardwareKeyLogin only decides whether the proof is
+  // required, and the API serves the hardware-key routes in both positions.
+  describe('staff sign-in routes', () => {
+    const paths = ['hardware-key', 'hardware-key/add', 'admin/hardware-keys'];
+
+    // the page for a further YubiKey works with the pending session, so no gate may ask it for a proof first
+    it('serves /hardware-key/add without the gate, as a screen of its own', () => {
+      const screenOf = (path: string) =>
+        ((findRoute(Routes as RouteObject[], path).element as JSX.Element).props.children as JSX.Element).type;
+
+      expect(screenOf('hardware-key/add')).not.toBe(screenOf('hardware-key'));
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-add.screen');
+    });
+
+    it.each(paths)('serves /%s without a switch loader of the app', (path) => {
+      expect(findRoute(Routes as RouteObject[], path).loader).toBeUndefined();
+    });
   });
 
   describe('switch debugQuery', () => {
@@ -256,7 +496,14 @@ describe('App routes', () => {
       const loader = findRoute(Routes as RouteObject[], 'support/debug').loader as (
         args: LoaderFunctionArgs,
       ) => unknown;
-      return loader({ request: new Request('https://app.example/support/debug'), params: {} });
+      const url = 'https://app.example/support/debug';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'support/debug',
+        context: undefined,
+      });
     }
 
     it('opens /support/debug while the switch is on', () => {
@@ -292,5 +539,106 @@ describe('App routes', () => {
 
     expect(screen.getByText('loading')).toBeInTheDocument();
     unmount();
+  });
+});
+
+// The navigation rule (CONTRIBUTING.md, "Navigation: the way back"): the way back of every route of the app leads to
+// a page of the app, also when the route was opened directly by its URL or reloaded as the first page of the tab (no
+// history before it). The route table is App.tsx's own; each screen is replaced by a probe that is the way back of
+// the header (useBackNavigation), so the test needs no screen and covers every route, also a new one.
+describe('the way back of every route', () => {
+  // The start page has no way back; the passkey wallet pages have their own (passkey-wallet-page.tsx, the desk and
+  // its sheets, tested in their own files); the two old paths only redirect.
+  const OWN_WAY_BACK = new Set(['/', '/payment-link', '/recommendation']);
+
+  function BackProbe(): JSX.Element {
+    // as the layout does, so the router's history is known from its first page on
+    useTrackAppHistory();
+    const back = useBackNavigation();
+    return (
+      <button type="button" onClick={back}>
+        Back
+      </button>
+    );
+  }
+
+  // The route table with every element replaced by the probe and without loaders (a switch that is off answers 404
+  // before any screen; the way back of its route is checked all the same).
+  function probeRoutes(routes: RouteObject[]): RouteObject[] {
+    return routes.map((route) => {
+      const probe = { ...route, element: <BackProbe />, loader: undefined, errorElement: undefined, lazy: undefined };
+      if (route.index) return { ...probe, children: undefined } as RouteObject;
+      return { ...probe, children: route.children ? probeRoutes(route.children) : undefined } as RouteObject;
+    });
+  }
+
+  // Every declared path, absolute, with a value for each parameter and splat.
+  function concretePaths(routes: RouteObject[], prefix = ''): string[] {
+    return routes.flatMap((route) => {
+      const own = route.path === undefined ? prefix : `${prefix}/${route.path}`.replace(/\/+/g, '/');
+      const here = route.path === undefined || route.index ? [] : [own.replace(/:\w+/g, 'p1').replace(/\*/g, 'x')];
+      return [...here, ...(route.children ? concretePaths(route.children, own === '/' ? '' : own) : [])];
+    });
+  }
+
+  const table = Routes as RouteObject[];
+  const paths = Array.from(new Set(concretePaths(table)))
+    .map((path) => (path.length > 1 ? path.replace(/\/$/, '') : path))
+    .filter((path) => !OWN_WAY_BACK.has(path) && path !== '/wallet' && !path.startsWith('/wallet/'));
+
+  // The first entry is opened directly; every further one is reached by a navigation inside the app.
+  async function open(entries: string[]) {
+    const router = createMemoryRouter(probeRoutes(table), { initialEntries: [entries[0]] });
+    const view = render(<RouterProvider router={router} />);
+    for (const entry of entries.slice(1)) {
+      await act(async () => {
+        await router.navigate(entry);
+      });
+    }
+    return { router, view };
+  }
+
+  it('finds every route of the app (the scan itself works)', () => {
+    expect(paths.length).toBeGreaterThan(100);
+    expect(paths).toEqual(expect.arrayContaining(['/buy/info', '/compliance/user/p1/kyc-step/p1', '/realunit/quotes/p1']));
+  });
+
+  it.each(paths)('opened directly, %s leads back to a parent page of the app', async (path) => {
+    const { router, view } = await open([path]);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+
+    const target = router.state.location.pathname;
+    expect(target).not.toBe(path);
+    expect(path.startsWith(target === '/' ? '/' : `${target}/`)).toBe(true);
+    // a page of its own: neither an unknown path nor the "not found" catch-all of a section
+    expect(isOwnPage(table, target)).toBe(true);
+    // the way back replaces the entry: the browser's back button does not return to the page that was left
+    expect(router.state.historyAction).toBe('REPLACE');
+    view.unmount();
+  });
+
+  it.each(paths)('with a page before it, %s leads back to that page', async (path) => {
+    const { router, view } = await open(['/account', path]);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+
+    expect(router.state.location.pathname).toBe('/account');
+    view.unmount();
+  });
+
+  it.each([
+    ['/buy/info', '/buy'],
+    ['/compliance/user/7/kyc-step/9', '/compliance/user/7'],
+    ['/compliance/bank-tx/7/recall', '/compliance/bank-tx/7'],
+    ['/support/dashboard/issue/3', '/support/dashboard'],
+    ['/tx/1/secret/refund', '/tx/1/secret'],
+    ['/realunit/quotes/5', '/realunit/quotes'],
+    ['/dashboard/financial/history/expenses', '/dashboard/financial/history'],
+    ['/compliance/no-such-page', '/compliance'],
+  ])('opened directly, %s leads back to %s', async (path, parent) => {
+    const { router, view } = await open([path]);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+
+    expect(router.state.location.pathname).toBe(parent);
+    view.unmount();
   });
 });

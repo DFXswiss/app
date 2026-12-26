@@ -63,6 +63,23 @@ describe('ErrorScreen message', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/support');
   });
 
+  // The wallet is a product of its own: its error page leads back into the wallet, never to the main app.
+  it.each(['/wallet', '/wallet/ultra', '/wallet/unknown'])(
+    'offers the way back to the wallet instead of the support on %s',
+    async (path) => {
+      const router = createMemoryRouter([{ path: '/', element: <Outlet />, errorElement: <ErrorScreen /> }], {
+        initialEntries: [path],
+      });
+      render(<RouterProvider router={router} />);
+
+      expect(await screen.findByText(GENERIC)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'navigation/links:Support' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'screens/home:Back to wallet' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet');
+      expect(mockNavigate).not.toHaveBeenCalledWith('/support');
+    },
+  );
+
   it.each(['Login link expired', 'User data is merged', 'The country of IP address is not allowed'])(
     'shows the translation of the known backend text %j',
     async (message) => {

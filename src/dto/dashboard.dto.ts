@@ -90,6 +90,10 @@ export interface KundengelderDiff {
   live: number;
   booked: number;
   delta: number;
+  /** Name of the account the key stands for, as the server names it. */
+  account?: string;
+  /** Position of the key within that account, as the server names it. */
+  position?: string;
 }
 
 export interface KundengelderSheetLine {
@@ -142,13 +146,6 @@ export interface KundengelderExtract {
   accounts: KundengelderAccount[];
   diffs: KundengelderDiff[];
   sheets?: KundengelderSheet[];
-}
-
-/** One row of GET /v1/bank: a DFX account of record, not a customer IBAN. */
-export interface DfxBankAccount {
-  name: string;
-  iban: string;
-  currency: string;
 }
 
 export interface KundengelderTx {

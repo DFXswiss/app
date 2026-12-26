@@ -62,6 +62,10 @@ jest.mock('src/components/compliance/account-access-toggles', () => ({
   AccountAccessToggles: () => <div data-testid="account-access-toggles" />,
 }));
 
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({ user: undefined }),
+}));
+
 jest.mock('src/components/compliance/onboarding-fee-editor', () => ({
   OnboardingFeeEditor: () => <div data-testid="onboarding-fee-editor" />,
 }));
@@ -93,7 +97,14 @@ jest.mock('src/util/compliance-helpers', () => ({
 }));
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { UserDataPanel } from 'src/components/compliance/user-data-panel';
+import { UserDataPanel as PanelUnderTest } from 'src/components/compliance/user-data-panel';
+import { accountPermissionsForRole } from 'src/__fixtures__/staff-capabilities';
+
+// The panel with the staff actions the API grants the session's role on GET support/:id (a test's own permissions
+// prop wins).
+function UserDataPanel(props: React.ComponentProps<typeof PanelUnderTest>): JSX.Element {
+  return <PanelUnderTest permissions={accountPermissionsForRole('Admin')} {...props} />;
+}
 import type { UserDataDetail } from 'src/hooks/compliance.hook';
 
 function detail(overrides: Partial<UserDataDetail> = {}): UserDataDetail {

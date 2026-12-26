@@ -17,7 +17,8 @@ import { test, expect, Page, Route } from './visual/fixtures';
  * continued) so the suite does not need a live API. UI language is pinned with `lang=en`.
  *
  * Intercepted endpoints:
- *   - GET  /v1/language, /v1/fiat, /v1/asset, /v1/bankAccount, /v1/country, /v1/setting/infoBanner
+ *   - GET  /v1/language, /v1/fiat, /v1/asset, /v1/bankAccount, /v1/country, /v1/setting/infoBanner,
+ *          /v1/mailPreference
  *   - GET  /v2/user
  *   - PUT/PATCH /v1/user, /v2/user
  *
@@ -84,6 +85,10 @@ async function installSettingsRoutes(page: Page, kycOverride: KycOverride = {}):
       return json(route, null);
     }
 
+    if (method === 'GET' && path === '/v1/mailPreference') {
+      return json(route, { optionalMails: true });
+    }
+
     await route.fulfill({
       status: 501,
       contentType: 'application/json',
@@ -119,6 +124,7 @@ async function installSettingsRoutes(page: Page, kycOverride: KycOverride = {}):
         currency: { id: 1, name: 'CHF' },
         language: { id: 2, name: 'English', symbol: 'EN' },
         kyc: { level: 20, status: 'InProgress', phoneCallStatus: 'Completed', ...kycOverride },
+        capabilities: { screeningNoticeRequired: true },
         disabledAddresses: [],
       });
     }

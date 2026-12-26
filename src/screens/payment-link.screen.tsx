@@ -40,7 +40,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { LazyLoadImage } from 'react-lazy-load-image-component';
 import 'react-lazy-load-image-component/src/effects/opacity.css';
@@ -57,14 +57,17 @@ import {
   NoPaymentLinkPaymentStatus,
   PaymentLinkPayRequest,
   PaymentLinkPayTerminal,
+  PaymentLinkWalletPaymentState,
   PaymentStandard,
   WalletInfo,
 } from 'src/dto/payment-link.dto';
+import { useClipboard } from 'src/hooks/clipboard.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePaymentLinkWallets } from 'src/hooks/payment-link-wallets.hook';
 import { useWeb3 } from 'src/hooks/web3.hook';
 import { BadgeType } from 'src/util/app-store-badges';
 import { Evm } from 'src/util/evm';
+import { Lnurl } from 'src/util/lnurl';
 import { OpenCryptoPayUtils } from 'src/util/open-crypto-pay';
 import { TransferMethodInfo, Wallet } from 'src/util/payment-link-wallet';
 import { blankedAddress, formatAmountForDisplay, formatLocationAddress, formatUnits } from 'src/util/utils';
@@ -76,7 +79,60 @@ interface FormData {
   asset?: string;
 }
 
+// The page of /pl: the Lightning address of a passkey wallet when the link is the QR code of its Receive screen
+// (`lightningAddress` of the payment-link context), otherwise the payment link. The address page mounts none of the
+// payment page's hooks, so it loads nothing.
 export default function PaymentLinkScreen(): JSX.Element {
+  const { lightningAddress } = usePaymentLinkContext();
+  return lightningAddress ? <LightningAddressPage address={lightningAddress} /> : <PaymentLinkPage />;
+}
+
+// A passkey wallet's own Lightning address `name@domain`, opened from the QR code of its Receive screen with a phone
+// camera: the address, a button that opens it in a Lightning wallet (the `lightning:` URI of its LNURL, LUD-01) and one
+// that copies it. The amount is entered in that wallet. The page asks the address domain nothing and does not check
+// whether the address exists.
+function LightningAddressPage({ address }: { address: string }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { copy: copyAddress, isCopying } = useClipboard();
+  const lightningUri = `lightning:${Lnurl.addressToLnurl(address)}`;
+
+  useLayoutOptions({ backButton: false, smallMenu: true });
+
+  return (
+    <StyledVerticalStack full gap={6} center className="pt-8">
+      <div className="flex flex-col w-full gap-6 justify-center" data-testid="pl-lightning-address">
+        <p className="text-dfxBlue-800 font-bold text-xl">{translate('screens/home', 'Lightning address')}</p>
+        <div className="w-full h-[1px] bg-gradient-to-r bg-dfxGray-500 from-white via-dfxGray-500 to-white" />
+        <p className="text-dfxBlue-800 font-semibold text-lg break-all" data-testid="pl-lightning-address-value">
+          {address}
+        </p>
+        <p className="text-base text-dfxGray-700">
+          {translate(
+            'screens/payment',
+            'Open or paste this address in a Lightning wallet, where you enter the amount.',
+          )}
+        </p>
+      </div>
+      <StyledVerticalStack full gap={3} center>
+        <StyledButton
+          label={translate('screens/payment', 'Open in a Lightning wallet')}
+          onClick={() => window.open(lightningUri, '_self')}
+          color={StyledButtonColor.RED}
+          size={StyledButtonSize.DOUBLE}
+          width={StyledButtonWidth.FULL}
+        />
+        <StyledButton
+          label={translate('screens/home', isCopying ? 'Copied' : 'Copy address')}
+          onClick={() => copyAddress(address)}
+          color={StyledButtonColor.STURDY_WHITE}
+          width={StyledButtonWidth.FULL}
+        />
+      </StyledVerticalStack>
+    </StyledVerticalStack>
+  );
+}
+
+function PaymentLinkPage(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const { translate } = useSettingsContext();
   const { toBlockchain } = useWeb3();
@@ -96,9 +152,10 @@ export default function PaymentLinkScreen(): JSX.Element {
     isLoadingPaymentIdentifier,
     paymentStatus,
     isLoadingMetaMask,
-    metaMaskInfo,
+    metaMaskPayment,
     metaMaskError,
     isMetaMaskPaying,
+    isMetaMaskReportHeld,
     isMerchantMode,
     showAssets,
     showMap,
@@ -108,6 +165,7 @@ export default function PaymentLinkScreen(): JSX.Element {
     fetchPayRequest,
     fetchPaymentIdentifier,
     payWithMetaMask,
+    reportMetaMaskPaymentAgain,
   } = usePaymentLinkContext();
 
   const {
@@ -347,7 +405,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                       paymentHasQuote(payRequest) &&
                       paymentStandards &&
                       paymentStandards.length > 0 &&
-                      !(metaMaskInfo || metaMaskError) && (
+                      !(metaMaskPayment || metaMaskError) && (
                         <Form control={control} errors={errors}>
                           <StyledVerticalStack full gap={4} center>
                             <StyledDropdown<PaymentStandard>
@@ -611,21 +669,31 @@ export default function PaymentLinkScreen(): JSX.Element {
                   />
                 </StyledCollapsible>
               )}
-              {metaMaskError ? (
-                <>
-                  <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
-                </>
-              ) : metaMaskInfo ? (
+              {metaMaskError && (
+                <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
+              )}
+              {/* the API decides whether the wallet can pay; a failed payment attempt keeps its Pay button, a sent
+                  transfer whose report did not reach the API is reported again instead */}
+              {isMetaMaskReportHeld ? (
+                <StyledButton
+                  label={translate('screens/payment', 'Report the payment again')}
+                  onClick={reportMetaMaskPaymentAgain}
+                  color={StyledButtonColor.RED}
+                  className="mb-5"
+                  isLoading={isMetaMaskPaying}
+                />
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.PAYABLE ? (
                 <>
                   <p className="text-base pt-3 text-dfxGray-700">
                     {translate(
                       'screens/payment',
                       'Complete this payment using {{amount}} {{asset}} on {{blockchain}}.',
+                      // the API names all three for a payable wallet
                       {
-                        amount: metaMaskInfo.transferAmount,
-                        asset: metaMaskInfo.transferAsset.name,
-                        blockchain: metaMaskInfo.transferAsset.blockchain,
-                      },
+                        amount: metaMaskPayment.amount,
+                        asset: metaMaskPayment.asset,
+                        blockchain: metaMaskPayment.blockchain,
+                      } as Record<string, string | number>,
                     )}
                   </p>
                   <StyledButton
@@ -636,7 +704,23 @@ export default function PaymentLinkScreen(): JSX.Element {
                     isLoading={isMetaMaskPaying}
                   />
                 </>
-              ) : (
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.SENT ? (
+                <p className="text-base pt-3 pb-5 text-dfxGray-700">
+                  {translate('screens/payment', 'Payment sent, waiting for its confirmation.')}
+                </p>
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.UNSUPPORTED_BLOCKCHAIN ? (
+                <p className="text-dfxRed-100 font-bold my-6">
+                  {translate('screens/payment', 'Selected blockchain is not supported')}
+                </p>
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.INSUFFICIENT_BALANCE ? (
+                <p className="text-dfxRed-100 font-bold my-6">
+                  {translate(
+                    'screens/payment',
+                    'Your wallet does not hold enough funds for this payment on its current network.',
+                  )}
+                </p>
+              ) : metaMaskPayment ? null /* a state the page does not know: no Pay and no text */ : (
+                !metaMaskError &&
                 (!selectedPaymentStandard ||
                   PaymentStandardType.OPEN_CRYPTO_PAY === (selectedPaymentStandard.id as PaymentStandardType)) && (
                   <StyledVerticalStack full gap={8} center>

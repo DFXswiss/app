@@ -1,4 +1,3 @@
-import { useAuthContext, UserRole } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -30,7 +29,15 @@ import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
+import { INVALID_USER_DATA_ID, parseUserDataId } from 'src/util/user-data-id';
+import { staffAccountPermissions } from 'src/util/staff-action-capability.util';
 import { saveBufferedFile } from 'src/util/utils';
+
+// The layout of a session that sees the account's support issues but not its KYC files (Support): the account data
+// takes the width and the right pane shows the support overview. Decided from the read permissions the API returns.
+function isSupportLayout(permissions: { viewKycFiles: boolean; viewSupportIssues: boolean } | undefined): boolean {
+  return permissions !== undefined && !permissions.viewKycFiles && permissions.viewSupportIssues;
+}
 
 type TabType =
   | 'transactions'
@@ -54,8 +61,6 @@ interface TabConfig {
 
 export default function ComplianceUserScreen(): JSX.Element {
   useSupportDashboardGuard();
-  const { session } = useAuthContext();
-  const role = session?.role;
 
   const { translate } = useSettingsContext();
   const { id: userDataId } = useParams();
@@ -164,7 +169,12 @@ export default function ComplianceUserScreen(): JSX.Element {
       setFailure({ userDataId, message: 'No ID provided' });
       return;
     }
-    getUserData(+userDataId)
+    const id = parseUserDataId(userDataId);
+    if (id === undefined) {
+      setFailure({ userDataId, message: INVALID_USER_DATA_ID });
+      return;
+    }
+    getUserData(id)
       .then((response) => {
         if (request === latestRequestRef.current) setLoaded({ userDataId, data: response });
       })
@@ -197,9 +207,13 @@ export default function ComplianceUserScreen(): JSX.Element {
     };
   }, [preview]);
 
+  const supportLayout = isSupportLayout(
+    loaded && loaded.userDataId === userDataId ? loaded.data.permissions : undefined,
+  );
+
   useEffect(() => {
-    if (role === UserRole.SUPPORT) setSplitPercent(50);
-  }, [role]);
+    if (supportLayout) setSplitPercent(50);
+  }, [supportLayout]);
 
   useLayoutOptions({
     title: translate('screens/compliance', 'User Data'),
@@ -215,8 +229,9 @@ export default function ComplianceUserScreen(): JSX.Element {
   if (!data || !userDataId) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   const numericUserDataId = +userDataId;
-  const isSupport = role === UserRole.SUPPORT;
-  const canCopyKycLinks = role === UserRole.ADMIN || role === UserRole.COMPLIANCE;
+  const isSupport = isSupportLayout(data.permissions);
+  // The API's read permissions decide it: who may see the KYC files (Compliance and above) may copy the KYC links.
+  const canCopyKycLinks = data.permissions.viewKycFiles;
   const showRightPanel = data.permissions.viewKycFiles || isSupport;
 
   const tabs: TabConfig[] = [
@@ -246,6 +261,7 @@ export default function ComplianceUserScreen(): JSX.Element {
             userDataId={numericUserDataId}
             canRequestLimit={data.permissions.canRequestLimit}
             canCopyKycLinks={canCopyKycLinks}
+            permissions={data.permissions}
             wide={isSupport}
             onLimitRequestCreated={loadData}
             onCreateNote={() => navigate(`/notes?userDataId=${numericUserDataId}&compose=1`)}
@@ -261,6 +277,8 @@ export default function ComplianceUserScreen(): JSX.Element {
                   users={data.users}
                   userDataId={userDataId}
                   navigate={navigate}
+                  canEditUsedRef={staffAccountPermissions(data.permissions).canEditUsedRef}
+                  canShowResetRecommendation={staffAccountPermissions(data.permissions).canShowResetRecommendation}
                 />
               )}
               {data.permissions.viewKycFiles && (

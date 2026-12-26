@@ -9,12 +9,7 @@ export interface BlockchainTransactionInterface {
     amount: number,
     asset?: Asset,
   ) => Promise<Solana.Transaction>;
-  createTronTransaction: (
-    fromAddress: string,
-    toAddress: string,
-    amount: number,
-    asset?: Asset,
-  ) => Promise<object>;
+  createTronTransaction: (fromAddress: string, toAddress: string, amount: number, asset?: Asset) => Promise<object>;
   broadcastTransaction: (blockchain: Blockchain, signedTransaction: string) => Promise<string>;
 }
 

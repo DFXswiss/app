@@ -4,6 +4,7 @@ jest.mock('src/dto/safe.dto', () => ({}));
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { ErrorHint } from '../components/error-hint';
 
@@ -99,8 +100,7 @@ describe('ErrorHint reporting', () => {
         'address.street must only contain characters permitted in Swiss payment systems,address.city must only contain characters permitted in Swiss payment systems',
         charsetHint,
       ],
-      ['the IBAN variant of a blocked bank', 'iban BIC not allowed', bankHint],
-      ['a blocked bank', 'BIC not allowed', bankHint],
+      ['the IBAN validation error of a blocked bank', 'iban BIC not allowed', bankHint],
     ])('shows only the hint for %s and reports it as KnownRejection', async (_case, message, hint) => {
       renderHint(<ErrorHint message={message} />);
 
@@ -113,12 +113,56 @@ describe('ErrorHint reporting', () => {
       expect(mockReportClientError.mock.calls[0][1]).toBe('/buy');
     });
 
+    it('shows the bank hint for the code BIC_NOT_ALLOWED, whatever the message says', async () => {
+      renderHint(<ErrorHint message="reworded" code="BIC_NOT_ALLOWED" />);
+
+      expect(screen.getByText(bankHint)).toBeInTheDocument();
+      expect(screen.queryByText(genericSentence)).not.toBeInTheDocument();
+
+      await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
+      expect(mockReportClientError.mock.calls[0][0]).toMatchObject({ message: 'reworded', name: 'KnownRejection' });
+    });
+
+    it('shows the generic error for the coded blocked-bank message sent without its code', () => {
+      renderHint(<ErrorHint message="BIC not allowed" />);
+
+      expect(screen.getByText(genericSentence)).toBeInTheDocument();
+      expect(screen.queryByText(bankHint)).not.toBeInTheDocument();
+    });
+
+    it('shows the generic error for another code, also when the message names a blocked bank', () => {
+      renderHint(<ErrorHint message="BIC not allowed" code="Other" />);
+
+      expect(screen.getByText(genericSentence)).toBeInTheDocument();
+      expect(screen.queryByText(bankHint)).not.toBeInTheDocument();
+    });
+
     it('keeps the Back button for a known rejection', async () => {
       const onBack = jest.fn();
-      renderHint(<ErrorHint message="BIC not allowed" onBack={onBack} />);
+      renderHint(<ErrorHint message="reworded" code="BIC_NOT_ALLOWED" onBack={onBack} />);
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(onBack).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('pending wallet request', () => {
+    it('shows and reports the pending-request hint instead of the wallet text', async () => {
+      renderHint(<ErrorHint message="Already processing eth_sendTransaction. Please wait." />);
+
+      expect(screen.getByText('Please confirm or close the pending request in your wallet.')).toBeInTheDocument();
+      expect(screen.queryByText('Already processing eth_sendTransaction. Please wait.')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          'Something went wrong. Please try again. If the issue persists please reach out to our support.',
+        ),
+      ).not.toBeInTheDocument();
+
+      await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
+      expect(mockReportClientError.mock.calls[0][0]).toMatchObject({
+        message: 'Please confirm or close the pending request in your wallet.',
+        name: 'HandledError',
+      });
     });
   });
 });

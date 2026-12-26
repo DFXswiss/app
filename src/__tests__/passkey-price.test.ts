@@ -4,6 +4,7 @@ import {
   currencySymbol,
   fiatKey,
   formatMoney,
+  forgetWalletCurrency,
   formatWalletAmount,
   isWalletCurrency,
   readWalletCurrency,
@@ -47,6 +48,23 @@ describe('passkey wallet currency helpers', () => {
     } finally {
       getItem.mockRestore();
       setItem.mockRestore();
+    }
+  });
+
+  it('forgets the choice an earlier build kept and never throws', () => {
+    localStorage.setItem(WALLET_CURRENCY_KEY, 'EUR');
+    localStorage.setItem('dfx.wallet.reload.v1', '1');
+    forgetWalletCurrency();
+    expect(localStorage.getItem(WALLET_CURRENCY_KEY)).toBeNull();
+    expect(localStorage.getItem('dfx.wallet.reload.v1')).toBe('1');
+    localStorage.removeItem('dfx.wallet.reload.v1');
+    const removeItem = jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    try {
+      expect(() => forgetWalletCurrency()).not.toThrow();
+    } finally {
+      removeItem.mockRestore();
     }
   });
 
