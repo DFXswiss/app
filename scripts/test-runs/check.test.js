@@ -50,10 +50,10 @@ test('a row counts only green, readable and at most 72 hours old', () => {
   assert.equal(reasonOf(undefined, NOW), 'missing');
 });
 
-test('passes when every row counts, and names the end of the oldest one', (t) => {
+test('passes when every row counts', (t) => {
   assert.deepEqual(judge(t, rows(`a,${passed(1)}`, `jest/b c,${passed(71)}`)), {
     code: 0,
-    lines: ['All 2 test runs passed within 72 h, 0 ignored; valid until 2026-12-24T13:00:00.000Z'],
+    lines: ['All 2 test runs passed within 72 h, 0 ignored'],
   });
 });
 
@@ -130,7 +130,7 @@ test('an ignored row holds nothing back whatever its result, and is named with i
     assert.deepEqual(judge(t, rows(`a,${passed(0)},`, `jest/b c,${values},${UNTIL}`)), {
       code: 0,
       lines: [
-        '1 of 2 test runs passed within 72 h, 1 ignored; valid until 2026-12-27T12:00:00.000Z',
+        '1 of 2 test runs passed within 72 h, 1 ignored',
         '',
         '## Test runs ignored',
         '',
@@ -140,12 +140,10 @@ test('an ignored row holds nothing back whatever its result, and is named with i
   }
 });
 
-test('a green verdict ends with the first ignored row, also when every row is ignored', (t) => {
-  const early = '2026-12-24T13:00:00Z';
-  const some = judge(t, rows(`a,${passed(0)},`, `jest/b c,${passed(0)},${early}`));
-  assert.match(some.lines[0], /^1 of 2 .* 1 ignored; valid until 2026-12-24T13:00:00\.000Z$/);
-  const all = judge(t, rows(`a,0,0,0,,${UNTIL}`, `jest/b c,0,0,0,,${early}`));
-  assert.match(all.lines[0], /^0 of 2 .* 2 ignored; valid until 2026-12-24T13:00:00\.000Z$/);
+test('passes when every row is ignored', (t) => {
+  const { code, lines } = judge(t, rows(`a,0,0,0,,${UNTIL}`, `jest/b c,0,0,0,,${UNTIL}`));
+  assert.equal(code, 0);
+  assert.equal(lines[0], '0 of 2 test runs passed within 72 h, 2 ignored');
 });
 
 test('exactly 30 days are ignored, more or no time is red even beside a green result, an expired row counts', (t) => {
@@ -182,7 +180,7 @@ test('a broken row stays red although it is ignored', (t) => {
 
 test('a list from before the column is read as before', (t) => {
   const text = rows(`a,${passed(1)}`, `jest/b c,${passed(1)}`).replace(HEADER, OLD_HEADER);
-  assert.match(judge(t, text).lines[0], /^All 2 test runs passed within 72 h, 0 ignored;/);
+  assert.match(judge(t, text).lines[0], /^All 2 test runs passed within 72 h, 0 ignored$/);
 });
 
 test('a verdict with too many counts for a commit status becomes a short one', (t) => {
