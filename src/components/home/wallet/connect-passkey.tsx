@@ -300,18 +300,8 @@ export default function ConnectPasskey(
     supportCode?: () => void;
   },
 ): JSX.Element {
-  const {
-    onCancel,
-    scrollRef,
-    invitation,
-    invite,
-    invited,
-    trade,
-    referral,
-    support,
-    supportCode,
-    loginReturn,
-  } = props;
+  const { onCancel, scrollRef, invitation, invite, invited, trade, referral, support, supportCode, loginReturn } =
+    props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
