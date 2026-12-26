@@ -168,6 +168,27 @@ it('keeps every named motion selector flat and parseable by the DOM', () => {
   expect(failures).toEqual([]);
 });
 
+it('counts the main buttons of the support pages as controls, but no checkbox in the accent colour', () => {
+  const main = document.createElement('button');
+  main.className = 'flex min-h-[52px] w-full bg-[#1e6ef7] text-white';
+  const send = document.createElement('button');
+  send.className = 'grid h-12 w-12 bg-[#1e6ef7] text-white';
+  const checked = document.createElement('button');
+  checked.className = 'border-[#1e6ef7] bg-[#1e6ef7] text-white';
+  checked.setAttribute('aria-checked', 'true');
+  const pressed = document.createElement('button');
+  pressed.className = 'bg-[#1e6ef7] text-white';
+  pressed.setAttribute('aria-pressed', 'true');
+  const bubble = document.createElement('div');
+  bubble.className = 'self-end bg-[#1e6ef7] text-white';
+
+  expect(main.matches(glassMotionSelectors.controls)).toBe(true);
+  expect(send.matches(glassMotionSelectors.controls)).toBe(true);
+  expect(checked.matches(glassMotionSelectors.controls)).toBe(false);
+  expect(pressed.matches(glassMotionSelectors.controls)).toBe(false);
+  expect(bubble.matches(glassMotionSelectors.controls)).toBe(false);
+});
+
 it.each([
   ['Receive', 'dock-action'],
   ['Scan', 'primary'],

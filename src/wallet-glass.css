@@ -104,10 +104,16 @@
     }
   }
 
-  /* Grouped rows, facts, neutral notices and form cards. */
+  /* Grouped rows, facts, neutral notices and form cards. A message of the support chat keeps its bubble. */
   .dfx-wallet-glass
     :is(
-      .bg-dfxGray-300:not(span, button, .animate-pulse, .passkey-review-speeds),
+      .bg-dfxGray-300:not(
+        span,
+        button,
+        .animate-pulse,
+        .passkey-review-speeds,
+        [data-testid='wallet-support-messages'] *
+      ),
       .bg-dfxBlue-100,
       [class~='bg-[#eef2f8]' i],
       [class~='bg-dfxGray-300/50'],
@@ -374,7 +380,8 @@
       .passkey-custom-fee > button,
       button.bg-dfxRedBlue-400.text-white,
       .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
-      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white
+      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white,
+      button[class~='bg-[#1e6ef7]' i]:not([aria-pressed], [aria-checked])
     ) {
     --glass-fill: linear-gradient(var(--wallet-accent, #1e6ef7), var(--wallet-accent-hover, #0b57cf));
     --glass-control-shadow: 0 6px 16px rgb(30 110 247 / 28%);
@@ -394,7 +401,8 @@
       .passkey-custom-fee > button,
       button.bg-dfxRedBlue-400.text-white,
       .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
-      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white
+      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white,
+      button[class~='bg-[#1e6ef7]' i]:not([aria-pressed], [aria-checked])
     ):disabled {
     --glass-fill: #e8edf4;
     --glass-control-shadow: 0 0 transparent;
@@ -495,7 +503,8 @@
       [data-testid='passkey-flow-back'] > button,
       .dfx-modal-header > button,
       .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
-      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white
+      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white,
+      button[class~='bg-[#1e6ef7]' i]:not([aria-pressed], [aria-checked])
     ):not(.passkey-receive-tile, .passkey-send-tile) {
     &:not([data-glass='action'], [data-glass='card-control']:disabled) {
       position: var(--glass-control-position, relative);

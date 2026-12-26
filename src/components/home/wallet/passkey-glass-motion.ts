@@ -56,6 +56,8 @@ export const glassMotionSelectors = {
     tileButtons,
     '.dfx-modal-header > button',
     '.dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white',
+    // The main button of the support pages (SUPPORT_BUTTON, the chat's send button), in the wallet's accent blue.
+    'button[class~="bg-[#1e6ef7]"]:not([aria-pressed]):not([aria-checked])',
     'button.w-full.border-dfxGray-400.text-left',
     'a[href].w-full.border-dfxGray-400.text-left',
     '[data-testid="passkey-asset-row"] > button[aria-expanded]',
