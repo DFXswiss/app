@@ -33,10 +33,10 @@ jobs:
     timeout-minutes: 9
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
@@ -54,7 +54,7 @@ jobs:
         run: npm run build:stg
 
       - name: Upload app build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stg-app
           path: build
@@ -68,7 +68,7 @@ jobs:
         run: npm run widget:stg
 
       - name: Upload widget build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: stg-widget
           path: widget
@@ -90,21 +90,21 @@ jobs:
     steps:
       # functions/ (the Pages Functions) is deployed from the checkout.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Use Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Download app build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: stg-app
           path: build
 
       - name: Download widget build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: stg-widget
           path: widget
