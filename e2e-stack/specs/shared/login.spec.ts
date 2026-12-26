@@ -2,9 +2,10 @@
  * The login pages for a visitor without a session: the way back to the start page from /login, /login/wallet and
  * /connect, the wallet tiles of /login/wallet and /connect, and the header logo of /login/mail. Moved unchanged from
  * auth.spec.ts; the case for /login/wallet and /connect, a loop there, is one test per page here, with the same titles.
+ * The login's wallet selection (/login/wallet) never offers the DFX Wallet tile, in any position of walletEntryPoints.
  *
- * The switches rootLoginRedirect and walletEntryPoints are read from the switch set of the environment the run tests
- * (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, as auth.spec.ts read them.
+ * The switch rootLoginRedirect is read from the switch set of the environment the run tests
+ * (fixtures/environment.ts, featureSwitch): the switch set of the run in `ci`, as auth.spec.ts read it.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.
@@ -137,14 +138,8 @@ test.describe('Login pages', () => {
       // Neither the DFX Bitcoin app nor Alby is offered any more.
       await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
       await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-      // The DFX Wallet tile shows with the switch walletEntryPoints, and without it only with the flag or on a DEV/STG/local
-      // page host.
-      const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
-        new URL(page.url()).hostname,
-      );
-      await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(
-        testHost || featureSwitch('walletEntryPoints') ? 1 : 0,
-      );
+      // The login's wallet selection never offers the DFX Wallet tile, whatever walletEntryPoints, the flag or the host say.
+      await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
     },
   );
 
