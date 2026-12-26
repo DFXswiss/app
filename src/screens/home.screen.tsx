@@ -15,6 +15,11 @@ import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/custody-assets';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { PasskeyGlyph } from 'src/components/home/wallet/passkey-glyph';
+import {
+  PasskeyFlowBack,
+  PasskeyFlowBackSlot,
+  type PasskeyFlowBackAction,
+} from 'src/components/home/wallet/passkey-login-frame';
 import { PASSKEY_LOGIN_START, passkeyTilePromptOn } from 'src/components/home/wallet/passkey-login-start';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
@@ -538,6 +543,12 @@ function AuthSurface({
   description,
   bare,
 }: PropsWithChildren<{ title: string; description?: string; bare: boolean }>): JSX.Element {
+  // The way back of the sign-in step shown in this card (PasskeyFlowFrame hands it over): the first element of the
+  // card's header, at its very top left, with the title beside it on the right (CONTRIBUTING.md, "Navigation: the way
+  // back"). A bare surface draws no header, so it offers no slot and the step keeps its own control.
+  const [back, setBack] = useState<PasskeyFlowBackAction>();
+  const shownBack = bare ? undefined : back;
+
   // A bare surface keeps the same elements, so its content is not remounted, but draws no frame.
   return (
     <section
@@ -545,12 +556,17 @@ function AuthSurface({
       aria-labelledby={bare ? undefined : 'dfx-wallet-auth-title'}
     >
       {!bare && (
-        <header className="dfx-wallet-auth-header">
-          <h1 id="dfx-wallet-auth-title">{title}</h1>
-          {description && <p>{description}</p>}
+        <header className="dfx-wallet-auth-header" data-back={shownBack ? 'true' : undefined}>
+          {shownBack && <PasskeyFlowBack back={shownBack} className="dfx-wallet-auth-back" />}
+          <div className="dfx-wallet-auth-heading">
+            <h1 id="dfx-wallet-auth-title">{title}</h1>
+            {description && <p>{description}</p>}
+          </div>
         </header>
       )}
-      <div className={bare ? 'contents' : 'dfx-wallet-auth-content'}>{children}</div>
+      <div className={bare ? 'contents' : 'dfx-wallet-auth-content'}>
+        <PasskeyFlowBackSlot.Provider value={bare ? undefined : setBack}>{children}</PasskeyFlowBackSlot.Provider>
+      </div>
     </section>
   );
 }
