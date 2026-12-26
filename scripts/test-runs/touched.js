@@ -73,13 +73,18 @@ function finderOf({ runs, topics }, before) {
 }
 
 // Why the row of a touched run does not count, or ''. Its age is a matter of the release alone.
-function dueReason(values, valuesBefore, now) {
+// `own` is the newest row the branch entered itself (ownRows), if any: it stays renewed when a newer one of develop
+// replaced it, but a red one stays red.
+function dueReason(values, valuesBefore, now, own) {
   const reason = reasonOf(values, now);
   if (reason === 'ignore') return IGNORE_PROBLEMS[ignoreState(untilOf(values), now)];
   if (reason && reason !== 'old') return REASONS[reason];
   // Times of one format compare as text; a run that never ran holds 0, and a new run has no row before.
   const timeOf = (row = '') => row.split(',')[0];
-  return timeOf(values) > timeOf(valuesBefore) ? '' : 'no newer result than on the base';
+  if (timeOf(values) > timeOf(valuesBefore)) return '';
+  const [, time, , , result] = own?.split(',') ?? [];
+  if (!own || timeOf(values) < time) return 'no newer result than on the base';
+  return result === 'pass' ? '' : REASONS.red;
 }
 
 function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
@@ -108,11 +113,12 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
     if (!names.length && !NO_CODE.test(file)) central.push(file);
   }
 
+  const own = ownRows(git, { base: fork, file: LIST, timeAt: 1 });
   const isIgnored = (name) => !reasonOf(rows.get(name), now) && ignoreState(untilOf(rows.get(name)), now) === 'ignored';
   const ignored = [...touched.keys()].filter(isIgnored);
   const due = [...touched.keys()]
     .filter((name) => !isIgnored(name))
-    .map((name) => ({ name, reason: dueReason(rows.get(name), rowsBefore.get(name), now) }))
+    .map((name) => ({ name, reason: dueReason(rows.get(name), rowsBefore.get(name), now, own.get(name)) }))
     .filter(({ reason }) => reason);
   log(`${touched.size} test runs touched, ${due.length} without a newer green result, ${ignored.length} ignored`);
   for (const name of ignored) {

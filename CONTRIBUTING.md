@@ -1271,6 +1271,13 @@ job included, fails before any checkout ("the branch moved after the gate's chec
 It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
 for seconds; the new commit needs its own Review 1 record.
 
+**A head that only takes `develop` in** keeps both review records when the pull request's own change is the same as at
+the reviewed head: the Hub proves that and carries the records over to the new head, which then name it
+([the rule](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/2930-a-review-stays-valid-when-the-head-only-takes-develop-in.md)).
+Only the light checks must run and be green there. A conflict resolved in a code file needs new reviews; one that keeps
+both sides of a list or a Markdown file does not. A row of `docs/test-results.csv` or `docs/response-times.csv` the
+branch renewed before it took `develop` in stays renewed when the newer row of `develop` replaced it.
+
 The Hub also judges A38 with its check run `agent/approval` and merges a pull request into `develop` where its
 conditions hold; Draft and Ready stay the author's (see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
 `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule

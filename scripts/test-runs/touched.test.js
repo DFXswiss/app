@@ -162,6 +162,38 @@ test('a base from before the list has no rows', (t) => {
   ]);
 });
 
+test('a result of the branch counts after it took a newer one of develop in, but a red one stays red', (t) => {
+  const at = (day, result = 'pass') => `2026-12-${day}T08:00:00Z,1.000,4,${result}`;
+  const row = (values) => ({
+    codeql: OLD,
+    'e2e/buy': OLD,
+    'jest/buy': values,
+    'jest/buy info': OLD,
+    'visual/buy': OLD,
+  });
+  for (const [mine, kept, reason] of [
+    [at(10), at(20)],
+    [at(10, 'fail'), at(20), 'red'],
+    [at(10), at('05'), 'no newer result than on the base'],
+    [undefined, at(20), 'no newer result than on the base'],
+  ]) {
+    const { write, writeRows, commit, git, run } = repository(t, { rows: row(OLD) });
+    write('src/__tests__/buy.test.ts', '1');
+    if (mine) writeRows(row(mine));
+    commit();
+    git('checkout', '-q', 'develop');
+    writeRows(row(at(20)));
+    commit();
+    git('checkout', '-q', 'topic');
+    git('merge', '-q', '--no-commit', '-s', 'ours', 'develop');
+    writeRows(row(kept));
+    commit();
+    const { code, lines } = run();
+    assert.equal(code, reason ? 1 : 0, lines.join('\n'));
+    if (reason) assert.ok(lines[1].startsWith(`- jest/buy: ${reason} (`), lines[1]);
+  }
+});
+
 test('refuses a call without one base', () => {
   const { status, stdout } = spawnSync(process.execPath, [path.join(__dirname, 'touched.js')], { encoding: 'utf8' });
   assert.deepEqual([status, stdout], [2, 'usage: touched.js <base branch or commit>\n']);
