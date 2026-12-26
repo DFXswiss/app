@@ -1,18 +1,16 @@
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect } from 'react';
+import { ErrorHint } from 'src/components/error-hint';
 import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
-import { blankedAddress } from 'src/util/utils';
+import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export default function RealunitTransactionsScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  const { transactions, transactionsLoading, fetchTransactions } = useRealunitContext();
+  const { transactions, transactionsLoading, transactionsError, fetchTransactions } = useRealunitContext();
 
   useLayoutOptions({ title: translate('screens/realunit', 'Received Transactions'), backButton: true });
 
@@ -49,7 +47,7 @@ export default function RealunitTransactionsScreen(): JSX.Element {
                     {translate('screens/realunit', 'Amount CHF')}
                   </th>
                   <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                    {translate('screens/realunit', 'User')}
+                    {translate('screens/realunit', 'Address')}
                   </th>
                   <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
                     {translate('screens/realunit', 'Date')}
@@ -64,18 +62,16 @@ export default function RealunitTransactionsScreen(): JSX.Element {
                     onClick={() => navigate(`/realunit/transactions/${tx.id}`)}
                   >
                     <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{displayType(tx.type)}</td>
-                    <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
-                      {tx.amountInChf?.toLocaleString()}
-                    </td>
+                    <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{tx.amountInChf?.toLocaleString()}</td>
                     <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
                       {tx.userAddress ? blankedAddress(tx.userAddress, { displayLength: 12 }) : '-'}
                     </td>
                     <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
-                      {new Date(tx.outputDate ?? tx.created).toLocaleString()}
+                      {formatSwissDateTimeWithSeconds(tx.outputDate ?? tx.created)}
                     </td>
                   </tr>
                 ))}
-                {!transactions.length && !transactionsLoading && (
+                {!transactions.length && !transactionsLoading && !transactionsError && (
                   <tr>
                     <td colSpan={4} className="px-4 py-3 text-center text-sm text-dfxGray-700">
                       {translate('screens/realunit', 'No received transactions found')}
@@ -85,6 +81,12 @@ export default function RealunitTransactionsScreen(): JSX.Element {
               </tbody>
             </table>
           </div>
+
+          {transactionsError && (
+            <div className="mt-4">
+              <ErrorHint message={translate('screens/realunit', 'Failed to load received transactions.')} />
+            </div>
+          )}
 
           {transactions.length > 0 && (
             <div className="flex justify-center mt-4">

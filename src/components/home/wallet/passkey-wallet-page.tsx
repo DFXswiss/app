@@ -1,0 +1,165 @@
+import {
+  createContext,
+  PropsWithChildren,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
+import { useLayoutContext } from '../../../contexts/layout.context';
+import { useSettingsContext } from '../../../contexts/settings.context';
+
+interface PasskeyWalletPageProps {
+  // Already translated. Accessible page name and the start of the document title.
+  title: string;
+  // Visible heading when it should differ from the accessible page name. Omit to show the title.
+  heading?: string;
+  busy?: boolean;
+  titleInContent?: boolean;
+  fit?: boolean;
+  onBack: () => void;
+}
+
+// Send steps report an English source key and replace the route heading in this bar.
+// `null` removes the bar (the sent result has none). `undefined` restores the route heading.
+// `inset` drops the camera flush and uses the desk stage inset. A step may replace Back.
+export interface SendPageStep {
+  report: (heading: string | null | undefined, options?: { inset?: boolean }) => void;
+  setBack: (handler: (() => void) | undefined) => void;
+  barHidden: boolean;
+  // A step after the camera shows (amount, review, the sent result): the Testnet notice of the page (switch
+  // walletExpertMode) steps aside and the fitted stage keeps its height.
+  formShown: boolean;
+  // A step whose payment runs (checked or confirmed) holds the page: its way back waits until the step's answer, so the
+  // payment's result is never left behind. Bitcoin's send holds it through the desk's `busy`; Waystone's steps set it.
+  setBusy?: (busy: boolean) => void;
+}
+
+export const SendPageStepContext = createContext<SendPageStep | undefined>(undefined);
+
+export function useSendPageStep(): SendPageStep | undefined {
+  return useContext(SendPageStepContext);
+}
+
+// One wallet subpage (Receive, Send and the flows behind them). The page names itself in the document
+// title and moves focus to its heading, so a screen reader announces the new page after navigation.
+export default function PasskeyWalletPage({
+  title,
+  heading: headingText,
+  busy,
+  titleInContent = false,
+  fit = false,
+  onBack,
+  children,
+}: PropsWithChildren<PasskeyWalletPageProps>): JSX.Element {
+  const { translate } = useSettingsContext();
+  // The app's scroll container; undefined outside the app layout (an embedded component).
+  const scrollRef = useLayoutContext()?.scrollRef;
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [stepHeading, setStepHeading] = useState<string | null | undefined>(undefined);
+  const [stepInset, setStepInset] = useState(false);
+  const [stepBack, setStepBackState] = useState<(() => void) | undefined>(undefined);
+  const [stepBusy, setStepBusy] = useState(false);
+  const sendBarHidden = stepHeading === null;
+  const reportSendStep = useCallback((next: string | null | undefined, options?: { inset?: boolean }) => {
+    setStepHeading(next);
+    setStepInset(options?.inset === true || next === 'Check the payment' || next === null);
+  }, []);
+  const setStepBack = useCallback((handler: (() => void) | undefined) => {
+    // Store the handler. Passing it straight to setState would run it as an updater.
+    setStepBackState(() => handler);
+  }, []);
+  const formShown = stepHeading !== undefined && stepInset;
+  const sendPageStep = useMemo(
+    () => ({ report: reportSendStep, setBack: setStepBack, barHidden: sendBarHidden, formShown, setBusy: setStepBusy }),
+    [reportSendStep, setStepBack, sendBarHidden, formShown],
+  );
+  const shownTitle =
+    stepHeading === undefined ? title : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading);
+  const visibleHeading = headingText ?? title;
+  // The column is already inset by the page padding (--dfx-page-padding-*, 20px without the standalone
+  // design). From sm, amount, review and the sent result move down by what the top padding lacks to the
+  // 24px desktop inset (4px at 20px, none at the 24px of the standalone design). Camera stays put;
+  // Receive has its own offset in wallet-transfer.css, from the same padding.
+  const deskStageInset = stepHeading !== undefined && stepInset;
+  const titleLeading = fit || (deskStageInset && stepHeading !== null);
+  // aria-labelledby wins over aria-label, so a shorter visible heading names the page from the title alone.
+  const splitName = headingText !== undefined && headingText !== title;
+
+  // A page opened from a scrolled desk starts at the top, so a fitted page (Receive) fills the screen exactly
+  // instead of keeping the desk's scroll offset.
+  useEffect(() => {
+    scrollRef?.current?.scrollTo?.(0, 0);
+  }, [scrollRef]);
+
+  useEffect(() => {
+    const target = titleInContent ? section.current?.querySelector<HTMLHeadingElement>('h1') : heading.current;
+    target?.focus();
+  }, [titleInContent]);
+
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${shownTitle} · DFX ${translate('screens/home', 'Wallet')}`;
+    return () => {
+      document.title = previous;
+    };
+  }, [shownTitle]);
+
+  return (
+    <SendPageStepContext.Provider value={sendPageStep}>
+      <section
+        ref={section}
+        {...(splitName ? { 'aria-label': title } : { 'aria-labelledby': 'passkey-wallet-page-title' })}
+        className={`${fit ? 'flex min-h-0 flex-1 flex-col overflow-x-hidden' : ''}${
+          deskStageInset ? ' sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]' : ''
+        } text-left text-dfxBlue-800`}
+      >
+        {sendBarHidden ? null : (
+          <div
+            className={`relative z-10 flex min-h-[52px] items-center gap-2 px-2${
+              fit ? ' shrink-0' : ' max-sm:[.p-5_&]:-mx-[var(--dfx-page-padding-inline,1.25rem)]'
+            }`}
+          >
+            <button
+              className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
+              aria-label={translate('screens/home', 'Back')}
+              disabled={busy || stepBusy}
+              onClick={stepBack ?? onBack}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="h-[18px] w-[18px]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            {/* The title takes the wallet font on every page of this frame, whatever its content shows (the network
+                choice, a camera, a form or only a note), so it never falls back to the regular weight of the app font. */}
+            {!titleInContent ? (
+              <h1
+                id="passkey-wallet-page-title"
+                ref={heading}
+                tabIndex={-1}
+                aria-label={splitName ? title : undefined}
+                className={`text-[20px] font-bold [font-family:var(--passkey-font)] focus:outline-none${titleLeading ? ' leading-[1.3]' : ''}`}
+              >
+                {stepHeading === undefined ? visibleHeading : shownTitle}
+              </h1>
+            ) : null}
+          </div>
+        )}
+        <div className={fit ? 'flex min-h-0 flex-1 flex-col' : 'pb-8'}>{children}</div>
+      </section>
+    </SendPageStepContext.Provider>
+  );
+}

@@ -1,6 +1,9 @@
 import { Transaction } from '@dfx.swiss/react';
 import { MrosStatus } from 'src/dto/mros.dto';
-import { KycStepInfo } from 'src/hooks/compliance.hook';
+import { KycStepInfo, TransactionAmlHold } from 'src/hooks/compliance.hook';
+import { useNavigation } from 'src/hooks/navigation.hook';
+import { scorechainHighlightValue } from 'src/util/scorechain.util';
+import { formatSwissDate, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export function DetailRow({
   label,
@@ -41,20 +44,61 @@ export function TransactionDetailRows({
   amlCheck,
   amlReason,
   comment,
+  chargebackAllowedDate,
+  chargebackAllowedDateUser,
+  amlHolds,
+  scorechainLink,
 }: {
   tx: Transaction;
   amlCheck?: string;
   amlReason?: string;
   comment?: string;
+  chargebackAllowedDate?: string;
+  chargebackAllowedDateUser?: string;
+  amlHolds?: TransactionAmlHold[];
+  // When set AND the API reports the ScorechainHighRisk hold, the Comment value deep-links into the
+  // customer's Scorechain screenings. Omit it and this component renders exactly as before.
+  scorechainLink?: { userDataId: number; buyCryptoId?: number; buyFiatId?: number };
 }): JSX.Element {
+  const { navigate } = useNavigation();
+
+  const scorechainTarget = amlHolds?.includes('ScorechainHighRisk') === true ? scorechainLink : undefined;
+  function goToScorechain(target: NonNullable<typeof scorechainLink>): void {
+    const value = scorechainHighlightValue({
+      buyCryptoId: target.buyCryptoId,
+      buyFiatId: target.buyFiatId,
+    });
+    navigate(
+      {
+        pathname: `/compliance/scorechain/user/${target.userDataId}`,
+        search: value ? `?highlight=${value}` : '',
+      },
+      { clearParams: ['status', 'search'] },
+    );
+  }
+
   return (
     <table className="text-sm text-dfxBlue-800 text-left">
       <tbody>
-        <DetailRow label="Date" value={tx.date ? new Date(tx.date).toLocaleString() : undefined} />
+        <DetailRow label="Date" value={tx.date ? formatSwissDateTimeWithSeconds(tx.date) : undefined} />
         <DetailRow label="Type" value={tx.type} />
         <DetailRow label="AmlCheck" value={amlCheck} />
         <DetailRow label="AmlReason" value={amlReason} />
-        <DetailRow label="Comment" value={comment} />
+        {scorechainTarget ? (
+          <tr>
+            <td className="pr-3 py-0.5 font-medium whitespace-nowrap">Comment:</td>
+            <td className="py-0.5">
+              <button
+                className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-left"
+                onClick={() => goToScorechain(scorechainTarget)}
+              >
+                {comment}
+              </button>
+            </td>
+          </tr>
+        ) : (
+          <DetailRow label="Comment" value={comment} />
+        )}
         <DetailRow
           label="Input"
           value={
@@ -99,7 +143,15 @@ export function TransactionDetailRows({
             <DetailRow label="Chargeback TX" value={tx.chargeBackTxId} url={tx.chargeBackTxUrl} mono />
             <DetailRow
               label="Chargeback Date"
-              value={tx.chargebackDate ? new Date(tx.chargebackDate).toLocaleString() : undefined}
+              value={tx.chargebackDate ? formatSwissDateTimeWithSeconds(tx.chargebackDate) : undefined}
+            />
+            <DetailRow
+              label="Chargeback Allowed Date Compliance"
+              value={chargebackAllowedDate ? formatSwissDateTimeWithSeconds(chargebackAllowedDate) : undefined}
+            />
+            <DetailRow
+              label="Chargeback Allowed Date User"
+              value={chargebackAllowedDateUser ? formatSwissDateTimeWithSeconds(chargebackAllowedDateUser) : undefined}
             />
           </>
         )}
@@ -147,12 +199,16 @@ export function todayAsString(): string {
   return new Date().toISOString().split('T')[0];
 }
 
-// Mirrors `BankTxUnassignedTypes` in DFXswiss/api (bank-tx.entity.ts).
+// Mirrors `BankTxUnassignedTypes` in DFXswiss/backend (bank-tx.entity.ts).
 // Only these types still allow a manual Return via compliance.
 export const BankTxUnassignedTypes = ['GSheet', 'Unknown', 'Pending'];
 
+// Sentinel ref code the backend assigns when a user has no real referrer.
+// The frontend treats it as "no ref" everywhere it reasons about the used ref.
+export const DEFAULT_REF = '000-000';
+
 export function formatDate(value: string): string {
-  return new Date(value).toLocaleDateString();
+  return formatSwissDate(value);
 }
 
 export function formatBirthday(birthday: string): string {
@@ -165,11 +221,12 @@ export function formatBirthday(birthday: string): string {
 }
 
 export function formatDateTime(value: string): string {
-  return new Date(value).toLocaleString();
+  return formatSwissDateTimeWithSeconds(value);
 }
 
+// Keeps its own option set: the two-digit year is the point of the "short" variant.
 export function formatDateTimeShort(value: string): string {
-  return new Date(value).toLocaleString([], {
+  return new Date(value).toLocaleString('de-CH', {
     day: '2-digit',
     month: '2-digit',
     year: '2-digit',

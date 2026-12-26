@@ -1,35 +1,21 @@
 /**
  * Custom Playwright Fixtures with Chrome 126 + MetaMask Extension Loading
  *
- * This approach bypasses Synpress's built-in cache system which has
- * compatibility issues with Chrome 127+ (Manifest V2 deprecation).
+ * Uses Chrome 126 (last version with MV2 support) and loads the MetaMask
+ * 11.9.1 extension via Playwright's launchPersistentContext
+ * (launchMetaMaskContext of metamask-driver.ts).
  *
- * Uses Chrome 126 (last version with MV2 support) and manually loads
- * MetaMask 11.9.1 extension via Playwright's launchPersistentContext.
- *
- * The Synpress MetaMask class is still used for wallet interactions,
- * giving us the best of both worlds: reliable extension loading +
- * proven wallet automation.
+ * The MetaMask class of metamask-driver.ts is used for wallet interactions.
  */
 
-import { test as base, chromium, BrowserContext, Page } from '@playwright/test';
-import { MetaMask } from '@synthetixio/synpress/playwright';
+import { test as base, BrowserContext, Page } from '@playwright/test';
 import path from 'path';
 import * as dotenv from 'dotenv';
 import { HDNodeWallet } from 'ethers';
+import { launchMetaMaskContext, MetaMask } from './metamask-driver';
 
 // Load environment variables from .env
 dotenv.config({ path: path.join(__dirname, '../../.env') });
-
-// Chrome 126 path (installed via @puppeteer/browsers)
-const CHROME_126_PATH = path.join(
-  process.cwd(),
-  'chrome/mac_arm-126.0.6478.0/chrome-mac-arm64',
-  'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-);
-
-// MetaMask extension path (downloaded separately)
-const METAMASK_PATH = path.join(process.cwd(), '.cache-synpress/metamask-chrome-11.9.1');
 
 // Test wallet credentials from environment
 const WALLET_PASSWORD = 'Tester@1234';
@@ -91,24 +77,7 @@ interface CustomFixtures {
 export const test = base.extend<CustomFixtures>({
   // Override the default context with a persistent context that loads MetaMask
   context: async ({}, use) => {
-    const context = await chromium.launchPersistentContext('', {
-      executablePath: CHROME_126_PATH,
-      headless: false,
-      args: [
-        `--disable-extensions-except=${METAMASK_PATH}`,
-        `--load-extension=${METAMASK_PATH}`,
-        '--no-first-run',
-        '--disable-default-apps',
-        '--disable-popup-blocking',
-        '--disable-translate',
-        '--disable-sync',
-        // Force English language for MetaMask (Synpress expects English UI)
-        '--lang=en-US',
-        '--accept-lang=en-US,en',
-      ],
-      locale: 'en-US',
-      viewport: { width: 1280, height: 720 },
-    });
+    const context = await launchMetaMaskContext();
 
     await use(context);
     await context.close();
@@ -160,7 +129,7 @@ export const test = base.extend<CustomFixtures>({
 
   // Create MetaMask instance with wallet already imported
   metamask: async ({ context, extensionId, metamaskPage }, use) => {
-    // Manual wallet setup (more robust than Synpress's importWallet)
+    // Manual wallet setup, bilingual (English and German MetaMask UI)
     await setupMetaMaskWallet(metamaskPage, TEST_SEED_PHRASE, WALLET_PASSWORD);
 
     // Now create MetaMask instance for further interactions
@@ -171,6 +140,13 @@ export const test = base.extend<CustomFixtures>({
 });
 
 export const { expect } = test;
+
+export async function expectDfxAuthenticated(page: Page): Promise<void> {
+  await page.waitForFunction(() => Boolean(window.localStorage.getItem('dfx.authenticationToken')), undefined, {
+    timeout: 30000,
+  });
+  await expect(page.locator('text=Log in to DFX').first()).not.toBeVisible();
+}
 
 /**
  * Manual MetaMask wallet setup - bilingual (English + German)
@@ -374,47 +350,45 @@ async function enableTestNetworks(page: Page): Promise<void> {
  */
 export async function connectWallet(page: Page, metamask: MetaMask): Promise<void> {
   // Check if we're on the login page
-  const loginPageVisible = await page.locator('text=Login to DFX').isVisible({ timeout: 3000 }).catch(() => false);
+  const loginPageVisible = await page.locator('text=Log in to DFX').isVisible({ timeout: 3000 }).catch(() => false);
 
   if (loginPageVisible) {
     console.log('On login page, clicking CRYPTO WALLET card...');
 
-    // Click the CRYPTO WALLET card
-    const walletCard = page.locator('text=WALLET').first();
-    if (await walletCard.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await walletCard.click();
-      await page.waitForTimeout(2000);
+    // Click the canonical FeatureTree controls for the crypto-wallet route and MetaMask.
+    const walletCard = page.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
+    await expect(walletCard).toBeVisible({ timeout: 5000 });
+    await walletCard.click();
+    await page.waitForTimeout(2000);
 
-      // MetaMask should pop up for connection
-      try {
-        console.log('Connecting to dApp via MetaMask...');
-        await metamask.connectToDapp();
-        await page.waitForTimeout(2000);
-      } catch (e) {
-        console.log('MetaMask connectToDapp note:', e);
-      }
+    const metamaskTile = page.locator('[data-dfx-tile="metamask"]').first();
+    await expect(metamaskTile).toBeVisible({ timeout: 5000 });
+    await metamaskTile.click();
 
-      // MetaMask should pop up for signature (DFX auth message)
-      try {
-        console.log('Signing authentication message...');
-        await metamask.confirmSignature();
-        await page.waitForTimeout(3000);
-      } catch (e) {
-        console.log('MetaMask signature note:', e);
-      }
-    }
-  } else {
-    // Already logged in, try traditional connect button
-    const connectButton = page
-      .locator('button:has-text("Wallet"), button:has-text("Connect"), button:has-text("Verbinden")')
-      .first();
+    // MetaMask should pop up for connection
+    console.log('Connecting to dApp via MetaMask...');
+    await metamask.connectToDapp();
+    await page.waitForTimeout(2000);
 
-    if (await connectButton.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await connectButton.click();
-      await metamask.connectToDapp();
-      await page.waitForTimeout(2000);
-    }
+    // MetaMask should pop up for signature (DFX auth message)
+    console.log('Signing authentication message...');
+    await metamask.confirmSignature();
+    await expectDfxAuthenticated(page);
+    return;
   }
+
+  // Already logged in, try traditional connect button
+  const connectButton = page
+    .locator('button:has-text("Wallet"), button:has-text("Connect"), button:has-text("Verbinden")')
+    .first();
+
+  if (await connectButton.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await connectButton.click();
+    await metamask.connectToDapp();
+    await page.waitForTimeout(2000);
+  }
+
+  await expectDfxAuthenticated(page);
 }
 
 /**

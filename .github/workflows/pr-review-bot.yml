@@ -1,28 +1,67 @@
 name: PR Review Bot
+# The run name says which pull request and base the run reviewed.
+run-name: 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}'
 
+# A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
+# never on a pull request, push, label or ready for review. Start it on the branch of the pull request:
+# `gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref <branch> -f pr_number=<number> -f base_ref=develop`.
 on:
-  pull_request:
-    branches:
-      - main
-      - develop
-    types: [opened, synchronize]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number for a manual run
+        required: true
+        type: string
+      base_ref:
+        description: PR base branch for a manual run
+        required: true
+        type: string
 
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-pr-review-bot.yml
+# cancels it without a runner on a push of that branch (not of develop, staging or main) or when its pull request is
+# closed
+# (CONTRIBUTING.md, "CI start rule").
+concurrency:
+  group: heavy:pr-review-bot:${{ github.ref_name }}
+  cancel-in-progress: true
+
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
+# Least privilege by default. The job needs pull-requests: write only to post its comment; a
+# pull request from a fork gets a read-only token anyway and skips that step. No secrets are used.
 permissions:
-  pull-requests: write
   contents: read
 
 jobs:
   review:
     runs-on: ubuntu-latest
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
+    timeout-minutes: 9
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      BASE_REF: ${{ github.base_ref || inputs.base_ref }}
     steps:
+      # scripts/test-runs/start.js reads this line for the row of the run in docs/test-results.csv.
+      - name: Name the cores of the machine
+        run: 'echo "cpu cores: $(nproc)"'
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The install scripts of `npm ci` must not find the job's write token in .git/config. The
+          # later `git fetch` of the base needs no credentials in this public repository.
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install dependencies
@@ -34,22 +73,25 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const commits = await github.rest.pulls.listCommits({
+            const { listUnverified, pullRequestNumber } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/checks/pr-review-bot-comment.mjs`);
+            const prNumber = pullRequestNumber(process.env.PR_NUMBER || context.issue.number);
+            if (prNumber === null) {
+              core.setFailed('No pull request number: a manual run needs the input pr_number.');
+              return;
+            }
+            // Every page: the list endpoint returns 30 commits by default.
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              pull_number: context.issue.number
+              pull_number: prNumber,
+              per_page: 100
             });
 
-            const unverified = commits.data.filter(c => !c.commit.verification?.verified);
-
-            if (unverified.length > 0) {
-              const list = unverified.map(c =>
-                `- \`${c.sha.substring(0,7)}\` ${c.commit.message.split('\n')[0]} (${c.commit.author?.name || 'unknown'})`
-              ).join('\n');
-
+            const { count, list } = listUnverified(commits);
+            if (count > 0) {
               fs.writeFileSync('unverified-commits.txt', list);
               core.setOutput('unverified', 'true');
-              core.setOutput('unverified_count', unverified.length);
+              core.setOutput('unverified_count', count);
             } else {
               core.setOutput('unverified', 'false');
             }
@@ -58,9 +100,11 @@ jobs:
         id: eslint
         continue-on-error: true
         run: |
-          npm run lint 2>&1 | tee eslint-output.txt || true
-          WARNINGS=$(grep -c "warning" eslint-output.txt || echo "0")
-          ERRORS=$(grep -c "error" eslint-output.txt || echo "0")
+          npm run --silent lint 2>&1 | tee eslint-output.txt || true
+          # Count only ESLint message lines ("  12:3  warning  ..."). A substring match would also
+          # hit npm's echoed command line and file names such as transaction-document-error.test.tsx.
+          WARNINGS=$(grep -cE '^ +[0-9]+:[0-9]+ +warning' eslint-output.txt) || WARNINGS=0
+          ERRORS=$(grep -cE '^ +[0-9]+:[0-9]+ +error' eslint-output.txt) || ERRORS=0
           echo "warnings=$WARNINGS" >> $GITHUB_OUTPUT
           echo "errors=$ERRORS" >> $GITHUB_OUTPUT
 
@@ -69,136 +113,117 @@ jobs:
         continue-on-error: true
         run: |
           npx tsc -p tsconfig.build.json --noEmit 2>&1 | tee tsc-output.txt || true
-          ERRORS=$(grep -c "error TS" tsc-output.txt || echo "0")
+          ERRORS=$(grep -c "error TS" tsc-output.txt) || ERRORS=0
           echo "errors=$ERRORS" >> $GITHUB_OUTPUT
 
       - name: Security Audit
         id: audit
         continue-on-error: true
         run: |
-          npm audit --json > audit-output.json 2>/dev/null || true
-          HIGH=$(jq '.metadata.vulnerabilities.high // 0' audit-output.json)
-          CRITICAL=$(jq '.metadata.vulnerabilities.critical // 0' audit-output.json)
-          echo "high=$HIGH" >> $GITHUB_OUTPUT
-          echo "critical=$CRITICAL" >> $GITHUB_OUTPUT
+          npm audit --json > audit-output.json 2> audit-stderr.txt || true
+          # Retried once, and gated on the output rather than the exit code: npm audit exits non-zero
+          # whenever it finds vulnerabilities, so retrying on that would re-run it on every normal PR.
+          # This is the only network-dependent check here; a transient failure posts a warning until a
+          # later run with a usable report replaces the comment.
+          if ! jq -se '.[0].metadata.vulnerabilities' audit-output.json >/dev/null 2>&1; then
+            npm audit --json > audit-output.json 2> audit-stderr.txt || true
+          fi
+          # Only marks which findings are also in the `dependencies` tree; the report works without it.
+          npm audit --omit=dev --json > audit-runtime.json 2>/dev/null || true
+          # The script writes status, high and critical to the step outputs, and the comment section to
+          # audit-report.md: high and critical findings with their packages, minus the accepted
+          # exceptions of .github/npm-audit-exceptions.json (see CONTRIBUTING.md, "npm audit findings").
+          # A report it cannot read is status=failed, never "clean". A pull request from a fork gets
+          # no comment, so the section also goes to the job summary.
+          if ! node scripts/checks/npm-audit-report.mjs --audit audit-output.json --runtime audit-runtime.json --exceptions .github/npm-audit-exceptions.json --markdown audit-report.md --github-output "$GITHUB_OUTPUT"; then
+            echo "::warning::npm audit produced no usable report"
+            head -c 300 audit-stderr.txt audit-output.json 2>/dev/null || true
+          fi
+          if [ -s audit-report.md ]; then cat audit-report.md >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Check for new TODOs/FIXMEs
         id: todos
         run: |
-          git diff origin/${{ github.base_ref }}...HEAD -- '*.ts' '*.tsx' | grep -E '^\+.*\b(TODO|FIXME|HACK|XXX)\b' | head -20 > new-todos.txt || true
+          set -euo pipefail
+          if [ -z "${BASE_REF:-}" ]; then
+            echo "::error::BASE_REF is empty; cannot diff TODOs against the PR base."
+            exit 1
+          fi
+          git fetch --quiet origin "$BASE_REF"
+          git diff "origin/${BASE_REF}"...HEAD -- '*.ts' '*.tsx' | grep -E '^\+.*\b(TODO|FIXME|HACK|XXX)\b' | head -20 > new-todos.txt || true
           COUNT=$(wc -l < new-todos.txt | tr -d ' ')
           echo "count=$COUNT" >> $GITHUB_OUTPUT
 
       - name: Post PR comment
+        # Fork PRs run with a read-only GITHUB_TOKEN, so the issue-comment API returns 403 and fails the whole job.
+        # The bot can only post on same-repo PRs; skip cleanly on forks instead of turning the check red.
+        # workflow_dispatch is an in-repo manual run, so it must post.
+        if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@v7
+        env:
+          UNVERIFIED: ${{ steps.verify-commits.outputs.unverified }}
+          UNVERIFIED_COUNT: ${{ steps.verify-commits.outputs.unverified_count }}
+          ESLINT_WARNINGS: ${{ steps.eslint.outputs.warnings }}
+          ESLINT_ERRORS: ${{ steps.eslint.outputs.errors }}
+          TSC_ERRORS: ${{ steps.typescript.outputs.errors }}
+          AUDIT_STATUS: ${{ steps.audit.outputs.status }}
+          TODO_COUNT: ${{ steps.todos.outputs.count }}
         with:
           script: |
+            // The sections, the body and the choice between create, update and skip are in
+            // scripts/checks/pr-review-bot-comment.mjs, tested in the lint job of pr.yml.
             const fs = require('fs');
-
-            const unverified = '${{ steps.verify-commits.outputs.unverified }}' === 'true';
-            const unverifiedCount = '${{ steps.verify-commits.outputs.unverified_count }}';
-            let unverifiedList = '';
-            try { unverifiedList = fs.readFileSync('unverified-commits.txt', 'utf8'); } catch (e) {}
-
-            const eslintWarnings = parseInt('${{ steps.eslint.outputs.warnings }}') || 0;
-            const eslintErrors = parseInt('${{ steps.eslint.outputs.errors }}') || 0;
-            const tscErrors = parseInt('${{ steps.typescript.outputs.errors }}') || 0;
-
-            const auditHigh = parseInt('${{ steps.audit.outputs.high }}') || 0;
-            const auditCritical = parseInt('${{ steps.audit.outputs.critical }}') || 0;
-
-            const todoCount = parseInt('${{ steps.todos.outputs.count }}') || 0;
-
-            let comments = [];
-
-            // Unverified commits warning
-            if (unverified) {
-              comments.push(`## ⚠️ Unverified Commits (${unverifiedCount})
-
-            The following commits are not signed/verified:
-
-            ${unverifiedList}
-
-            <details>
-            <summary>How to sign commits</summary>
-
-            \`\`\`bash
-            # SSH signing (recommended)
-            git config --global gpg.format ssh
-            git config --global user.signingkey ~/.ssh/id_ed25519.pub
-            git config --global commit.gpgsign true
-
-            # Re-sign last commit
-            git commit --amend -S --no-edit
-            git push --force-with-lease
-            \`\`\`
-            </details>`);
-            }
-
-            // ESLint warnings
-            if (eslintWarnings > 0 || eslintErrors > 0) {
-              comments.push(`## ${eslintErrors > 0 ? '❌' : '⚠️'} ESLint: ${eslintErrors} errors, ${eslintWarnings} warnings`);
-            }
-
-            // TypeScript errors
-            if (tscErrors > 0) {
-              comments.push(`## ❌ TypeScript: ${tscErrors} errors`);
-            }
-
-            // Security audit (only report critical vulnerabilities)
-            if (auditCritical > 0) {
-              comments.push(`## ❌ Security: ${auditCritical} critical vulnerabilities`);
-            }
-
-            // New TODOs
-            if (todoCount > 0) {
-              let todoList = '';
+            const { buildSections, planComment, pullRequestNumber } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/checks/pr-review-bot-comment.mjs`);
+            const read = (file) => {
               try {
-                todoList = fs.readFileSync('new-todos.txt', 'utf8').trim();
-              } catch (e) {}
-              comments.push(`## ℹ️ New TODOs/FIXMEs (${todoCount})
-
-            \`\`\`diff
-            ${todoList}
-            \`\`\``);
-            }
-
-            // Only post if there are issues
-            if (comments.length === 0) {
-              console.log('No issues found, skipping comment');
+                return fs.readFileSync(file, 'utf8');
+              } catch (e) {
+                return '';
+              }
+            };
+            const env = process.env;
+            const prNumber = pullRequestNumber(env.PR_NUMBER || context.issue.number);
+            if (prNumber === null) {
+              core.setFailed('No pull request number: a manual run needs the input pr_number.');
               return;
             }
 
-            const body = `# 🤖 PR Review Bot
-
-            ${comments.join('\n\n---\n\n')}
-
-            ---
-            <sub>This is an automated review. Please address the issues above.</sub>`;
-
-            // Find existing bot comment
-            const existingComments = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number
+            const sections = buildSections({
+              unverified: env.UNVERIFIED,
+              unverifiedCount: env.UNVERIFIED_COUNT,
+              unverifiedList: read('unverified-commits.txt'),
+              eslintWarnings: env.ESLINT_WARNINGS,
+              eslintErrors: env.ESLINT_ERRORS,
+              tscErrors: env.TSC_ERRORS,
+              auditStatus: env.AUDIT_STATUS,
+              auditSection: read('audit-report.md'),
+              todoCount: env.TODO_COUNT,
+              todoList: read('new-todos.txt')
             });
 
-            const botComment = existingComments.data.find(c =>
-              c.user?.type === 'Bot' && c.body?.includes('🤖 PR Review Bot')
-            );
+            // Every page, so the bot's earlier comment is found even after many other comments.
+            const existing = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100
+            });
 
-            if (botComment) {
+            const plan = planComment(sections, existing);
+            if (plan.action === 'skip') {
+              console.log('No issues found, skipping comment');
+            } else if (plan.action === 'update') {
               await github.rest.issues.updateComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                comment_id: botComment.id,
-                body
+                comment_id: plan.commentId,
+                body: plan.body
               });
             } else {
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body
+                issue_number: prNumber,
+                body: plan.body
               });
             }

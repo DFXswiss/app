@@ -2,7 +2,7 @@ import { test } from '@playwright/test';
 
 test('Mail Login on DEV then access /buy', async ({ page }) => {
   const OTP_CODE = '4c31e9e1-d79e-4d57-8d00-3d02092ede66';
-  const DEV_URL = 'https://dev.app.dfx.swiss';
+  const DEV_URL = 'https://dev-app.dfx.swiss';
   
   // Step 1: Login with OTP on DEV
   console.log('1. Logging in with OTP on DEV...');

@@ -1,5 +1,5 @@
-import { useApi } from '@dfx.swiss/react';
 import { useEffect, useMemo, useState } from 'react';
+import { useGuardedApi } from './guarded-api.hook';
 
 export const TEMPLATE_NAME_MAX_LENGTH = 256;
 export const TEMPLATE_CONTENT_MAX_LENGTH = 8000;
@@ -29,6 +29,42 @@ export interface SupportIssueTemplateInfo {
   updated: string;
 }
 
+// --- Placeholders: the API detects and fills them (POST support/template/resolve and /placeholders) ---
+
+export type TemplateTokenSource = 'userData' | 'transaction' | 'issue';
+export type TemplateTokenSelector = 'last' | 'first' | 'issue';
+
+export interface TemplatePlaceholder {
+  key: string; // as written, e.g. 'transaction:last.id'
+  baseKey: string; // stable token key, e.g. 'transaction.id'
+  source: TemplateTokenSource;
+  selector?: TemplateTokenSelector;
+  needsSelection: boolean; // a transaction placeholder without selector: the transaction is chosen when filled
+}
+
+export interface ResolvedTemplate {
+  content: string;
+  placeholders: TemplatePlaceholder[]; // left in the filled text
+  missing: TemplatePlaceholder[]; // the data cannot fill them (apart from pending transaction selections)
+  requiresTransactionSelection: boolean;
+}
+
+export interface TemplateCatalogueToken {
+  key: string; // what the picker inserts
+  baseKey: string;
+  selector?: TemplateTokenSelector;
+  needsSelection: boolean;
+}
+
+export interface TemplateCatalogueGroup {
+  source: TemplateTokenSource;
+  selector?: TemplateTokenSelector;
+  tokens: TemplateCatalogueToken[];
+}
+
+// What a template is filled for: an issue (its account and the issue) or an account alone.
+export type TemplateTarget = { issueId: number } | { userDataId: number };
+
 export interface UseTemplates {
   listTemplates: (search?: string) => Promise<SupportIssueTemplateInfo[]>;
   createTemplate: (name: string, contents: TemplateContents) => Promise<SupportIssueTemplateInfo>;
@@ -37,10 +73,13 @@ export interface UseTemplates {
     data: { name?: string; contents?: Partial<TemplateContents> },
   ) => Promise<SupportIssueTemplateInfo>;
   deleteTemplate: (id: number) => Promise<void>;
+  getTemplateTokens: () => Promise<TemplateCatalogueGroup[]>;
+  resolveTemplate: (content: string, target: TemplateTarget, transactionId?: number) => Promise<ResolvedTemplate>;
+  checkPlaceholders: (content: string) => Promise<TemplatePlaceholder[]>;
 }
 
 export function useTemplates(): UseTemplates {
-  const { call } = useApi();
+  const { call } = useGuardedApi();
 
   async function listTemplates(search?: string): Promise<SupportIssueTemplateInfo[]> {
     const suffix = search ? `?search=${encodeURIComponent(search)}` : '';
@@ -76,7 +115,43 @@ export function useTemplates(): UseTemplates {
     });
   }
 
-  return useMemo(() => ({ listTemplates, createTemplate, updateTemplate, deleteTemplate }), [call]);
+  async function getTemplateTokens(): Promise<TemplateCatalogueGroup[]> {
+    return call<TemplateCatalogueGroup[]>({ url: 'support/template/tokens', method: 'GET' });
+  }
+
+  async function resolveTemplate(
+    content: string,
+    target: TemplateTarget,
+    transactionId?: number,
+  ): Promise<ResolvedTemplate> {
+    return call<ResolvedTemplate>({
+      url: 'support/template/resolve',
+      method: 'POST',
+      data: { content, ...target, transactionId },
+    });
+  }
+
+  async function checkPlaceholders(content: string): Promise<TemplatePlaceholder[]> {
+    const result = await call<{ placeholders: TemplatePlaceholder[] }>({
+      url: 'support/template/placeholders',
+      method: 'POST',
+      data: { content },
+    });
+    return result.placeholders;
+  }
+
+  return useMemo(
+    () => ({
+      listTemplates,
+      createTemplate,
+      updateTemplate,
+      deleteTemplate,
+      getTemplateTokens,
+      resolveTemplate,
+      checkPlaceholders,
+    }),
+    [call],
+  );
 }
 
 const ONLY_OWN_STORAGE_KEY = 'support.template.onlyOwn';

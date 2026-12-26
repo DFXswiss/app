@@ -1,4 +1,14 @@
-import { ApiError, TfaLevel, TfaSetup, TfaType, Utils, Validations, useKyc, useUserContext } from '@dfx.swiss/react';
+import {
+  ApiError,
+  TfaLevel,
+  TfaSetup,
+  TfaType,
+  Utils,
+  Validations,
+  useAuth,
+  useKyc,
+  useUserContext,
+} from '@dfx.swiss/react';
 import {
   CopyButton,
   Form,
@@ -14,6 +24,8 @@ import { useForm } from 'react-hook-form';
 import QRCode from 'react-qr-code';
 import { useLocation } from 'react-router-dom';
 import { BadgeType } from 'src/util/app-store-badges';
+import { useMergedAccount } from 'src/hooks/merged-account.hook';
+import { AccountErrorCode } from 'src/util/account-error-code';
 import { AppStoreBadge } from '../components/app-store-badge';
 import { ErrorHint } from '../components/error-hint';
 import { useSettingsContext } from '../contexts/settings.context';
@@ -28,11 +40,13 @@ const ANDROID_AUTHENTICATOR_URL =
 
 export default function TfaScreen(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
+  const { setup2fa: kycSetup2fa, verify2fa: kycVerify2fa } = useKyc();
+  const { setup2fa: authSetup2fa, verify2fa: authVerify2fa } = useAuth();
   const { user } = useUserContext();
-  const { setup2fa, verify2fa } = useKyc();
   const { search, state } = useLocation();
   const { copy } = useClipboard();
   const { goBack } = useNavigation();
+  const { handleMergedError } = useMergedAccount();
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -42,14 +56,47 @@ export default function TfaScreen(): JSX.Element {
   const [setupInfo, setSetupInfo] = useState<TfaSetup>();
 
   const params = new URLSearchParams(search);
-  const kycCode = params.get('code') ?? user?.kyc.hash;
+  const urlCode = params.get('code');
+  // kyc 2FA resolves its code from the url or the logged-in user's kyc hash (unchanged for edit-mail/kyc flows).
+  const kycCode = urlCode ?? user?.kyc.hash;
+  // Session mode (staff, reached from the support dashboard) is opt-in via an explicit navigation flag and uses
+  // the bearer-based auth/2fa endpoints. Everything else stays on the kyc-code-based endpoints as before.
+  const isSessionMode = state?.sessionMode === true;
   const tfaLevel: TfaLevel | undefined = state?.level;
 
-  useUserGuard('/login', !kycCode);
+  useUserGuard('/login', isSessionMode || !kycCode);
 
   useEffect(() => {
+    // Local per-run flag, not a ref: a ref shared across effect re-runs would be reset to
+    // false by a newer run while an older run's request is still in flight, un-cancelling it.
+    let cancelled = false;
+
+    async function load(): Promise<void> {
+      if (!isSessionMode && !kycCode) return;
+      return (isSessionMode ? authSetup2fa(tfaLevel) : kycSetup2fa(kycCode as string, tfaLevel))
+        .then((info) => {
+          if (cancelled) return;
+          setSetupInfo(info);
+        })
+        .catch((error: ApiError) => {
+          if (cancelled) return;
+          if (handleMergedError(error)) return;
+          if (error.code !== AccountErrorCode.TFA_ALREADY_SET_UP) {
+            setError(error.message ?? 'Unknown error');
+          }
+        })
+        .finally(() => {
+          if (cancelled) return;
+          setIsLoading(false);
+        });
+    }
+
     load();
-  }, [kycCode]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isSessionMode, kycCode]);
 
   const {
     control,
@@ -61,29 +108,21 @@ export default function TfaScreen(): JSX.Element {
     token: [Validations.Required, Validations.Custom((v: string) => (v?.length === 6 ? true : 'pattern'))],
   });
 
-  async function load(): Promise<void> {
-    if (!kycCode) return;
-
-    return setup2fa(kycCode, tfaLevel)
-      .then(setSetupInfo)
-      .catch((error: ApiError) => {
-        if (error.message !== '2FA already set up') {
-          setError(error.message ?? 'Unknown error');
-        }
-      })
-      .finally(() => setIsLoading(false));
-  }
-
   async function onSubmit(data: { token: string }) {
-    if (!kycCode) return;
-
     setError(undefined);
     setTokenInvalid(false);
     setIsSubmitting(true);
 
-    verify2fa(kycCode, data.token)
+    (isSessionMode ? authVerify2fa(data.token) : kycVerify2fa(kycCode as string, data.token))
       .then(() => goBack())
-      .catch((e: ApiError) => (e.statusCode === 403 ? setTokenInvalid(true) : setError(e.message ?? 'Unknown error')))
+      .catch((e: ApiError) => {
+        if (handleMergedError(e)) return;
+        if (e.statusCode === 403) {
+          setTokenInvalid(true);
+        } else {
+          setError(e.message ?? 'Unknown error');
+        }
+      })
       .finally(() => setIsSubmitting(false));
   }
 

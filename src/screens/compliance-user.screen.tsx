@@ -1,4 +1,3 @@
-import { useAuthContext, UserRole, useKyc } from '@dfx.swiss/react';
 import {
   IconColor,
   IconSize,
@@ -7,7 +6,7 @@ import {
   StyledIconButton,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BankDatasTable,
@@ -36,6 +35,16 @@ import { ComplianceUserData, KycFile, useCompliance } from 'src/hooks/compliance
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
+import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
+import { INVALID_USER_DATA_ID, parseUserDataId } from 'src/util/user-data-id';
+import { staffAccountPermissions } from 'src/util/staff-action-capability.util';
+import { saveBufferedFile } from 'src/util/utils';
+
+// The layout of a session that sees the account's support issues but not its KYC files (Support): the account data
+// takes the width and the right pane shows the support overview. Decided from the read permissions the API returns.
+function isSupportLayout(permissions: { viewKycFiles: boolean; viewSupportIssues: boolean } | undefined): boolean {
+  return permissions !== undefined && !permissions.viewKycFiles && permissions.viewSupportIssues;
+}
 
 type TabType =
   | 'transactions'
@@ -59,36 +68,52 @@ interface TabConfig {
 
 export default function ComplianceUserScreen(): JSX.Element {
   useSupportDashboardGuard();
-  const { session } = useAuthContext();
-  const role = session?.role;
 
   const { translate } = useSettingsContext();
   const { id: userDataId } = useParams();
-  const { getUserData, downloadUserFiles } = useCompliance();
-  const { getFile } = useKyc();
+  const { getUserData, getKycFile, downloadUserFiles } = useCompliance();
   const navigate = useNavigate();
 
-  const [error, setError] = useState<string>();
-  const [data, setData] = useState<ComplianceUserData>();
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [preview, setPreview] = useState<{ url: string; contentType: string; name: string }>();
+  // Errors are kept with the route id they occurred for, like the dossier below.
+  const [failure, setFailure] = useState<{ userDataId?: string; message: string }>();
+  // The dossier is kept with the route id it was requested for and only shown while that id is open.
+  const [loaded, setLoaded] = useState<{ userDataId: string; data: ComplianceUserData }>();
+  const [preview, setPreview] = useState<FilePreviewSource & { userDataId?: string; name: string; uid?: string }>();
+  const [fileFailure, setFileFailure] = useState<{ userDataId?: string; message: string }>();
+  const [downloadingUserDataId, setDownloadingUserDataId] = useState<string>();
+  const [downloadFailure, setDownloadFailure] = useState<{ userDataId: string; message: string }>();
   const [activeTab, setActiveTab] = useState<TabType>('transactions');
   const [expandedBankTxId, setExpandedBankTxId] = useState<number>();
   const [expandedCryptoInputId, setExpandedCryptoInputId] = useState<number>();
   const [expandedBankDataId, setExpandedBankDataId] = useState<number>();
+  const [expandedFiatOutputId, setExpandedFiatOutputId] = useState<number>();
   const [expandedTxUid, setExpandedTxUid] = useState<string>();
+  const latestRequestRef = useRef<number>(0);
+  const latestFileRequestRef = useRef<number>(0);
   const { containerRef, splitPercent, setSplitPercent, handleSplitDrag } = useSplitPane();
+  const visiblePreview = preview && preview.userDataId === userDataId ? preview : undefined;
+  const fileError = fileFailure && fileFailure.userDataId === userDataId ? fileFailure.message : undefined;
 
   function handleExpandBankTx(id: number | undefined): void {
     setExpandedBankTxId(id);
     setExpandedCryptoInputId(undefined);
     setExpandedBankDataId(undefined);
+    setExpandedFiatOutputId(undefined);
     setExpandedTxUid(undefined);
   }
 
   function handleExpandCryptoInput(id: number | undefined): void {
     setExpandedCryptoInputId(id);
     setExpandedBankTxId(undefined);
+    setExpandedBankDataId(undefined);
+    setExpandedFiatOutputId(undefined);
+    setExpandedTxUid(undefined);
+  }
+
+  function handleExpandFiatOutput(id: number | undefined): void {
+    setExpandedFiatOutputId(id);
+    setExpandedBankTxId(undefined);
+    setExpandedCryptoInputId(undefined);
     setExpandedBankDataId(undefined);
     setExpandedTxUid(undefined);
   }
@@ -97,6 +122,7 @@ export default function ComplianceUserScreen(): JSX.Element {
     setExpandedBankDataId(id);
     setExpandedBankTxId(undefined);
     setExpandedCryptoInputId(undefined);
+    setExpandedFiatOutputId(undefined);
     setExpandedTxUid(undefined);
   }
 
@@ -105,44 +131,77 @@ export default function ComplianceUserScreen(): JSX.Element {
     setExpandedBankTxId(undefined);
     setExpandedCryptoInputId(undefined);
     setExpandedBankDataId(undefined);
+    setExpandedFiatOutputId(undefined);
   }
 
   async function openFile(file: KycFile): Promise<void> {
-    setError(undefined);
+    const request = ++latestFileRequestRef.current;
     try {
-      const { content, contentType } = await getFile(file.uid);
+      const { content } = await getKycFile(file.uid, 'View');
+      // Ignore file responses that a newer click or another customer has superseded.
+      if (request !== latestFileRequestRef.current) return;
       if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
-        setError('Invalid file type');
+        setFileFailure({ userDataId, message: 'Invalid file type' });
         return;
       }
 
-      const blob = new Blob([new Uint8Array(content.data)], { type: contentType });
-      const url = URL.createObjectURL(blob);
-
-      setPreview({ url, contentType, name: file.name });
+      setFileFailure(undefined);
+      setPreview({ userDataId, ...createFilePreview(content.data), name: file.name, uid: file.uid });
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error loading file');
+      if (request !== latestFileRequestRef.current) return;
+      setFileFailure({ userDataId, message: e instanceof Error ? e.message : 'Error loading file' });
+    }
+  }
+
+  async function downloadPreview(): Promise<void> {
+    if (!visiblePreview?.uid) return;
+    const request = ++latestFileRequestRef.current;
+    try {
+      const { content, contentType } = await getKycFile(visiblePreview.uid, 'Download');
+      if (request !== latestFileRequestRef.current) return;
+      if (!content || content.type !== 'Buffer' || !Array.isArray(content.data)) {
+        setFileFailure({ userDataId, message: 'Invalid file type' });
+        return;
+      }
+      saveBufferedFile(content, contentType, visiblePreview.name);
+      setFileFailure(undefined);
+    } catch (e: unknown) {
+      if (request !== latestFileRequestRef.current) return;
+      setFileFailure({ userDataId, message: e instanceof Error ? e.message : 'Error downloading file' });
     }
   }
 
   const loadData = useCallback(() => {
+    const request = ++latestRequestRef.current;
+    setFailure(undefined);
     if (!userDataId) {
-      setError('No ID provided');
+      setFailure({ userDataId, message: 'No ID provided' });
       return;
     }
-    setError(undefined);
-    getUserData(+userDataId)
-      .then(setData)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Unknown error'));
+    const id = parseUserDataId(userDataId);
+    if (id === undefined) {
+      setFailure({ userDataId, message: INVALID_USER_DATA_ID });
+      return;
+    }
+    getUserData(id)
+      .then((response) => {
+        if (request === latestRequestRef.current) setLoaded({ userDataId, data: response });
+      })
+      .catch((e: unknown) => {
+        if (request === latestRequestRef.current) {
+          setFailure({ userDataId, message: e instanceof Error ? e.message : 'Unknown error' });
+        }
+      });
   }, [userDataId, getUserData]);
 
-  function handleDownload(): void {
-    if (!userDataId) return;
-    setIsDownloading(true);
-    setError(undefined);
-    downloadUserFiles([+userDataId])
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Unknown error'))
-      .finally(() => setIsDownloading(false));
+  function downloadFiles(id: string): void {
+    setDownloadingUserDataId(id);
+    setDownloadFailure(undefined);
+    downloadUserFiles([+id])
+      .catch((e: unknown) =>
+        setDownloadFailure({ userDataId: id, message: e instanceof Error ? e.message : 'Error downloading files' }),
+      )
+      .finally(() => setDownloadingUserDataId((current) => (current === id ? undefined : current)));
   }
 
   useEffect(() => {
@@ -150,12 +209,30 @@ export default function ComplianceUserScreen(): JSX.Element {
   }, [loadData]);
 
   useEffect(() => {
-    return () => preview && URL.revokeObjectURL(preview.url);
-  }, [preview]);
+    setPreview(undefined);
+    setFileFailure(undefined);
+    setActiveTab('transactions');
+    setExpandedBankTxId(undefined);
+    setExpandedCryptoInputId(undefined);
+    setExpandedBankDataId(undefined);
+    setExpandedFiatOutputId(undefined);
+    setExpandedTxUid(undefined);
+    latestFileRequestRef.current++;
+  }, [userDataId]);
 
   useEffect(() => {
-    if (role === UserRole.SUPPORT) setSplitPercent(50);
-  }, [role]);
+    return () => {
+      if (preview?.url) URL.revokeObjectURL(preview.url);
+    };
+  }, [preview]);
+
+  const supportLayout = isSupportLayout(
+    loaded && loaded.userDataId === userDataId ? loaded.data.permissions : undefined,
+  );
+
+  useEffect(() => {
+    if (supportLayout) setSplitPercent(50);
+  }, [supportLayout]);
 
   useLayoutOptions({
     title: translate('screens/compliance', 'User Data'),
@@ -164,13 +241,19 @@ export default function ComplianceUserScreen(): JSX.Element {
     textStart: true,
   });
 
+  const data = loaded && loaded.userDataId === userDataId ? loaded.data : undefined;
+  const error = failure && failure.userDataId === userDataId ? failure.message : undefined;
+
+  const downloadError =
+    downloadFailure && downloadFailure.userDataId === userDataId ? downloadFailure.message : undefined;
+
   if (error && !data) return <ErrorHint message={error} />;
   if (!data || !userDataId) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   const numericUserDataId = +userDataId;
-  const isSupport = role === UserRole.SUPPORT;
-  const isComplianceRole = role === UserRole.ADMIN || role === UserRole.COMPLIANCE;
-  const canCopyKycLinks = isComplianceRole;
+  const isSupport = isSupportLayout(data.permissions);
+  // The API's read permissions decide it: who may see the KYC files (Compliance and above) may copy the KYC links.
+  const canCopyKycLinks = data.permissions.viewKycFiles;
   const showRightPanel = data.permissions.viewKycFiles || isSupport;
 
   const tabs: TabConfig[] = [
@@ -192,25 +275,26 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   return (
     <div className="w-full flex flex-col gap-4">
-      {isComplianceRole && (
+      {data.permissions.viewKycFiles && (
         <div className="flex justify-end items-center gap-2">
           <button
             className="px-3 py-1.5 text-sm font-medium text-white rounded transition-colors bg-dfxBlue-800 hover:bg-dfxBlue-800/80"
             onClick={() => navigate(`/compliance/user/${numericUserDataId}/kyc`)}
           >
-            {translate('screens/compliance', 'KYC')}
+            KYC
           </button>
           <StyledIconButton
             icon={IconVariant.FILE}
             color={IconColor.BLUE}
             size={IconSize.MD}
-            onClick={handleDownload}
-            isLoading={isDownloading}
+            onClick={() => downloadFiles(userDataId)}
+            isLoading={downloadingUserDataId === userDataId}
           />
         </div>
       )}
 
       {error && <ErrorHint message={error} />}
+      {downloadError && <ErrorHint message={downloadError} />}
 
       {/* Top Section: (User Data | Middle Panels) | Splitter | (File Preview | Support Overview) */}
       <div ref={containerRef} className="flex min-h-[400px]">
@@ -220,15 +304,25 @@ export default function ComplianceUserScreen(): JSX.Element {
             userDataId={numericUserDataId}
             canRequestLimit={data.permissions.canRequestLimit}
             canCopyKycLinks={canCopyKycLinks}
+            permissions={data.permissions}
             wide={isSupport}
             onLimitRequestCreated={loadData}
             onCreateNote={() => navigate(`/notes?userDataId=${numericUserDataId}&compose=1`)}
+            users={data.users}
+            onAccountAccessChanged={loadData}
           />
 
           {!isSupport && (
             <div className="flex-1 min-w-[300px] flex flex-col gap-4">
               {data.permissions.viewRecommendation && (
-                <RecommendationPanel kycSteps={data.kycSteps} userDataId={userDataId} navigate={navigate} />
+                <RecommendationPanel
+                  kycSteps={data.kycSteps}
+                  users={data.users}
+                  userDataId={userDataId}
+                  navigate={navigate}
+                  canEditUsedRef={staffAccountPermissions(data.permissions).canEditUsedRef}
+                  canShowResetRecommendation={staffAccountPermissions(data.permissions).canShowResetRecommendation}
+                />
               )}
               {data.permissions.viewKycFiles && (
                 <KycFilesPanel
@@ -261,11 +355,15 @@ export default function ComplianceUserScreen(): JSX.Element {
               {isSupport ? (
                 <SupportUserOverviewPanel data={data} />
               ) : (
-                <FilePreviewPanel
-                  preview={preview}
-                  label={translate('screens/compliance', 'File Preview')}
-                  onClose={() => setPreview(undefined)}
-                />
+                <div className="flex flex-col gap-2">
+                  {fileError && <ErrorHint message={fileError} />}
+                  <FilePreviewPanel
+                    preview={visiblePreview}
+                    label={translate('screens/compliance', 'File Preview')}
+                    onClose={() => setPreview(undefined)}
+                    onDownload={downloadPreview}
+                  />
+                </div>
               )}
             </div>
           </>
@@ -297,17 +395,20 @@ export default function ComplianceUserScreen(): JSX.Element {
               bankTxs={data.bankTxs}
               cryptoInputs={data.cryptoInputs}
               bankDatas={data.bankDatas}
+              userData={data.userData}
               userDataId={numericUserDataId}
               expandedBankTxId={expandedBankTxId}
               expandedCryptoInputId={expandedCryptoInputId}
               expandedBankDataId={expandedBankDataId}
+              expandedFiatOutputId={expandedFiatOutputId}
               expandedTxUid={expandedTxUid}
               canPerformActions={data.permissions.canPerformTransactionActions}
               onExpandBankTx={handleExpandBankTx}
               onExpandCryptoInput={handleExpandCryptoInput}
               onExpandBankData={handleExpandBankData}
+              onExpandFiatOutput={handleExpandFiatOutput}
               onExpandTxUid={handleExpandTxUid}
-              onStopped={loadData}
+              onStatusChanged={loadData}
             />
           )}
 

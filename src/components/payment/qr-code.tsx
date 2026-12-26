@@ -7,6 +7,10 @@ interface QrCopyProps {
   isLoading?: boolean;
 }
 
+interface QrBasicProps extends QrCopyProps {
+  frame?: boolean;
+}
+
 export function QrCopy({ data }: QrCopyProps): JSX.Element {
   return (
     <div className="relative flex justify-center w-full max-w-[20rem]">
@@ -28,7 +32,10 @@ function stringIsSVG(value: string): boolean {
   return svgElement !== undefined && svgElement.nodeName === 'svg';
 }
 
-export function QrBasic({ data, isLoading }: QrCopyProps): JSX.Element {
+export function QrBasic({ data, isLoading, frame = true }: QrBasicProps): JSX.Element {
+  if (!frame) {
+    return <QRCode value={data} fgColor="#072440" bgColor="#ffffff" style={{ width: '100%', height: '100%' }} />;
+  }
   const isSVG = stringIsSVG(data);
 
   return (

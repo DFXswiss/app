@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getCachedAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 let token: string;
 
@@ -10,7 +11,7 @@ test.beforeAll(async ({ request }) => {
 
 test.describe('Public Pages', () => {
   test('should load homepage', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     await expect(page.locator('body')).toBeVisible();
   });
@@ -22,7 +23,7 @@ test.describe('Public Pages', () => {
   });
 
   test('visual regression - homepage', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);
 
@@ -57,12 +58,6 @@ test.describe('Support System', () => {
 
   test('should navigate to support issue', async ({ page }) => {
     await page.goto(`/support/issue?session=${token}`);
-    await page.waitForLoadState('networkidle');
-    await expect(page.locator('body')).toBeVisible();
-  });
-
-  test('should navigate to telegram support', async ({ page }) => {
-    await page.goto(`/support/telegram?session=${token}`);
     await page.waitForLoadState('networkidle');
     await expect(page.locator('body')).toBeVisible();
   });
@@ -146,6 +141,7 @@ test.describe('Account & Settings', () => {
   });
 
   test('visual regression - account page', async ({ page }) => {
+    await installHandbookApiFixtures(page, { user: 'account' });
     await page.goto(`/account?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);
@@ -156,6 +152,7 @@ test.describe('Account & Settings', () => {
   });
 
   test('visual regression - settings page', async ({ page }) => {
+    await installHandbookApiFixtures(page, { bankAccounts: true });
     await page.goto(`/settings?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(1000);

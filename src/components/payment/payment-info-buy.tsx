@@ -1,4 +1,4 @@
-import { Buy, Utils } from '@dfx.swiss/react';
+import { Buy, PersonalIbanProvider, Utils } from '@dfx.swiss/react';
 import {
   AlignContent,
   CopyButton,
@@ -11,16 +11,130 @@ import {
   StyledTabContainer,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
+import { useState } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
+import { getOfferableCollectionAccount, OfferedCollectionAccount } from '../../util/personal-iban';
 import { PaymentQrCode } from './payment-qr-code';
 
 interface PaymentInformationContentProps {
   info: Buy;
+  /**
+   * Show the Bank row only for a verified Bank Frick personal-IBAN offer.
+   * Must not be derived from generic `isPersonalIban` — legacy Yapeal virtual IBANs also set
+   * that flag, and selector-free customers must keep the pre-change presentation.
+   */
+  showBank?: boolean;
+  /** Renders a provider toggle and requests a fresh quote pinned to its target. */
+  personalIbanProviderSwitch?: {
+    target: PersonalIbanProvider;
+    onSwitch: (provider: PersonalIbanProvider) => void;
+  };
 }
 
-export function PaymentInformationContent({ info }: PaymentInformationContentProps): JSX.Element {
+type IbanSwitchTarget =
+  | { kind: 'personal' }
+  | { kind: 'collection' }
+  | {
+      kind: 'provider';
+      provider: PersonalIbanProvider;
+      onSwitch: (provider: PersonalIbanProvider) => void;
+    };
+
+/** Applies the next IBAN-switch target; provider targets carry their own callback. */
+function applyIbanSwitchTarget(next: IbanSwitchTarget, setShowCollectionIban: (value: boolean) => void): void {
+  if (next.kind === 'personal') {
+    setShowCollectionIban(false);
+    return;
+  }
+  if (next.kind === 'collection') {
+    setShowCollectionIban(true);
+    return;
+  }
+
+  next.onSwitch(next.provider);
+}
+
+function ibanSwitchLabelKey(target: IbanSwitchTarget): string {
+  if (target.kind === 'personal') {
+    return 'Show personal IBAN';
+  }
+  if (target.kind === 'collection') {
+    return 'Show collection IBAN';
+  }
+  return target.provider === PersonalIbanProvider.YAPEAL ? 'Show legacy Yapeal IBAN' : 'Show Bank Frick IBAN';
+}
+
+interface PaymentInformationTextProps {
+  info: Buy;
+  showBank?: boolean;
+  showCollectionIban: boolean;
+  offerCollectionIban: boolean;
+  collectionAccount: OfferedCollectionAccount | undefined;
+  ibanSwitch?: {
+    label: string;
+    onClick: () => void;
+  };
+}
+
+export function PaymentInformationContent({
+  info,
+  showBank,
+  personalIbanProviderSwitch,
+}: PaymentInformationContentProps): JSX.Element {
   const { translate } = useSettingsContext();
+  const [showCollectionIban, setShowCollectionIban] = useState(false);
+  // The API names the collection account and its payment request; without them no alternative account is offered.
+  const collectionAccount = getOfferableCollectionAccount(info);
+  const offerCollectionIban = collectionAccount !== undefined;
+
+  // Cycle: personal → collection (if offered) → provider (if offered) → wrap to personal.
+  const switchTargets: IbanSwitchTarget[] = [{ kind: 'personal' }];
+  if (collectionAccount !== undefined) {
+    switchTargets.push({ kind: 'collection' });
+  }
+  if (personalIbanProviderSwitch !== undefined) {
+    switchTargets.push({
+      kind: 'provider',
+      provider: personalIbanProviderSwitch.target,
+      onSwitch: personalIbanProviderSwitch.onSwitch,
+    });
+  }
+
+  let ibanSwitch: PaymentInformationTextProps['ibanSwitch'];
+  if (switchTargets.length >= 2) {
+    // Collection is always at index 1 when offered; provider is never the "current" local state.
+    const currentIndex = showCollectionIban && collectionAccount !== undefined ? 1 : 0;
+    const nextTarget = switchTargets[(currentIndex + 1) % switchTargets.length];
+    ibanSwitch = {
+      label: translate('screens/payment', ibanSwitchLabelKey(nextTarget)),
+      onClick: () => applyIbanSwitchTarget(nextTarget, setShowCollectionIban),
+    };
+  }
+
+  const textContent = (
+    <PaymentInformationText
+      info={info}
+      showBank={showBank}
+      showCollectionIban={showCollectionIban}
+      offerCollectionIban={offerCollectionIban}
+      collectionAccount={collectionAccount}
+      ibanSwitch={ibanSwitch}
+    />
+  );
+
+  // Same expression as the Text-branch display: QR image and invoice must not diverge.
+  const showCollectionAccount = collectionAccount !== undefined && showCollectionIban;
+
+  const qrTabContent = (() => {
+    if (!info.paymentRequest) return null;
+    if (!showCollectionAccount) {
+      return <PaymentQrCode value={info.paymentRequest} txId={info.id} />;
+    }
+
+    // the API's own payload of the collection account; without one the QR tab says so and the invoice stays
+    return <PaymentQrCode value={collectionAccount?.paymentRequest} txId={info.id} collectionAccount />;
+  })();
 
   return (
     <>
@@ -42,10 +156,13 @@ export function PaymentInformationContent({ info }: PaymentInformationContentPro
         {info.paymentRequest ? (
           <StyledTabContainer
             tabs={[
-              { title: translate('screens/payment', 'Text'), content: <PaymentInformationText info={info} /> },
+              {
+                title: translate('screens/payment', 'Text'),
+                content: textContent,
+              },
               {
                 title: translate('screens/payment', 'QR Code'),
-                content: <PaymentQrCode value={info.paymentRequest} txId={info.id} />,
+                content: qrTabContent,
               },
             ]}
             darkTheme
@@ -53,16 +170,29 @@ export function PaymentInformationContent({ info }: PaymentInformationContentPro
             small
           />
         ) : (
-          <PaymentInformationText info={info} />
+          textContent
         )}
       </StyledVerticalStack>
     </>
   );
 }
 
-function PaymentInformationText({ info }: PaymentInformationContentProps): JSX.Element {
+function PaymentInformationText({
+  info,
+  showBank,
+  showCollectionIban,
+  offerCollectionIban,
+  collectionAccount,
+  ibanSwitch,
+}: PaymentInformationTextProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { copy } = useClipboard();
+  // IBAN, BIC, bank and SEPA instant always come from one account: the quote's or the collection account's
+  const shown = showCollectionIban && collectionAccount !== undefined ? collectionAccount : undefined;
+  const displayedIban = shown?.iban ?? info.iban;
+  const displayedBic = shown?.bic ?? info.bic;
+  const displayedBank = shown ? shown.bank : info.bank;
+  const displayedSepaInstant = shown ? shown.sepaInstant : info.sepaInstant;
 
   return (
     <>
@@ -73,21 +203,53 @@ function PaymentInformationText({ info }: PaymentInformationContentProps): JSX.E
           {info.amount}
           <CopyButton onCopy={() => copy(`${info.amount}`)} />
         </StyledDataTableRow>
-        <StyledDataTableRow label={translate('screens/payment', 'IBAN')}>
+        <StyledDataTableRow
+          label={translate('screens/payment', 'IBAN')}
+          infoText={
+            offerCollectionIban
+              ? showCollectionIban
+                ? translate(
+                    'screens/payment',
+                    'This is the collection account of DFX AG. Please be sure to enter the remittance info below, otherwise we cannot assign your payment.',
+                  )
+                : translate(
+                    'screens/payment',
+                    'Your bank does not accept this IBAN? Use the swap symbol to switch to our collection account.',
+                  )
+              : undefined
+          }
+        >
           <div>
-            <p>{Utils.formatIban(info.iban)}</p>
-            {info.sepaInstant && (
+            <p>{Utils.formatIban(displayedIban)}</p>
+            {displayedSepaInstant && (
               <div className="text-white">
                 <DfxIcon icon={IconVariant.SEPA_INSTANT} color={IconColor.RED} />
               </div>
             )}
           </div>
-          <CopyButton onCopy={() => copy(info.iban)} />
+          {ibanSwitch !== undefined && (
+            <button
+              type="button"
+              className="flex h-full hover:scale-110 transition ease-in-out delay-100 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dfxRed-100"
+              onClick={ibanSwitch.onClick}
+              aria-label={ibanSwitch.label}
+              title={ibanSwitch.label}
+            >
+              <DfxIcon icon={IconVariant.SWAP} />
+            </button>
+          )}
+          <CopyButton onCopy={() => copy(displayedIban)} />
         </StyledDataTableRow>
         <StyledDataTableRow label={translate('screens/payment', 'BIC')}>
-          {info.bic}
-          <CopyButton onCopy={() => copy(info.bic)} />
+          {displayedBic}
+          <CopyButton onCopy={() => copy(displayedBic)} />
         </StyledDataTableRow>
+        {showBank && displayedBank && (
+          <StyledDataTableRow label={translate('screens/payment', 'Bank')}>
+            {displayedBank}
+            <CopyButton onCopy={() => copy(displayedBank)} />
+          </StyledDataTableRow>
+        )}
         {info.remittanceInfo && (
           <StyledDataTableRow
             label={translate('screens/payment', 'Remittance info')}

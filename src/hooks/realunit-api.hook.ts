@@ -1,21 +1,27 @@
-import { useApi } from '@dfx.swiss/react';
 import { useMemo } from 'react';
+import { useGuardedApi } from './guarded-api.hook';
 import {
   AccountHistory,
   AccountSummary,
+  AdminHoldersResponse,
+  HolderRegistration,
   HoldersResponse,
   PaginationDirection,
   PriceHistoryEntry,
+  RealUnitBuyLimit,
+  RealUnitBuyVolumePoint,
+  RealUnitHolderCountPoint,
   RealUnitQuote,
+  RealUnitRegistrationStats,
   RealUnitTransaction,
   TokenInfo,
   TokenPrice,
 } from 'src/dto/realunit.dto';
 import { Timeframe } from 'src/util/chart';
-import { relativeUrl } from 'src/util/utils';
+import { apiUrl } from 'src/util/utils';
 
 export function useRealunitApi() {
-  const { call } = useApi();
+  const { call } = useGuardedApi();
 
   async function getAccountSummary(address: string): Promise<AccountSummary> {
     return call<AccountSummary>({
@@ -33,7 +39,7 @@ export function useRealunitApi() {
     cursor && direction && params.set(String(direction) === 'prev' ? 'before' : 'after', cursor);
 
     return call<AccountHistory>({
-      url: relativeUrl({ path: `realunit/account/${address}/history`, params }),
+      url: apiUrl({ path: `realunit/account/${address}/history`, params }),
       method: 'GET',
     });
   }
@@ -43,7 +49,22 @@ export function useRealunitApi() {
     cursor && direction && params.set(String(direction) === 'prev' ? 'before' : 'after', cursor);
 
     return call<HoldersResponse>({
-      url: relativeUrl({ path: 'realunit/holders', params }),
+      url: apiUrl({ path: 'realunit/holders', params }),
+      method: 'GET',
+    });
+  }
+
+  async function getAdminHolders(
+    cursor?: string,
+    direction?: PaginationDirection,
+    registration?: HolderRegistration,
+  ): Promise<AdminHoldersResponse> {
+    const params = new URLSearchParams();
+    cursor && direction && params.set(String(direction) === 'prev' ? 'before' : 'after', cursor);
+    if (registration === 'registered' || registration === 'unregistered') params.set('registration', registration);
+
+    return call<AdminHoldersResponse>({
+      url: apiUrl({ path: 'realunit/admin/holders', params }),
       method: 'GET',
     });
   }
@@ -67,7 +88,7 @@ export function useRealunitApi() {
     params.set('timeFrame', timeFrame.toUpperCase());
 
     return call<PriceHistoryEntry[]>({
-      url: relativeUrl({ path: 'realunit/price/history', params }),
+      url: apiUrl({ path: 'realunit/price/history', params }),
       method: 'GET',
     });
   }
@@ -78,7 +99,7 @@ export function useRealunitApi() {
     if (offset != null) params.set('offset', String(offset));
 
     return call<RealUnitQuote[]>({
-      url: relativeUrl({ path: 'realunit/admin/quotes', params }),
+      url: apiUrl({ path: 'realunit/admin/quotes', params }),
       method: 'GET',
     });
   }
@@ -89,7 +110,7 @@ export function useRealunitApi() {
     if (offset != null) params.set('offset', String(offset));
 
     return call<RealUnitTransaction[]>({
-      url: relativeUrl({ path: 'realunit/admin/transactions', params }),
+      url: apiUrl({ path: 'realunit/admin/transactions', params }),
       method: 'GET',
     });
   }
@@ -101,17 +122,73 @@ export function useRealunitApi() {
     });
   }
 
+  async function deactivateQuote(id: number): Promise<void> {
+    return call<void>({
+      url: `realunit/admin/quotes/${id}/deactivate`,
+      method: 'PUT',
+    });
+  }
+
+  async function getBuyVolume(timeFrame: Timeframe): Promise<RealUnitBuyVolumePoint[]> {
+    const params = new URLSearchParams();
+    params.set('timeFrame', timeFrame.toUpperCase());
+    return call<RealUnitBuyVolumePoint[]>({
+      url: apiUrl({ path: 'realunit/admin/stats/buy-volume', params }),
+      method: 'GET',
+    });
+  }
+
+  async function getRegistrationStats(timeFrame: Timeframe): Promise<RealUnitRegistrationStats> {
+    const params = new URLSearchParams();
+    params.set('timeFrame', timeFrame.toUpperCase());
+    return call<RealUnitRegistrationStats>({
+      url: apiUrl({ path: 'realunit/admin/stats/registration', params }),
+      method: 'GET',
+    });
+  }
+
+  async function getHolderCount(timeFrame: Timeframe): Promise<RealUnitHolderCountPoint[]> {
+    const params = new URLSearchParams();
+    params.set('timeFrame', timeFrame.toUpperCase());
+    return call<RealUnitHolderCountPoint[]>({
+      url: apiUrl({ path: 'realunit/admin/stats/holders', params }),
+      method: 'GET',
+    });
+  }
+
+  async function getBuyLimit(): Promise<RealUnitBuyLimit> {
+    return call<RealUnitBuyLimit>({
+      url: 'realunit/admin/buy-limit',
+      method: 'GET',
+    });
+  }
+
+  async function updateBuyLimit(maxTokensPerTx: number | null): Promise<RealUnitBuyLimit> {
+    return call<RealUnitBuyLimit>({
+      url: 'realunit/admin/buy-limit',
+      method: 'PUT',
+      data: { maxTokensPerTx },
+    });
+  }
+
   return useMemo(
     () => ({
       getAccountSummary,
       getAccountHistory,
       getHolders,
+      getAdminHolders,
       getTokenInfo,
       getTokenPrice,
       getPriceHistory,
       getAdminQuotes,
       getAdminTransactions,
       confirmPayment,
+      deactivateQuote,
+      getBuyVolume,
+      getRegistrationStats,
+      getHolderCount,
+      getBuyLimit,
+      updateBuyLimit,
     }),
     [call],
   );

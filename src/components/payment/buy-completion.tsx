@@ -14,17 +14,22 @@ import {
 import { useState } from 'react';
 import { CloseType, useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useSettingsContext } from '../../contexts/settings.context';
+import { useNavigation } from '../../hooks/navigation.hook';
 import { MailEdit } from '../edit/mail.edit';
+import { SimulatePayment } from './test-simulation';
 
 interface BuyCompletionProps {
   user?: User;
   paymentInfo?: Buy;
   navigateOnClose: boolean;
+  // Close on the passkey wallet's own buy page: back into the wallet, never to the app's account screen.
+  onClose?: () => void;
 }
 
-export function BuyCompletion({ user, paymentInfo, navigateOnClose }: BuyCompletionProps): JSX.Element {
+export function BuyCompletion({ user, paymentInfo, navigateOnClose, onClose }: BuyCompletionProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { closeServices } = useAppHandlingContext();
+  const { navigate } = useNavigation();
 
   const [isClosed, setIsClosed] = useState(false);
 
@@ -41,7 +46,13 @@ export function BuyCompletion({ user, paymentInfo, navigateOnClose }: BuyComplet
   }
 
   function close() {
-    closeServices({ type: CloseType.BUY, isComplete: true, buy: paymentInfo }, navigateOnClose);
+    if (onClose) return onClose();
+    const closed = closeServices({ type: CloseType.BUY, isComplete: true, buy: paymentInfo }, navigateOnClose);
+
+    // Blanking the screen would strand the user — the completion suppresses the back button — so fall
+    // back to the account screen whenever no close channel actually fired.
+    if (!closed) return navigate('/account');
+
     setIsClosed(true);
   }
 
@@ -57,6 +68,8 @@ export function BuyCompletion({ user, paymentInfo, navigateOnClose }: BuyComplet
         <DfxIcon size={IconSize.XXL} icon={IconVariant.PROCESS_DONE} color={IconColor.BLUE} />
       </div>
       <p className="text-base font-bold text-center text-dfxBlue-800">{getHeader()}</p>
+
+      {paymentInfo && <SimulatePayment buy={paymentInfo} />}
 
       {hasMail ? (
         <>
@@ -76,7 +89,7 @@ export function BuyCompletion({ user, paymentInfo, navigateOnClose }: BuyComplet
         </>
       ) : (
         <MailEdit
-          onSubmit={(email) => (!email || email.length === 0) && close()}
+          onSubmit={() => close()}
           infoText={translate(
             'screens/payment',
             'Enter your email address if you want to be informed about the progress of any purchase or sale',
