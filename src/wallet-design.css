@@ -169,7 +169,7 @@
    beside it on the right (CONTRIBUTING.md, "Navigation: the way back"). --dfx-auth-title-line is the line height of the
    title, --dfx-auth-header-inset the header's own inset from the card's content edge, --dfx-auth-back-reach how far the
    touch target reaches left of the arrow into the card's padding: (44px - 18px) / 2 centres the arrow, and where the
-   padding is narrower the reach stays 4px below it, so the 2px focus ring keeps clear of the card's border. */
+   padding is narrower the reach stays 4px below it, so the touch target keeps clear of the card's border. */
 .dfx-wallet-shell .dfx-wallet-auth-header {
   --dfx-auth-title-line: 30px;
   --dfx-auth-header-inset: 0px;
@@ -206,6 +206,13 @@
 .dfx-wallet-shell .dfx-wallet-auth-back > button {
   justify-items: start;
   padding-inline-start: var(--dfx-auth-back-reach);
+}
+
+/* The shell's focus ring (3px, 3px outside its control, below) would reach past the card's border here, so the way back
+   draws it inside its touch target, as the rate details and the rows of a support card do. */
+.dfx-wallet-shell .dfx-wallet-auth-back > button:focus-visible {
+  outline: 3px solid rgba(30, 110, 247, 0.3);
+  outline-offset: -3px;
 }
 
 .dfx-wallet-shell .dfx-wallet-auth-content,

@@ -4369,8 +4369,11 @@ Enforced by tests:
   a dismissed prompt and the welcome step, nothing of the card lies above the
   way back or to its left, the title does not touch it and its first line
   (also of a wrapped title) stands beside it on the right, its touch target is
-  44 px, its 2 px focus ring lies inside the card's border, and its arrow stands
-  at the card's left content edge.
+  44 px, its focus ring - the wallet shell's 3 px ring, which the way back draws
+  inside its touch target (`outline-offset: -3px`, as the rate details and the
+  rows of a support card do), read with the button focused by the keyboard -
+  lies inside the card's border, and its arrow stands at the card's left
+  content edge.
 - `src/__tests__/connect-passkey.test.tsx`, "outside a wallet page", and the
   unit tests of the welcome, password and e-mail steps: on `/login` the choice,
   welcome, password and e-mail steps draw no way back of their own, neither in

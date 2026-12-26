@@ -219,10 +219,17 @@ async function shoot(
 
 // CONTRIBUTING.md, "Navigation: the way back" (#2433): the way back of a sign-in step is the first element at the very
 // top left of the sign-in card. Nothing of the card lies above it or to its left, the title stands beside it on the
-// right without touching it, its touch target is 44px, its 2px focus ring (focus-visible:outline-2 of PasskeyFlowBack)
-// lies inside the card's border, and the arrow stands at the card's left content edge. Measured in the browser, so it
-// holds the layout and not only the order of the elements.
+// right without touching it, its touch target is 44px, its focus ring (the shell's 3px ring, drawn inside the button by
+// wallet-design.css) lies inside the card's border, and the arrow stands at the card's left content edge. Measured in the
+// browser, the ring with the button focused by the keyboard, so it holds the layout and not only the order of the
+// elements.
 async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
+  // Focused by the keyboard (Tab to the next control and Shift+Tab back), so :focus-visible and its ring apply.
+  const button = page.locator('.dfx-wallet-auth [data-testid=passkey-flow-back] > button');
+  await button.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(button, view).toBeFocused();
   const problems = await page.locator('.dfx-wallet-auth').evaluate((card) => {
     const found: string[] = [];
     const backs = card.querySelectorAll('[data-testid=passkey-flow-back] > button');
@@ -235,9 +242,14 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
     const border = getComputedStyle(card);
     const innerLeft = frame.left + parseFloat(border.borderLeftWidth);
     const innerTop = frame.top + parseFloat(border.borderTopWidth);
-    // The ring reaches its 2px width plus the button's computed outline-offset beyond the button's box.
-    const offset = parseFloat(getComputedStyle(back).outlineOffset);
-    const ring = 2 + (Number.isFinite(offset) ? offset : 0);
+    // The ring of the focused button reaches its computed outline width plus its computed outline-offset beyond the
+    // button's box (nothing when the offset draws it inside).
+    const style = getComputedStyle(back);
+    if (!back.matches(':focus-visible')) found.push('the way back is not focus-visible');
+    if (style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0)
+      found.push('the way back has no focus ring');
+    const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    if (!Number.isFinite(ring)) found.push(`focus ring ${style.outlineWidth} / ${style.outlineOffset}`);
     if (box.left - ring < innerLeft - 0.5)
       found.push(`focus ring at ${box.left - ring}, card border ends at ${innerLeft}`);
     if (box.top - ring < innerTop - 0.5) found.push(`focus ring at ${box.top - ring}, card border ends at ${innerTop}`);
@@ -283,6 +295,7 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
     return found;
   });
   expect(problems, view).toEqual([]);
+  await button.blur();
 }
 
 test.describe('/wallet sign-in: the way back at the very top left of the card', () => {
