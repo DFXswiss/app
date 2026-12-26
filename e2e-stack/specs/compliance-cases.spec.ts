@@ -71,6 +71,18 @@ async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<v
   expect(rows.filter(holdsNote)).toHaveLength(1);
 }
 
+/**
+ * Sets the asset the API takes from the buy route when it creates a buy_crypto; the seeded pending row has none. The API
+ * reads it after a manual Fail, and without it that request answers 500 although the decision is saved.
+ */
+async function setOutputAssetOfRoute(buyCryptoId: number | undefined): Promise<void> {
+  const rows = await queryRows<{ id: number }>(
+    `UPDATE buy_crypto bc SET "outputAssetId" = b."assetId" FROM buy b WHERE bc.id = $1 AND b.id = bc."buyId" RETURNING bc.id`,
+    [buyCryptoId],
+  );
+  expect(rows, `buy_crypto ${buyCryptoId} should have a buy route`).toHaveLength(1);
+}
+
 test.describe.configure({ mode: 'serial' });
 
 // ---------------------------------------------------------------------------
@@ -492,7 +504,7 @@ test.describe('Compliance area (cases)', () => {
       amlCheck: 'Pending',
       amlReason: 'ManualCheck',
     });
-    expect(tx.buyCryptoId).toBeDefined();
+    await setOutputAssetOfRoute(tx.buyCryptoId);
 
     await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
     await page.getByRole('button', { name: /AML Pending/ }).click();
@@ -508,7 +520,12 @@ test.describe('Compliance area (cases)', () => {
     await expect(save).toBeDisabled();
     await page.getByLabel('Notiz *').fill(note);
     await expect(save).toBeEnabled();
+    const answer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
     await save.click();
+    expect((await answer).status()).toBe(200);
 
     await waitForRow(
       `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'HighRiskKycNeeded'`,
@@ -1700,6 +1717,7 @@ test.describe('Compliance area (cases)', () => {
       amlCheck: 'Pending',
       amlReason: 'ManualCheckPhone',
     });
+    await setOutputAssetOfRoute(tx.buyCryptoId);
 
     await openScreen(
       page,
@@ -1716,8 +1734,14 @@ test.describe('Compliance area (cases)', () => {
     await page.locator('textarea').fill(note);
     await expect(save).toBeEnabled({ timeout: 5000 });
     await save.click();
+    // A refused save stays on the page and names its step: show that message instead of the unchanged path.
+    const failure = page.getByText(/^Failed at step/);
     await expect
-      .poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 })
+      .poll(
+        async () =>
+          (await failure.count()) ? await failure.first().innerText() : normPath(new URL(page.url()).pathname),
+        { timeout: 20000 },
+      )
       .toBe('/compliance/call-queues/ManualCheckPhone');
 
     await waitForRow(
