@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import i18n from 'i18next';
 import type { LayoutConfig } from 'src/contexts/layout-config.context';
 import type { PartnerDashboardProps } from 'src/partner-wallets/types';
 import { setupLanguages } from 'src/translations';
@@ -100,6 +101,8 @@ jest.mock('src/partner-wallets/partner-dashboard', () => ({
 import PartnerDashboardScreen from 'src/screens/partner-dashboard.screen';
 
 setupLanguages();
+// The catalogs load on demand (languageCatalogs); in the app LanguageGate waits for them, here the cases do.
+beforeAll(() => i18n.loadLanguages(['de', 'fr', 'it']));
 
 function jwt(role: string): string {
   const payload = window.btoa(JSON.stringify({ role })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
