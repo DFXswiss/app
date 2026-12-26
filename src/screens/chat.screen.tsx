@@ -21,7 +21,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { HiOutlineDownload, HiOutlinePaperClip } from 'react-icons/hi';
 import { MdAccessTime, MdErrorOutline, MdOutlineClose, MdSend } from 'react-icons/md';
 import { RiCheckFill } from 'react-icons/ri';
@@ -30,7 +30,7 @@ import { IssueTypeLabels, toPaymentStateLabel } from 'src/config/labels';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSessionStore } from 'src/hooks/session-store.hook';
-import { toAttachment } from 'src/util/attachment-type';
+import { SUPPORT_FILE_ACCEPT, SUPPORT_MESSAGE_MAX_LENGTH, supportAttachments } from 'src/hooks/support-ticket.hook';
 import { blankedAddress, formatBytes, formatSwissTime } from 'src/util/utils';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { TxInfo } from './transaction.screen';
@@ -230,10 +230,9 @@ function InputComponent(): JSX.Element {
   }
 
   async function addFiles(files: File[]) {
-    const attachments = await Promise.all(files.map(toAttachment));
-    const accepted = attachments.filter((file): file is File => !!file);
+    const { accepted, refused } = await supportAttachments(files);
 
-    setFileError(accepted.length < files.length ? translateError('file_type') : undefined);
+    setFileError(refused ? translateError('file_type') : undefined);
     setSelectedFiles((prevFiles) => [...prevFiles, ...accepted]);
   }
 
@@ -264,7 +263,7 @@ function InputComponent(): JSX.Element {
   function handleChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     const value = e.target.value;
 
-    if (value.length > 4000) {
+    if (value.length > SUPPORT_MESSAGE_MAX_LENGTH) {
       setError(translateError('message_length'));
     } else if (error) {
       setError(undefined);
@@ -296,7 +295,7 @@ function InputComponent(): JSX.Element {
       <div className="flex flex-row items-center space-x-2">
         <label className="flex items-center p-2 cursor-pointer">
           <HiOutlinePaperClip className="text-2xl text-dfxGray-800" />
-          <input className="hidden" type="file" multiple accept=".pdf, .jpeg, .jpg, .png" onChange={handleFileChange} />
+          <input className="hidden" type="file" multiple accept={SUPPORT_FILE_ACCEPT} onChange={handleFileChange} />
         </label>
 
         <div
