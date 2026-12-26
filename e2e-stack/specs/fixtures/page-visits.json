@@ -286,6 +286,10 @@
     "as": "guest",
     "text": "Choose a wallet to continue"
   },
+  "/login/passkey": {
+    "as": "guest",
+    "text": "Log in to DFX"
+  },
   "/mail-login": {
     "as": "guest",
     "data": "mailLogin",

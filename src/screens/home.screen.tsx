@@ -20,7 +20,6 @@ import {
   PasskeyFlowBackSlot,
   type PasskeyFlowBackAction,
 } from 'src/components/home/wallet/passkey-login-frame';
-import { PASSKEY_LOGIN_START, passkeyTilePromptOn } from 'src/components/home/wallet/passkey-login-start';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
 import { isWalletNewPath, isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
@@ -41,7 +40,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { normalizeRoute } from '../util/deleted-address';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
-import { loginTarget } from '../util/login-redirect';
+import { LOGIN_PASSKEY_PATH, loginTarget } from '../util/login-redirect';
 import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
 
@@ -61,6 +60,7 @@ export enum SpecialMode {
   LOGIN = 'Login',
   LOGIN_MAIL = 'LoginMail',
   LOGIN_WALLET = 'LoginWallet',
+  LOGIN_PASSKEY = 'LoginPasskey',
   CONNECT = 'Connect',
   WALLET = 'Wallet',
 }
@@ -69,6 +69,7 @@ const SpecialModes: { [m in SpecialMode]: string } = {
   [SpecialMode.LOGIN]: 'login',
   [SpecialMode.LOGIN_MAIL]: 'login',
   [SpecialMode.LOGIN_WALLET]: 'wallets',
+  [SpecialMode.LOGIN_PASSKEY]: 'login',
   [SpecialMode.CONNECT]: 'wallets',
   // Empty so the page under the passkey form is the home service grid.
   [SpecialMode.WALLET]: '',
@@ -79,8 +80,9 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 // nor with an integrator's redirect-uri, which the home screen passes as `standalone`) are the two entries of the
 // login's wallet choice, /login and /login/wallet, compared the way the router matches them (any case, trailing
 // slashes), so the DFX Bitcoin Wallet tile is hidden there too. Otherwise, and always for /login/mail and /connect, the
-// routes are compared exactly.
+// routes are compared exactly. /login/passkey is always compared as the router does, also in a frame, whose note it shows.
 export function getMode(pathName: string, standalone = false): SpecialMode | undefined {
+  if (normalizeRoute(pathName) === LOGIN_PASSKEY_PATH) return SpecialMode.LOGIN_PASSKEY;
   switch (standalone ? normalizeRoute(pathName) : pathName) {
     case '/login':
       return SpecialMode.LOGIN;
@@ -105,10 +107,7 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
-// The passkey login tile of /login (handleNext): for a fresh target of LOGIN_RETURN_PATHS (passkeyLoginReturn) it
-// signs in here with loginReturn; otherwise, also with an expired target, it is a link to /wallet, which opens the
-// passkey prompt itself; with the switch walletPasskeyTilePrompt the click asks for it also where a plain opening shows
-// the login card (after a lock or a sign-out, with an invitation). In the sign-in card it shows the passkey
+// The passkey login tile of /login, a link to /login/passkey (feature-tree.ts). In the sign-in card it shows the passkey
 // icon in the same field as the signs of its neighbours; the older layout without the card keeps its picture
 // (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
@@ -185,7 +184,7 @@ function HomeScreenContent(): JSX.Element {
   const standalone = !isEmbedded && !canClose;
   const walletDesign = useWalletDesign();
 
-  const [connectTo, setConnectTo] = useState<Wallet>();
+  const [chosenWallet, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
   // Starts on the route's page already in the first render: an empty stack would show the fallback page
   // of the feature tree (the home service grid) for that render.
@@ -207,12 +206,16 @@ function HomeScreenContent(): JSX.Element {
   const currentPage = getPage(currentPageId, allowedTiles);
   const unfilteredCurrentPage = getPage(currentPageId);
 
-  const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname, standalone);
-  const framedWallet = specialMode === SpecialMode.WALLET && framed;
+  // /login/passkey of a standalone visitor shows the passkey sign-in and nothing else, from its first render on. With an
+  // integrator's redirect-uri, where no passkey is offered, the page shows the other ways to sign in, like /login.
+  const passkeyLogin = specialMode === SpecialMode.LOGIN_PASSKEY && standalone;
+  const connectTo: Wallet | undefined = passkeyLogin ? { type: WalletType.PASSKEY } : chosenWallet;
+  const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
+  const framedWallet = (specialMode === SpecialMode.WALLET || specialMode === SpecialMode.LOGIN_PASSKEY) && framed;
   // A wallet page of the standalone app: it shows only the passkey wallet, never a way into the main app.
   const walletOnly = specialMode === SpecialMode.WALLET && !framed;
-  const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
+  const waitingForSession = (specialMode === SpecialMode.WALLET || passkeyLogin) && !isSessionInitialized;
   const isWalletChoice = (tile: Tile) => isWallet(tile) || tile.walletType != null;
   const isWalletChoicePage =
     unfilteredCurrentPage != null &&
@@ -226,10 +229,11 @@ function HomeScreenContent(): JSX.Element {
     );
   // An open passkey wallet is the wallet itself, not a sign-in step: it keeps its own frame. The
   // surface only drops its frame then, so the connect screen stays mounted when the wallet opens or
-  // closes (a revoked wallet keeps its notice on the login card).
-  const openWallet = openPasskey != null && connectTo?.type === WalletType.PASSKEY;
+  // closes (a revoked wallet keeps its notice on the login card). /login/passkey shows no wallet and keeps its frame.
+  const openWallet = openPasskey != null && connectTo?.type === WalletType.PASSKEY && !passkeyLogin;
   const usesAuthSurface =
     walletDesign &&
+    !framedWallet &&
     ((specialMode != null && specialMode !== SpecialMode.WALLET) ||
       connectTo != null ||
       unfilteredCurrentPage?.id === 'login' ||
@@ -284,25 +288,15 @@ function HomeScreenContent(): JSX.Element {
   // tile handling
   function handleNext(tile: Tile) {
     if (tile.link && tile.walletType === WalletType.PASSKEY && passkeyLoginReturn()) {
-      // A page of LOGIN_RETURN_PATHS asked for this sign-in: the passkey signs in here and its prompt opens at once
-      // (loginReturn), instead of the link to the wallet's own login card; the wallet then signs in to DFX and returns
-      // to that page (passkey-desk.tsx).
-      const wallet = { type: WalletType.PASSKEY };
-      connectToRef.current = wallet;
-      setConnectTo(wallet);
+      // A page of LOGIN_RETURN_PATHS asked for this sign-in: every passkey tile, also the DFX Bitcoin Wallet of a wallet
+      // selection, signs in to DFX for it instead of opening the wallet.
+      navigate(LOGIN_PASSKEY_PATH);
     } else if (isWallet(tile)) {
       const wallet = getWallet(tile, appParams);
       connectToRef.current = wallet;
       setConnectTo(wallet);
     } else if (tile.link) {
-      // Without a fresh sign-in target of LOGIN_RETURN_PATHS (that case is the branch above, for this tile and for
-      // DFX Bitcoin Wallet of the wallet selection; an expired one lands here), only the Passkey tile of /login, and
-      // only with the switch walletPasskeyTilePrompt, hands /wallet the request of its passkey prompt
-      // (passkey-login-start.ts). The other links into the wallet (home Wallet tile, DFX Bitcoin Wallet of the
-      // wallet selection), and this tile with the switch off, are plain openings of /wallet, which starts the passkey
-      // sign-in by itself but after a lock or a sign-out of this tab or with an invitation.
-      if (tile.id === PASSKEY_LOGIN_TILE && passkeyTilePromptOn()) navigate(tile.link, { state: PASSKEY_LOGIN_START });
-      else navigate(tile.link);
+      navigate(tile.link);
     } else if (tile.next) {
       if (tile.next.options) setOptions(tile.next.options);
       const page = { page: tile.next.page, allowedTiles: tile.next.tiles };
@@ -319,6 +313,8 @@ function HomeScreenContent(): JSX.Element {
 
   function handleBack() {
     if (walletOnly) return restartWallet();
+    // The way back of /login/passkey, from each of its views, is the choice of the login.
+    if (passkeyLogin) return navigate('/login', { replace: true });
     const actualConnectTo = connectTo || connectToRef.current;
 
     if (actualConnectTo && actualConnectTo.type !== WalletType.ADDRESS) {
@@ -338,12 +334,18 @@ function HomeScreenContent(): JSX.Element {
     }
   }
 
-  // The page the in-place passkey sign-in returns to: the waiting target of this screen, while this tab still keeps it
-  // fresh (pendingLoginReturn: at most 30 minutes, not consumed or replaced). The wallet gets it as a prop and reads no
-  // target itself.
+  // The page of LOGIN_RETURN_PATHS the passkey sign-in returns to: the waiting target of this screen, while this tab still keeps it
+  // fresh (pendingLoginReturn: at most 30 minutes, not consumed or replaced).
   function passkeyLoginReturn(): string | undefined {
     const target = loginReturnPath(redirectPath);
     return target !== undefined && target === pendingLoginReturn() ? target : undefined;
+  }
+
+  // Where /login/passkey leads after its sign-in: the page that asked for one, else the page of every other login
+  // (loginTarget). An expired target of LOGIN_RETURN_PATHS counts as none, as in start().
+  function passkeyLoginTarget(): string | undefined {
+    const waiting = loginReturnPath(redirectPath) === undefined ? redirectPath : undefined;
+    return passkeyLoginReturn() ?? loginTarget(waiting, pathname);
   }
 
   function start() {
@@ -435,7 +437,8 @@ function HomeScreenContent(): JSX.Element {
     connectTo?.type === WalletType.MAIL ||
       currentPage?.id === 'login' ||
       specialMode === SpecialMode.LOGIN ||
-      specialMode === SpecialMode.LOGIN_MAIL
+      specialMode === SpecialMode.LOGIN_MAIL ||
+      specialMode === SpecialMode.LOGIN_PASSKEY
       ? 'Log in to DFX'
       : 'Connect your wallet',
   );
@@ -454,16 +457,17 @@ function HomeScreenContent(): JSX.Element {
     connectTo && (!connectTo.agentLogin || allowAgentLogin) ? (
       <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
         <ConnectWrapper
-          // On a wallet page Cancel remounts the wallet at its start; elsewhere the key stays the same.
-          key={walletOnly ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
+          // On a wallet page and on /login/passkey Cancel remounts the sign-in at its start; elsewhere the key stays the
+          // same.
+          key={walletOnly || passkeyLogin ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
           rootRef={rootRef}
           wallet={connectTo.type}
           agentLogin={connectTo.agentLogin}
           blockchain={selectedBlockchain}
           isConnect={specialMode === SpecialMode.CONNECT}
-          loginReturn={!walletOnly && connectTo.type === WalletType.PASSKEY ? passkeyLoginReturn() : undefined}
+          loginReturn={passkeyLogin ? passkeyLoginTarget() : undefined}
           onLogin={() => setLoginSuccessful(true)}
-          onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
+          onCancel={() => (walletOnly || passkeyLogin ? restartWallet() : setConnectTo(undefined))}
           // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
           onSwitch={(type) => {
             if (!walletOnly) setConnectTo((current) => ({ ...current, type, agentLogin: undefined }));

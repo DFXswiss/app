@@ -117,7 +117,7 @@ describe('loginRedirectParams', () => {
 });
 
 describe('loginTarget', () => {
-  it.each(['/login', '/login/mail', '/login/wallet', '/LOGIN', '/login/', '/Login/Wallet/'])(
+  it.each(['/login', '/login/mail', '/login/wallet', '/login/passkey', '/LOGIN', '/login/', '/Login/Wallet/'])(
     'defaults %s to /buy',
     (pathname) => {
       expect(loginTarget(undefined, pathname)).toBe('/buy');

@@ -410,19 +410,18 @@ describe('FeatureTree', () => {
     });
   });
 
-  it('gives the login-with-passkey tile the link /wallet and no wallet of its own', () => {
+  it('gives the login-with-passkey tile the link /login/passkey and no wallet of its own', () => {
     const login = FeatureTree.find((page) => page.id === 'login');
     const passkey = login?.tiles.find((tile) => tile.id === 'login-with-passkey');
     expect(passkey).toEqual({
       id: 'login-with-passkey',
       img: '/images/login-passkey.jpg',
       feature: 'passkey',
-      link: '/wallet',
+      link: '/login/passkey',
       walletType: WalletType.PASSKEY,
       blockchains: [Blockchain.BITCOIN],
     });
-    // No wallet of its own: without a fresh sign-in target the tile is a link to /wallet; with one, handleNext of
-    // home.screen.tsx signs in on /login through the passkey wallet (#2183), not through a wallet of this entry.
+    // No wallet of its own: the page /login/passkey signs in (home.screen.tsx), not a wallet of this entry.
     expect(passkey && 'wallet' in passkey).toBe(false);
   });
 

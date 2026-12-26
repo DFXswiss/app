@@ -197,6 +197,10 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        path: 'login/passkey',
+        element: <HomeScreen />,
+      },
+      {
         path: 'wallet',
         element: <HomeScreen />,
       },

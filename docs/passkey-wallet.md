@@ -2,9 +2,9 @@
 
 ## Wallet öffnen
 
-Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
+Öffne die Adresse `/wallet` und entsperre die Wallet über die Passkey-Anmeldung.
 
-Öffnest du `/wallet` (über **Passkey**, die Adresse, einen Link, ein Lesezeichen, die installierte App, die
+Öffnest du `/wallet` (über die Adresse, einen Link, ein Lesezeichen, die installierte App, die
 Wallet-Kachel der Startseite, den Menüpunkt Wallet oder **DFX Web Wallet** der Wallet-Auswahl), öffnet die Wallet
 die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst, ohne Klick auf **Log in**. In
 einem Tab im Hintergrund wartet sie, bis du ihn ansiehst. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
@@ -16,9 +16,10 @@ weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in eine
 oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
 (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
 wird). Auch wenn die Wallet in diesem Tab gesperrt oder abgemeldet wurde, und auf einer Seite mit einer Einladung,
-öffnet sich keine Abfrage von selbst: Dann zeigt die Wallet ihre Anmeldekarte. Mit dem Schalter
-`walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet der Klick auf **Passkey** die
-Abfrage auch in diesen drei Fällen.
+öffnet sich keine Abfrage von selbst: Dann zeigt die Wallet ihre Anmeldekarte.
+
+Der Eintrag **Passkey** unter `/login` öffnet nicht die Wallet, sondern die Seite `/login/passkey`: Sie fragt sofort nach
+dem Passkey, meldet dich bei deinem DFX-Konto an und führt weiter wie die anderen Anmeldungen.
 
 Lehnst du die Abfrage ab, weist der Browser sie zurück oder wählst du **Cancel**, erscheint die Auswahl **Do you already
 have a DFX Web Wallet?** mit **Log in with existing wallet** und **Create a new wallet** und, wo angeboten, **Use e-mail and

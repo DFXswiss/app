@@ -468,10 +468,12 @@ test.describe('Login wallet selection', () => {
     await expect.poll(prompts).toBe(1);
   });
 
-  // /wallet opens its prompt instead of its login card (passkey-login.spec.ts, "the Passkey tile of /login" and "/wallet
-  // opened directly", follow it to the open wallet). The prompts are counted in the page (a reload resets them)
+  // /wallet opens its prompt instead of its login card (passkey-login.spec.ts, "/wallet opened directly", follows it to the
+  // open wallet), and so does /login/passkey. The prompts are counted in the page (a reload resets them)
   // and the views are checked at single moments, without an observer.
-  test('opens the passkey prompt on /wallet from the Passkey tile of /login and keeps the query', async ({ page }) => {
+  test('opens the passkey prompt on /login/passkey from the Passkey tile of /login and keeps the query', async ({
+    page,
+  }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
     const prompts = await countPasskeyPrompts(page);
@@ -479,17 +481,17 @@ test.describe('Login wallet selection', () => {
 
     await page.getByRole('button', { name: 'Passkey', exact: true }).click();
 
-    // Without a fresh sign-in target the tile leaves /login for /wallet, which opens the passkey prompt itself.
-    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    // The tile opens /login/passkey, which opens the passkey prompt itself.
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/login/passkey');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
     // The prompt itself opened, once, without a click on Log in.
     await expect.poll(prompts).toBe(1);
-    // No screenshot: this view is the baseline passkey-login-preparing-ceremony.png of passkey-login.spec.ts.
+    // No screenshot: this view is the baseline login-passkey-preparing.png of passkey-login.spec.ts.
   });
 
   test('opens the passkey prompt of /wallet opened directly, without a click', async ({ page }) => {

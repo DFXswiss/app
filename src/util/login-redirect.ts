@@ -8,11 +8,14 @@ interface LoginRedirectSource {
   widgetPersonalIban?: string;
 }
 
+// The passkey sign-in to the DFX account, a page of its own beside /login/mail and /login/wallet (home.screen.tsx).
+export const LOGIN_PASSKEY_PATH = '/login/passkey';
+
 // Where a login goes when no screen asked to be returned to. Only the login pages have a default.
 export function loginTarget(redirectPath: string | undefined, pathname: string): string | undefined {
   if (redirectPath) return redirectPath;
   const route = normalizeRoute(pathname);
-  if (route === '/login' || route === '/login/mail' || route === '/login/wallet') return '/buy';
+  if (['/login', '/login/mail', '/login/wallet', LOGIN_PASSKEY_PATH].includes(route)) return '/buy';
   return undefined;
 }
 

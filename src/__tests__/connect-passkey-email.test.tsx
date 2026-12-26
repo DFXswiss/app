@@ -159,8 +159,9 @@ async function renderReady() {
   return view;
 }
 
-// The passkey sign-in of /login for a page that asked for it (loginReturn of ConnectPasskey).
+// The passkey sign-in of /login/passkey (loginReturn of ConnectPasskey).
 async function renderAutoLogin() {
+  mockPathname = '/login/passkey';
   mockCheckPasskeyPlatform.mockResolvedValue(READY);
   const view = render(
     <ConnectPasskey
@@ -226,9 +227,9 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
     Object.assign(FeatureFlags, flags);
   });
 
-  // loginReturn (a page of LOGIN_RETURN_PATHS asked for the sign-in): the passkey prompt opens at once only where the
+  // /login/passkey (loginReturn): the passkey prompt opens at once only where the
   // passkey login card itself would show, never over the e-mail step of an e-mail account of this tab.
-  describe('the in-place passkey prompt (loginReturn)', () => {
+  describe('the passkey prompt of /login/passkey (loginReturn)', () => {
     it('opens the passkey prompt at once while the e-mail sign-in is offered but no e-mail account of this tab waits', async () => {
       mockLogin.mockReturnValue(new Promise(() => undefined));
       await renderAutoLogin();

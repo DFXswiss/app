@@ -30,6 +30,7 @@ const sections: PageSection[] = [
       { path: '/login', label: 'Login' },
       { path: '/login/mail', label: 'Login (Mail)' },
       { path: '/login/wallet', label: 'Login (Wallet)' },
+      { path: '/login/passkey', label: 'Login (Passkey)' },
       { path: '/wallet', label: 'Passkey login' },
       { path: '/connect', label: 'Connect' },
       { path: '/mail-login', label: 'Mail Login' },
