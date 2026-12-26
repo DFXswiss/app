@@ -267,9 +267,12 @@ so:
   and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
   case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
   `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
-  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`);
-- the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
-  `specs/passkey-transaction-confirmation.spec.ts`) runs on the isolated loc build of STG's profile (`frontend-locstg`
+  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
+  `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
+  `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
+- the two onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
+  `specs/passkey-transaction-confirmation.spec.ts`, and `bitcoinSpeedUp` off, in
+  `specs/passkey-speed-up-switch.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`
   on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
 
 | Service                                  | What it is                                                                                                                                                                         |
@@ -621,6 +624,29 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
 (`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
 `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
 
+### Tax self-certification: permitted, off at runtime
+
+The request side of the tax self-certification (the KYC step `TaxResidence` in the ladder, its data routes under
+`/v2/kyc/data/tax` and the quote gate `TaxResidenceRequired`) runs only while the API's switch `kycTaxResidence` is on
+(the backend's `loc` configuration) and its process `KycTaxResidence` is on. `compose.yml` permits the process
+(`!KycTaxResidence` in `DISABLED_PROCESSES` of the api service), and `scripts/up.sh` switches it off again at runtime:
+before the API restart it lists `KycTaxResidence` in the setting `disabledProcess`, the API's own list of switched-off
+processes, which it reads every 30 seconds. So no spec meets the step in the KYC ladder
+(`kyc-continue-race.spec.ts`, for one, expects `FinancialData` after the ident), with or without an API that has the
+step. `kyc-tax-residence.spec.ts` takes the name out of the setting before its cases, waits until the API serves the
+data route of an open step, and writes the setting back afterwards. A spec that writes the setting for a case of its
+own (`sell-swap.spec.ts`, `support-debug.spec.ts`, `realunit.spec.ts`) adds its process to the list and keeps the
+names it found. The hourly job of the self-certification (`KycTaxResidenceInvitation`), its review job (`Kyc`) and its
+mails (`KycMail`) stay off.
+
+Four cases of `kyc-tax-residence.spec.ts` need more than this stack supplies and are skipped with the reason the API
+gave; a skipped case checks nothing. The hint on `/swap` needs the feature flag `swap` and `!Swap`. The three order
+forms of the Safe need the feature flag `custody` (the custody routes), the feature flag `custodyWalletLogin` and
+`!CustodyWalletLogin` (the token of the custody user the Safe sends its orders with), and the swap of the Safe `swap`
+and `!Swap` as well. The flags are the backend's (`src/config/feature-flags.ts`, `src/config/environments/`); a flag
+that is off keeps its processes off whatever `DISABLED_PROCESSES` says. They are not switched on here: other specs
+assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec.ts`).
+
 ### Switches
 
 - The API reads its feature flags and service switches from its own `loc` environment configuration,
@@ -633,9 +659,10 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
-  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`; the comment there names
-  each with its reason). When you change it,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
+  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`) and `KycTaxResidence`
+  for the request side of the tax self-certification, which `scripts/up.sh` switches off again at runtime (section
+  above; the comment there names each with its reason). When you change it,
   update in the same pull request every place that names the enabled processes: its comment there, the same list in
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
@@ -683,6 +710,9 @@ and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT
 npm ci --ignore-scripts
 node scripts/response-times/measure.js /buy
 ```
+
+`/realunit/insights` needs a test VM of 4 GiB: with 2 GiB the kernel ends a process of the stack for lack of memory, and
+the page is not measured. Put `taskset -c 0` before the command there, so the page still gets one core like every other.
 
 The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
 afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. wallet-api

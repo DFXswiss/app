@@ -34,7 +34,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
 import { useWalletContext } from 'src/contexts/wallet.context';
@@ -224,6 +224,7 @@ export default function SellInfoScreen(): JSX.Element {
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
         setKycError(sell.error);
         return undefined;
     }

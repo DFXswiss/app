@@ -129,7 +129,7 @@ const addedHomeKeys = [
   'Record a diagnostic',
   'You will sign in again',
   'Advanced',
-  // The support row of the settings (switch walletSettingsGroups).
+  // The FAQ row of the settings (switch walletSettingsGroups, without walletSupport).
   'Support',
   'Support for your questions',
   'FAQ on docs.dfx.swiss, opens in a new tab',

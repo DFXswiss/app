@@ -70,6 +70,13 @@ jest.mock('src/hooks/support-dashboard.hook', () => ({
   }),
 }));
 
+// The waiting tiers the API answers with every issue list page (SupportWaitTiers in DFXswiss/backend).
+const mockWaitTiers = [
+  { key: 'New', minHours: 1 / 3600, maxHours: 12, escalation: false },
+  { key: '12h', minHours: 12, escalation: false },
+  { key: '24h', minHours: 24, escalation: true },
+];
+
 jest.mock('src/hooks/staff-verified-name.hook', () => ({
   useStaffVerifiedName: () => ({
     name: mockStaffName.name,
@@ -116,9 +123,8 @@ jest.mock('src/util/safe-storage', () => ({
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import SupportDashboardOverviewScreen from 'src/screens/support-dashboard-overview.screen';
-import type { SupportIssueListItem } from 'src/hooks/support-dashboard.hook';
+import type { SupportIssueListItem, SupportIssueListPage } from 'src/hooks/support-dashboard.hook';
 import type { TicketStatistics } from 'src/util/support-helpers';
-import { WAIT_TIERS } from 'src/util/support-stats';
 
 const NOW = new Date('2026-06-18T12:00:00.000Z');
 const originalScrollIntoView = Element.prototype.scrollIntoView;
@@ -131,8 +137,9 @@ function hoursAgo(hours: number): string {
   return new Date(NOW.getTime() - hours * 60 * 60 * 1000).toISOString();
 }
 
+// A list row as the API answers it at NOW: the turn fields follow from the last message unless a test sets them.
 function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListItem {
-  return {
+  const row = {
     id: 1,
     uid: 'u1',
     type: 'GenericIssue',
@@ -143,6 +150,25 @@ function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListIte
     messageCount: 1,
     ...partial,
   };
+  const needsReply = !row.lastMessageAuthor || row.lastMessageAuthor === 'Customer';
+  const customerWaitingSince = needsReply ? row.lastMessageDate : undefined;
+  const hours = customerWaitingSince ? (NOW.getTime() - new Date(customerWaitingSince).getTime()) / 3600000 : NaN;
+  const waitTiers = mockWaitTiers
+    .filter((t) => hours >= t.minHours && (t.maxHours == null || hours < t.maxHours))
+    .map((t) => t.key as SupportIssueListItem['waitTiers'][number]);
+  return {
+    needsReply,
+    unassigned: !row.clerk || row.clerk === 'AutoResponder',
+    customerWaitingSince,
+    waitTiers,
+    escalated: waitTiers.includes('24h'),
+    ...row,
+  };
+}
+
+// An issue list page as the API answers it.
+function page(data: SupportIssueListItem[], total = data.length): SupportIssueListPage {
+  return { data, total, waitTiers: mockWaitTiers as SupportIssueListPage['waitTiers'] };
 }
 
 const WAITING_TICKETS: SupportIssueListItem[] = [
@@ -235,6 +261,12 @@ function sampleStatistics(overrides: Partial<TicketStatistics> = {}): TicketStat
     trend: [{ key: '2026-06', count: 4 }],
     avgResolutionHours: 5,
     resolutionByType: [{ key: 'KycIssue', avgHours: 5, count: 2 }],
+    periods: [
+      { days: 7, unit: 'Day', count: 7 },
+      { days: 30, unit: 'Day', count: 30 },
+      { days: 183, unit: 'Month', count: 6 },
+      { days: 365, unit: 'Month', count: 12 },
+    ],
     ...overrides,
   };
 }
@@ -273,7 +305,7 @@ describe('SupportDashboardOverviewScreen wait-tier card', () => {
     Element.prototype.scrollIntoView = jest.fn();
     jest.clearAllMocks();
     resetStorage();
-    mockGetIssueList.mockResolvedValue({ data: WAITING_TICKETS, total: WAITING_TICKETS.length });
+    mockGetIssueList.mockResolvedValue(page(WAITING_TICKETS));
     mockGetIssueStatistics.mockResolvedValue({ trend: [] });
   });
 
@@ -284,13 +316,58 @@ describe('SupportDashboardOverviewScreen wait-tier card', () => {
     jest.useRealTimers();
   });
 
+  it('shows no tier pills and no waiting section when the list answer carries no tiers, and keeps the rest', async () => {
+    mockGetIssueList.mockResolvedValue({ data: WAITING_TICKETS, total: WAITING_TICKETS.length });
+    await renderLoaded();
+
+    expect(within(waitTierCard()).queryAllByRole('button')).toHaveLength(0);
+    expect(document.getElementById('waiting')).toBeNull();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(document.getElementById('my-tickets')).not.toBeNull();
+    expect(document.getElementById('limit-requests')).not.toBeNull();
+  });
+
+  it('shows my tickets and the limit requests from rows of an API without the turn fields', async () => {
+    // Rows and page exactly as an API before the turn fields answers them: no needsReply, unassigned,
+    // customerWaitingSince, waitTiers or escalated on a row, and no waitTiers on the page.
+    const oldRow = (fields: Record<string, unknown>): SupportIssueListItem =>
+      ({
+        uid: `u${fields.id}`,
+        type: 'GenericIssue',
+        reason: 'Other',
+        state: 'Pending',
+        created: hoursAgo(30),
+        messageCount: 2,
+        lastMessageAuthor: 'Customer',
+        lastMessageDate: hoursAgo(26),
+        ...fields,
+      }) as unknown as SupportIssueListItem;
+    mockGetIssueList.mockResolvedValue({
+      data: [
+        oldRow({ id: 11, name: 'Old row of mine', clerk: 'Josh' }),
+        oldRow({ id: 12, name: 'Old limit request', type: 'LimitRequest', clerk: 'Jana' }),
+      ],
+      total: 2,
+    });
+
+    await renderLoaded();
+
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    const mine = document.getElementById('my-tickets') as HTMLElement;
+    const limits = document.getElementById('limit-requests') as HTMLElement;
+    expect(within(mine).getByText('Old row of mine')).toBeInTheDocument();
+    expect(within(limits).getByText('Old limit request')).toBeInTheDocument();
+    expect(within(waitTierCard()).queryAllByRole('button')).toHaveLength(0);
+    expect(document.getElementById('waiting')).toBeNull();
+  });
+
   it('labels the three waiting-longer-than pills New, 12h, 24h in that order', async () => {
     await renderLoaded();
 
     expect(waitPills().map((pill) => pillParts(pill).label)).toEqual(['New', '12h', '24h']);
   });
 
-  it('counts New exclusively and 12h/24h cumulatively', async () => {
+  it('counts per pill the tickets whose tiers the API names (New exclusive, 12h/24h cumulative)', async () => {
     await renderLoaded();
 
     expect(waitPills().map((pill) => pillParts(pill).count)).toEqual(['2', '3', '1']);
@@ -335,17 +412,16 @@ describe('SupportDashboardOverviewScreen wait-tier card', () => {
   });
 
   it('shows No new waiting tickets when the New range is empty', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 2,
           name: 'Thirteen hours waiting',
           lastMessageAuthor: 'Customer',
           lastMessageDate: hoursAgo(13),
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
     await renderLoaded();
 
     fireEvent.click(waitPills()[0]);
@@ -378,7 +454,7 @@ describe('SupportDashboardOverviewScreen overview chrome', () => {
     resetStaffName();
     resetIssueListFn();
     resetStorage();
-    mockGetIssueList.mockResolvedValue({ data: [], total: 0 });
+    mockGetIssueList.mockResolvedValue(page([]));
     mockGetIssueStatistics.mockResolvedValue(sampleStatistics());
   });
 
@@ -399,7 +475,7 @@ describe('SupportDashboardOverviewScreen overview chrome', () => {
     expect(mockUseSupportDashboardGuard).toHaveBeenCalledWith();
 
     await act(async () => {
-      deferred.resolve({ data: [], total: 0 });
+      deferred.resolve(page([]));
       await Promise.resolve();
     });
     await flushPromises();
@@ -446,7 +522,7 @@ describe('SupportDashboardOverviewScreen overview chrome', () => {
     await renderLoaded();
     mockGetIssueList.mockClear();
 
-    const altList = jest.fn().mockResolvedValue({ data: [], total: 0 });
+    const altList = jest.fn().mockResolvedValue(page([]));
     mockCurrentGetIssueList = altList;
     fireEvent.click(waitPills()[1]);
     await flushPromises();
@@ -473,34 +549,32 @@ describe('SupportDashboardOverviewScreen overview chrome', () => {
   });
 
   it('shows No escalations when no customer has waited 24h', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 1,
           name: 'Short wait',
           lastMessageAuthor: 'Customer',
           lastMessageDate: minutesAgo(5),
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
     await renderLoaded();
 
     expect(screen.getByText('No escalations — all customers replied to in time')).toBeInTheDocument();
   });
 
   it('shows No tickets waiting this long for a 12h filter with only a 5-minute wait', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 1,
           name: 'Short wait',
           lastMessageAuthor: 'Customer',
           lastMessageDate: minutesAgo(5),
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
     await renderLoaded();
 
     fireEvent.click(waitPills()[1]);
@@ -509,17 +583,16 @@ describe('SupportDashboardOverviewScreen overview chrome', () => {
   });
 
   it('navigates to the issue detail when a waiting row is clicked', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 42,
           name: 'Escalated row',
           lastMessageAuthor: 'Customer',
           lastMessageDate: hoursAgo(25),
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
     await renderLoaded();
 
     fireEvent.click(within(section('waiting')).getByText('Escalated row'));
@@ -529,17 +602,16 @@ describe('SupportDashboardOverviewScreen overview chrome', () => {
   it('reloads the issue list on the 60s interval without showing the spinner again', async () => {
     await renderLoaded();
     mockGetIssueList.mockClear();
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 9,
           name: 'After refresh',
           lastMessageAuthor: 'Customer',
           lastMessageDate: hoursAgo(25),
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
 
     await act(async () => {
       jest.advanceTimersByTime(60_000);
@@ -561,7 +633,7 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
     resetStaffName();
     resetIssueListFn();
     resetStorage();
-    mockGetIssueList.mockResolvedValue({ data: [], total: 0 });
+    mockGetIssueList.mockResolvedValue(page([]));
     mockGetIssueStatistics.mockResolvedValue(sampleStatistics());
   });
 
@@ -579,8 +651,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
   });
 
   it('lists limit requests oldest first and navigates on row click', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 2,
           name: 'Newer limit',
@@ -595,9 +667,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
           created: '2026-06-17T11:00:00.000Z',
           lastMessageAuthor: 'Jana',
         }),
-      ],
-      total: 2,
-    });
+      ]),
+    );
     await renderLoaded();
 
     const names = within(section('limit-requests'))
@@ -639,10 +710,9 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
 
   it('still lists my tickets when a clerk-name error arrives together with a name', async () => {
     mockStaffName.error = 'ignored';
-    mockGetIssueList.mockResolvedValue({
-      data: [issue({ id: 7, name: 'Still mine', clerk: 'Josh', lastMessageAuthor: 'Josh' })],
-      total: 1,
-    });
+    mockGetIssueList.mockResolvedValue(
+      page([issue({ id: 7, name: 'Still mine', clerk: 'Josh', lastMessageAuthor: 'Josh' })]),
+    );
     await renderLoaded();
 
     expect(within(section('my-tickets')).getByText('Still mine')).toBeInTheDocument();
@@ -650,8 +720,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
   });
 
   it('lists my tickets oldest first and navigates on row click', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 8,
           name: 'Newer mine',
@@ -666,9 +736,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
           created: '2026-06-17T10:00:00.000Z',
           lastMessageAuthor: 'Josh',
         }),
-      ],
-      total: 2,
-    });
+      ]),
+    );
     await renderLoaded();
 
     const names = within(section('my-tickets'))
@@ -682,8 +751,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
   });
 
   it('shows the last-activity date and Replied for a ticket we answered', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 3,
           name: 'Limit we answered',
@@ -691,9 +760,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
           created: '2026-06-01T00:00:00.000Z',
           lastMessageAuthor: 'Jana',
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
     await renderLoaded();
 
     expect(within(section('limit-requests')).getByTitle('Replied')).toBeInTheDocument();
@@ -701,8 +769,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
   });
 
   it('does not mark a ticket with an unreadable lastMessageDate as escalated', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 8,
           name: 'Broken timestamp',
@@ -710,9 +778,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
           lastMessageAuthor: 'Customer',
           lastMessageDate: 'not-a-date',
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
     await renderLoaded();
 
     expect(within(section('limit-requests')).getByText('Broken timestamp')).toBeInTheDocument();
@@ -720,8 +787,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
   });
 
   it('colors the wait badge gray below 12h, yellow from 12h, and red from 24h', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 1,
           name: 'Five hour wait',
@@ -740,9 +807,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
           lastMessageAuthor: 'Customer',
           lastMessageDate: hoursAgo(24),
         }),
-      ],
-      total: 3,
-    });
+      ]),
+    );
     await renderLoaded();
 
     const badgeOf = (name: string): HTMLElement => {
@@ -763,8 +829,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
   });
 
   it('omits the clerk suffix when a waiting ticket has no clerk', async () => {
-    mockGetIssueList.mockResolvedValue({
-      data: [
+    mockGetIssueList.mockResolvedValue(
+      page([
         issue({
           id: 5,
           name: 'Unassigned wait',
@@ -772,9 +838,8 @@ describe('SupportDashboardOverviewScreen limit requests and my tickets', () => {
           lastMessageAuthor: 'Customer',
           lastMessageDate: hoursAgo(25),
         }),
-      ],
-      total: 1,
-    });
+      ]),
+    );
     await renderLoaded();
 
     const row = within(section('waiting')).getByText('Unassigned wait').closest('li');
@@ -793,7 +858,7 @@ describe('SupportDashboardOverviewScreen statistics', () => {
     resetStaffName();
     resetIssueListFn();
     resetStorage();
-    mockGetIssueList.mockResolvedValue({ data: [], total: 0 });
+    mockGetIssueList.mockResolvedValue(page([]));
     mockGetIssueStatistics.mockResolvedValue(sampleStatistics());
   });
 
@@ -814,7 +879,6 @@ describe('SupportDashboardOverviewScreen statistics', () => {
   it('loads server statistics and shows the headline numbers', async () => {
     await openStatistics();
 
-    expect(mockGetIssueStatistics).toHaveBeenCalledWith(365);
     expect(statCardValue('New tickets')).toBe('4');
     expect(statCardValue('Avg messages / ticket')).toBe('2.5');
     expect(statCardValue('Tickets / day')).toBe('1.5');
@@ -854,61 +918,40 @@ describe('SupportDashboardOverviewScreen statistics', () => {
     expect(statCardValue('New tickets')).toBe('4');
   });
 
-  it('falls back to computeStatistics when trend is not an array', async () => {
+  it('asks for the API default period first and marks the period the API answered for', async () => {
+    await openStatistics();
+
+    expect(mockGetIssueStatistics).toHaveBeenCalledWith(undefined);
+    expect(screen.getByRole('button', { name: '12 months' }).className).toContain('bg-dfxBlue-400');
+    expect(screen.getByRole('button', { name: '7 days' }).className).not.toContain('bg-dfxBlue-400');
+  });
+
+  it('offers the periods the API names, labelled in days or months', async () => {
+    await openStatistics();
+
+    const labels = ['7 days', '30 days', '6 months', '12 months'];
+    for (const label of labels) expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+  });
+
+  it('shows an error instead of statistics when the response has no trend', async () => {
     mockGetIssueStatistics.mockResolvedValue({ total: 99 } as unknown as TicketStatistics);
-    mockGetIssueList.mockImplementation(async (params?: { take?: number }) => {
-      if (params?.take === 1000) {
-        return {
-          data: [issue({ id: 1, created: NOW.toISOString(), messageCount: 3 })],
-          total: 1,
-        };
-      }
-      return { data: [], total: 0 };
-    });
 
     await openStatistics();
 
-    expect(mockGetIssueList).toHaveBeenCalledWith({ take: 1000 });
-    expect(statCardValue('New tickets')).toBe('1');
-    expect(statCardValue('Avg messages / ticket')).toBe('3.0');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid statistics response');
+    expect(mockGetIssueList).toHaveBeenCalledTimes(1); // only the overview list, no client-side statistics
   });
 
-  it('falls back to the recent-ticket list when getIssueStatistics rejects', async () => {
+  it('shows the Error.message when getIssueStatistics rejects', async () => {
     mockGetIssueStatistics.mockRejectedValue(new Error('stats down'));
-    mockGetIssueList.mockImplementation(async (params?: { take?: number }) => {
-      if (params?.take === 1000) {
-        return {
-          data: [issue({ id: 1, created: NOW.toISOString() }), issue({ id: 2, created: NOW.toISOString() })],
-          total: 2,
-        };
-      }
-      return { data: [], total: 0 };
-    });
 
     await openStatistics();
 
-    expect(mockGetIssueList).toHaveBeenCalledWith({ take: 1000 });
-    expect(statCardValue('New tickets')).toBe('2');
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('stats down');
   });
 
-  it('shows the fallback Error.message when the recent-ticket list also fails', async () => {
-    mockGetIssueStatistics.mockRejectedValue(new Error('stats down'));
-    mockGetIssueList.mockImplementation(async (params?: { take?: number }) => {
-      if (params?.take === 1000) throw new Error('list down');
-      return { data: [], total: 0 };
-    });
-
-    await openStatistics();
-
-    expect(screen.getByTestId('error-hint')).toHaveTextContent('list down');
-  });
-
-  it('shows Unknown error when the fallback list fails without a message', async () => {
-    mockGetIssueStatistics.mockRejectedValue(new Error('stats down'));
-    mockGetIssueList.mockImplementation(async (params?: { take?: number }) => {
-      if (params?.take === 1000) return Promise.reject({});
-      return { data: [], total: 0 };
-    });
+  it('shows Unknown error when getIssueStatistics rejects without a message', async () => {
+    mockGetIssueStatistics.mockRejectedValue({});
 
     await openStatistics();
 
@@ -918,11 +961,11 @@ describe('SupportDashboardOverviewScreen statistics', () => {
   it('keeps newer statistics when an older success arrives last', async () => {
     const older = createDeferred<TicketStatistics>();
     const newer = createDeferred<TicketStatistics>();
+    await openStatistics();
     mockGetIssueStatistics.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 
-    await renderLoaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Statistics' }));
     fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
 
     await act(async () => {
       newer.resolve(sampleStatistics({ total: 7 }));
@@ -938,61 +981,14 @@ describe('SupportDashboardOverviewScreen statistics', () => {
     expect(screen.queryByText('99')).not.toBeInTheDocument();
   });
 
-  it('does not apply an older fallback after a newer request has started', async () => {
-    const olderStats = createDeferred<TicketStatistics>();
-    const olderList = createDeferred<{ data: SupportIssueListItem[]; total: number }>();
+  it('does not show an older error after a newer success', async () => {
+    const older = createDeferred<TicketStatistics>();
     const newer = createDeferred<TicketStatistics>();
-    mockGetIssueStatistics.mockReturnValueOnce(olderStats.promise).mockReturnValueOnce(newer.promise);
-    mockGetIssueList.mockImplementation(async (params?: { take?: number }) => {
-      if (params?.take === 1000) return olderList.promise;
-      return { data: [], total: 0 };
-    });
-
-    await renderLoaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Statistics' }));
-
-    await act(async () => {
-      olderStats.reject(new Error('stale stats'));
-      await Promise.resolve();
-    });
+    await openStatistics();
+    mockGetIssueStatistics.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 
     fireEvent.click(screen.getByRole('button', { name: '7 days' }));
-
-    await act(async () => {
-      newer.resolve(sampleStatistics({ total: 7 }));
-      await Promise.resolve();
-    });
-    expect(statCardValue('New tickets')).toBe('7');
-
-    await act(async () => {
-      olderList.resolve({
-        data: [issue({ id: 1, created: NOW.toISOString() }), issue({ id: 2, created: NOW.toISOString() })],
-        total: 2,
-      });
-      await Promise.resolve();
-    });
-    expect(statCardValue('New tickets')).toBe('7');
-  });
-
-  it('does not show an older fallback error after a newer success', async () => {
-    const olderStats = createDeferred<TicketStatistics>();
-    const olderList = createDeferred<{ data: SupportIssueListItem[]; total: number }>();
-    const newer = createDeferred<TicketStatistics>();
-    mockGetIssueStatistics.mockReturnValueOnce(olderStats.promise).mockReturnValueOnce(newer.promise);
-    mockGetIssueList.mockImplementation(async (params?: { take?: number }) => {
-      if (params?.take === 1000) return olderList.promise;
-      return { data: [], total: 0 };
-    });
-
-    await renderLoaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Statistics' }));
-
-    await act(async () => {
-      olderStats.reject(new Error('stale stats'));
-      await Promise.resolve();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
 
     await act(async () => {
       newer.resolve(sampleStatistics({ total: 7 }));
@@ -1000,34 +996,11 @@ describe('SupportDashboardOverviewScreen statistics', () => {
     });
 
     await act(async () => {
-      olderList.reject(new Error('stale list'));
+      older.reject(new Error('stale stats'));
       await Promise.resolve();
     });
 
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
-    expect(statCardValue('New tickets')).toBe('7');
-  });
-
-  it('does not start the fallback list for a stale statistics failure', async () => {
-    const olderStats = createDeferred<TicketStatistics>();
-    const newer = createDeferred<TicketStatistics>();
-    mockGetIssueStatistics.mockReturnValueOnce(olderStats.promise).mockReturnValueOnce(newer.promise);
-
-    await renderLoaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Statistics' }));
-    fireEvent.click(screen.getByRole('button', { name: '7 days' }));
-
-    mockGetIssueList.mockClear();
-    await act(async () => {
-      olderStats.reject(new Error('stale stats'));
-      await Promise.resolve();
-    });
-    expect(mockGetIssueList).not.toHaveBeenCalled();
-
-    await act(async () => {
-      newer.resolve(sampleStatistics({ total: 7 }));
-      await Promise.resolve();
-    });
     expect(statCardValue('New tickets')).toBe('7');
   });
 
@@ -1072,11 +1045,11 @@ describe('SupportDashboardOverviewScreen statistics', () => {
   it('keeps showing the spinner while a newer period request is still in flight after an older one finishes', async () => {
     const older = createDeferred<TicketStatistics>();
     const newer = createDeferred<TicketStatistics>();
+    await openStatistics();
     mockGetIssueStatistics.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
 
-    await renderLoaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Statistics' }));
     fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+    fireEvent.click(screen.getByRole('button', { name: '30 days' }));
 
     await act(async () => {
       older.resolve(sampleStatistics({ total: 99 }));
@@ -1102,7 +1075,7 @@ describe('SupportDashboardOverviewScreen wait-filter persistence', () => {
     resetStaffName();
     resetIssueListFn();
     resetStorage();
-    mockGetIssueList.mockResolvedValue({ data: WAITING_TICKETS, total: WAITING_TICKETS.length });
+    mockGetIssueList.mockResolvedValue(page(WAITING_TICKETS));
     mockGetIssueStatistics.mockResolvedValue(sampleStatistics());
   });
 
@@ -1115,7 +1088,7 @@ describe('SupportDashboardOverviewScreen wait-filter persistence', () => {
   });
 
   it('restores a stored 12h filter so that pill is active and the list is filtered', async () => {
-    mockStorageGet.mockReturnValue('12');
+    mockStorageGet.mockReturnValue('12h');
     await renderLoaded();
 
     const pills = waitPills();
@@ -1131,16 +1104,12 @@ describe('SupportDashboardOverviewScreen wait-filter persistence', () => {
 
     fireEvent.click(waitPills()[1]);
 
-    expect(mockStorageSet).toHaveBeenCalledWith(
-      'localStorage',
-      'dfx.support.waitFilterHours',
-      String(WAIT_TIERS[1].minHours),
-    );
+    expect(mockStorageSet).toHaveBeenCalledWith('localStorage', 'dfx.support.waitFilterTier', '12h');
     expect(waitPills()[1].className).toContain('ring-2');
   });
 
-  it('discards a stored 1-minute leftover and starts at 24h', async () => {
-    mockStorageGet.mockReturnValue('0.016666666666666666');
+  it('discards a stored value the API no longer names and starts at the escalation tier', async () => {
+    mockStorageGet.mockReturnValue('24');
     await renderLoaded();
 
     expect(waitPills()[2].className).toContain('ring-2');
@@ -1149,7 +1118,7 @@ describe('SupportDashboardOverviewScreen wait-filter persistence', () => {
     expect(within(section('waiting')).getByText('Twenty-five hours waiting')).toBeInTheDocument();
   });
 
-  it('starts at 24h when the stored value is empty or not a number', async () => {
+  it('starts at 24h when the stored value is empty or unknown', async () => {
     mockStorageGet.mockReturnValue('');
     const first = render(<SupportDashboardOverviewScreen />);
     await flushPromises();
@@ -1180,11 +1149,7 @@ describe('SupportDashboardOverviewScreen wait-filter persistence', () => {
 
     fireEvent.click(waitPills()[1]);
 
-    expect(mockStorageSet).toHaveBeenCalledWith(
-      'localStorage',
-      'dfx.support.waitFilterHours',
-      String(WAIT_TIERS[1].minHours),
-    );
+    expect(mockStorageSet).toHaveBeenCalledWith('localStorage', 'dfx.support.waitFilterTier', '12h');
     expect(waitPills()[1].className).toContain('ring-2');
     expect(within(section('waiting')).getByText('Thirteen hours waiting')).toBeInTheDocument();
   });

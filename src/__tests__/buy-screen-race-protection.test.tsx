@@ -101,6 +101,7 @@ jest.mock('@dfx.swiss/react', () => {
       TRADING_NOT_ALLOWED: 'TradingNotAllowed',
       RECOMMENDATION_REQUIRED: 'RecommendationRequired',
       EMAIL_REQUIRED: 'EmailRequired',
+      TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     },
     TransactionType: { BUY: 'Buy' },
     Utils: {
@@ -1226,6 +1227,20 @@ describe('BuyScreen cleared amount protection', () => {
       await settle(() => expect(screen.getByTestId('quote-error')).toHaveTextContent(error));
     },
   );
+
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it.each([
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockPersonalIban.mockReturnValue(undefined);
+      mockUseAppParams.mockReturnValue(baseAppParams());
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
+      render(<BuyScreen />);
+      await settle(() => expect(mockReceiveFor).toHaveBeenCalled());
+      await settle(() => expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints));
+    });
+  });
 
   it('does not retry a quote after the spend amount becomes invalid', async () => {
     mockPersonalIban.mockReturnValue(undefined);

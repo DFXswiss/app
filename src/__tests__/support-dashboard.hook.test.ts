@@ -43,10 +43,13 @@ describe('useSupportDashboard', () => {
     await hook().getIssueCounts();
     await hook().getClerks();
     await hook().getIssueStatistics(30);
+    await hook().getIssueStatistics();
     expect(mockCall.mock.calls).toEqual([
       [{ url: 'support/issue/counts', method: 'GET' }],
       [{ url: 'support/issue/clerks', method: 'GET' }],
       [{ url: 'support/issue/statistics?days=30', method: 'GET' }],
+      // without a period the API answers its default period
+      [{ url: 'support/issue/statistics', method: 'GET' }],
     ]);
   });
 

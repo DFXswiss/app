@@ -30,8 +30,9 @@ git push --force-with-lease
 </details>`;
 
 /**
- * The pull request number of a run: the event's, or the `pr_number` input of a manual run. Null
- * when there is none, so the workflow can stop with a clear message instead of an API error.
+ * The pull request number of a run: the `pr_number` input of the hand-started run. Null when it
+ * is not a positive whole number, so the workflow can stop with a clear message instead of an API
+ * error.
  */
 export function pullRequestNumber(value) {
   const number = Number(value);

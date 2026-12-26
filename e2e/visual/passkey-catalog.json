@@ -10,7 +10,8 @@
     "passkey-imports.spec.ts",
     "passkey-email.spec.ts",
     "passkey-new-entry.spec.ts",
-    "passkey-expert-mode.spec.ts"
+    "passkey-expert-mode.spec.ts",
+    "passkey-wallet-support.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -23,7 +24,10 @@
     "/wallet/ultra": "ultra-intro",
     "/wallet/new": "new-entry-welcome",
     "/wallet/tx/:txid": "tx-received",
-    "/wallet/referral": "referral-page"
+    "/wallet/referral": "referral-page",
+    "/wallet/support": "support-list",
+    "/wallet/support/new": "support-new",
+    "/wallet/support/ticket": "support-chat"
   },
   "states": [
     {
@@ -85,6 +89,186 @@
       "source": "src/components/home/wallet/passkey-new-entry.tsx",
       "baseline": "passkey-new-entry.spec.ts-passkey-new-entry-payment-running-phone",
       "description": "/wallet/new: the confirmation refuses to sign out while a payment of the wallet is still being sent (phone)"
+    },
+    {
+      "id": "support-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-settings",
+      "description": "Settings with Support › Contact support (switch walletSupport)"
+    },
+    {
+      "id": "support-off-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-off-settings",
+      "description": "Settings with the switch walletSupport off and walletSettingsGroups on: the group Support with its FAQ row (Support for your questions, FAQ on docs.dfx.swiss, opens in a new tab), no Contact support"
+    },
+    {
+      "id": "support-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-loading",
+      "description": "/wallet/support while the tickets load (still placeholders)"
+    },
+    {
+      "id": "support-empty",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-empty",
+      "description": "/wallet/support without tickets"
+    },
+    {
+      "id": "support-load-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-load-error",
+      "description": "/wallet/support when the tickets could not be loaded, with Try again"
+    },
+    {
+      "id": "support-list",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-list",
+      "description": "/wallet/support with an open and a closed ticket, 390×844"
+    },
+    {
+      "id": "support-list-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-list-small",
+      "description": "/wallet/support with tickets, 320×568"
+    },
+    {
+      "id": "support-new",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-new",
+      "description": "/wallet/support/new, empty form, 390×844"
+    },
+    {
+      "id": "support-new-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-new-small",
+      "description": "/wallet/support/new, empty form, 320×568: Send visible without scrolling"
+    },
+    {
+      "id": "support-account-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-account-error",
+      "description": "/wallet/support/new when the account could not be read: the error with Try again (not in the design)"
+    },
+    {
+      "id": "support-filled",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-filled",
+      "description": "A bug report with text and a screenshot attached"
+    },
+    {
+      "id": "support-send-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-send-error",
+      "description": "The send failed: text and file stay"
+    },
+    {
+      "id": "support-sending-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-sending-small",
+      "description": "The ticket while it is sent, 320×568"
+    },
+    {
+      "id": "support-join",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-join",
+      "description": "The note that the message joins an existing ticket"
+    },
+    {
+      "id": "support-file-type",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-file-type",
+      "description": "A file that is no PDF, JPG or PNG"
+    },
+    {
+      "id": "support-mail",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail",
+      "description": "The first e-mail address of the account"
+    },
+    {
+      "id": "support-mail-invalid",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-invalid",
+      "description": "An e-mail address that is not valid"
+    },
+    {
+      "id": "support-mail-check",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-check",
+      "description": "The check of the e-mail address"
+    },
+    {
+      "id": "support-mail-merge",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-merge",
+      "description": "Another DFX account has the address: confirm the mail"
+    },
+    {
+      "id": "support-mail-unconfirmed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-unconfirmed",
+      "description": "I have confirmed before the mail was confirmed"
+    },
+    {
+      "id": "support-mail-taken",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-mail-taken",
+      "description": "Another DFX account has the address and cannot be merged: use another address"
+    },
+    {
+      "id": "support-chat",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat",
+      "description": "/wallet/support/ticket, a conversation with the support, 390×844"
+    },
+    {
+      "id": "support-chat-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat-small",
+      "description": "/wallet/support/ticket, 320×568: the input line visible"
+    },
+    {
+      "id": "support-sent",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-sent",
+      "description": "The chat right after a ticket was sent"
+    },
+    {
+      "id": "support-closed",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-closed",
+      "description": "A closed ticket, which a new message opens again"
+    },
+    {
+      "id": "support-not-sent",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-not-sent",
+      "description": "A message that was not sent, with Try again"
+    },
+    {
+      "id": "support-chat-loading",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat-loading",
+      "description": "The chat while the ticket loads"
+    },
+    {
+      "id": "support-chat-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-chat-error",
+      "description": "The chat when the ticket could not be loaded"
+    },
+    {
+      "id": "support-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-connecting",
+      "description": "The support while the wallet signs in to DFX"
+    },
+    {
+      "id": "support-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-support.spec.ts-passkey-support-dfx-error",
+      "description": "The support after the DFX sign-in failed"
     },
     {
       "id": "entry-tile",
@@ -2289,6 +2473,162 @@
       "description": "A payment wallet-api can cancel, as its history row on the home page without Cancel payment: the row opens the transaction page that offers it (walletBitcoinCancel)"
     },
     {
+      "id": "tx-speed-up-offer",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer",
+      "description": "An unconfirmed payment wallet-api can speed up: Speed up next to Cancel payment on its transaction page (wallet-api's bitcoinSpeedUp)"
+    },
+    {
+      "id": "tx-speed-up-review",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-review",
+      "description": "The review of a speed-up: the rate paid now, the new rate and fee, recipient and amount unchanged, what stays"
+    },
+    {
+      "id": "tx-speed-up-preparing",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-preparing",
+      "description": "Preparing the speed-up… while wallet-api prepares it"
+    },
+    {
+      "id": "tx-speed-up-sending",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sending",
+      "description": "Sending the speed-up… after the customer confirmed it"
+    },
+    {
+      "id": "tx-speed-up-high-fee",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee",
+      "description": "A high fee rate in the review: Speed up only after the high-fee confirmation is ticked"
+    },
+    {
+      "id": "tx-speed-up-may-be-sent",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-may-be-sent",
+      "description": "The submit of the speed-up got no clear answer: it may have been sent, Try again submits the same one"
+    },
+    {
+      "id": "tx-speed-up-submit-refused",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-submit-refused",
+      "description": "wallet-api refused the signed speed-up with a final refusal (the node's BroadcastRejected): the review ends, the page says it was not sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-expired",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-expired",
+      "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt, with the line that Speed up prepares a new one below it, shown only while the button is"
+    },
+    {
+      "id": "tx-speed-up-not-confirmed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-not-confirmed",
+      "description": "The passkey confirmation of the speed-up was cancelled: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmation-failed",
+      "description": "The passkey could not confirm the speed-up: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-error",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-error",
+      "description": "wallet-api refused the speed-up at the rate asked (InsufficientFunds): the review keeps the rate field with the refusal for that rate"
+    },
+    {
+      "id": "tx-speed-up-incoming-review",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review",
+      "description": "The review of a child that speeds up an incoming payment, with the hint that the amount does not have to be sped up to be used and that Send shows whether it can be sent on"
+    },
+    {
+      "id": "tx-speed-up-incoming-rate",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate",
+      "description": "The review of an incoming payment whose current rate the suggested rate is not above (ParentFeeSufficient): the rate field without figures and without the hint, which shows only once a child is prepared"
+    },
+    {
+      "id": "tx-speed-up-sent",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent",
+      "description": "The transaction page after the speed-up was submitted: the speed-up's sentence, both transactions and the note that it was sent"
+    },
+    {
+      "id": "tx-speed-up-reason",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-reason",
+      "description": "wallet-api says the payment cannot be sped up: the reason instead of the button"
+    },
+    {
+      "id": "tx-sped-up",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up",
+      "description": "A payment whose faster version is in a block: confirmed with the higher network fee"
+    },
+    {
+      "id": "tx-sped-up-sale",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up-sale",
+      "description": "A sale whose faster version is in a block: its proceeds and payout account, the sale's sentence and both cards in the words of a sale, confirmed and processed by DFX"
+    },
+    {
+      "id": "tx-speed-up-confirmed-first",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmed-first",
+      "description": "A payment confirmed before its faster version: confirmed, without the speed-up"
+    },
+    {
+      "id": "tx-speed-up-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-failed",
+      "description": "The network refused the faster transaction: the payment still waits"
+    },
+    {
+      "id": "tx-speed-up-child-pending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-pending",
+      "description": "An incoming payment whose child is on its way, with both transactions"
+    },
+    {
+      "id": "tx-speed-up-child-confirmed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-confirmed",
+      "description": "An incoming payment confirmed in the same block as the child that sped it up"
+    },
+    {
+      "id": "tx-speed-up-child-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-failed",
+      "description": "The network refused the child: the incoming payment still waits and can be sped up anew"
+    },
+    {
+      "id": "tx-speed-up-child-own",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own",
+      "description": "The child's own page: a transfer to the wallet itself made to speed up an incoming payment, with both transactions, Speed up and Cancel payment"
+    },
+    {
+      "id": "tx-speed-up-child-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-before",
+      "description": "An incoming payment confirmed in a block before its child, which still waits: confirmed without the speed-up"
+    },
+    {
+      "id": "tx-speed-up-child-own-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own-before",
+      "description": "The child's own page after its incoming payment was confirmed without it: it only moves the amount within the wallet; Speed up and Cancel payment as wallet-api offers them"
+    },
+    {
+      "id": "home-outgoing-speeding-up",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-speeding-up",
+      "description": "A payment being sped up (Speeding up…), once as a row of the history on the home page"
+    },
+    {
       "id": "tx-cancel-review",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",
@@ -2406,7 +2746,7 @@
       "id": "replace-session",
       "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session",
-      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
+      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, /wallet/referral, the support pages /wallet/support, /wallet/support/new and /wallet/support/ticket on arrival, I have confirmed after the merge mail of the support's first e-mail address, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
     },
     {
       "id": "replace-session-desktop",

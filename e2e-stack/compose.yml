@@ -64,8 +64,13 @@ services:
       # (GET /v1/realunit/compliance/customers/export). FiatBalance is the request gate of the fiat balance routes
       # under /v1/fiatBalance (fiat-balance.spec.ts; it needs the DFX API's feature fiatBalance)
       # and of their minute jobs, which find no funded balance here because no spec credits one.
+      # KycTaxResidence is the request side of the tax self-certification (the KYC step TaxResidence in the ladder, its
+      # data routes and the quote gate; it needs the DFX API's switch kycTaxResidence). The list only permits it:
+      # scripts/up.sh lists it in the setting disabledProcess, so it is off for every spec, and
+      # kyc-tax-residence.spec.ts takes it out of that setting for its own cases and writes it back. Its hourly job
+      # (KycTaxResidenceInvitation), its review job (Kyc) and its mails (KycMail) stay off.
       # env/api.env carries the same list; change both together.
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the
@@ -109,7 +114,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:
@@ -144,7 +149,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:
@@ -183,7 +188,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:
@@ -221,7 +226,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:
@@ -1047,8 +1052,9 @@ services:
       retries: 10
       start_period: 5s
 
-  # The isolated loc build on STG's wallet-api profile, as the one on DEV's above: for the onchain case that needs STG's
-  # switches (transactionPasskeyConfirmation off, specs/passkey-transaction-confirmation.spec.ts). A process of
+  # The isolated loc build on STG's wallet-api profile, as the one on DEV's above: for the two onchain cases that need
+  # STG's switches (`transactionPasskeyConfirmation` off, specs/passkey-transaction-confirmation.spec.ts; `bitcoinSpeedUp`
+  # off, specs/passkey-speed-up-switch.spec.ts). A process of
   # wallet-api on STG's database and secrets whose second relying party `localhost` is the page on
   # http://localhost:3006; its API is http://localhost:3016 (front-api-locstg). wallet-sync-stg syncs its accounts.
   wallet-api-locstg:

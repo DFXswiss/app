@@ -190,7 +190,7 @@ test.describe('Support dashboard (staff)', () => {
   });
 
   test('/support/dashboard wait-tier filter survives reload', async ({ page }) => {
-    const waitFilterKey = 'dfx.support.waitFilterHours';
+    const waitFilterKey = 'dfx.support.waitFilterTier';
     const { jwt } = await loginAs('Support');
 
     await openScreen(page, '/support/dashboard', jwt);

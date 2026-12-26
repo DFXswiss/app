@@ -75,6 +75,9 @@ type View = { status: 'loading' } | { status: 'unavailable' } | { status: 'error
 export interface HistoryPayments {
   rows: WalletBitcoinOutgoing[];
   pageId: (row: WalletBitcoinOutgoing) => string | undefined;
+  // Every outbox row of the account answer (the unresolved payment and `outgoing`): the faster versions of a payment
+  // among them name its chain transactions too (historyWithPayments).
+  versions?: WalletBitcoinOutgoing[];
 }
 
 // The merged history of buys, sells, swaps, bank deposits, payouts and chain transactions (wallet-api).
@@ -198,7 +201,10 @@ export default function PasskeyBusinessHistory({
     if (payments && payments.rows.length > 0) {
       return (
         <PasskeyWalletHistory
-          history={{ items: historyWithPayments([], [], payments.rows, payments.pageId, t), hasMore: false }}
+          history={{
+            items: historyWithPayments([], [], payments.rows, payments.pageId, t, payments.versions),
+            hasMore: false,
+          }}
           onOpen={(id) => onOpen(id)}
         >
           {state}
@@ -228,6 +234,7 @@ export default function PasskeyBusinessHistory({
               payments.rows,
               payments.pageId,
               t,
+              payments.versions,
             )
           : rows,
         hasMore: Boolean(cursor),
