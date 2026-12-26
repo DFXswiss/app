@@ -26,7 +26,7 @@ alone. In this repository:
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
-  than its base; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
+  than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
   CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
@@ -1356,6 +1356,14 @@ gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the fir
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
 It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
 for seconds; the new commit needs its own Review 1 record.
+
+**A head that only takes `develop` in** keeps both review records when the pull request's own change is the same as at
+the reviewed head: the Hub proves that and carries the records over to the new head, which then name it
+([the rule](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/2930-a-review-stays-valid-when-the-head-only-takes-develop-in.md)).
+No new review is needed there; the light checks must run and be green, and what this file asks for beside the reviews
+stays. A conflict resolved in a code file needs new reviews; one that keeps
+both sides of a list or a Markdown file does not. A row of `docs/test-results.csv` or `docs/response-times.csv` the
+branch renewed before it took `develop` in stays renewed when the newer row of `develop` replaced it.
 
 The Hub also judges A38 with its check run `agent/approval` and merges a pull request into `develop` where its
 conditions hold; Draft and Ready stay the author's (see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
