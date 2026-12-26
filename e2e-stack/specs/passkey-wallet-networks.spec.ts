@@ -23,12 +23,14 @@ import { expect, test } from './fixtures';
 import { testnetRow } from './fixtures/expert-mode';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  chooseDeskAction,
   backToDesk,
   installPrfAuthenticator,
   loginWallet,
   openWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { switchOn } from './fixtures/password-wallet';
 import {
   backToDesk as sparkBackToDesk,
   clearCamera,
@@ -131,8 +133,7 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     await expect(settings).toHaveCount(0);
 
     // Receive: the deposit view of the one network at once, no choice, no hint to choose.
-    const actions = page.getByRole('navigation', { name: 'Actions' });
-    await actions.getByRole('button', { name: 'Receive', exact: true }).click();
+    await chooseDeskAction(page, 'Receive');
     await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Bitcoin Regtest', { timeout: 60_000 });
     await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-network-hint')).toHaveCount(0);
@@ -199,14 +200,15 @@ if (profile === 'none' || profile === 'waystone') {
       await whileWalletApiDevWaystone(() =>
         withWaystoneNetworkUp(async () => {
           const { networks, device } = await newWallet(page, `E2E networks ${profile}`, true);
-          expect(NETWORK_IDS.filter((key) => networks[key])).toEqual(profile === 'none' ? [] : ['Waystone']);
           const actions = page.getByRole('navigation', { name: 'Actions' });
+          expect(NETWORK_IDS.filter((key) => networks[key])).toEqual(profile === 'none' ? [] : ['Waystone']);
           if (profile === 'none') {
             const empty = page.getByTestId('passkey-no-network');
             await expect(empty).toBeVisible();
             await expect(page.getByTestId('passkey-asset-row')).toHaveCount(0);
-            for (const title of ['Receive', 'Send']) {
-              await actions.getByRole('button', { name: title, exact: true }).click();
+            for (const title of ['Receive', 'Send'] as const) {
+              await expect(actions.getByRole('button', { name: title, exact: true })).toBeVisible();
+              await chooseDeskAction(page, title);
               await expect(page.getByRole('region', { name: title, exact: true })).toBeVisible();
               await expect(empty).toHaveText('No network is available for this wallet right now.');
               await noPicker();
@@ -224,7 +226,8 @@ if (profile === 'none' || profile === 'waystone') {
             expect(addresses).toHaveLength(1);
             expect(addresses[0].address).toMatch(/^bcrt1z/);
 
-            await actions.getByRole('button', { name: 'Receive', exact: true }).click();
+            await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+            await chooseDeskAction(page, 'Receive');
             await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Waystone');
             await noPicker();
             await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute(
@@ -233,7 +236,8 @@ if (profile === 'none' || profile === 'waystone') {
               { timeout: 120_000 },
             );
             await backToDesk(page, 'Receive');
-            await actions.getByRole('button', { name: 'Send', exact: true }).click();
+            await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+            await chooseDeskAction(page, 'Send');
             await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'waystone');
             await expect(page.getByTestId('waystone-send-inline')).toBeVisible({ timeout: 60_000 });
             await noPicker();
@@ -327,8 +331,15 @@ if (profile === 'lightning' || profile === 'spark') {
           expect(NETWORK_IDS.filter((key) => a.networks[key])).toEqual(['Bitcoin', on]);
 
           // Receive: the Spark family's choice is named by the one network, and only its way to receive is there.
-          const actions = page.getByRole('navigation', { name: 'Actions' });
-          await actions.getByRole('button', { name: 'Receive', exact: true }).click();
+          await chooseDeskAction(page, 'Receive');
+          const bitcoin = switchOn('walletGlassDesign');
+          const address = page.getByTestId('passkey-receive-address');
+          if (bitcoin) await expect(address).toHaveAttribute('aria-label', /^bc1q/, { timeout: 60_000 });
+          else {
+            const bitcoinButton = page.getByRole('button', { name: 'Bitcoin', exact: true });
+            await expect(bitcoinButton).toHaveAttribute('aria-pressed', 'false', { timeout: 60_000 });
+            await expect(address).toHaveCount(0);
+          }
           await page.getByRole('button', { name: on, exact: true }).click();
           const receive = page.getByTestId('passkey-spark-receive');
           await expect(receive).toBeVisible({ timeout: 60_000 });

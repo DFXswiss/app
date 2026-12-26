@@ -207,6 +207,14 @@ describe('exactFeatureFlags', () => {
       walletSettingsGroups: true,
       walletPasskeyTilePrompt: true,
       rootLoginRedirect: false,
+      walletLoginResilience: false,
+      walletLoginMetrics: true,
+      walletNewEntry: false,
+      walletLoginCreate: true,
+      walletExpertMode: true,
+      walletReferral: false,
+      complianceBankDataReReview: false,
+      walletGlassDesign: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -262,6 +270,7 @@ describe('checkedFeatureFlags', () => {
       walletReferral: true,
       complianceBankDataReReview: false,
       walletSupport: true,
+      walletGlassDesign: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -312,6 +321,7 @@ describe('checkedFeatureFlags', () => {
       walletReferral: true,
       complianceBankDataReReview: false,
       walletSupport: true,
+      walletGlassDesign: false,
     });
     expect(flags).not.toBe(config);
   });

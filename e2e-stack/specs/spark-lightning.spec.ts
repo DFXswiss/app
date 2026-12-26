@@ -57,7 +57,7 @@ import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
 import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
-import { expectDesk, loginWallet, reloadUntilShown } from './fixtures/passkey-wallet';
+import { chooseDeskAction, expectDesk, loginWallet, reloadUntilShown } from './fixtures/passkey-wallet';
 import {
   backToDesk,
   clearCamera,
@@ -656,10 +656,7 @@ async function expectOwnLightningAddressQr(page: Page): Promise<void> {
     // Receive, then the network Lightning of the choice (as depositAddress of fixtures/expert-mode.ts does); the
     // Lightning page of the network choice is LightningDeposit, not the Spark page of the session's receive that
     // openSparkReceive opens where wallet-api offers the network Spark.
-    await page
-      .getByRole('navigation', { name: 'Actions' })
-      .getByRole('button', { name: 'Receive', exact: true })
-      .click();
+    await chooseDeskAction(page, 'Receive');
     const choice = page.getByRole('group', { name: 'Network' });
     await expect(choice).toBeVisible({ timeout: 120_000 });
     await choice.getByRole('button', { name: 'Lightning', exact: true }).click();

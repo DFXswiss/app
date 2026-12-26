@@ -102,9 +102,14 @@ jest.mock('src/components/navigation', () => {
 });
 
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
-import { MutableRefObject, ReactNode, useLayoutEffect } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MutableRefObject, ReactNode, useLayoutEffect, type JSX } from 'react';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import PasskeySheet from 'src/components/home/wallet/passkey-sheet';
+import PasskeyWalletPage from 'src/components/home/wallet/passkey-wallet-page';
+import PasskeyWalletActions from 'src/components/home/wallet/passkey-wallet-actions';
+import PasskeyWalletHistory from 'src/components/home/wallet/passkey-wallet-history';
 import { Layout } from 'src/components/layout';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
 import { LayoutContextProvider } from 'src/contexts/layout.context';
 import { useWalletDesign } from 'src/contexts/wallet-design.context';
@@ -159,7 +164,7 @@ function renderLayout({
   const scrollRef: MutableRefObject<HTMLDivElement | null> = { current: null };
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
 
-  const view = render(
+  const tree = () => (
     <MemoryRouter initialEntries={[path]}>
       <LayoutContextProvider modalRootRef={modalRootRef} scrollRef={scrollRef} rootRef={rootRef}>
         <LayoutConfigProvider>
@@ -167,14 +172,20 @@ function renderLayout({
           <Layout>{children}</Layout>
         </LayoutConfigProvider>
       </LayoutContextProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 
-  return { ...view, modalRootRef, scrollRef, rootRef };
+  const view = render(tree());
+  return { ...view, rerender: () => view.rerender(tree()), modalRootRef, scrollRef, rootRef };
 }
 
 describe('Layout', () => {
+  const configuredGlassDesign = FeatureFlags.walletGlassDesign;
+  const originalCss = window.CSS;
+
   beforeEach(() => {
+    Object.defineProperty(window, 'CSS', { configurable: true, value: { ...originalCss, supports: () => true } });
+    FeatureFlags.walletGlassDesign = false;
     mockClearParams.mockReset();
     mockNavigate.mockReset();
     mockSetAppParams.mockReset();
@@ -186,6 +197,11 @@ describe('Layout', () => {
     mockIsNode.mockReset();
     mockIsNode.mockImplementation((e: EventTarget | null) => e != null && 'nodeType' in e);
     Routes[0].children = [...defaultRouteChildren];
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, 'CSS', { configurable: true, value: originalCss });
+    FeatureFlags.walletGlassDesign = configuredGlassDesign;
   });
 
   it('places the info banner inside the content column after navigation on /support', () => {
@@ -398,6 +414,162 @@ describe('Layout', () => {
     renderLayout({ path: '/buy', children: <WalletDesignProbe /> });
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
     expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
+  });
+
+  it.each(['/wallet', '/wallet/receive', '/Wallet/send/address/'])(
+    'adds the glass design on %s with the switch on',
+    (path) => {
+      FeatureFlags.walletGlassDesign = true;
+      renderLayout({ path });
+      expect(appRoot()).toHaveClass('dfx-wallet-glass');
+      expect(document.body).toHaveClass('dfx-wallet-glass');
+      expect(appRoot().querySelector('filter[id="lg-optics"]')).toBeInTheDocument();
+    },
+  );
+
+  it('keeps the dock design without optics when the visitor chose Off before signing in', () => {
+    FeatureFlags.walletGlassDesign = true;
+    localStorage.setItem('dfx.wallet.glass', 'off');
+    try {
+      renderLayout({ path: '/wallet' });
+      expect(appRoot()).toHaveClass('dfx-wallet-glass', 'dfx-wallet-opaque');
+      expect(document.body).toHaveClass('dfx-wallet-opaque');
+      expect(appRoot().querySelector('[data-glass-filters]')).toBeNull();
+    } finally {
+      localStorage.removeItem('dfx.wallet.glass');
+    }
+  });
+
+  it.each(['/wallet', '/account'])('does not consult the display choice on %s without the glass layout', (path) => {
+    FeatureFlags.walletGlassDesign = path === '/account';
+    const read = jest.spyOn(Storage.prototype, 'getItem');
+    const listen = jest.spyOn(window, 'addEventListener');
+    try {
+      renderLayout({ path });
+      expect(read).not.toHaveBeenCalledWith('dfx.wallet.glass');
+      expect(listen.mock.calls.map(([type]) => type)).not.toContain('storage');
+    } finally {
+      read.mockRestore();
+      listen.mockRestore();
+    }
+  });
+
+  it.each(['/wallet', '/wallet/receive'])('keeps the existing wallet design on %s with glass off', (path) => {
+    renderLayout({ path });
+    expect(appRoot()).toHaveClass('dfx-wallet-shell');
+    expect(appRoot()).not.toHaveClass('dfx-wallet-glass');
+    expect(document.body).not.toHaveClass('dfx-wallet-glass');
+    expect(appRoot().querySelector('[data-glass-filters]')).not.toBeInTheDocument();
+  });
+
+  it.each(['/account', '/login/wallet', '/sell', '/walletconnect'])('omits glass outside the wallet on %s', (path) => {
+    FeatureFlags.walletGlassDesign = true;
+    renderLayout({ path });
+    expect(appRoot()).toHaveClass('dfx-wallet-shell');
+    expect(appRoot()).not.toHaveClass('dfx-wallet-glass');
+    expect(document.body).not.toHaveClass('dfx-wallet-glass');
+  });
+
+  it('removes the body glass class on leaving the wallet and restores it on return', () => {
+    FeatureFlags.walletGlassDesign = true;
+    const remove = jest.spyOn(document.body, 'removeEventListener');
+    const outsideLayout = jest.fn();
+    function RouteLinks(): JSX.Element {
+      const { pathname } = useLocation();
+      useLayoutEffect(() => {
+        if (pathname === '/sell') {
+          outsideLayout(
+            document.body.classList.contains('dfx-wallet-glass'),
+            remove.mock.calls.some(([type]) => type === 'pointerdown'),
+          );
+        }
+      }, [pathname]);
+      return (
+        <>
+          <Link to="/sell">Sell outside the wallet</Link>
+          <Link to="/wallet/receive">Return to wallet</Link>
+        </>
+      );
+    }
+
+    try {
+      renderLayout({ path: '/wallet', children: <RouteLinks /> });
+      expect(document.body).toHaveClass('dfx-wallet-glass');
+      fireEvent.click(screen.getByRole('link', { name: 'Sell outside the wallet' }));
+      expect(outsideLayout).toHaveBeenCalledWith(false, true);
+      expect(appRoot()).not.toHaveClass('dfx-wallet-glass');
+      expect(document.body).not.toHaveClass('dfx-wallet-glass');
+      fireEvent.click(screen.getByRole('link', { name: 'Return to wallet' }));
+      expect(appRoot()).toHaveClass('dfx-wallet-glass');
+      expect(document.body).toHaveClass('dfx-wallet-glass');
+    } finally {
+      remove.mockRestore();
+    }
+  });
+
+  it('clears the body glass class when switched off and when the layout unmounts', () => {
+    FeatureFlags.walletGlassDesign = true;
+    const view = renderLayout({ path: '/wallet' });
+    expect(document.body).toHaveClass('dfx-wallet-glass');
+
+    FeatureFlags.walletGlassDesign = false;
+    view.rerender();
+    expect(appRoot()).not.toHaveClass('dfx-wallet-glass');
+    expect(document.body).not.toHaveClass('dfx-wallet-glass');
+
+    FeatureFlags.walletGlassDesign = true;
+    view.rerender();
+    expect(document.body).toHaveClass('dfx-wallet-glass');
+    view.unmount();
+    expect(document.body).not.toHaveClass('dfx-wallet-glass');
+  });
+
+  it.each([
+    ['/wallet', true, true],
+    ['/wallet', false, false],
+    ['/login/wallet', true, false],
+  ] as const)('scopes the glass wallet controls to the layout (%s, switch %s)', (path, enabled, glass) => {
+    FeatureFlags.walletGlassDesign = enabled;
+    renderLayout({
+      path,
+      children: (
+        <>
+          <PasskeyWalletActions onAction={jest.fn()} />
+          <PasskeyWalletHistory />
+          <PasskeyWalletPage title="Send" onBack={jest.fn()} />
+          <PasskeySheet title="Payment" onClose={jest.fn()} />
+        </>
+      ),
+    });
+    const close = screen.getByRole('button', { name: /Close$/ });
+    const back = screen.getByRole('button', { name: /Back$/ });
+    const history = screen.getByRole('region', { name: 'History' });
+    const empty = screen.getByText('Not available yet');
+    if (glass) {
+      expect(empty.parentElement).toHaveClass('passkey-history-card');
+      expect(empty.parentElement?.parentElement).toBe(history);
+      expect(close).toHaveAttribute('data-glass', 'close');
+      expect(close.parentElement).toHaveAttribute('data-glass', 'sheet-head');
+      expect(back).toHaveAttribute('data-glass', 'back');
+    } else {
+      expect(empty.parentElement).toBe(history);
+      expect(appRoot().querySelector('[data-glass]')).toBeNull();
+      expect(close.parentElement?.outerHTML).not.toContain('glass');
+      expect(back.outerHTML).not.toContain('glass');
+    }
+    expect(appRoot().classList.contains('dfx-wallet-glass')).toBe(glass);
+    expect(document.body.classList.contains('dfx-wallet-glass')).toBe(glass);
+    expect(screen.queryAllByRole('button', { name: 'Scan' })).toHaveLength(glass ? 1 : 0);
+  });
+
+  it('omits glass when the wallet is embedded even with the switch on', () => {
+    FeatureFlags.walletGlassDesign = true;
+    mockIsEmbedded = true;
+    renderLayout({ path: '/wallet' });
+    expect(appRoot()).not.toHaveClass('dfx-wallet-shell');
+    expect(appRoot()).not.toHaveClass('dfx-wallet-glass');
+    expect(document.body).not.toHaveClass('dfx-wallet-glass');
+    expect(appRoot().querySelector('[data-glass-filters]')).not.toBeInTheDocument();
   });
 
   it.each([

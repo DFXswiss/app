@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeySheet, { focusSheetUnlessInside } from '../components/home/wallet/passkey-sheet';
 
 jest.mock('../contexts/settings.context', () => ({
@@ -6,6 +7,17 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 describe('PasskeySheet', () => {
+  it('marks the header and close control only in the glass scope', () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeySheet title="Settings" onClose={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toHaveAttribute('data-glass', 'close');
+    expect(close.parentElement).toHaveAttribute('data-glass', 'sheet-head');
+  });
+
   it('focuses the dialog, traps Tab and restores focus after close', () => {
     const previous = document.createElement('button');
     document.body.appendChild(previous);
@@ -19,6 +31,10 @@ describe('PasskeySheet', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).not.toHaveAttribute('data-glass');
+    expect(close.parentElement).not.toHaveAttribute('data-glass');
+    expect(dialog).toHaveClass('bg-white');
+    expect(dialog).not.toHaveAttribute('data-glass');
     const last = screen.getByRole('button', { name: 'Last' });
     expect(dialog).toHaveFocus();
     screen.getByRole('button', { name: 'First' }).focus();
@@ -71,7 +87,7 @@ describe('PasskeySheet', () => {
     fireEvent.mouseDown(dialog);
     expect(onClose).not.toHaveBeenCalled();
     if (!dialog.parentElement) throw new Error('Missing backdrop');
-    fireEvent.mouseDown(dialog.parentElement);
+    expect(fireEvent.mouseDown(dialog.parentElement)).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
@@ -105,9 +121,7 @@ describe('PasskeySheet', () => {
   it('restores an explicitly supplied focus target', () => {
     const origin = document.createElement('button');
     document.body.appendChild(origin);
-    const { unmount } = render(
-      <PasskeySheet title="Address book" onClose={() => undefined} returnFocus={origin} />,
-    );
+    const { unmount } = render(<PasskeySheet title="Address book" onClose={() => undefined} returnFocus={origin} />);
     unmount();
     expect(origin).toHaveFocus();
     origin.remove();

@@ -56,6 +56,7 @@ import {
   type BuildPage,
 } from './fixtures/hosted-wallet';
 import {
+  chooseDeskAction,
   backToDesk,
   expectDesk,
   installPrfAuthenticator,
@@ -282,7 +283,7 @@ async function closeCancel(page: Page): Promise<void> {
 
 /** The wallet's sell page with a DFX account ready to trade and a deposit address; answers that address. */
 async function openSale(page: Page, wallet: Wallet): Promise<string> {
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await chooseDeskAction(page, 'Send');
   await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
   const deposit = await seedRegtestDeposit();

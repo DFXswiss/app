@@ -374,7 +374,7 @@ async function openLightningConfirm(page: Page, restart: boolean): Promise<void>
     }),
   );
   await createAccount(page);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await openSend(page);
   await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Enter address' });
   await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(LN_INVOICE);

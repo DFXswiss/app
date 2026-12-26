@@ -323,14 +323,14 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     // again as walletReload and wallet-api's sessionReloadSecret decide (reloadOpenWallet).
     await reloadOpenWallet(page, async () => {
       await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+      // Receive asks for the family again while Spark is on as well. Bank purchase buys to the Bitcoin address.
+      await bitcoinReceiveAddress(walletPage(page, 'Receive'));
       await expect(walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' })).toBeVisible({
         timeout: 30_000,
       });
     });
 
-    // The visitor's order: the quote, then the confirmation of the transfer. The reloaded Receive page asks for the
-    // family again while Spark is on as well; Bank purchase buys to the Bitcoin address.
-    await bitcoinReceiveAddress(walletPage(page, 'Receive'));
+    // The visitor's order: the quote, then the confirmation of the transfer.
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
     const buy = walletPage(page, 'Buy');
     await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });

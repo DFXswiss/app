@@ -82,6 +82,7 @@ import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/passkey-open';
 import {
+  clickOfflineAction,
   backToDesk,
   countPasskeySignIns,
   expectDesk,
@@ -492,7 +493,7 @@ test.describe('Passkey wallet reload with wallet-api', () => {
       const notice = page.getByTestId('passkey-offline');
       await expect(notice).toBeVisible({ timeout: 60_000 });
       await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await clickOfflineAction(page, 'Send');
       expect(new URL(page.url()).pathname).toBe('/wallet');
       await expect(notice).toBeFocused();
       // The entry and its copy stay for the next load.

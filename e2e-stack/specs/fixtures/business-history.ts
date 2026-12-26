@@ -4,6 +4,7 @@ import { queryOne, queryRows } from './db';
 import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
+  chooseDeskAction,
   backToDesk,
   bitcoinReceiveAddress,
   countPasskeySignIns,
@@ -533,8 +534,8 @@ export async function expectBuyOpen(page: Page, ownPages: boolean, timeoutMs = 6
  */
 export async function openBuy(page: Page): Promise<boolean> {
   const ownPages = followTradePages();
-  await page.getByRole('button', { name: 'Receive', exact: true }).click();
-  // Bank purchase buys to the Bitcoin address: with Spark on as well, the visitor chooses Bitcoin first.
+  await chooseDeskAction(page, 'Receive');
+  // With Spark also offered, choose Bitcoin only if Receive Bitcoin has not already selected it.
   await bitcoinReceiveAddress(walletPage(page, 'Receive'));
   await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
   await expectBuyOpen(page, ownPages);

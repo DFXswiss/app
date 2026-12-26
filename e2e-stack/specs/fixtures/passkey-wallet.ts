@@ -146,6 +146,30 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
+export async function clickOfflineAction(page: Page, action: 'Receive' | 'Send'): Promise<void> {
+  const actions = page.getByRole('navigation', { name: 'Actions' });
+  await actions.getByRole('button', { name: action, exact: true }).click();
+}
+
+export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send' | 'Senden'): Promise<void> {
+  const actions = page.getByRole('navigation', { name: action === 'Senden' ? 'Aktionen' : 'Actions' });
+  const name = {
+    Receive: /^Receive( or buy)?$/,
+    Send: /^Send( or sell)?$/,
+    Senden: /^Senden( oder verkaufen)?$/,
+  }[action];
+  await actions.getByRole('button', { name }).click();
+  const sheet = page.getByRole('dialog', { name: action, exact: true });
+  const destination = walletPage(page, action);
+  await expect(sheet.or(destination)).toBeVisible();
+  if (await sheet.isVisible()) {
+    const row = action === 'Senden' ? /^Bitcoin senden / : new RegExp(`^${action} Bitcoin `);
+    await sheet.getByRole('button', { name: row }).click();
+    await expect(sheet).not.toBeAttached();
+  }
+  await expect(destination).toBeVisible();
+}
+
 /**
  * The unlocked wallet desk: Settings, and Receive and Send in the desk's own Actions (a section of the desk, such as
  * Waystone's on DEV, may have buttons of the same names).
@@ -153,8 +177,8 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
   const actions = page.getByRole('navigation', { name: 'Actions' });
-  await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-  await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeVisible();
+  await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeVisible();
 }
 
 /**
@@ -296,13 +320,10 @@ export async function recoveryWords(page: Page): Promise<string> {
 }
 
 /**
- * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
- * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
- * preselected): the Bitcoin chooser is pressed as a visitor does. A session change of the desk right after a reload or a
- * new tab (new token or keys) reads wallet-api's families again and hides the chooser meanwhile; it comes back with no
- * family chosen, so the visitor presses Bitcoin again until the choice holds, within the same 15 s. With a single family
- * the address shows at once. The address is shown in groups; the paragraph carries the whole address as its accessible
- * name.
+ * With several families, Receive asks the visitor to choose one when opened without a network. In the glass design,
+ * Receive Bitcoin opens the page with Bitcoin selected. A session change after a reload or in a new tab hides the
+ * chooser while the desk reads the families again, so select Bitcoin if needed until the choice holds. With a single
+ * family the address shows at once. The paragraph shows the address in groups and has the full address as its name.
  */
 export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
   const address = receive.getByTestId('passkey-receive-address');
@@ -321,7 +342,7 @@ export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> 
 
 /** Opens Receive from the desk and returns the Bitcoin receive address it shows (bitcoinReceiveAddress). */
 export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainnet' = 'regtest'): Promise<string> {
-  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await chooseDeskAction(page, 'Receive');
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
   const address = await bitcoinReceiveAddress(receive);
@@ -386,7 +407,7 @@ export async function openManualRecipient(
 
 /** Opens Send, enters the destination by hand (openManualRecipient) and returns the amount step. */
 export async function openSendAmount(page: Page, destination: string, env: WalletApiConfigEnv): Promise<Locator> {
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await chooseDeskAction(page, 'Send');
   const { dialog, field } = await openManualRecipient(page, env);
   await field.fill(destination);
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();

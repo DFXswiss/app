@@ -44,6 +44,7 @@ import type { BrowserContext, CDPSession, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  clickOfflineAction,
   expectDesk,
   installPrfAuthenticator,
   openSettingsGroup,
@@ -159,7 +160,7 @@ async function expectOfflineFromMemory(
   const notice = page.getByTestId('passkey-offline');
   await expect(notice).toBeVisible({ timeout: 30_000 });
   await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await clickOfflineAction(page, 'Send');
   expect(new URL(page.url()).pathname).toBe('/wallet');
   const offlineAt = await page.evaluate(() => (window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt);
   if (offlineAt === undefined) throw new Error('the page got no offline event');
@@ -236,7 +237,7 @@ test.describe('Offline view of a password wallet', () => {
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await clickOfflineAction(page, 'Send');
     expect(new URL(page.url()).pathname).toBe('/wallet');
     await expect(notice).toBeFocused();
 

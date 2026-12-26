@@ -1,4 +1,4 @@
-import { PropsWithChildren, useEffect, useRef, useState } from 'react';
+import { PropsWithChildren, useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutConfigContext } from 'src/contexts/layout-config.context';
@@ -6,7 +6,12 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import { Routes } from '../App';
+import { FeatureFlags } from '../config/feature-flags';
 import { FeatureTree } from '../config/feature-tree';
+import { useGlassMotion } from './home/wallet/passkey-glass-motion';
+import { GlassChoiceContext, useGlassChoice } from './home/wallet/passkey-glass/choice';
+import { GlassDesignContext } from './home/wallet/passkey-glass/context';
+import PasskeyGlassFilter from './home/wallet/passkey-glass/filter';
 import { isWalletArea } from './home/wallet/passkey-wallet-routes';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useTrackAppHistory } from '../hooks/back-navigation.hook';
@@ -20,6 +25,7 @@ import { Navigation } from './navigation';
 import { ServiceNoticeBanner } from './service-notice-banner';
 import { SpecialCodeConfirmation } from './special-code-confirmation';
 import '../wallet-design.css';
+import '../wallet-glass.css';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {
@@ -27,6 +33,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   } = useLayoutConfigContext();
 
   const navRef = useRef<HTMLDivElement>(null);
+  const scanOrigin = useRef(new Set<string>());
   const { modalRootRef, scrollRef, rootRef } = useLayoutContext();
   // the way back of every page knows from the first page of the tab on which pages of the app lie before it
   useTrackAppHistory();
@@ -52,7 +59,28 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
     modeUsesDfxStyle &&
     !borderless &&
     headless !== 'true';
+  const usesGlassDesign = usesWalletDesign && isWalletArea(pathname) && FeatureFlags.walletGlassDesign;
+  const glass = useGlassChoice(usesGlassDesign);
+  const opaque = usesGlassDesign && !glass?.effect;
+  useGlassMotion(Boolean(glass?.effect));
   const isTradeStart = currentPath === '/buy' || currentPath === '/sell' || currentPath === '/swap';
+
+  useLayoutEffect(() => {
+    if (!usesGlassDesign) return;
+    const body = document.body;
+    body.classList.add('dfx-wallet-glass');
+    body.classList.toggle('dfx-wallet-opaque', opaque);
+    return () => {
+      body.classList.remove('dfx-wallet-glass', 'dfx-wallet-opaque');
+    };
+  }, [usesGlassDesign, opaque]);
+
+  useLayoutEffect(() => {
+    if (!usesGlassDesign) return;
+    return () => {
+      scanOrigin.current.clear();
+    };
+  }, [usesGlassDesign]);
 
   useEffect(() => {
     if (noHeader) setIsNavigationOpen(false);
@@ -78,7 +106,9 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
     <div
       id="app-root"
       data-standalone-layout={!webComponent && !borderless ? '' : undefined}
-      className={`h-full flex flex-col ${webComponent ? 'relative' : ''} ${usesWalletDesign ? 'dfx-wallet-shell' : ''}`}
+      className={`h-full flex flex-col ${webComponent ? 'relative' : ''} ${usesWalletDesign ? 'dfx-wallet-shell' : ''}${
+        usesGlassDesign ? ' dfx-wallet-glass' : ''
+      }${opaque ? ' dfx-wallet-opaque' : ''}`}
       data-dfx-wallet={usesWalletDesign ? 'standalone' : undefined}
       ref={rootRef}
       onClick={onClick}
@@ -126,10 +156,15 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
             {usesWalletDesign && isTradeStart && <TradeNavigation currentPath={currentPath} title={title} />}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
-            <WalletDesignProvider enabled={usesWalletDesign}>{children}</WalletDesignProvider>
+            <WalletDesignProvider enabled={usesWalletDesign}>
+              <GlassDesignContext.Provider value={usesGlassDesign ? scanOrigin : null}>
+                <GlassChoiceContext.Provider value={glass}>{children}</GlassChoiceContext.Provider>
+              </GlassDesignContext.Provider>
+            </WalletDesignProvider>
           </div>
         </div>
       </div>
+      {glass?.effect && <PasskeyGlassFilter />}
     </div>
   );
 }

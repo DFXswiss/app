@@ -1,0 +1,1935 @@
+@layer utilities {
+  html:has(> body.dfx-wallet-glass),
+  .dfx-wallet-glass {
+    --glass-clear: #fff;
+    --glass-dark: #124370;
+    --glass-edge: 0 0 0 1px rgb(0 0 0 / 20%);
+    --glass-dark-edge: 0 0 0 1px rgb(255 255 255 / 30%);
+    --glass-inner: 0 0 transparent;
+    --glass-shadow: 0 0 transparent;
+    --glass-backdrop: none;
+    --glass-rest-glint: none;
+    --glass-selection: transparent;
+    --glass-lens-ground: #fff;
+    --glass-dark-selection: transparent;
+    --glass-track: #dedee4;
+    --glass-dark-track: #103456;
+    --glass-ink: #072440;
+    --glass-dark-ink: #fff;
+    --glass-choice-press: rgb(7 36 64 / 26%);
+    --glass-dark-choice-press: rgb(255 255 255 / 45%);
+    --glass-ground: #f2f2f7;
+    --glass-home-ground: var(--glass-ground);
+    --glass-heading-size: 20px;
+    --glass-heading-scale: 1.7;
+    --glass-heading-stroke: 2.5;
+    --glass-hairline: 0.5px;
+    --glass-camera-header: calc(var(--glass-card-top) + var(--glass-circle) + env(safe-area-inset-top));
+    --glass-camera-width: 560px;
+    --glass-sheet-width: 520px;
+    --glass-card-top: 12px;
+    --glass-surface: #fff;
+    --glass-secondary: #566278;
+    --glass-divider: rgb(60 60 67 / 18%);
+    --glass-veil: rgb(0 0 0 / 18%);
+    --glass-sheet-shadow: 0 10px 40px rgb(7 36 64 / 18%);
+    --glass-camera-ground: #04121f;
+    --glass-camera-disabled: #65728a;
+    --glass-camera-shade: rgb(0 0 0 / 58%);
+    --glass-group-radius: 26px;
+    --glass-sheet-radius: 32px;
+    --glass-sheet-gap: 12px;
+    --glass-title-gap: 8px;
+    --glass-head-gap: 12px;
+    --glass-icon-radius: 12px;
+    --glass-row-indent: calc(var(--glass-gutter) + 52px);
+    --glass-circle: 44px;
+    --glass-pill: 999px;
+    --glass-gutter: 16px;
+    --glass-section-gap: 28px;
+    --glass-sheet-inset: 8px;
+    --glass-sheet-bottom: calc(var(--glass-sheet-inset) + env(safe-area-inset-bottom));
+    --glass-track-height: 36px;
+    --glass-track-padding: 2px;
+    --glass-hit-outset: calc((var(--glass-circle) - var(--glass-track-height)) / 2);
+    --glass-hit-inset: calc(var(--glass-hit-outset) + var(--glass-track-padding));
+    --glass-home-dock-inset: 16px;
+    --glass-dock-rim: linear-gradient(white 12%, rgb(0 0 0 / 8%) 45%, rgb(0 0 0 / 18%) 82%);
+    --glass-home-scan-size: 57.6px;
+    --glass-home-dock-reserve: calc(
+      var(--glass-home-dock-inset) + env(safe-area-inset-bottom) + var(--glass-home-scan-size) + 24px
+    );
+  }
+
+  html:has(> body.dfx-wallet-glass),
+  body.dfx-wallet-glass,
+  #app-root.dfx-wallet-glass,
+  .dfx-wallet-glass .dfx-wallet-scroll {
+    --wallet-canvas: var(--glass-ground);
+    background: var(--glass-ground);
+  }
+
+  #app-root.dfx-wallet-glass .dfx-wallet-content[data-dfx-padding='default'] {
+    --dfx-page-padding-inline: var(--glass-gutter);
+    padding-inline: var(--dfx-page-padding-inline);
+  }
+
+  #app-root.dfx-wallet-glass .dfx-wallet-content:has(main > .passkey-home-dock) {
+    padding-block-start: calc(var(--glass-card-top) + env(safe-area-inset-top));
+
+    & main:has(> .passkey-home-dock) {
+      margin-block-start: 0;
+    }
+  }
+
+  .dfx-wallet-glass main > section:has(> h2),
+  .dfx-wallet-glass main > section:has(> h3),
+  .dfx-wallet-glass main section:has(> #hardware-choice-title),
+  .dfx-wallet-glass section:has(> div > [data-glass='back']) > div:last-child > section:has(> h2),
+  .dfx-wallet-glass [data-glass='sheet-head'] + div > h3:not(:first-child) {
+    margin-block-start: var(--glass-section-gap);
+  }
+
+  .dfx-wallet-glass :is(.text-dfxGray-800, .text-dfxGray-700):not([role='alert'], :disabled, [role='alert'] *) {
+    color: var(--glass-secondary);
+  }
+
+  .dfx-wallet-glass
+    :is(input, textarea, select):not([type='checkbox'], [type='radio'], [aria-invalid='true'], .border-dfxRedBlue-400) {
+    border-color: var(--glass-secondary);
+
+    &::placeholder {
+      color: var(--glass-secondary);
+      opacity: 1;
+    }
+  }
+
+  /* Grouped rows, facts, neutral notices and form cards. */
+  .dfx-wallet-glass
+    :is(
+      .bg-dfxGray-300:not(span, button, .animate-pulse, .passkey-review-speeds),
+      .bg-dfxBlue-100,
+      [class~='bg-[#eef2f8]' i],
+      [class~='bg-dfxGray-300/50'],
+      .dfx-wallet-support-tile,
+      .passkey-receive-card
+    ):not([aria-pressed], [data-glass-lens-layer]) {
+    background: var(--glass-surface);
+    border-radius: var(--glass-group-radius);
+    border-color: transparent;
+    box-shadow: none;
+
+    & :is(.border-white, .border-dfxGray-400) {
+      border-color: var(--glass-divider);
+    }
+
+    & :is(span.grid.bg-white, span.grid.bg-dfxGray-300, li.bg-white, .bg-dfxGray-300:not(button)) {
+      background-color: var(--glass-ground);
+    }
+  }
+
+  .dfx-wallet-glass .dfx-wallet-content .dfx-wallet-auth {
+    background: var(--glass-surface);
+    box-shadow: none;
+    border-color: var(--glass-divider);
+    border-radius: var(--glass-group-radius);
+  }
+
+  .dfx-wallet-glass
+    :is(.dfx-wallet-auth, .dfx-wallet-amount-card, .bg-dfxGray-300)
+    :is(input, select, textarea):not([type='checkbox'], [type='radio']) {
+    background-color: var(--glass-ground);
+  }
+
+  .dfx-wallet-glass
+    :is(.dfx-wallet-amount-card, .dfx-wallet-rate-card)
+    :is(.bg-dfxGray-300, .bg-dfxGray-400):not([role='tablist']) {
+    background-color: var(--glass-ground);
+  }
+
+  .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-action-choice) button > span.grid.h-10.w-10,
+  .dfx-wallet-glass [data-testid='passkey-history-icon']:is(.bg-white, .bg-dfxGray-300) {
+    background: var(--glass-ground);
+    border-radius: var(--glass-icon-radius);
+  }
+
+  .dfx-wallet-glass
+    :is(.bg-dfxGray-300, .bg-dfxBlue-100, .passkey-history-card, .dfx-wallet-auth)
+    :is(.bg-dfxGray-400, .bg-white, [class~='bg-dfxGray-400/40']):not(button, [role='group'], [role='dialog']) {
+    background-color: var(--glass-ground);
+  }
+
+  .dfx-wallet-glass :is(.bg-dfxGray-300, .bg-dfxBlue-100) > span.grid.bg-white,
+  .dfx-wallet-glass .bg-dfxGray-300 :is(button, a) > span.grid.bg-white {
+    background: var(--glass-ground);
+    border-radius: var(--glass-icon-radius);
+  }
+
+  .dfx-wallet-glass .dfx-wallet-auth-choices > button:not([data-hardware-device]) {
+    background: var(--glass-ground);
+  }
+
+  .dfx-wallet-glass .dfx-wallet-content .dfx-wallet-auth-choices > button[data-hardware-device],
+  .dfx-wallet-glass [data-testid='passkey-cancel-payment'] {
+    background: var(--glass-surface);
+    border-radius: var(--glass-group-radius);
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  .dfx-wallet-glass [data-testid='passkey-cancel-payment'] > dl.bg-dfxGray-300 {
+    background: var(--glass-ground);
+  }
+
+  .dfx-wallet-glass .fixed.bottom-5[role='status'] {
+    z-index: 60;
+    text-align: center;
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
+    border-radius: var(--glass-pill);
+    width: max-content;
+    max-width: calc(100% - 2 * var(--glass-gutter));
+  }
+
+  .dfx-wallet-glass :is(.dfx-wallet-amount-card, .bg-dfxGray-300) :is(input, select, textarea):disabled,
+  .dfx-wallet-glass [data-glass='sheet-head'] + div :is(input, textarea, select):disabled {
+    background-color: var(--glass-ground);
+    color: var(--glass-secondary);
+    -webkit-text-fill-color: currentColor;
+    opacity: 1;
+  }
+
+  .dfx-wallet-glass
+    .dfx-wallet-content
+    :is(.passkey-amount-field, .passkey-amount-input):not([aria-invalid='true'], :has([aria-invalid='true'])) {
+    border-color: var(--glass-secondary);
+  }
+
+  .dfx-wallet-glass [data-testid='passkey-asset-address'] button.bg-white,
+  .dfx-wallet-glass #passkey-wallet-details button.bg-white {
+    --glass-fill: var(--glass-ground);
+  }
+
+  .dfx-wallet-glass :is(.dfx-wallet-auth, .dfx-wallet-amount-card, .dfx-wallet-rate-card) {
+    --wallet-canvas: var(--glass-ground);
+  }
+
+  .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-history-card, .dfx-wallet-auth) .text-dfxBlue-400 {
+    color: var(--glass-secondary);
+  }
+
+  .dfx-wallet-glass .dfx-wallet-content :is(.dfx-wallet-amount-card, .dfx-wallet-rate-card, .dfx-wallet-list-section) {
+    background: var(--glass-surface);
+    border-radius: var(--glass-group-radius);
+    box-shadow: none;
+  }
+
+  .dfx-wallet-glass .dfx-wallet-content .dfx-wallet-rate-card-inline {
+    background: transparent;
+    border-radius: 0;
+  }
+
+  .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-history-card) .animate-pulse {
+    background-color: var(--glass-divider);
+  }
+
+  .dfx-wallet-glass [data-testid='passkey-asset-row'][data-state='loading'] .animate-pulse,
+  .dfx-wallet-glass [data-testid='wallet-referral-loading'] .animate-pulse.bg-dfxGray-400,
+  .dfx-wallet-glass #passkey-assets-heading + div [data-testid='passkey-assets-skeleton'] {
+    background-color: #b6bcc6;
+  }
+
+  .dfx-wallet-glass #passkey-assets-heading + div [data-testid='passkey-assets-skeleton'] {
+    margin: 12px var(--glass-gutter);
+    block-size: 36px;
+    border-radius: var(--glass-icon-radius);
+    animation: none;
+  }
+
+  .dfx-wallet-glass div[data-testid='passkey-mode-loading'] {
+    color: var(--glass-ink);
+
+    & > :first-child:not(.sr-only) {
+      display: none;
+    }
+
+    &::before {
+      content: '';
+      width: 32px;
+      height: 32px;
+      border: 4px solid var(--glass-divider);
+      border-top-color: currentColor;
+      border-right-color: currentColor;
+      border-radius: 50%;
+      animation: spin 900ms linear infinite;
+
+      @media (prefers-reduced-motion: reduce) {
+        animation: none;
+      }
+    }
+  }
+
+  .dfx-wallet-glass .dfx-wallet-content :is(input, textarea, select)[aria-invalid='true'] {
+    border: 2px solid #ae445f;
+  }
+
+  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) :is(.text-dfxRed-100, .text-dfxRed-150) {
+    color: #ae445f;
+  }
+
+  .dfx-wallet-glass [role='group']:has(+ #passkey-import-words-check) > button.bg-dfxGray-300 {
+    background: var(--glass-surface);
+  }
+
+  .dfx-wallet-glass .dfx-wallet-content .animate-pulse.bg-dfxGray-300:not(.bg-dfxGray-300 *, .passkey-history-card *) {
+    background: var(--glass-surface);
+    border-radius: var(--glass-group-radius);
+  }
+
+  .dfx-wallet-glass .dfx-wallet-content .passkey-amount-field:focus-within:not(:has([aria-invalid='true'])) {
+    border-color: var(--glass-ink);
+  }
+
+  .dfx-wallet-glass > [data-glass-filters] {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .dfx-wallet-glass {
+      --glass-clear: linear-gradient(rgb(255 255 255 / 94%), rgb(255 255 255 / 88%));
+      --glass-dark: rgb(255 255 255 / 16%);
+      --glass-track: rgb(118 118 128 / 12%);
+      --glass-dark-track: rgb(255 255 255 / 12%);
+      --glass-edge: 0 0 0 0.5px rgb(0 0 0 / 18%);
+      --glass-dark-edge: 0 0 0 0.5px rgb(255 255 255 / 30%);
+      --glass-inner:
+        inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 -1px 0 rgb(255 255 255 / 70%), inset 0 0 3px 1px rgb(0 0 0 / 7%);
+      --glass-shadow: 0 1px 2px rgb(7 36 64 / 6%), 0 6px 16px rgb(7 36 64 / 8%);
+      --glass-backdrop: blur(14px) saturate(180%);
+      --glass-rest-glint: radial-gradient(ellipse 30% 34% at 21% 15%, rgb(255 255 255 / 35%), transparent);
+      --glass-selection: rgb(255 255 255 / 4%);
+      --glass-dark-selection: rgb(255 255 255 / 2%);
+      --glass-dark-lens-ground: #072440;
+    }
+
+    .dfx-wallet-glass [data-glass='action'] {
+      --glass-fill: linear-gradient(rgb(255 255 255 / 45%), rgb(255 255 255 / 10%), rgb(255 255 255 / 40%));
+    }
+  }
+
+  .dfx-wallet-glass
+    :is(
+      [data-glass='back'],
+      [data-glass='close'],
+      [data-testid='passkey-flow-back'] > button,
+      .dfx-modal-header > button
+    ) {
+    border-radius: 50%;
+  }
+
+  .dfx-wallet-glass [data-glass='card-control'] {
+    border-radius: var(--glass-pill);
+    block-size: var(--glass-circle);
+    color: var(--glass-dark-ink);
+    --glass-fill: var(--glass-dark);
+    --glass-control-edge: var(--glass-dark-edge);
+    --glass-rest-glint: none;
+    --glass-light-alpha: 0;
+    --glass-control-shadow: 0 4px 12px rgb(0 0 0 / 32%);
+    --glass-control-inner: inset 0 1px 0 rgb(255 255 255 / 35%);
+  }
+
+  .dfx-wallet-glass
+    :is(
+      [data-glass='back'],
+      [data-glass='close'],
+      [data-testid='passkey-flow-back'] > button,
+      [role='dialog']:has([data-testid='passkey-confirm-password']) > .sticky > button
+    ) {
+    inline-size: var(--glass-circle);
+    block-size: var(--glass-circle);
+
+    & > svg {
+      inline-size: var(--glass-heading-size);
+      block-size: var(--glass-heading-size);
+      stroke-width: var(--glass-heading-stroke);
+      transform: scale(var(--glass-heading-scale));
+    }
+
+    &:is([data-glass='close'], .dfx-modal-header > button, [role='dialog'] > .sticky > button) > svg {
+      stroke-width: 1.75;
+    }
+
+    &[data-glass='back'] > svg {
+      transform: translateX(-1px) scale(var(--glass-heading-scale));
+    }
+  }
+
+  .dfx-wallet-glass
+    :is(
+      [data-glass='primary'],
+      .dfx-wallet-primary-action,
+      button.bg-dfxBlue-800.text-white:not([aria-pressed]),
+      .passkey-custom-fee > button,
+      button.bg-dfxRedBlue-400.text-white,
+      .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
+      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white
+    ) {
+    --glass-fill: linear-gradient(var(--wallet-accent, #1e6ef7), var(--wallet-accent-hover, #0b57cf));
+    --glass-control-shadow: 0 6px 16px rgb(30 110 247 / 28%);
+    --glass-control-inner: inset 0 1px 0 rgb(255 255 255 / 60%), inset 0 -1px 0 rgb(255 255 255 / 25%);
+    --glass-control-backdrop: none;
+    --glass-rest-glint: none;
+    --glass-light-color: 62 153 255;
+    --glass-light-alpha: 0.25;
+    border-radius: 999px;
+  }
+
+  .dfx-wallet-glass
+    :is(
+      [data-glass='primary'],
+      .dfx-wallet-primary-action,
+      button.bg-dfxBlue-800.text-white:not([aria-pressed]),
+      .passkey-custom-fee > button,
+      button.bg-dfxRedBlue-400.text-white,
+      .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
+      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white
+    ):disabled {
+    --glass-fill: #e8edf4;
+    --glass-control-shadow: 0 0 transparent;
+    --glass-control-inner: 0 0 transparent;
+    color: var(--glass-primary-disabled-ink, #566174) !important;
+    opacity: 1;
+  }
+
+  .dfx-wallet-glass
+    :is(button.bg-dfxRedBlue-400.text-white, .dfx-wallet-primary-action.dfx-wallet-danger):not(:disabled) {
+    --glass-fill: var(--glass-danger-fill, #ae445f);
+    --glass-control-shadow: var(--glass-shadow);
+  }
+
+  .dfx-wallet-glass .passkey-amount-unit {
+    --glass-control-position: absolute;
+  }
+
+  .dfx-wallet-glass :is(.passkey-send-all, [data-testid='passkey-exit-watch'] button)[aria-pressed='true'] {
+    --glass-fill: var(--glass-track);
+  }
+
+  .dfx-wallet-glass
+    :is(
+      :is(button, a[href]).border.border-dfxGray-500:not([aria-pressed], .text-white),
+      button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed]),
+      button.w-full.border-0.px-4.py-1.text-dfxBlue-800,
+      button.grid.h-11.w-11.place-items-center.bg-white,
+      .passkey-amount-unit,
+      main .flex.items-start.justify-between > button.rounded-lg[aria-label],
+      main button.-ml-2.items-center.gap-1,
+      .dfx-wallet-trade-stack button.flex.h-full.rounded[aria-label],
+      [data-testid='passkey-send-camera-off'] button.bg-white,
+      section[aria-labelledby='passkey-fiat-title'] button.bg-white,
+      [data-testid='passkey-exit-watch'] button[aria-pressed]
+    ):not(.passkey-receive-tile, .passkey-send-tile) {
+    border-radius: 999px;
+  }
+
+  .dfx-wallet-glass
+    :is(
+      :is(button, a[href]).w-full.border-dfxGray-400.text-left,
+      [data-testid='passkey-asset-row'] > button[aria-expanded],
+      button[aria-expanded][aria-controls^='passkey-settings-'],
+      .dfx-wallet-rate-details > summary,
+      .dfx-wallet-auth-choices > button
+    ) {
+    position: relative;
+    isolation: isolate;
+
+    &:not(:disabled, [aria-disabled='true'])::after {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      content: '';
+      pointer-events: none;
+      border-radius: inherit;
+      opacity: var(--glass-glow, var(--glass-static-glow, 0));
+      background: rgb(7 36 64 / 12%);
+    }
+
+    &:not(:disabled, [aria-disabled='true'], [aria-busy='true']):active {
+      --glass-static-glow: 1;
+    }
+  }
+
+  /* The action icon is the glass surface. Its label and the button's hit area stay outside it. */
+  .dfx-wallet-glass [data-glass='action'] > span[aria-hidden='true'] {
+    position: relative;
+    isolation: isolate;
+    background: transparent;
+  }
+
+  .dfx-wallet-glass
+    :is(
+      [data-glass='back'],
+      [data-glass='close'],
+      [data-glass='card-control'],
+      [data-glass='action'],
+      [data-glass='dock-action'],
+      [data-glass='primary'],
+      .dfx-wallet-primary-action,
+      button.bg-dfxBlue-800.text-white:not([aria-pressed]),
+      .passkey-custom-fee > button,
+      button.bg-dfxRedBlue-400.text-white,
+      :is(button, a[href]).border.border-dfxGray-500:not([aria-pressed], .text-white),
+      button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed]),
+      button.w-full.border-0.px-4.py-1.text-dfxBlue-800,
+      button.grid.h-11.w-11.place-items-center.bg-white,
+      .passkey-amount-unit,
+      main .flex.items-start.justify-between > button.rounded-lg[aria-label],
+      main button.-ml-2.items-center.gap-1,
+      [data-testid='passkey-send-camera-off'] button.bg-white,
+      section[aria-labelledby='passkey-fiat-title'] button.bg-white,
+      .dfx-wallet-amount-row > h2 + * > :last-child :is(button, [role='button']),
+      .dfx-wallet-trade-stack button.flex.h-full.rounded[aria-label],
+      [data-testid='passkey-exit-watch'] button[aria-pressed],
+      [data-testid='passkey-flow-back'] > button,
+      .dfx-modal-header > button,
+      .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
+      .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white
+    ):not(.passkey-receive-tile, .passkey-send-tile) {
+    &:not([data-glass='action'], [data-glass='card-control']:disabled) {
+      position: var(--glass-control-position, relative);
+      isolation: isolate;
+    }
+
+    &:not([data-glass='action'], [data-glass='card-control']:disabled) {
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    &:not([data-glass='action'], [data-glass='card-control']:disabled)::after,
+    &[data-glass='action'] > span[aria-hidden='true']::after {
+      --glass-light-opacity: calc(var(--glass-light-alpha, 0.28) * var(--glass-glow, var(--glass-static-glow, 0)));
+      --glass-light-radius: var(--glass-light-size, 90%);
+      --glass-light-position: var(--glass-light-x, 18%) var(--glass-light-y, 0%);
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+      content: '';
+      pointer-events: none;
+      border-radius: inherit;
+      background:
+        radial-gradient(
+          ellipse var(--glass-light-radius) var(--glass-light-radius) at var(--glass-light-position),
+          rgb(var(--glass-light-color, 255 255 255) / var(--glass-light-opacity)) 35%,
+          transparent
+        ),
+        var(--glass-rest-glint), var(--glass-fill, var(--glass-clear));
+      box-shadow:
+        var(--glass-control-inner, var(--glass-inner)), var(--glass-control-edge, var(--glass-edge)),
+        var(--glass-control-shadow, var(--glass-shadow));
+      -webkit-backdrop-filter: var(--glass-control-backdrop, var(--glass-backdrop));
+      backdrop-filter: var(--glass-control-backdrop, var(--glass-backdrop));
+      transform: translate(var(--glass-shift-x, 0px), var(--glass-shift-y, 0px)) rotate(var(--glass-angle, 0rad))
+        scale(var(--glass-scale, 1), var(--glass-squash, 1)) rotate(calc(-1 * var(--glass-angle, 0rad)));
+    }
+
+    &:not(:disabled, [aria-disabled='true'], [aria-busy='true']):active {
+      --glass-static-glow: 1;
+    }
+
+    @media (forced-colors: active) {
+      --glass-fill: ButtonFace;
+      --glass-control-inner: 0 0 transparent;
+      --glass-control-shadow: 0 0 transparent;
+      --glass-light-alpha: 0;
+      color: var(--glass-system-ink, ButtonText) !important;
+      forced-color-adjust: none;
+      outline-color: ButtonText;
+
+      &:is(:disabled, [aria-disabled='true']) {
+        --glass-control-edge: 0 0 0 1px GrayText;
+        --glass-system-ink: GrayText;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      --glass-scale: 1 !important;
+      --glass-squash: 1 !important;
+      --glass-angle: 0rad !important;
+      --glass-shift-x: 0px !important;
+      --glass-shift-y: 0px !important;
+      --glass-light-x: 18% !important;
+      --glass-light-y: 0% !important;
+      transition: none;
+    }
+  }
+
+  .dfx-wallet-glass .dfx-wallet-scroll:has(main .passkey-camera-surface:not([role='dialog'] *)) {
+    overscroll-behavior: contain;
+  }
+
+  .dfx-wallet-glass .dfx-wallet-scroll:has(.passkey-home-dock) {
+    scroll-padding-block-end: var(--glass-home-dock-reserve);
+  }
+
+  .dfx-wallet-glass main:has(> .passkey-home-dock) {
+    padding-block-end: 32px;
+
+    &::after {
+      display: block;
+      block-size: var(--glass-home-dock-reserve);
+      content: '';
+    }
+  }
+
+  .dfx-wallet-glass .passkey-home-dock {
+    position: fixed;
+    z-index: 10;
+    inset-inline: var(--glass-home-dock-inset);
+    inset-block-end: calc(var(--glass-home-dock-inset) + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--glass-home-scan-size) minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    block-size: var(--glass-home-scan-size);
+    max-inline-size: 520px;
+    margin-inline: auto;
+    color: var(--glass-ink);
+
+    &::before {
+      position: fixed;
+      z-index: -1;
+      inset: auto 0 0;
+      block-size: calc(var(--glass-home-dock-reserve) - 12px);
+      background: linear-gradient(transparent, var(--glass-home-ground) 24px);
+      content: '';
+      pointer-events: none;
+
+      @media (orientation: landscape) and (height < 500px) {
+        block-size: calc(var(--glass-home-dock-reserve) + 12px);
+      }
+    }
+
+    & > button {
+      --dock-shadow: 0 7px 8px rgb(7 36 64 / 20%);
+      --glass-control-shadow: var(--dock-shadow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
+      padding: 0;
+
+      &:is(:active, [data-glass-pressed], [data-choice-pressed]) {
+        --dock-shadow: 0 2px 3px rgb(7 36 64 / 11%);
+      }
+
+      &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -3px;
+      }
+
+      &:disabled {
+        cursor: not-allowed;
+      }
+
+      &::after {
+        transform: none !important;
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-home-dock > .passkey-home-dock-action {
+    /* The 28.8px scan radius plus the 8px gap gives a 36.8px cut. The tangent 3px joins extend
+       39.8px - sqrt(39.8px² - 23px²) beyond the button, into the wider paint box. */
+    --dock-end: calc(100% - 7.32px);
+    --dock-outline:
+      0 0, calc(var(--dock-end) - 10px) 0px, calc(var(--dock-end) + 4.319px) 0px,
+      calc(var(--dock-end) + 5.241px) 0.145px, calc(var(--dock-end) + 6.074px) 0.567px,
+      calc(var(--dock-end) + 6.736px) 1.224px, calc(var(--dock-end) + 7.165px) 2.053px,
+      calc(var(--dock-end) + 7.319px) 2.974px, calc(var(--dock-end) + 7.181px) 3.897px,
+      calc(var(--dock-end) + 6.767px) 4.734px, calc(var(--dock-end) + 5.592px) 6.499px,
+      calc(var(--dock-end) + 3.182px) 11.032px, calc(var(--dock-end) + 1.426px) 15.857px,
+      calc(var(--dock-end) + 0.358px) 20.878px, var(--dock-end) 26px, calc(var(--dock-end) + 0.358px) 31.122px,
+      calc(var(--dock-end) + 1.426px) 36.143px, calc(var(--dock-end) + 3.182px) 40.968px,
+      calc(var(--dock-end) + 5.592px) 45.501px, calc(var(--dock-end) + 6.767px) 47.266px,
+      calc(var(--dock-end) + 7.181px) 48.103px, calc(var(--dock-end) + 7.319px) 49.026px,
+      calc(var(--dock-end) + 7.165px) 49.947px, calc(var(--dock-end) + 6.736px) 50.776px,
+      calc(var(--dock-end) + 6.074px) 51.433px, calc(var(--dock-end) + 5.241px) 51.855px,
+      calc(var(--dock-end) + 4.319px) 52px, calc(var(--dock-end) - 10px) 52px, 0 52px;
+    --dock-inner:
+      0 1.5px, calc(var(--dock-end) - 10px) 1.5px, calc(var(--dock-end) + 4.319px) 1.5px,
+      calc(var(--dock-end) + 4.78px) 1.573px, calc(var(--dock-end) + 5.196px) 1.783px,
+      calc(var(--dock-end) + 5.528px) 2.112px, calc(var(--dock-end) + 5.742px) 2.527px,
+      calc(var(--dock-end) + 5.819px) 2.987px, calc(var(--dock-end) + 5.75px) 3.449px,
+      calc(var(--dock-end) + 5.543px) 3.867px, calc(var(--dock-end) + 4.32px) 5.704px,
+      calc(var(--dock-end) + 1.811px) 10.422px, calc(var(--dock-end) - 0.016px) 15.443px,
+      calc(var(--dock-end) - 1.127px) 20.67px, calc(var(--dock-end) - 1.5px) 26px,
+      calc(var(--dock-end) - 1.127px) 31.33px, calc(var(--dock-end) - 0.016px) 36.557px,
+      calc(var(--dock-end) + 1.811px) 41.578px, calc(var(--dock-end) + 4.32px) 46.296px,
+      calc(var(--dock-end) + 5.543px) 48.133px, calc(var(--dock-end) + 5.75px) 48.551px,
+      calc(var(--dock-end) + 5.819px) 49.013px, calc(var(--dock-end) + 5.742px) 49.473px,
+      calc(var(--dock-end) + 5.528px) 49.888px, calc(var(--dock-end) + 5.196px) 50.217px,
+      calc(var(--dock-end) + 4.78px) 50.427px, calc(var(--dock-end) + 4.319px) 50.5px,
+      calc(var(--dock-end) - 10px) 50.5px, 0 50.5px;
+    --dock-rim: var(--glass-dock-rim);
+    --glass-control-edge: 0 0 transparent;
+    --glass-control-shadow: 0 0 transparent;
+    --glass-light-color: 7 36 64;
+    --glass-light-alpha: 0.18;
+    position: relative;
+    block-size: 52px;
+    gap: 8px;
+    padding-inline: 4px;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    filter: drop-shadow(var(--dock-shadow));
+    border-radius: 26px;
+
+    &:last-child {
+      flex-direction: row-reverse;
+
+      &::before,
+      &::after {
+        inset: 0 0 0 -7.32px !important;
+        scale: -1 1;
+      }
+
+      &::after {
+        --glass-light-position: calc(100% - var(--glass-light-x, 18%)) var(--glass-light-y, 0%);
+      }
+    }
+
+    &:disabled {
+      color: #65728a;
+    }
+
+    & > svg {
+      inline-size: 20px;
+      block-size: 20px;
+      flex: none;
+    }
+
+    & small {
+      display: block;
+      color: #536176;
+      font-size: 90%;
+      font-weight: 400;
+      line-height: 1.2;
+    }
+
+    &::before,
+    &::after {
+      position: absolute;
+      inset: 0 -7.32px 0 0 !important;
+      border-radius: 26px 0 0 26px !important;
+      content: '';
+      pointer-events: none;
+    }
+
+    &::before {
+      z-index: 0;
+      clip-path: polygon(evenodd, var(--dock-outline), 0 0, var(--dock-inner), 0 1.5px);
+      background: var(--dock-rim);
+    }
+
+    &::after {
+      clip-path: polygon(var(--dock-outline));
+    }
+
+    &:is(:active, [data-glass-pressed], [data-choice-pressed]) {
+      --dock-rim: linear-gradient(rgb(255 255 255 / 35%) 12%, rgb(0 0 0 / 8%) 45%, rgb(0 0 0 / 18%) 82%);
+    }
+
+    @media (forced-colors: active) {
+      --dock-rim: ButtonText;
+
+      & small {
+        color: inherit;
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-home-scan {
+    --glass-control-position: relative;
+    z-index: 1;
+    inline-size: var(--glass-home-scan-size);
+    block-size: var(--glass-home-scan-size);
+    color: white;
+
+    & > svg {
+      inline-size: 25.2px;
+      block-size: 25.2px;
+    }
+  }
+
+  .dfx-wallet-glass header:has([data-glass='card-control']),
+  .dfx-wallet-glass [data-testid='passkey-flow-content'] .overflow-hidden[aria-hidden='true']:has(> .flex > svg) {
+    border-radius: var(--glass-group-radius);
+  }
+
+  .dfx-wallet-glass [data-glass='card-control']:disabled {
+    color: var(--glass-dark-ink);
+    background: var(--glass-dark);
+    border-color: transparent;
+    box-shadow: var(--glass-dark-edge);
+  }
+
+  .dfx-wallet-glass section.grid > h2 + .py-5:is([role='status'], :has(> [role='alert'])) {
+    margin-block-start: var(--glass-title-gap);
+    padding-inline: var(--glass-gutter);
+    background: var(--glass-surface);
+    border-radius: var(--glass-group-radius);
+  }
+
+  .dfx-wallet-glass .passkey-history-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin-block-start: var(--glass-title-gap);
+    background: var(--glass-surface);
+    border-radius: var(--glass-group-radius);
+
+    & > :not(section) {
+      min-inline-size: 0;
+      padding-inline: var(--glass-gutter);
+      overflow-wrap: anywhere;
+    }
+
+    & > [data-testid^='passkey-history-'] {
+      position: relative;
+      border: none;
+      outline-offset: -3px;
+      grid-template-columns: 40px minmax(min-content, 1fr) minmax(0, auto);
+      overflow-wrap: normal;
+
+      & > .min-w-0 {
+        min-inline-size: min-content;
+        word-break: normal;
+
+        & > .block {
+          text-wrap: balance;
+        }
+      }
+
+      & > .text-right {
+        min-inline-size: 0;
+        overflow-wrap: anywhere;
+        max-inline-size: 15ch;
+
+        & > span {
+          white-space: normal;
+        }
+      }
+
+      &:hover {
+        background: var(--glass-track);
+      }
+
+      &:has(+ [data-testid^='passkey-history-'])::before {
+        position: absolute;
+        inset: auto var(--glass-gutter) 0 var(--glass-row-indent);
+        border-block-end: var(--glass-hairline) solid var(--glass-divider);
+        content: '';
+      }
+    }
+
+    & > :first-child {
+      border-start-start-radius: var(--glass-group-radius);
+      border-start-end-radius: var(--glass-group-radius);
+    }
+
+    & > :last-child {
+      border-end-start-radius: var(--glass-group-radius);
+      border-end-end-radius: var(--glass-group-radius);
+    }
+  }
+
+  .dfx-wallet-glass [data-testid='passkey-spark-history'] {
+    margin-block-start: var(--glass-section-gap);
+
+    & > h3 {
+      margin-block-end: var(--glass-title-gap);
+    }
+
+    & > :is(button, p, [role='alert']) {
+      padding-inline: var(--glass-gutter);
+      background: var(--glass-surface);
+      border: none;
+      border-radius: 0;
+      margin-block: 0;
+      outline-offset: -3px;
+
+      &:nth-child(2) {
+        border-start-start-radius: var(--glass-group-radius);
+        border-start-end-radius: var(--glass-group-radius);
+      }
+
+      &:last-child {
+        border-end-start-radius: var(--glass-group-radius);
+        border-end-end-radius: var(--glass-group-radius);
+      }
+
+      &:has(+ button) {
+        border-block-end: var(--glass-hairline) solid var(--glass-divider);
+      }
+
+      & > span.grid.bg-dfxGray-300 {
+        background: var(--glass-ground);
+      }
+    }
+  }
+
+  .dfx-wallet-glass [data-glass='history-fold'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-block-size: var(--glass-circle);
+    border-block-start: var(--glass-hairline) solid var(--glass-divider);
+    outline-offset: -3px;
+    color: var(--glass-ink);
+    font-weight: 500;
+  }
+
+  /* The payment prompt is mounted next to the router, outside the layout provider. */
+  .dfx-wallet-glass .fixed:where(:has(> [role='dialog'] > [data-glass='sheet-head'])),
+  .dfx-wallet-glass .fixed:where(:has(> [role='dialog'] [data-testid='passkey-confirm-password'])) {
+    padding: var(--glass-sheet-inset);
+    padding-block-start: max(var(--glass-sheet-inset), env(safe-area-inset-top));
+    padding-block-end: var(--glass-sheet-bottom);
+    background: var(--glass-veil);
+
+    & > [role='dialog'] {
+      width: 100%;
+      max-width: var(--glass-sheet-width);
+      max-height: min(92dvh, calc(100dvh - var(--glass-sheet-inset) - var(--glass-sheet-bottom)));
+      border-radius: var(--glass-sheet-radius);
+      background: var(--glass-ground);
+      box-shadow: var(--glass-edge), var(--glass-sheet-shadow);
+      overscroll-behavior: contain;
+      scroll-padding-block-start: 72px;
+
+      @media (min-width: 640px) {
+        max-height: min(86dvh, calc(100dvh - var(--glass-sheet-inset) - var(--glass-sheet-bottom)));
+      }
+
+      & > .sticky {
+        padding: var(--glass-gutter) var(--glass-gutter) var(--glass-card-top);
+        gap: var(--glass-sheet-gap);
+        background: var(--glass-ground);
+      }
+
+      & > div:last-child {
+        padding-inline: var(--glass-gutter);
+        padding-block-end: var(--glass-gutter);
+      }
+    }
+  }
+
+  .dfx-wallet-glass [role='dialog']:has([data-testid='passkey-confirm-password']) > .sticky {
+    isolation: isolate;
+    background: var(--glass-ground);
+
+    & > button {
+      border-radius: 50%;
+      background: var(--glass-clear);
+      box-shadow: var(--glass-inner), var(--glass-edge), var(--glass-shadow);
+    }
+  }
+
+  .dfx-wallet-glass .fixed:is([data-glass='choice-in'], [data-glass='choice-out']) {
+    --choice-ease: cubic-bezier(0.28, 0.72, 0.28, 1);
+    align-items: flex-end;
+    background: transparent;
+
+    &::before {
+      position: absolute;
+      inset: 0;
+      background: var(--glass-veil);
+      content: '';
+      animation: wallet-veil 430ms both;
+    }
+
+    & > [role='dialog'] {
+      position: relative;
+      isolation: isolate;
+      overflow: visible;
+      display: flex;
+      flex-direction: column;
+      max-inline-size: var(--glass-sheet-width);
+      border-radius: var(--glass-sheet-radius);
+      background: transparent;
+      box-shadow: none;
+
+      & > div:last-child {
+        min-block-size: 0;
+        border-radius: 0 0 var(--glass-sheet-radius) var(--glass-sheet-radius);
+        overflow-y: auto;
+      }
+
+      &::before {
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        content: '';
+        border-radius: inherit;
+        background: var(--glass-ground);
+        transform-origin: top left;
+        animation: wallet-choice 430ms var(--choice-ease) both;
+      }
+
+      & > div {
+        animation: wallet-choice-label 215ms ease-out 215ms both;
+      }
+
+      & > [data-glass='sheet-head'] {
+        background: transparent;
+        box-shadow: none;
+
+        &::after {
+          display: none;
+        }
+      }
+    }
+
+    &[data-glass='choice-out'] {
+      &::before {
+        animation: wallet-veil-out 330ms both;
+      }
+
+      & > [role='dialog'] {
+        &::before {
+          animation: wallet-choice-out 230ms var(--choice-ease) 100ms both;
+        }
+
+        & > div {
+          animation: wallet-veil-out 100ms ease-in both;
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &::before,
+      & > [role='dialog'] {
+        animation: wallet-veil 150ms both;
+      }
+
+      &[data-glass='choice-out']::before,
+      &[data-glass='choice-out'] > [role='dialog'] {
+        animation-name: wallet-veil-out;
+      }
+
+      & > [role='dialog']::before {
+        border-radius: inherit;
+      }
+
+      & > [role='dialog']::before,
+      & > [role='dialog'] > div {
+        animation: none !important;
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-action-choice {
+    overflow: hidden;
+    border-radius: var(--glass-group-radius);
+    background: var(--glass-surface);
+
+    & > button + button {
+      border-top: var(--glass-hairline) solid var(--glass-divider);
+    }
+
+    & > button:enabled:active {
+      background: var(--glass-track);
+    }
+
+    & > button:disabled {
+      color: var(--glass-secondary);
+      opacity: 1;
+    }
+  }
+
+  @keyframes wallet-veil {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes wallet-veil-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes wallet-choice {
+    from {
+      transform: translate(var(--choice-x), var(--choice-y));
+      clip-path: inset(0 calc(100% - var(--choice-width)) calc(100% - var(--choice-height)) 0 round 26px);
+    }
+    to {
+      transform: none;
+      clip-path: inset(0 round var(--glass-sheet-radius));
+    }
+  }
+
+  @keyframes wallet-choice-out {
+    from {
+      transform: none;
+      clip-path: inset(0 round var(--glass-sheet-radius));
+    }
+    to {
+      transform: translate(var(--choice-x), var(--choice-y));
+      clip-path: inset(0 calc(100% - var(--choice-width)) calc(100% - var(--choice-height)) 0 round 26px);
+    }
+  }
+
+  @keyframes wallet-choice-label {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-wallet-card-fold {
+    padding-block-end: 0;
+
+    & > [data-glass='card-fold'] {
+      justify-content: center;
+      gap: 8px;
+      min-block-size: 44px;
+      margin-block-end: 0;
+      border-block-start: 0.5px solid rgb(255 255 255 / 18%);
+      background: transparent;
+      color: rgb(255 255 255 / 80%);
+      font-weight: 500;
+      outline-offset: -3px;
+
+      & > span {
+        inline-size: 18px;
+        block-size: 18px;
+        background: transparent;
+
+        & > svg {
+          inline-size: inherit;
+          block-size: inherit;
+        }
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-wallet-card-chart > div > :nth-child(2) {
+    order: -1;
+  }
+
+  .dfx-wallet-glass #passkey-wallet-details {
+    margin-block-start: 28px;
+  }
+
+  .dfx-wallet-glass
+    :is(#passkey-wallet-details, [data-testid='passkey-asset-row'])
+    button.grid.h-11.w-11.place-items-center.bg-white {
+    border-radius: 50%;
+  }
+
+  .dfx-wallet-glass [role='dialog'] > [data-glass='sheet-head'].sticky:not([data-glass^='choice-'] *),
+  .dfx-wallet-glass [role='dialog']:has([data-testid='passkey-confirm-password']) > .sticky,
+  .dfx-wallet-glass .dfx-modal-header {
+    background: var(--glass-ground);
+    box-shadow: none;
+  }
+
+  #app-root.dfx-wallet-glass :is(.passkey-review-actions, .passkey-send-done-actions, .passkey-amount-actions) {
+    background: linear-gradient(transparent, var(--glass-ground) 24%);
+
+    @media (max-width: 639px) {
+      background: none;
+      border-image: linear-gradient(transparent, var(--glass-ground) 24%) 0 fill / 0 / 0
+        max(var(--glass-gutter), (100vw - 520px) / 2);
+    }
+  }
+
+  .dfx-wallet-glass main section > div:has(> [data-glass='back']) {
+    padding-inline: 0;
+    gap: var(--glass-head-gap);
+    margin-inline: 0;
+    min-height: var(--glass-circle);
+    margin-block-end: var(--glass-title-gap);
+  }
+
+  .dfx-wallet-glass [data-dfx-padding='none'] section > div:has(> [data-glass='back']),
+  .dfx-wallet-glass main.passkey-receive-main section > div:has(> [data-glass='back']) {
+    padding-inline: var(--glass-gutter);
+  }
+
+  .dfx-wallet-glass [data-testid^='wallet-referral'].px-4:not([data-testid='wallet-referral-not-verified']),
+  .dfx-wallet-glass [data-testid^='passkey-ultra-'].px-4,
+  .dfx-wallet-glass .px-4:has(> [data-testid='wallet-referral-not-verified']) {
+    /* The wallet column already supplies the page gutter when the layout has padding. */
+    padding-inline: max(0px, var(--glass-gutter) - var(--dfx-page-padding-inline, 0px));
+  }
+
+  .dfx-wallet-glass [data-testid='passkey-spark-receive']:has([data-testid='passkey-spark-invoice-form']) {
+    padding: 4px;
+  }
+
+  .dfx-wallet-glass .passkey-receive-fit:not(:has(.passkey-receive-card)) > .passkey-receive-tiles {
+    display: none;
+  }
+
+  .dfx-wallet-glass .passkey-receive-tiles[data-columns],
+  .dfx-wallet-glass .passkey-send-tiles {
+    display: grid;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .dfx-wallet-glass .passkey-receive-tiles[data-columns] > .passkey-receive-tile {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .dfx-wallet-glass .passkey-receive-tiles[data-columns='3'] > .passkey-receive-tile:last-of-type {
+    padding-inline-end: 8px;
+  }
+
+  .dfx-wallet-glass :is(.passkey-receive-tiles, .passkey-send-tiles) {
+    position: relative;
+    isolation: isolate;
+    border-radius: 999px;
+    background: var(--glass-tile-fill, var(--glass-clear));
+    box-shadow:
+      var(--glass-tile-inner, var(--glass-inner)), var(--glass-tile-edge, var(--glass-edge)), var(--glass-shadow);
+    -webkit-backdrop-filter: var(--glass-backdrop);
+    backdrop-filter: var(--glass-backdrop);
+    forced-color-adjust: var(--glass-selection-color-adjust, auto);
+
+    & > :is(.passkey-receive-tile, .passkey-send-tile) {
+      border-color: transparent;
+      background: transparent;
+      color: var(--glass-tile-ink, var(--glass-ink));
+      outline-color: currentColor;
+
+      &:not(:disabled, [aria-disabled='true'], [aria-busy='true']):active {
+        box-shadow: inset 0 0 0 2px var(--glass-choice-press);
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-camera-surface .passkey-send-tiles {
+    --glass-tile-fill: var(--glass-clear);
+    --glass-lens-ground: var(--glass-home-ground);
+    margin: 8px var(--glass-gutter) calc(var(--glass-gutter) + env(safe-area-inset-bottom));
+    padding: 0;
+    gap: 0;
+
+    & > button.passkey-send-tile {
+      min-block-size: 64px;
+      padding-block: 10px 6px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    & > button.passkey-send-tile:disabled:not([aria-busy]) {
+      color: var(--glass-primary-disabled-ink, var(--glass-camera-disabled));
+      opacity: 1;
+    }
+  }
+
+  .dfx-wallet-glass :is([data-glass='back'], [data-testid='passkey-flow-back'] > button) {
+    --glass-fill: var(--glass-clear);
+    --glass-control-edge: 0 0 0 0.5px rgb(7 36 64 / 20%);
+    --glass-control-inner: inset 0 0 0 2px rgb(255 255 255 / 75%);
+    color: var(--glass-ink);
+  }
+
+  .dfx-wallet-glass section:has(.passkey-camera-surface) [data-glass='back'] {
+    background: var(--glass-clear);
+    color: var(--glass-ink);
+  }
+
+  .dfx-wallet-glass [role='dialog'] .passkey-camera-surface {
+    & > .passkey-camera-stage {
+      margin-inline: var(--glass-gutter);
+      width: auto;
+      border-radius: var(--glass-group-radius);
+    }
+
+    & > .passkey-send-notices:not(:empty) {
+      margin-block-start: 8px;
+    }
+  }
+
+  /* The measured surface starts below the bar. The camera column includes that bar and both safe areas. */
+  #app-root.dfx-wallet-glass .dfx-wallet-content:has(main .passkey-camera-surface:not([role='dialog'] *)) {
+    max-width: var(--glass-camera-width);
+    padding: 0;
+    margin-inline: auto;
+    color: white;
+    background: var(--glass-camera-ground);
+
+    & main {
+      /* The camera observer sets the desktop inset and dimensions inline. */
+      margin-top: 0 !important;
+      padding-block: 0;
+      position: relative;
+      height: 100dvh;
+      min-block-size: 0;
+      max-width: var(--glass-camera-width);
+    }
+
+    & section:has(#passkey-wallet-page-title) {
+      margin-block-start: 0;
+      overflow: visible;
+      color: white;
+    }
+
+    & :is(section, div):has(> #passkey-wallet-page-title) {
+      padding: calc(var(--glass-card-top) + env(safe-area-inset-top)) var(--glass-gutter) 0;
+      margin: 0;
+      color: white;
+      background: transparent;
+
+      & > h1 {
+        color: white;
+      }
+    }
+
+    /* The two lines above Waystone's camera keep their space even when the warning wraps. */
+    & [data-testid='passkey-send-networks'][data-mode='testnet']:has(.passkey-camera-surface) {
+      display: flex;
+      position: absolute;
+      inset: 0;
+      flex-direction: column;
+      padding-block-start: var(--glass-camera-header);
+
+      & > :is([data-testid='passkey-testnet-notice'], [data-testid='passkey-deposit-network']) {
+        position: relative;
+        z-index: 3;
+        color: var(--glass-camera-ink, white) !important;
+        background: var(--glass-camera-ground);
+      }
+
+      & :is([data-testid='waystone-send-inline'], [data-testid='waystone-send']) {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        flex-direction: column;
+        padding: 0;
+      }
+
+      & .passkey-camera-surface:not([role='dialog'] *) {
+        position: relative;
+        flex: 1;
+        padding-block-start: 0;
+        height: auto !important;
+        margin-block-end: 0 !important;
+      }
+    }
+
+    & .passkey-camera-surface:not([role='dialog'] *) {
+      position: absolute;
+      inset: 0;
+      margin: 0 !important;
+      width: 100% !important;
+      max-width: none !important;
+      overflow: hidden;
+      /* Clip the finder shadow at the column so software rendering repaints the sides after navigation. */
+      clip-path: inset(0);
+      height: 100% !important;
+      padding-block-start: var(--glass-camera-header);
+      border-radius: 0;
+      background: var(--glass-camera-ground);
+      color: white;
+
+      & > .passkey-camera-stage {
+        margin: 0;
+        border-radius: 0;
+        background: transparent;
+      }
+
+      & .passkey-camera-backdrop {
+        background: var(--glass-camera-ground);
+      }
+
+      & .passkey-camera-stage:not(:has(.passkey-camera-hint)) video {
+        visibility: hidden;
+      }
+    }
+  }
+
+  .dfx-wallet-glass .passkey-camera-surface:not([role='dialog'] *) [data-testid='passkey-send-checking'] {
+    color: var(--glass-camera-ink, white);
+    font-weight: 600;
+    text-align: center;
+  }
+
+  /* The surface positions the video. The finder still uses only the space above the notices and tools. */
+  .dfx-wallet-glass .passkey-camera-surface > .passkey-camera-stage:has(.passkey-camera-hint):not([role='dialog'] *) {
+    position: static;
+    isolation: auto;
+    z-index: auto;
+    display: grid;
+    overflow: visible;
+    container-type: normal;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+
+    & > video {
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    & > .passkey-camera-hint {
+      position: relative;
+      z-index: 2;
+      inset: auto;
+      grid-area: 1 / 1;
+      align-self: end;
+      margin: 0 16px 16px;
+    }
+
+    & > div:has(> [data-testid='passkey-send-finder']) {
+      position: relative;
+      grid-area: 1 / 1;
+      container-type: size;
+      overflow: visible;
+
+      & > [data-testid='passkey-send-finder'] {
+        box-shadow: 0 0 0 200vmax var(--glass-camera-shade) !important;
+      }
+    }
+
+    & ~ :is(.passkey-send-notices, .passkey-send-tiles) {
+      position: relative;
+      z-index: 2;
+    }
+  }
+
+  .dfx-wallet-glass
+    :is(
+      [data-glass='segment'],
+      [data-glass='switch'],
+      [aria-labelledby^='passkey-settings-'][role='group'],
+      [data-testid='passkey-network-choice'],
+      [data-testid='passkey-receive-kind'],
+      [data-testid='passkey-receive-stage'] > .flex.shrink-0.justify-center,
+      [data-testid='passkey-spark-receive'] > .flex.shrink-0.justify-center,
+      [data-testid='passkey-spark-receive-unit'],
+      [data-testid='passkey-spark-send-entry'] > .flex.justify-center,
+      header [role='group'].auto-cols-fr,
+      .passkey-review-speeds,
+      [aria-labelledby='passkey-ultra-setup-title'],
+      .dfx-wallet-trade-stack ul[role='tablist'].bg-dfxGray-400
+    ) {
+    position: relative;
+    isolation: isolate;
+
+    & > button[aria-pressed],
+    & > li > a[role='tablist'][data-toggle='tab'] {
+      position: relative;
+      isolation: isolate;
+    }
+
+    &:not([aria-labelledby='passkey-ultra-setup-title']) {
+      --glass-choice-background: transparent;
+      outline: var(--glass-track-outline, none);
+      outline-offset: -1px;
+      background: var(--glass-track);
+      border-radius: var(--glass-pill);
+      padding: var(--glass-track-padding);
+      gap: 0;
+      overflow: visible;
+      touch-action: pan-y;
+
+      & > button[aria-pressed],
+      & > li > a[role='tablist'][data-toggle='tab'] {
+        flex: 1 1 auto;
+        min-inline-size: 0;
+        min-block-size: calc(var(--glass-track-height) - 2 * var(--glass-track-padding));
+        padding: 0 4px;
+        border-radius: var(--glass-pill);
+        border-width: 0;
+        font-weight: 400;
+        line-height: 1.25;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        box-shadow: none;
+        border-color: transparent;
+        background: var(--glass-choice-background, var(--glass-track));
+        color: var(--glass-segment-ink, var(--glass-ink));
+        forced-color-adjust: var(--glass-selection-color-adjust, auto);
+
+        /* Enlarge the hit area without changing the box measured by the lens. */
+        &::before {
+          position: absolute;
+          inset: calc(-1 * var(--glass-hit-inset)) 0;
+          content: '';
+        }
+
+        &:focus-visible {
+          z-index: 1;
+          outline: 2px solid currentColor;
+          outline-offset: -2px;
+        }
+      }
+
+      & > button[aria-pressed='true'],
+      & > li > a[role='tablist'][data-toggle='tab'].bg-dfxGray-500 {
+        --glass-choice-border: var(--glass-selected-press, var(--glass-choice-press));
+        font-weight: 600;
+        color: var(--glass-selected-ink, var(--glass-segment-ink, var(--glass-ink)));
+
+        &::after {
+          position: absolute;
+          z-index: -1;
+          inset: 0;
+          content: '';
+          pointer-events: none;
+          border-radius: inherit;
+          outline: var(--glass-marker-outline, none);
+          outline-offset: -1px;
+          opacity: var(--glass-marker-opacity, calc(1 - var(--glass-lens-glow, 0)));
+          background: var(--glass-selected-fill, var(--glass-segment-fill, var(--glass-clear)));
+          box-shadow:
+            var(--glass-inner),
+            0 0 0 0.5px rgb(0 0 0 / 4%),
+            0 3px 8px rgb(0 0 0 / 12%),
+            0 1px 1px rgb(0 0 0 / 4%);
+        }
+      }
+    }
+
+    & > button[aria-pressed]:not(:disabled, [aria-disabled='true'], [aria-busy='true']):active {
+      box-shadow: inset 0 0 0 2px var(--glass-choice-border, var(--glass-choice-press));
+    }
+
+    & > li > a[data-toggle='tab']:not(.cursor-default, [aria-disabled='true'], [aria-busy='true']):active::before {
+      position: absolute;
+      inset: 0;
+      content: '';
+      pointer-events: none;
+      border: 2px solid var(--glass-choice-border, var(--glass-choice-press));
+      border-radius: inherit;
+    }
+  }
+
+  .dfx-wallet-glass [role='group'][aria-labelledby^='passkey-settings-'] {
+    margin: var(--glass-hit-outset) clamp(6px, 3vw, var(--glass-gutter)) 12px;
+    flex-wrap: nowrap;
+
+    & > button[aria-pressed] {
+      flex: 1 1 auto;
+      padding-inline: 2px;
+      white-space: nowrap;
+      overflow-wrap: normal;
+    }
+  }
+
+  .dfx-wallet-glass [aria-labelledby='passkey-settings-language'] > button[lang] {
+    font-size: clamp(12px, 3.5vw, 14px);
+  }
+
+  .dfx-wallet-glass
+    :is([data-testid='passkey-receive-stage'], [data-testid='passkey-spark-receive'])
+    > .flex.shrink-0.justify-center:has(> button[aria-pressed]),
+  .dfx-wallet-glass :is([data-testid='passkey-network-choice'], [data-testid='passkey-receive-kind']) {
+    margin: var(--glass-hit-outset) var(--glass-gutter) 12px;
+    max-width: calc(100% - 2 * var(--glass-gutter));
+    width: auto;
+    flex-wrap: nowrap;
+  }
+
+  .dfx-wallet-glass [data-testid='passkey-network-choice'] > button[data-network] {
+    padding-inline: 2px;
+    font-size: clamp(12px, 3.5vw, 14px);
+  }
+
+  .dfx-wallet-glass
+    :is([data-testid='passkey-receive-kind'], [data-testid='passkey-spark-receive'] > .flex.shrink-0.justify-center) {
+    width: fit-content;
+    max-width: calc(100% - var(--glass-choice-track-inset, 0px));
+    margin-inline: auto;
+    border-radius: var(--glass-pill);
+  }
+
+  .dfx-wallet-glass [aria-labelledby='passkey-ultra-setup-title'] {
+    --glass-lens-radius: var(--glass-group-radius);
+
+    & > button[aria-pressed] {
+      font-weight: 400;
+      outline: var(--glass-track-outline, none);
+      outline-offset: -2px;
+      border-color: transparent;
+      border-radius: var(--glass-group-radius);
+      background: var(--glass-surface);
+    }
+
+    & > button[aria-pressed='true'] {
+      font-weight: 600;
+      border-color: var(--glass-ink);
+      outline: var(--glass-marker-outline, none);
+      box-shadow: var(--glass-inner), var(--glass-shadow);
+    }
+  }
+
+  .dfx-wallet-glass .passkey-review-speeds > button[aria-pressed] > span:first-child,
+  .dfx-wallet-glass [aria-labelledby='passkey-ultra-setup-title'] > button[aria-pressed] > span > b {
+    font-weight: inherit;
+  }
+
+  .dfx-wallet-glass .passkey-review-speeds > button[aria-pressed] {
+    box-shadow: none;
+  }
+
+  .dfx-wallet-glass .passkey-review-speeds:not([aria-labelledby]) {
+    border-radius: 18px;
+    --glass-lens-radius: 16px;
+
+    & > button[aria-pressed] {
+      min-block-size: 52px;
+      border-radius: 16px;
+      padding-inline: 2px;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-review-speeds > button[aria-pressed]:is(:disabled, [aria-disabled='true']) {
+    --glass-segment-ink: var(--glass-primary-disabled-ink, #566174);
+    --glass-selected-ink: var(--glass-segment-ink);
+  }
+
+  .dfx-wallet-glass header [role='group'].auto-cols-fr {
+    margin-block: var(--glass-hit-outset);
+    --glass-segment-fill: var(--glass-dark);
+    --glass-segment-ink: var(--glass-dark-ink);
+    --glass-track: var(--glass-dark-track);
+    --glass-choice-press: var(--glass-dark-choice-press);
+    --glass-lens-fill: var(--glass-dark-selection);
+    --glass-lens-ground: var(--glass-dark-lens-ground, #124370);
+    --glass-lens-edge: rgb(255 255 255 / 40%);
+  }
+
+  .dfx-wallet-glass [data-glass-lifted] {
+    z-index: 1;
+  }
+
+  .dfx-wallet-glass .passkey-send-review .passkey-review-speeds[data-glass-lifted] {
+    overflow: visible;
+  }
+
+  .dfx-wallet-glass [data-glass-lens-layer='clip'] {
+    position: absolute;
+    z-index: 1;
+    inset: 0 auto auto 0;
+    width: var(--glass-lens-width);
+    height: var(--glass-lens-height);
+    pointer-events: none;
+    border-radius: var(--glass-lens-radius, 999px);
+    opacity: var(--glass-lens-glow, 0);
+    overflow: hidden;
+    /* The opaque ground sits behind the copied track. The rim above it only adds light and an edge. */
+    background: var(--glass-lens-ground);
+    box-shadow: 0 6px 16px rgb(0 0 0 / 12%);
+    transform: translate(var(--glass-lens-x, 0px), var(--glass-lens-y, 0px))
+      scale(var(--glass-lens-scale-x, 1), var(--glass-lens-scale-y, 1));
+    transform-origin: top left;
+    isolation: isolate;
+  }
+
+  .dfx-wallet-glass [data-glass-lens-layer='clip']::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+    border-radius: inherit;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgb(255 255 255 / 80%), transparent 70%) top / 100% 1.5px no-repeat,
+      radial-gradient(ellipse at 50% 100%, rgb(255 255 255 / 80%), transparent 70%) bottom / 100% 1.5px no-repeat,
+      var(--glass-lens-fill, var(--glass-selection));
+    box-shadow: inset 0 0 0 1px var(--glass-lens-edge, rgb(0 0 0 / 16%));
+  }
+
+  .dfx-wallet-glass [data-glass-lens-layer='optics'] {
+    position: absolute;
+    inset: 0;
+    filter: var(--glass-lens-filter, none);
+  }
+
+  .dfx-wallet-glass :is([data-glass-lens-layer='scene'], [data-glass-lens-layer='labels']) {
+    position: absolute;
+    inset: 0 auto auto 0;
+    /* Counter the clip's deformation before applying the snapshot's independent zoom. */
+    scale: calc(1 / var(--glass-lens-scale-x, 1)) calc(1 / var(--glass-lens-scale-y, 1));
+    transform-origin: top left;
+  }
+
+  .dfx-wallet-glass [data-glass-lens-layer='labels'] {
+    z-index: 1;
+  }
+
+  .dfx-wallet-glass :is([data-glass-lens-layer='background'], [data-glass-lens-layer='label']) {
+    position: absolute;
+  }
+
+  .dfx-wallet-glass [data-glass-lens-layer='label'] {
+    display: grid;
+    place-items: center;
+    text-align: center;
+  }
+
+  .dfx-wallet-glass [aria-labelledby='passkey-ultra-setup-title'] [data-glass-lens-layer='label'] {
+    place-items: start stretch;
+    text-align: left;
+  }
+
+  @supports (backdrop-filter: blur(1px) url('#lg-optics') saturate(1)) {
+    .dfx-wallet-glass:where(:has(> [data-glass-refraction='true'], #app-root > [data-glass-refraction='true']))
+      :is([data-glass='back'], [data-glass='close'], [data-testid='passkey-flow-back'] > button) {
+      --glass-control-backdrop: url('#lg-optics') var(--glass-backdrop);
+    }
+
+    .dfx-wallet-glass:where(:has(> [data-glass-refraction='true'], #app-root > [data-glass-refraction='true'])) {
+      --glass-lens-filter: url('#lg-lens-optics');
+    }
+  }
+
+  .dfx-wallet-glass [role='switch']:has(.passkey-glass-toggle) {
+    background: transparent;
+    color: var(--glass-ink);
+    text-align: start;
+
+    &[aria-checked='true'] span:has(+ .passkey-glass-toggle),
+    &[aria-checked='false'] .passkey-glass-toggle + span {
+      color: var(--glass-secondary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: -3px;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-glass-toggle {
+    display: block;
+    width: 52px;
+    height: 32px;
+    background: #65728a;
+    border-radius: var(--glass-pill);
+    flex-shrink: 0;
+    position: relative;
+
+    &::before {
+      position: absolute;
+      inset: 4px auto auto 4px;
+      width: 24px;
+      height: 24px;
+      border-radius: inherit;
+      box-sizing: border-box;
+      background: var(--glass-surface);
+      content: '';
+      transition: transform 200ms cubic-bezier(0.28, 0.72, 0.28, 1);
+    }
+  }
+
+  .dfx-wallet-glass [role='switch'][aria-checked='true'] .passkey-glass-toggle {
+    background: var(--wallet-accent, #1e6ef7);
+
+    &::before {
+      transform: translateX(20px);
+    }
+  }
+
+  .dfx-wallet-opaque [role='switch'][aria-checked='true'] .passkey-glass-toggle::before {
+    animation: wallet-glass-lift 530ms both;
+  }
+
+  @keyframes wallet-glass-lift {
+    0%,
+    52.83% {
+      width: 44px;
+      height: 38px;
+      margin: -7px -10px;
+      -webkit-backdrop-filter: blur(4px) saturate(180%);
+      backdrop-filter: blur(4px) saturate(180%);
+      background: rgb(255 255 255 / 28%);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 85%),
+        0 0 0 0.5px rgb(7 36 64 / 10%),
+        0 4px 12px rgb(0 0 0 / 20%);
+    }
+
+    100% {
+      width: 24px;
+      height: 24px;
+      margin: 0;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      background: var(--glass-surface);
+      box-shadow: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dfx-wallet-glass [role='switch'] .passkey-glass-toggle::before {
+      transition: none;
+      animation: none;
+    }
+  }
+
+  @media (prefers-contrast: more) {
+    .dfx-wallet-glass {
+      --glass-marker-outline: 1px solid currentColor;
+    }
+  }
+
+  .dfx-wallet-glass.dfx-wallet-opaque {
+    --glass-track-outline: 1px solid currentColor;
+    --glass-light-alpha: 0;
+    --glass-clear: #fff;
+    --glass-dark: #124370;
+    --glass-edge: 0 0 0 1px rgb(0 0 0 / 20%);
+    --glass-dark-edge: 0 0 0 1px rgb(255 255 255 / 30%);
+    --glass-inner: 0 0 transparent;
+    --glass-shadow: 0 0 transparent;
+    --glass-backdrop: none;
+    --glass-rest-glint: none;
+    --glass-lens-filter: none;
+    --glass-selection: transparent;
+    --glass-dark-selection: transparent;
+    --glass-dark-lens-ground: #124370;
+    --glass-track: #dedee4;
+    --glass-dark-track: #103456;
+    --glass-sheet-shadow: none;
+
+    & :is(button[aria-pressed='true'], li > a[data-toggle='tab'].bg-dfxGray-500)::after {
+      box-shadow: none;
+    }
+
+    &
+      :is(
+        .passkey-history-card,
+        .bg-dfxGray-300,
+        .bg-dfxBlue-100,
+        .dfx-wallet-auth,
+        .dfx-wallet-amount-card,
+        .dfx-wallet-rate-card,
+        .passkey-receive-card,
+        .passkey-action-choice,
+        header:has([data-glass='card-control']),
+        [role='dialog']
+      ) {
+      outline: 1px solid currentColor;
+      outline-offset: -1px;
+    }
+
+    & :is([data-glass='card-control'], [data-glass='back'], [data-glass='close']) {
+      outline: 1px solid currentColor;
+      outline-offset: -1px;
+
+      &:focus-visible {
+        outline-width: 3px;
+      }
+    }
+
+    & [data-glass='action'] {
+      --glass-fill: var(--glass-clear);
+    }
+
+    & [data-glass='card-control'] {
+      --glass-control-inner: 0 0 transparent;
+      --glass-control-shadow: 0 0 transparent;
+    }
+
+    & :is([data-glass='back'], [data-glass='close'], [data-testid='passkey-flow-back'] > button) {
+      --glass-control-backdrop: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .dfx-wallet-glass.dfx-wallet-opaque {
+      --glass-track-outline: 1px solid ButtonText;
+    }
+
+    .dfx-wallet-glass .passkey-glass-toggle {
+      outline: 1px solid ButtonText;
+
+      &::before {
+        background: ButtonText;
+      }
+    }
+
+    .dfx-wallet-glass.dfx-wallet-opaque {
+      --glass-clear: ButtonFace;
+      --glass-dock-rim: ButtonText;
+      --glass-dark: ButtonFace;
+      --glass-dark-ink: ButtonText;
+      --glass-edge: 0 0 0 1px ButtonText;
+      --glass-dark-edge: var(--glass-edge);
+      --glass-ink: ButtonText;
+      --glass-track: ButtonFace;
+      --glass-dark-track: ButtonFace;
+      --glass-selected-fill: Highlight;
+      --glass-selected-ink: HighlightText;
+      --glass-selected-press: HighlightText;
+      --glass-marker-opacity: 1;
+      --glass-selection-color-adjust: none;
+      --glass-choice-press: Highlight;
+      --glass-dark-choice-press: Highlight;
+      --glass-primary-disabled-ink: GrayText;
+      --glass-danger-fill: ButtonFace;
+      --glass-home-ground: Canvas;
+      --glass-ground: Canvas;
+      --glass-surface: Canvas;
+      --glass-secondary: CanvasText;
+      --glass-camera-ground: Canvas;
+      --glass-camera-ink: CanvasText;
+      --glass-divider: CanvasText;
+    }
+
+    .dfx-wallet-glass .passkey-camera-hint,
+    .dfx-wallet-glass [data-testid='passkey-send-camera-off'],
+    .dfx-wallet-glass main:has(.passkey-camera-surface) #passkey-wallet-page-title {
+      color: CanvasText;
+      background: Canvas;
+    }
+
+    .dfx-wallet-glass [data-glass-lens-layer='clip'] {
+      forced-color-adjust: none;
+      background: Highlight;
+      outline: 1px solid HighlightText;
+      outline-offset: -1px;
+    }
+
+    .dfx-wallet-glass [data-glass='card-control']:disabled {
+      background: ButtonFace;
+      border-color: GrayText;
+    }
+
+    .dfx-wallet-glass [data-glass-lens-layer='optics'],
+    .dfx-wallet-glass [data-glass-lens-layer='clip']::after {
+      display: none;
+    }
+
+    .dfx-wallet-glass [data-glass-lens-layer='label'] {
+      color: HighlightText !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dfx-wallet-glass [data-glass-lifted] {
+      --glass-lens-glow: 0 !important;
+    }
+  }
+}

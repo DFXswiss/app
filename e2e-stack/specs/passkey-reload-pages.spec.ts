@@ -84,6 +84,8 @@ import { authToken } from './fixtures/auth';
 import { allowHostedNames, controlledByWorker, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/passkey-open';
 import {
+  chooseDeskAction,
+  clickOfflineAction,
   backToDesk,
   countPasskeySignIns,
   expectDesk,
@@ -183,7 +185,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     if (!opened) return;
     const { address } = opened;
     // Within the open page (a load of its own would ask for the password, as the reload below does).
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await chooseDeskAction(page, 'Send');
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
     // The entry holds the session, not the seed and no data key (CONTRIBUTING.md, "Reload of the passkey wallet": for a
     // password wallet nothing of its seed), and the device keeps no data key of the account without "Keep the wallet
@@ -448,7 +450,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
         } else if (kind === 'password kept') {
           await expect(notice).toBeVisible({ timeout: 60_000 });
           await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
-          await page.getByRole('button', { name: 'Send', exact: true }).click();
+          await clickOfflineAction(page, 'Send');
           expect(new URL(page.url()).pathname).toBe('/wallet');
         } else {
           await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
