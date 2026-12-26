@@ -2,7 +2,18 @@
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
 export type WalletPage =
-  'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell' | 'ultra' | 'referral';
+  | 'home'
+  | 'receive'
+  | 'receive-address'
+  | 'buy'
+  | 'send'
+  | 'send-address'
+  | 'sell'
+  | 'ultra'
+  | 'referral'
+  | 'support'
+  | 'support-new'
+  | 'support-ticket';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -21,6 +32,11 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   // The DFX referral link and invitations (the referral and recommendation system of /account), behind the switch
   // `walletReferral`: App.tsx answers 404 for it when the switch is off.
   referral: `${WALLET_ROOT}/referral`,
+  // Support tickets, behind the switch `walletSupport` (src/config/features/): App.tsx answers 404 for them when the
+  // switch is off. The chat names no ticket: the chosen ticket lives only in the memory of the page.
+  support: `${WALLET_ROOT}/support`,
+  'support-new': `${WALLET_ROOT}/support/new`,
+  'support-ticket': `${WALLET_ROOT}/support/ticket`,
 };
 
 // Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
@@ -34,6 +50,9 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   sell: 'send',
   ultra: 'home',
   referral: 'home',
+  support: 'home',
+  'support-new': 'support',
+  'support-ticket': 'support',
 };
 
 // The visible heading and the document title of each page (English source, translated on screen).
@@ -46,6 +65,10 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   sell: 'Sell',
   ultra: 'DFX Ultra',
   referral: 'Recommendations',
+  support: 'Support',
+  'support-new': 'Create ticket',
+  // The chat names its ticket's type in the bar once it is loaded (the page reports it); until then this.
+  'support-ticket': 'Support ticket',
 };
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.

@@ -115,6 +115,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { SELL: 'Sell' },
   SellAddressCheckResult: { OK: 'Ok', LIKELY_RETURN: 'LikelyReturn', UNKNOWN: 'Unknown' },
@@ -1033,6 +1034,18 @@ describe('SellScreen', () => {
       expect(screen.getByTestId('quote-error')).toHaveTextContent(error);
     },
   );
+
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it.each([
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);
+    });
+  });
 
   it('shows a balance error when the quote exceeds the wallet balance', async () => {
     mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);

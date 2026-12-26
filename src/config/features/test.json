@@ -42,5 +42,6 @@
   "agentWalletLogin": true,
   "walletExpertMode": true,
   "walletReferral": true,
-  "complianceBankDataReReview": true
+  "complianceBankDataReReview": true,
+  "walletSupport": true
 }

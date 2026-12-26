@@ -6,7 +6,12 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyDesk, { PasskeyOfflineDesk, type WalletReferralSlot, type WalletTradeSlot } from './passkey-desk';
+import PasskeyDesk, {
+  PasskeyOfflineDesk,
+  type WalletReferralSlot,
+  type WalletSupportSlot,
+  type WalletTradeSlot,
+} from './passkey-desk';
 import {
   dropWalletDisplay,
   getWalletDisplay,
@@ -282,6 +287,8 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // starts no passkey prompt by itself (all three read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
 // `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
+// `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
+// `supportCode`, which requests their code (see PasskeyDeskProps).
 export default function ConnectPasskey(
   props: ConnectProps & {
     invitation?: boolean;
@@ -289,9 +296,22 @@ export default function ConnectPasskey(
     invited?: boolean;
     trade?: WalletTradeSlot;
     referral?: WalletReferralSlot;
+    support?: WalletSupportSlot;
+    supportCode?: () => void;
   },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, invited, trade, referral, loginReturn } = props;
+  const {
+    onCancel,
+    scrollRef,
+    invitation,
+    invite,
+    invited,
+    trade,
+    referral,
+    support,
+    supportCode,
+    loginReturn,
+  } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -1440,6 +1460,8 @@ export default function ConnectPasskey(
           returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
           referral={referral}
+          support={support}
+          supportCode={supportCode}
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />

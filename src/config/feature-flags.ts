@@ -50,7 +50,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletPullToRefresh', // passkey wallet home of the installed app: a reload button and pull down to reload; off means neither
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
   'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
-  'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and a Support row; off means open groups, no row
+  'walletSettingsGroups', // passkey wallet settings: Security and Help collapsed like Export and the danger zone, and the FAQ row of Support unless walletSupport shows Contact support; off means open groups and no FAQ row
   'walletPasskeyTilePrompt', // Passkey tile of /login: its click opens the prompt on /wallet also after a lock or sign-out of this tab and with an invitation; off: /wallet as opened directly
   'rootLoginRedirect', // app root: bare / opens /login signed out or /account signed in; home remains for embedded/frame, a query, a launch begun with a query, Back from /login, /login/wallet or /connect, or a redirect target
   'walletLoginResilience', // wallet login: the browser wallet screen (EIP-6963 choice, the chosen wallet kept for the tab, bounded phases, cancel, retry) and the bounded, cancel-safe connect path of every other wallet; off means the earlier screens and path
@@ -60,6 +60,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
   'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
+  'walletSupport', // passkey wallet: support tickets on /wallet/support (list, new ticket, chat) from Settings; off means 404, no entry and no request
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
