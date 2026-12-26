@@ -22,7 +22,7 @@ log_warn() { :; }
 flock() { :; }
 compose() {
   if [ "$1" = config ]; then echo tests; return; fi
-  echo "full=\${E2E_FULL_RUN} of=\${E2E_ROUTES_OF:-} \${*:4}" >> "$STACK_DIR/calls"
+  echo "full=\${E2E_FULL_RUN:-} of=\${E2E_ROUTES_OF:-} \${*:4}" >> "$STACK_DIR/calls"
   case "$*" in *' -c find '*) return 0 ;; esac
   return "\${TESTS_CODE:-0}"
 }
@@ -40,8 +40,9 @@ function runScript(t, args, env = {}, script = 'run.sh') {
     fs.writeFileSync(path.join(stack, `scripts/${step}.sh`), `echo ${step} >> "$(dirname "$0")/../calls"`);
   }
   for (const file of ['specs/buy.spec.ts', 'specs/shared/login.spec.ts']) fs.writeFileSync(path.join(stack, file), '');
+  // The two variables the scripts pass on start empty, whatever the calling shell exported.
   const { status } = spawnSync('bash', [path.join(stack, 'scripts', script), ...args], {
-    env: { ...process.env, ...env },
+    env: { ...process.env, E2E_FULL_RUN: '', E2E_ROUTES_OF: '', ...env },
   });
   return { status, calls: fs.readFileSync(path.join(stack, 'calls'), 'utf8').trimEnd().split('\n') };
 }
