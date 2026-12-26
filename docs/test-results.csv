@@ -30,7 +30,7 @@ e2e/passkey reload,2026-12-24T17:04:49Z,251.833,4,pass,
 e2e/passkey reload of each page,2026-12-24T16:59:36Z,302.276,4,pass,
 e2e/passkey several wallets,2026-12-24T16:58:37Z,189.822,4,pass,
 e2e/passkey speed-up,2026-12-25T17:32:23Z,2693.051,16,pass,
-e2e/passkey wallet,2026-12-26T10:39:16Z,1663.526,16,fail,
+e2e/passkey wallet,2026-12-26T10:39:16Z,1663.526,16,fail,2027-01-24T00:00:00Z
 e2e/payment links,2026-12-24T17:12:53Z,138.307,4,pass,
 e2e/realunit,2026-12-26T01:55:45Z,936.833,16,pass,
 e2e/sell and swap,2026-12-26T03:06:18Z,723.380,16,pass,
