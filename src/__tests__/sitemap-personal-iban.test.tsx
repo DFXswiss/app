@@ -91,6 +91,20 @@ describe('Sitemap personal-iban navigation', () => {
     });
   });
 
+  // the WalletPartner statistics follow the signal of a company sign-in, which a staff session never has, so no link
+  // of this app leads there (src/util/partner-capability.util.ts)
+  it('lists no link to the WalletPartner statistics', () => {
+    render(
+      <MemoryRouter>
+        <SitemapScreen />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/partner-dashboard')),
+    ).toEqual([]);
+  });
+
   it('carries only personal-iban into the Buy link', () => {
     render(
       <MemoryRouter initialEntries={['/sitemap?personal-iban=frick&mail=customer@example.com']}>
