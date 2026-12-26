@@ -63,7 +63,7 @@ export const PASSKEY_ERROR_SEED_MISMATCH =
   'This passkey does not match the addresses of this wallet. The wallet was not opened.';
 export const PASSKEY_ERROR_DID_NOT_UNLOCK =
   'This passkey did not unlock the wallet. Please try again with the passkey of this wallet.';
-export const PASSKEY_ERROR_UNKNOWN_PASSKEY = 'This passkey does not belong to a DFX wallet';
+export const PASSKEY_ERROR_UNKNOWN_PASSKEY = 'This passkey does not belong to a DFX Web Wallet';
 export const PASSKEY_ERROR_PLATFORM = 'This browser has no passkey support';
 export const PASSKEY_ERROR_WRONG_HOST = 'The wallet is not available on this host.';
 export const PASSKEY_ERROR_IN_APP = 'Open this page in your browser';
@@ -331,7 +331,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_PAYMENT_MISMATCH,
   PASSKEY_ERROR_LOGIN_MISMATCH,
   'The DFX session does not belong to this wallet. Nothing was signed.',
-  'Open your passkey wallet first.',
+  'Open your DFX Web Wallet first.',
   PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
