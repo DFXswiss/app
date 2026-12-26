@@ -204,7 +204,7 @@ import {
   walletTrade,
 } from '../components/home/connect-wrapper';
 import { WalletSupport } from '../components/home/wallet-support';
-import { WalletTrade } from '../components/home/wallet-trade';
+import { WalletTrade, walletTradeFits, walletTradeFrame } from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
@@ -444,12 +444,15 @@ require(path);`,
     renderConnect(WalletType.PASSKEY);
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
-    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ trade: walletTrade }));
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trade: walletTrade, tradeFrame: walletTradeFrame, fitsTrade: walletTradeFits }),
+    );
     const onDone = jest.fn();
     const onBusy = jest.fn();
-    const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy });
+    const onHolding = jest.fn();
+    const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
     expect(form.type).toBe(WalletTrade);
-    expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy });
+    expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
   });
 
   it('hands the support pages to the passkey connector for /wallet/support and below', async () => {

@@ -364,7 +364,8 @@
         "passkey-offline",
         "passkey-pull-refresh",
         "passkey-tx-detail",
-        "passkey-wallet"
+        "passkey-wallet",
+        "wallet-buy"
       ]
     },
     {
@@ -727,7 +728,11 @@
         "passkey-unconfirmed-forward.spec.ts"
       ]
     },
-    { "name": "e2e/passkey wallet", "topics": ["passkey wallet"], "files": ["passkey-wallet.spec.ts"] },
+    {
+      "name": "e2e/passkey wallet",
+      "topics": ["passkey wallet"],
+      "files": ["passkey-wallet-buy-paused.spec.ts", "passkey-wallet.spec.ts"]
+    },
 
     {
       "name": "visual/account",
@@ -819,6 +824,7 @@
         "passkey-offline.spec.ts",
         "passkey-pull-refresh.spec.ts",
         "passkey-wallet.spec.ts",
+        "wallet-buy-flow.spec.ts",
         "wallet-cancel.spec.ts"
       ]
     },

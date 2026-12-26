@@ -10,6 +10,8 @@ import PasskeyDesk, {
   PasskeyOfflineDesk,
   type WalletReferralSlot,
   type WalletSupportSlot,
+  type WalletTradeFitSlot,
+  type WalletTradeFrameSlot,
   type WalletTradeSlot,
 } from './passkey-desk';
 import {
@@ -266,6 +268,8 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
 // `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
+// `tradeFrame`: the frame of the sign-in states of a trade page, handed on the same way (see WalletTradeFrameSlot).
+// `fitsTrade`: which page is the fitted bank purchase, handed on the same way (see WalletTradeFitSlot).
 // `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
 export default function ConnectPasskey(
@@ -273,12 +277,26 @@ export default function ConnectPasskey(
     invitation?: boolean;
     invite?: string;
     trade?: WalletTradeSlot;
+    tradeFrame?: WalletTradeFrameSlot;
+    fitsTrade?: WalletTradeFitSlot;
     referral?: WalletReferralSlot;
     support?: WalletSupportSlot;
     supportCode?: () => void;
   },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, trade, referral, support, supportCode, loginReturn } = props;
+  const {
+    onCancel,
+    scrollRef,
+    invitation,
+    invite,
+    trade,
+    tradeFrame,
+    fitsTrade,
+    referral,
+    support,
+    supportCode,
+    loginReturn,
+  } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -1390,6 +1408,8 @@ export default function ConnectPasskey(
           invitation={invitation}
           returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
+          tradeFrame={tradeFrame}
+          fitsTrade={fitsTrade}
           referral={referral}
           support={support}
           supportCode={supportCode}

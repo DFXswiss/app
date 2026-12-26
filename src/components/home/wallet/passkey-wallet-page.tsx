@@ -21,6 +21,9 @@ interface PasskeyWalletPageProps {
   busy?: boolean;
   titleInContent?: boolean;
   fit?: boolean;
+  // The wallet's buy page /wallet/buy (owner decision of 2026-12-17): Back as a round 40px button with a navy ring, no
+  // fill.
+  ringBack?: boolean;
   onBack: () => void;
   // Told every change of the hold of a step (SendPageStep.setBusy).
   onBusy?: (busy: boolean) => void;
@@ -70,6 +73,7 @@ export default function PasskeyWalletPage({
   busy,
   titleInContent = false,
   fit = false,
+  ringBack = false,
   onBack,
   onBusy,
   children,
@@ -166,7 +170,13 @@ export default function PasskeyWalletPage({
             }`}
           >
             <button
-              className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
+              className={
+                ringBack
+                  ? // Ring: navy #072440 at 28 %, 1.5px, inside the 40px circle (the hit area); disabled it fades.
+                    'grid h-10 w-10 shrink-0 place-items-center rounded-full bg-transparent shadow-[inset_0_0_0_1.5px_rgba(7,36,64,0.28)] focus-visible:outline focus-visible:outline-2 disabled:opacity-40'
+                  : 'grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2'
+              }
+              data-ring={ringBack || undefined}
               aria-label={translate('screens/home', 'Back')}
               disabled={busy || stepBusy}
               onClick={stepBack ?? onBack}
