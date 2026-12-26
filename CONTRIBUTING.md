@@ -1683,25 +1683,25 @@ reason to leave the bug unreported.
 
 ### npm audit findings
 
-The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` on
-every pull request into `develop` or `main` and reports its high and critical
-findings: the count, and a table of the packages that carry the advisories
-(the first 60 packages, then the number of the rest), with their advisory ids,
-followed by the direct dependencies that pull them in. A package counts when it
-has such an advisory or depends on a package that has one, never above the
-severity `npm audit` gives it, so the count equals npm's when nothing is
-excepted. The column "In dependencies" says whether a high advisory of the
-package is also in `npm audit --omit=dev`, the `dependencies` tree of
-`package.json`. That tree includes build tooling such as `react-scripts`; it is
-not the browser bundle. The section goes into the bot's comment and into the
-job summary; a pull request from a fork gets no comment (its token is
-read-only), only the job summary. A comment longer than GitHub allows is cut
-at 60,000 characters with a note at its top; the job summary keeps the full
-security section. Advisory titles, reasons and commit subjects show without
-HTML, markdown formatting or @-mentions (issue numbers and bare links may still
-link). `scripts/checks/npm-audit-report.mjs` builds
-the section and `scripts/checks/pr-review-bot-comment.mjs` the comment; the
-lint job tests both at full coverage and checks the exceptions file.
+The PR review bot (`.github/workflows/pr-review-bot.yml`) runs `npm audit` for
+the pull request into `develop` or `main` it is started for (a heavy suite,
+started by hand only; see [CI start rule](#ci-start-rule) and [Tests on
+demand](#tests-on-demand)) and reports its high and critical findings: the
+count, and a table of the packages that carry the advisories (the first 60
+packages, then the number of the rest), with their advisory ids, followed by the
+direct dependencies that pull them in. A package counts when it has such an
+advisory or depends on a package that has one, never above the severity
+`npm audit` gives it, so the count equals npm's when nothing is excepted. The
+column "In dependencies" says whether a high advisory of the package is also in
+`npm audit --omit=dev`, the `dependencies` tree of `package.json`. That tree
+includes build tooling such as `react-scripts`; it is not the browser bundle.
+The section goes into the bot's comment and into the job summary. A comment
+longer than GitHub allows is cut at 60,000 characters with a note at its top;
+the job summary keeps the full security section. Advisory titles, reasons and
+commit subjects show without HTML, markdown formatting or @-mentions (issue
+numbers and bare links may still link). `scripts/checks/npm-audit-report.mjs`
+builds the section and `scripts/checks/pr-review-bot-comment.mjs` the comment;
+the lint job tests both at full coverage and checks the exceptions file.
 
 A finding is fixed, in this order of preference: by upgrading or removing the
 dependency, by an `overrides` entry in `package.json` that keeps the dependent
@@ -3311,6 +3311,21 @@ takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
 entry.
+
+## Agent skills
+
+Shared agent skills live under `skills/<name>/` and follow the open
+[Agent Skills](https://agentskills.io) `SKILL.md` standard, so they are not tied to one tool. Point your
+agent at `skills/`, or link a skill into your agent's own folder; the configuration of your agent stays
+local. Keep the frontmatter to `name` and `description`, and name scripts by their path in the repository.
+
+A skill is a short procedure and no second rule book: this file stays authoritative. A pull request that
+changes what a skill describes updates the skill as well.
+
+- `skills/synpress-e2e/`: run the MetaMask end-to-end tests by hand (pinned Chrome 126 and MetaMask
+  11.9.1, headed, serial).
+- `skills/visual-baselines/`: update the visual baselines in CI after a UI change (see
+  [Visual regression tests](#visual-regression-tests-playwright)).
 
 ## No forced backup in the passkey wallet
 
