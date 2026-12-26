@@ -461,6 +461,7 @@
       "name": "jest/wallet connections",
       "tests": [
         "agent-wallet",
+        "blockchain-",
         "connect-",
         "evm",
         "hardware-",
