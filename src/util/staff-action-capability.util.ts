@@ -19,7 +19,6 @@ export interface StaffSessionCapabilities {
   canUseDebugQuery: boolean;
   canManuallySetAmlPass: boolean;
   canTransferMessageFileToKycFile: boolean;
-  canAssignBankTxToBuy: boolean;
   canAssignBankTx: boolean;
   // The support departments whose issues the session may list and handle
   supportDepartments: Department[];
@@ -68,7 +67,6 @@ export function staffSessionCapabilities(user: object | undefined): StaffSession
     canUseDebugQuery: capabilities?.canUseDebugQuery === true,
     canManuallySetAmlPass: capabilities?.canManuallySetAmlPass === true,
     canTransferMessageFileToKycFile: capabilities?.canTransferMessageFileToKycFile === true,
-    canAssignBankTxToBuy: capabilities?.canAssignBankTxToBuy === true,
     canAssignBankTx: capabilities?.canAssignBankTx === true,
     supportDepartments: departments(capabilities?.supportDepartments),
     supportNoteDepartments: departments(capabilities?.supportNoteDepartments),

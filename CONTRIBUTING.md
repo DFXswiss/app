@@ -778,13 +778,6 @@ build with the switch off has them; the routes of the support pages follow the s
   entries and nothing else. The wallet selection of the login (`/login` -> Crypto wallet, and `/login/wallet`) does not
   show the DFX Wallet tile in either position; every other wallet selection whose tile list holds `dfx-passkey-wallet` shows it as this switch says
   (`src/__tests__/home-screen.test.tsx`).
-- The buy route picker of `/compliance/bank-tx/unassigned` has no switch in this app: it follows the DFX API switch
-  `bankTxRoutePicker` (DFXswiss/backend#7085) through the field `buyCandidateRoutes` of `GET /v1/bankTx/unassigned`.
-  While the API sends the field, a BuyCrypto assignment picks the customer (the suggested one, or one found with
-  `GET /v1/support?key=`) and one of its active routes (`GET /v1/support/:id` for a searched customer). While the
-  field is absent, the form keeps the typed Buy ID as before and makes neither request.
-  `src/__tests__/bank-tx-route-picker.test.tsx` and `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` test
-  both positions.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -1067,6 +1060,11 @@ cover API data with and without the feature.
   transaction page and the desk load; off, absent, not loaded or a failed read: nothing of the speed-up is offered.
   `src/__tests__/passkey-speed-up.test.tsx` covers both positions, the absent switch and a failed read;
   `e2e-stack/specs/passkey-speed-up-switch.spec.ts` follows the harness's wallet-api.
+- DFX API `unassignedTxApprovalMail` (DFXswiss/backend#7140, the mail resend of an unassigned credit): the app has no
+  switch of its own. `/compliance/bank-tx/unassigned` offers "Resend mail" only on a row whose `mailResendAllowed` of
+  `GET /v1/bankTx/unassigned` is `true` (absent counts as off), and the confirmation calls
+  `PUT /v1/bankTx/:id/unassignedMail`. `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both
+  positions.
 
 ### Branches and environments
 

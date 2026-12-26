@@ -5,8 +5,8 @@ codeql,2026-12-24T21:51:43Z,162.000,4,pass,
 e2e/account,2026-12-25T12:39:43Z,877.528,16,pass,
 e2e/app shell,2026-12-24T16:57:18Z,94.233,4,pass,
 e2e/buy,2026-12-26T10:19:39Z,1176.654,16,pass,
-e2e/compliance,2026-12-26T02:21:05Z,578.111,16,pass,
-e2e/compliance cases,2026-12-26T02:30:44Z,529.185,16,pass,
+e2e/compliance,2026-12-26T02:21:05Z,578.111,16,pass,2027-01-24T00:00:00Z
+e2e/compliance cases,2026-12-26T02:30:44Z,529.185,16,pass,2027-01-24T00:00:00Z
 e2e/financial dashboard,2026-12-24T17:20:36Z,42.497,4,pass,
 e2e/harness,2026-12-24T17:21:25Z,98.233,4,fail,2027-01-24T00:00:00Z
 e2e/invoices and sepa,2026-12-24T17:00:31Z,35.503,4,pass,
@@ -48,7 +48,7 @@ jest/account,2026-12-25T11:34:52Z,10.516,2,pass,
 jest/account settings,2026-12-24T20:45:03Z,2.822,4,pass,
 jest/app shell,2026-12-24T20:45:29Z,5.124,4,pass,
 jest/buy,2026-12-25T11:32:41Z,8.647,1,pass,
-jest/compliance,2026-12-25T11:34:36Z,25.502,1,pass,
+jest/compliance,2026-12-26T13:24:06Z,31.359,2,pass,
 jest/components,2026-12-25T11:40:26Z,7.335,1,pass,
 jest/errors,2026-12-25T11:29:26Z,3.335,1,pass,
 jest/financial dashboard,2026-12-24T20:47:58Z,3.471,4,pass,
@@ -84,7 +84,7 @@ tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass,
 tooling/release gate,2026-12-26T12:54:21Z,34.722,2,pass,
 visual/account,2026-12-25T12:59:26Z,93.518,16,pass,
 visual/buy and sell,2026-12-26T04:49:38Z,86.845,16,pass,
-visual/compliance,2026-12-26T04:51:05Z,70.660,16,pass,
+visual/compliance,2026-12-26T04:51:05Z,70.660,16,pass,2027-01-24T00:00:00Z
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
 visual/kyc,2026-12-26T04:47:31Z,127.196,16,pass,
 visual/layout,2026-12-24T21:13:06Z,140.813,4,fail,2027-01-24T00:00:00Z

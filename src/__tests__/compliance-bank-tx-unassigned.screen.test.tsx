@@ -1,12 +1,14 @@
 // Unit tests for ComplianceBankTxUnassignedScreen: load/error/empty states, DBIT highlight,
-// admin-only assign form, single-row expansion, save validation, and reload-on-success.
+// admin-only assign form, single-row expansion, save validation, and reload-on-success. Staff never assign a customer's
+// payment to a buy route here (the customer confirms it through the unassigned-transaction mail), so neither a buy
+// suggestion nor a staff buy assignment shows, also when an older API still sends them.
 
 let mockSessionRole = 'Admin';
-// The API's switch bankTxStaffAssignment as the session's capabilities carry it (canAssignBankTxToBuy).
-const mockSwitch = { staffAssign: false };
+// Fields an older API may still send in the session's capabilities (canAssignBankTxToBuy of the removed assignment).
+let mockExtraCapabilities: Record<string, unknown> = {};
 const mockGetUnassignedBankTx = jest.fn();
 const mockAssignBankTx = jest.fn();
-const mockAssignBankTxToBuy = jest.fn();
+const mockResendUnassignedTxMail = jest.fn();
 const mockNavigate = jest.fn();
 const mockUseSupportStaffGuard = jest.fn();
 
@@ -184,24 +186,56 @@ jest.mock('src/contexts/layout.context', () => ({
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
+  useSettingsContext: () => ({
+    translate: (_ns: string, key: string, values?: Record<string, string | number>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_match: string, name: string) => String(values?.[name])),
+  }),
+}));
+
+// The dialog as its callers see it: title, message and both answers while open, nothing while closed. Modal itself is
+// tested by the overlay and confirm dialog tests.
+jest.mock('src/components/confirm-dialog', () => ({
+  ConfirmDialog: ({
+    isOpen,
+    title,
+    message,
+    confirmLabel,
+    isLoading,
+    onConfirm,
+    onCancel,
+  }: {
+    isOpen: boolean;
+    title?: string;
+    message: string;
+    confirmLabel?: string;
+    isLoading?: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+  }) =>
+    isOpen ? (
+      <div role="dialog" aria-label={title} data-loading={String(!!isLoading)}>
+        <p>{message}</p>
+        <button type="button" onClick={onCancel}>
+          Dialog cancel
+        </button>
+        <button type="button" onClick={onConfirm}>
+          Dialog {confirmLabel}
+        </button>
+      </div>
+    ) : null,
+}));
+
+jest.mock('src/hooks/navigation.hook', () => ({
+  useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
 // The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockSessionRole.
 jest.mock('src/contexts/session-user.context', () => {
   const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
   return {
-    useSessionUser: () => {
-      const capabilities = staffCapabilitiesForRole(mockSessionRole);
-      return {
-        user: {
-          capabilities: {
-            ...capabilities,
-            canAssignBankTxToBuy: capabilities.canAssignBankTxToBuy && mockSwitch.staffAssign,
-          },
-        },
-      };
-    },
+    useSessionUser: () => ({
+      user: { capabilities: { ...staffCapabilitiesForRole(mockSessionRole), ...mockExtraCapabilities } },
+    }),
   };
 });
 
@@ -213,19 +247,9 @@ jest.mock('src/hooks/bank-tx-assignment.hook', () => ({
   useBankTxAssignment: () => ({
     getUnassignedBankTx: mockGetUnassignedBankTx,
     assignBankTx: mockAssignBankTx,
-    assignBankTxToBuy: mockAssignBankTxToBuy,
+    resendUnassignedTxMail: mockResendUnassignedTxMail,
   }),
   AssignableBankTxTypes: ['Internal', 'BuyCrypto', 'BuyFiat'],
-}));
-
-const mockSearch = jest.fn();
-const mockGetUserData = jest.fn();
-jest.mock('src/hooks/compliance.hook', () => ({
-  useCompliance: () => ({ search: mockSearch, getUserData: mockGetUserData }),
-}));
-
-jest.mock('src/hooks/navigation.hook', () => ({
-  useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
 let mockLayoutOptions: unknown;
@@ -235,14 +259,22 @@ jest.mock('src/hooks/layout-config.hook', () => ({
   },
 }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { UserRole } from '@dfx.swiss/react';
 import ComplianceBankTxUnassignedScreen from 'src/screens/compliance-bank-tx-unassigned.screen';
+import { formatSwissDate } from 'src/util/utils';
 
-// The tests outside 'switch bankTxStaffAssignment on' run with the API's switch off (the assignment as it was before).
 beforeEach(() => {
-  mockSwitch.staffAssign = false;
+  mockExtraCapabilities = {};
 });
+
+// The buy suggestion an older API still sends with every entry (removed from GET bankTx/unassigned).
+const OLD_API_SUGGESTION = {
+  buyCandidateId: 7,
+  buyCandidateUserDataId: 447637,
+  buyCandidateReason: 'Iban',
+  buyCandidateRoutes: [{ id: 7, assetName: 'USDC', blockchain: 'Ethereum', bankUsage: 'AAAA-1111-BBBB' }],
+};
 
 // Local fixture shape (mirrors UnassignedBankTx); avoid importing the production type from the
 // mocked hook module so the test stays independent of the mock export surface.
@@ -257,10 +289,10 @@ interface UnassignedBankTxFixture {
   iban?: string;
   remittanceInfo?: string;
   bookingDate?: string;
-  buyCandidateId?: number;
-  buyCandidateUserDataId?: number;
-  buyCandidateReason?: 'Code' | 'Iban' | 'IbanNearCode';
-  buyCandidateRoutes?: { id: number; assetName?: string; blockchain?: string; bankUsage: string }[];
+  boundUserDataId?: number;
+  boundByStaff?: boolean;
+  mailSendDate?: string;
+  mailResendAllowed?: boolean;
 }
 
 interface Deferred<T> {
@@ -297,7 +329,6 @@ function baseEntry(overrides: Partial<UnassignedBankTxFixture> = {}): Unassigned
     iban: 'CH9300762011623852957',
     remittanceInfo: 'Invoice 1',
     bookingDate: '2026-06-12T12:00:00.000Z',
-    buyCandidateId: 7,
     ...overrides,
   };
 }
@@ -427,7 +458,6 @@ describe('ComplianceBankTxUnassignedScreen', () => {
         iban: undefined,
         remittanceInfo: undefined,
         bookingDate: undefined,
-        buyCandidateId: undefined,
         creditDebitIndicator: undefined,
       }),
     ]);
@@ -436,12 +466,11 @@ describe('ComplianceBankTxUnassignedScreen', () => {
     expect(row).not.toBeNull();
     if (row) {
       const cells = row.querySelectorAll('td');
-      // booking date, direction, sender (name over IBAN), remittance, buy candidate
+      // booking date, direction, sender (name over IBAN), remittance
       expect(cells[1].textContent).toBe('-');
       expect(cells[3].textContent).toBe('-');
       expect(cells[4].textContent).toBe('--');
       expect(cells[5].textContent).toBe('-');
-      expect(cells[7].textContent).toBe('-');
     }
   });
 
@@ -459,9 +488,22 @@ describe('ComplianceBankTxUnassignedScreen', () => {
     );
   });
 
-  it('shows neither reason nor customer link of a suggestion while the switch is off', async () => {
-    await renderWithData([baseEntry({ buyCandidateUserDataId: 447637, buyCandidateReason: 'Iban' })]);
+  it('shows no buy suggestion, reason or customer link, also when an older API still sends them', async () => {
+    await renderWithData([{ ...baseEntry({ id: 42 }), ...OLD_API_SUGGESTION }]);
 
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Id',
+      'Booking date',
+      'Amount',
+      'Direction',
+      'Sender',
+      'Remittance info',
+      'Type',
+      'Customer confirmation',
+      'Assign',
+    ]);
+    expect(screen.queryByText('Buy candidate')).not.toBeInTheDocument();
+    expect(screen.queryByText('7')).not.toBeInTheDocument();
     expect(screen.queryByText('Sender IBAN')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Customer/ })).not.toBeInTheDocument();
   });
@@ -492,32 +534,24 @@ describe('ComplianceBankTxUnassignedScreen', () => {
     expect(screen.queryByTestId('type-dropdown')).not.toBeInTheDocument();
   });
 
-  it('opens the assign form with type select and buy-id field prefilled from buyCandidateId', async () => {
-    await renderWithData([baseEntry({ buyCandidateId: 7 })]);
+  it('opens the assign form with every type, no type chosen and an empty buy id, whatever an older API suggests', async () => {
+    await renderWithData([{ ...baseEntry(), ...OLD_API_SUGGESTION }]);
     await openAssignForm();
 
-    expect(screen.getByTestId('type-dropdown')).toBeInTheDocument();
-    const buyIdInput = screen.getByTestId('buyId-input') as HTMLInputElement;
-    expect(buyIdInput.value).toBe('7');
+    expect(screen.getByTestId('type-trigger')).toHaveTextContent('Select...');
+    expect((screen.getByTestId('buyId-input') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByTestId('route-picker')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('type-trigger'));
+    expect(screen.getByTestId('type-options').querySelectorAll('button')).toHaveLength(3);
   });
 
-  it('opens the assign form with an empty buy-id when buyCandidateId is missing', async () => {
-    await renderWithData([baseEntry({ buyCandidateId: undefined })]);
-    await openAssignForm();
-
-    const buyIdInput = screen.getByTestId('buyId-input') as HTMLInputElement;
-    expect(buyIdInput.value).toBe('');
-  });
-
-  it('keeps only one assign form open at a time', async () => {
-    await renderWithData([
-      baseEntry({ id: 1, name: 'First', buyCandidateId: 1 }),
-      baseEntry({ id: 2, name: 'Second', buyCandidateId: 2 }),
-    ]);
+  it('keeps only one assign form open at a time and resets it for the next row', async () => {
+    await renderWithData([baseEntry({ id: 1, name: 'First' }), baseEntry({ id: 2, name: 'Second' })]);
 
     await openAssignForm(0);
     expect(screen.getAllByTestId('type-dropdown')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '15' } });
 
     // Second row still shows Assign; opening it closes the first form
     fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
@@ -527,7 +561,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
     expect(screen.getAllByRole('button', { name: 'Cancel' })).toHaveLength(1);
 
     const buyIdInput = screen.getByTestId('buyId-input') as HTMLInputElement;
-    expect(buyIdInput.value).toBe('2');
+    expect(buyIdInput.value).toBe('');
   });
 
   it('closes the form when the same Assign button is clicked again (Cancel)', async () => {
@@ -543,7 +577,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 
   it('disables Save until a type is chosen; BuyCrypto needs a buy id; other types do not', async () => {
-    await renderWithData([baseEntry({ buyCandidateId: undefined })]);
+    await renderWithData([baseEntry()]);
     await openAssignForm();
 
     const saveButton = screen.getByRole('button', { name: 'Save' });
@@ -566,9 +600,10 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 
   it('saves successfully, closes the form and reloads the list', async () => {
-    await renderWithData([baseEntry({ id: 42, buyCandidateId: 7 })]);
+    await renderWithData([baseEntry({ id: 42 })]);
     await openAssignForm();
     await selectType('BuyCrypto');
+    fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '7' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -584,10 +619,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   it('disables all row buttons while a save is in flight and re-enables them after success', async () => {
     const assignDeferred = createDeferred<void>();
     const reloadDeferred = createDeferred<UnassignedBankTxFixture[]>();
-    const entries = [
-      baseEntry({ id: 1, name: 'First', buyCandidateId: 1 }),
-      baseEntry({ id: 2, name: 'Second', buyCandidateId: 2 }),
-    ];
+    const entries = [baseEntry({ id: 1, name: 'First' }), baseEntry({ id: 2, name: 'Second' })];
     mockAssignBankTx.mockReturnValue(assignDeferred.promise);
     mockGetUnassignedBankTx.mockResolvedValueOnce(entries).mockReturnValueOnce(reloadDeferred.promise);
 
@@ -597,6 +629,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
     });
     await openAssignForm(0);
     await selectType('BuyCrypto');
+    fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '1' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -623,7 +656,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 
   it('saves a non-BuyCrypto type without a buy id', async () => {
-    await renderWithData([baseEntry({ id: 42, buyCandidateId: undefined })]);
+    await renderWithData([baseEntry({ id: 42 })]);
     await openAssignForm();
     await selectType('Internal');
 
@@ -636,7 +669,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
 
   it('keeps the form open with the input retained when assign fails', async () => {
     mockAssignBankTx.mockRejectedValue(new Error('Assign failed'));
-    await renderWithData([baseEntry({ buyCandidateId: undefined })]);
+    await renderWithData([baseEntry()]);
     await openAssignForm();
     await selectType('Internal');
     fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '99' } });
@@ -653,7 +686,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
 
   it('stringifies non-Error assign failures into the assign error hint', async () => {
     mockAssignBankTx.mockRejectedValue('server-down');
-    await renderWithData([baseEntry({ buyCandidateId: undefined })]);
+    await renderWithData([baseEntry()]);
     await openAssignForm();
     await selectType('Internal');
 
@@ -665,7 +698,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 
   it('rejects a non-integer buy id with a whole-number message and does not call assignBankTx', async () => {
-    await renderWithData([baseEntry({ buyCandidateId: undefined })]);
+    await renderWithData([baseEntry()]);
     await openAssignForm();
     await selectType('BuyCrypto');
     fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '12.5' } });
@@ -680,7 +713,7 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 
   it('rejects a buy id above the safe integer range with a whole-number message', async () => {
-    await renderWithData([baseEntry({ buyCandidateId: undefined })]);
+    await renderWithData([baseEntry()]);
     await openAssignForm();
     await selectType('BuyCrypto');
     fireEvent.change(screen.getByTestId('buyId-input'), {
@@ -710,230 +743,304 @@ describe('ComplianceBankTxUnassignedScreen', () => {
   });
 });
 
-describe('ComplianceBankTxUnassignedScreen with the API switch bankTxStaffAssignment on', () => {
+describe('ComplianceBankTxUnassignedScreen without a staff buy assignment', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockSwitch.staffAssign = true;
-    mockSessionRole = UserRole.SUPPORT;
-    mockGetUnassignedBankTx.mockResolvedValue([]);
+    // an older API that still grants the removed staff assignment and sends its suggestion
+    mockExtraCapabilities = { canAssignBankTxToBuy: true };
     mockAssignBankTx.mockResolvedValue(undefined);
-    mockAssignBankTxToBuy.mockResolvedValue(undefined);
   });
 
-  it.each([UserRole.SUPPORT, UserRole.COMPLIANCE, UserRole.ADMIN])(
-    'shows the Assign column and button for %s',
+  it.each([UserRole.SUPPORT, UserRole.COMPLIANCE, UserRole.MARKETING, 'User', undefined])(
+    'offers the role %s no assignment, only the list',
     async (role) => {
-      mockSessionRole = role;
-      await renderWithData([baseEntry()]);
+      mockSessionRole = role as string;
+      await renderWithData([{ ...baseEntry(), ...OLD_API_SUGGESTION }]);
 
-      expect(screen.getByRole('columnheader', { name: 'Assign' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
+      expect(screen.getByText('Alice Example')).toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: 'Assign' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Assign' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('type-dropdown')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Customer/ })).not.toBeInTheDocument();
     },
   );
 
-  it.each([UserRole.MARKETING, 'User', undefined])('hides the Assign column for the role %s', async (role) => {
-    mockSessionRole = role as string;
-    await renderWithData([baseEntry()]);
-
-    expect(screen.queryByRole('columnheader', { name: 'Assign' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Assign' })).not.toBeInTheDocument();
-  });
-
-  it('pre-fills BuyCrypto and the suggested route, shows the reason and links the customer', async () => {
-    await renderWithData([
-      baseEntry({
-        id: 227507,
-        buyCandidateId: 1018324,
-        buyCandidateUserDataId: 447637,
-        buyCandidateReason: 'IbanNearCode',
-      }),
-    ]);
-
-    expect(screen.getByText('Sender IBAN, similar code')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Customer #447637' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/compliance/user/447637');
-
+  it('sends a BuyCrypto assignment of Admin through the admin update PUT bankTx/:id only', async () => {
+    mockSessionRole = UserRole.ADMIN;
+    await renderWithData([{ ...baseEntry({ id: 42 }), ...OLD_API_SUGGESTION }]);
     await openAssignForm();
-    expect(screen.getByTestId('type-trigger')).toHaveTextContent('BuyCrypto');
-    expect((screen.getByTestId('buyId-input') as HTMLInputElement).value).toBe('1018324');
-    // a suggestion is never saved on its own
-    expect(mockAssignBankTxToBuy).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
-  });
-
-  it('shows the customer of an ambiguous IBAN match without a route and leaves the buy id empty', async () => {
-    await renderWithData([
-      baseEntry({ buyCandidateId: undefined, buyCandidateUserDataId: 447637, buyCandidateReason: 'Iban' }),
-    ]);
-
-    expect(screen.getByText('Sender IBAN')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Customer #447637' })).toBeInTheDocument();
-
-    await openAssignForm();
-    expect(screen.getByTestId('type-trigger')).toHaveTextContent('BuyCrypto');
-    expect((screen.getByTestId('buyId-input') as HTMLInputElement).value).toBe('');
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-  });
-
-  it('labels a route found by the code in the reference', async () => {
-    await renderWithData([baseEntry({ buyCandidateId: 7, buyCandidateUserDataId: 55, buyCandidateReason: 'Code' })]);
-
-    expect(screen.getByText('Code in reference')).toBeInTheDocument();
-  });
-
-  it('offers Support only the type BuyCrypto', async () => {
-    await renderWithData([baseEntry()]);
-    await openAssignForm();
-
-    fireEvent.click(screen.getByTestId('type-trigger'));
-    const options = screen.getByTestId('type-options');
-    expect(options.querySelectorAll('button')).toHaveLength(1);
-    expect(options).toHaveTextContent('BuyCrypto');
-  });
-
-  it('saves a BuyCrypto assignment of Support through the staff route and reloads', async () => {
-    await renderWithData([
-      baseEntry({ id: 42, buyCandidateId: 7, buyCandidateUserDataId: 55, buyCandidateReason: 'Iban' }),
-    ]);
-    await openAssignForm();
+    await selectType('BuyCrypto');
+    fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '15' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      expect(mockAssignBankTxToBuy).toHaveBeenCalledWith(42, 7);
+      expect(mockAssignBankTx).toHaveBeenCalledWith(42, { type: 'BuyCrypto', buyId: 15 });
     });
-    expect(mockAssignBankTx).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(screen.queryByTestId('type-dropdown')).not.toBeInTheDocument();
-    });
+    expect(mockAssignBankTx).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ComplianceBankTxUnassignedScreen customer confirmation and mail resend', () => {
+  const BOUND = {
+    boundUserDataId: 447637,
+    boundByStaff: false,
+    mailSendDate: '2026-12-20T10:00:00.000Z',
+    mailResendAllowed: true,
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSessionRole = UserRole.SUPPORT;
+    mockResendUnassignedTxMail.mockResolvedValue(undefined);
+  });
+
+  function rowOf(id: number): HTMLElement {
+    return screen.getByRole('cell', { name: String(id) }).closest('tr') as HTMLElement;
+  }
+
+  async function confirmResend(id = 42): Promise<void> {
+    fireEvent.click(within(rowOf(id)).getByRole('button', { name: 'Resend mail' }));
+    expect(screen.getByRole('dialog', { name: 'Resend the mail?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dialog Resend mail' }));
+  }
+
+  it('shows a bound credit as waiting for its customer, links the account and names the last mail', async () => {
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    const row = within(rowOf(42));
+    expect(row.getByText('Waits for customer confirmation')).toBeInTheDocument();
+    expect(row.getByText(`Mail sent ${formatSwissDate(BOUND.mailSendDate)}`)).toBeInTheDocument();
+    expect(row.queryByText('Bound by staff')).not.toBeInTheDocument();
+
+    fireEvent.click(row.getByRole('button', { name: 'Customer #447637' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/compliance/user/447637');
+  });
+
+  it('marks a credit staff bound and one without a mail yet', async () => {
+    await renderWithData([baseEntry({ id: 42, ...BOUND, boundByStaff: true, mailSendDate: undefined })]);
+
+    const row = within(rowOf(42));
+    expect(row.getByText('Bound by staff')).toBeInTheDocument();
+    expect(row.getByText('No mail sent yet')).toBeInTheDocument();
+  });
+
+  it('shows an unbound credit as bound to nobody, without a customer link or a resend', async () => {
+    await renderWithData([baseEntry({ id: 42, boundByStaff: false, mailResendAllowed: false })]);
+
+    const row = within(rowOf(42));
+    expect(row.getByText('Not bound to a customer')).toBeInTheDocument();
+    expect(row.getByText('No mail sent yet')).toBeInTheDocument();
+    expect(row.queryByText('Waits for customer confirmation')).not.toBeInTheDocument();
+    expect(row.queryByRole('button', { name: /Customer/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the API refuses it', { ...BOUND, mailResendAllowed: false }],
+    ['an older API leaves the field out', { ...BOUND, mailResendAllowed: undefined }],
+  ])('offers no resend when %s', async (_, fields) => {
+    await renderWithData([baseEntry({ id: 42, ...fields })]);
+
+    expect(screen.queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
+  });
+
+  it('offers the resend to every staff role the list admits, only on the rows the API allows', async () => {
+    mockSessionRole = UserRole.ADMIN;
+    await renderWithData([baseEntry({ id: 1, ...BOUND }), baseEntry({ id: 2, ...BOUND, mailResendAllowed: false })]);
+
+    expect(within(rowOf(1)).getByRole('button', { name: 'Resend mail' })).toBeInTheDocument();
+    expect(within(rowOf(2)).queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
+  });
+
+  it('asks first and sends nothing when the dialog is cancelled', async () => {
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resend mail' }));
+    expect(
+      screen.getByText(
+        'The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dialog cancel' }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockResendUnassignedTxMail).not.toHaveBeenCalled();
+    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(1);
+  });
+
+  it('orders the resend on confirmation, locks the button while it runs, reloads the list and says the mail follows', async () => {
+    const resend = createDeferred<void>();
+    mockResendUnassignedTxMail.mockReturnValue(resend.promise);
+    // the API only queues the mail (202): the reloaded row still shows the earlier mail date until the job has run
+    mockGetUnassignedBankTx.mockResolvedValue([baseEntry({ id: 42, ...BOUND })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend();
+
+    expect(mockResendUnassignedTxMail).toHaveBeenCalledWith(42);
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveAttribute('data-loading', 'true'));
+    expect(within(rowOf(42)).getByRole('button', { name: 'Resend mail' })).toBeDisabled();
+
+    resend.resolve(undefined);
+    await waitFor(() =>
+      expect(screen.getByTestId('resend-feedback')).toHaveTextContent('The mail will be sent shortly.'),
+    );
+    expect(screen.getByTestId('resend-feedback').className).not.toContain('text-dfxRed-100');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2));
+    expect(within(rowOf(42)).getByText(`Mail sent ${formatSwissDate(BOUND.mailSendDate)}`)).toBeInTheDocument();
+    expect(within(rowOf(42)).getByRole('button', { name: 'Resend mail' })).not.toBeDisabled();
+  });
+
+  it('shows the outcome only in the row of its credit and clears it on the next resend', async () => {
+    mockGetUnassignedBankTx.mockResolvedValue([baseEntry({ id: 1, ...BOUND }), baseEntry({ id: 2, ...BOUND })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend(1);
+    await waitFor(() => expect(within(rowOf(1)).getByTestId('resend-feedback')).toBeInTheDocument());
+    expect(within(rowOf(2)).queryByTestId('resend-feedback')).not.toBeInTheDocument();
+
+    fireEvent.click(within(rowOf(2)).getByRole('button', { name: 'Resend mail' }));
+    expect(screen.queryByTestId('resend-feedback')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    // every 400 keeps the API's message: the account without a mail address and the clerk of the session
+    // (StaffActorService) alike
+    [400, 'Account has no mail address', 'Account has no mail address'],
+    [
+      400,
+      'Staff identification requires a verified name on this account.',
+      'Staff identification requires a verified name on this account.',
+    ],
+    [400, 'Staff account is missing', 'Staff account is missing'],
+    [404, 'Not Found', 'This credit was not found, or resending the mail is switched off.'],
+    // every 409 has one sentence: already assigned (no longer unassigned), not bound, or another owner
+    [
+      409,
+      'BankTx is no longer unassigned',
+      'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
+    ],
+    [
+      409,
+      'BankTx is not bound to an account',
+      'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
+    ],
+    [
+      409,
+      'Owner rule does not name the bound account',
+      'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
+    ],
+    // no other status has a sentence of its own: it shows the API's message
+    [500, 'Internal server error', 'Internal server error'],
+  ])('explains the answer %s "%s" and reloads the list', async (statusCode, message, text) => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode, message });
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    await confirmResend();
+
+    await waitFor(() => expect(screen.getByTestId('resend-feedback')).toHaveTextContent(text));
+    expect(screen.getByTestId('resend-feedback').className).toContain('text-dfxRed-100');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('button', { name: 'Resend mail' })).not.toBeDisabled();
+    expect(screen.getByTestId('resend-feedback')).toHaveTextContent(text);
+  });
+
+  it('shows the state of the reloaded list after a refusal and keeps the feedback in the row', async () => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 409, message: 'BankTx is not bound to an account' });
+    mockGetUnassignedBankTx
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })])
+      .mockResolvedValueOnce([baseEntry({ id: 42, boundByStaff: false, mailResendAllowed: false })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
+
+    await confirmResend();
+
+    await waitFor(() => expect(within(rowOf(42)).getByText('Not bound to a customer')).toBeInTheDocument());
+    expect(within(rowOf(42)).queryByRole('button', { name: 'Resend mail' })).not.toBeInTheDocument();
+    expect(within(rowOf(42)).getByTestId('resend-feedback')).toHaveTextContent('The mail was not resent');
+    expect(screen.getAllByTestId('resend-feedback')).toHaveLength(1);
     expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
   });
 
-  it('lets Admin pick any type, sends BuyCrypto to the staff route and the other types to the admin update', async () => {
-    mockSessionRole = UserRole.ADMIN;
-    await renderWithData([baseEntry({ id: 42, buyCandidateId: undefined })]);
-    await openAssignForm();
+  const ALREADY_ASSIGNED =
+    'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.';
 
-    // no suggestion: Admin chooses the type
-    expect(screen.getByTestId('type-trigger')).toHaveTextContent('Select...');
-    await selectType('BuyCrypto');
-    fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '15' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => {
-      expect(mockAssignBankTxToBuy).toHaveBeenCalledWith(42, 15);
-    });
+  it('shows the refusal above the list, with its credit, when the reload no longer returns the credit', async () => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 409, message: 'BankTx is no longer unassigned' });
+    mockGetUnassignedBankTx
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND }), baseEntry({ id: 43, ...BOUND })])
+      .mockResolvedValueOnce([baseEntry({ id: 43, ...BOUND })]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
-    await waitFor(() => {
-      expect(screen.queryByTestId('type-dropdown')).not.toBeInTheDocument();
-    });
-    await openAssignForm();
-    await selectType('Internal');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => {
-      expect(mockAssignBankTx).toHaveBeenCalledWith(42, { type: 'Internal' });
-    });
+    await confirmResend(42);
+
+    await waitFor(() => expect(screen.queryByRole('cell', { name: '42' })).not.toBeInTheDocument());
+    const line = screen.getByTestId('resend-feedback');
+    expect(line).toHaveAttribute('role', 'status');
+    expect(line).toHaveTextContent(`Bank transaction 42: ${ALREADY_ASSIGNED}`);
+    expect(line.className).toContain('text-dfxRed-100');
+    expect(line.closest('tr')).toBeNull();
+    expect(within(rowOf(43)).queryByTestId('resend-feedback')).not.toBeInTheDocument();
   });
 
-  describe('with the routes of the API (route picker)', () => {
-    const usdc = { id: 1013438, assetName: 'USDC', blockchain: 'Ethereum', bankUsage: 'AAAA-1111-BBBB' };
-    const usdt = { id: 1018226, assetName: 'USDT', blockchain: 'Ethereum', bankUsage: 'CCCC-2222-DDDD' };
+  it('shows the refusal above the empty list when the reload returns no credit', async () => {
+    mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 409, message: 'BankTx is no longer unassigned' });
+    mockGetUnassignedBankTx.mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })]).mockResolvedValueOnce([]);
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
-    it('prefills the known customer, lets Support pick one of its routes and saves it through the staff route', async () => {
-      await renderWithData([
-        baseEntry({
-          id: 42,
-          buyCandidateId: undefined,
-          buyCandidateUserDataId: 436596,
-          buyCandidateReason: 'Iban',
-          buyCandidateRoutes: [usdc, usdt],
-        }),
-      ]);
-      await openAssignForm();
+    await confirmResend();
 
-      expect(screen.getByTestId('route-picker-customer')).toHaveTextContent('#436596');
-      expect(screen.queryByTestId('buyId-input')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-
-      fireEvent.change(screen.getByLabelText('Buy route'), { target: { value: String(usdt.id) } });
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled());
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-      await waitFor(() => expect(mockAssignBankTxToBuy).toHaveBeenCalledWith(42, usdt.id));
-      await waitFor(() => expect(screen.queryByTestId('route-picker')).not.toBeInTheDocument());
-      expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(2);
-    });
-
-    it('preselects the only route, so Save is ready at once, but saves only on the click', async () => {
-      await renderWithData([
-        baseEntry({ buyCandidateId: usdc.id, buyCandidateUserDataId: 55, buyCandidateRoutes: [usdc] }),
-      ]);
-      await openAssignForm();
-
-      expect((screen.getByLabelText('Buy route') as HTMLSelectElement).value).toBe(String(usdc.id));
-      expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
-      expect(mockAssignBankTxToBuy).not.toHaveBeenCalled();
-    });
-
-    it('keeps Save off for a customer without a route', async () => {
-      await renderWithData([
-        baseEntry({ buyCandidateId: undefined, buyCandidateUserDataId: 55, buyCandidateRoutes: [] }),
-      ]);
-      await openAssignForm();
-
-      expect(
-        screen.getByText('This customer has no active buy route, so the credit cannot be assigned to a buy route.'),
-      ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    });
-
-    it('opens the customer search when the API suggests nobody', async () => {
-      await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);
-      await openAssignForm();
-
-      expect(screen.getByLabelText('Search customer')).toBeInTheDocument();
-      expect(screen.getByText('Choose a customer first')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    });
-
-    it('clears an id typed before Admin switches to BuyCrypto, so Save waits for a customer and a route', async () => {
-      mockSessionRole = UserRole.ADMIN;
-      await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);
-      await openAssignForm();
-
-      fireEvent.change(screen.getByTestId('buyId-input'), { target: { value: '15' } });
-      await selectType('BuyCrypto');
-
-      expect(screen.getByText('Choose a customer first')).toBeInTheDocument();
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      expect(mockAssignBankTxToBuy).not.toHaveBeenCalled();
-      expect(mockAssignBankTx).not.toHaveBeenCalled();
-    });
-
-    it('keeps the typed id for Admin and another type', async () => {
-      mockSessionRole = UserRole.ADMIN;
-      await renderWithData([baseEntry({ buyCandidateId: undefined, buyCandidateRoutes: [] })]);
-      await openAssignForm();
-
-      expect(screen.queryByTestId('route-picker')).not.toBeInTheDocument();
-      await selectType('Internal');
-      expect(screen.getByTestId('buyId-input')).toBeInTheDocument();
-      await selectType('BuyCrypto');
-      expect(screen.getByTestId('route-picker')).toBeInTheDocument();
-    });
+    await waitFor(() => expect(screen.getByText('No unassigned bank transactions')).toBeInTheDocument());
+    expect(screen.getByTestId('resend-feedback')).toHaveTextContent(`Bank transaction 42: ${ALREADY_ASSIGNED}`);
   });
 
-  it('keeps the form open with the refusal of the staff route', async () => {
-    mockAssignBankTxToBuy.mockRejectedValue(new Error('BankTx type already set'));
-    await renderWithData([baseEntry({ buyCandidateId: 7 })]);
-    await openAssignForm();
+  it.each([
+    [
+      'a refusal',
+      () => mockResendUnassignedTxMail.mockRejectedValue({ statusCode: 404, message: 'Not Found' }),
+      'This credit was not found, or resending the mail is switched off.',
+      'text-dfxRed-100',
+    ],
+    [
+      'an accepted order',
+      () => mockResendUnassignedTxMail.mockResolvedValue(undefined),
+      'The mail will be sent shortly.',
+      'text-dfxBlue-800',
+    ],
+  ])('shows the outcome of %s next to the error when the reload fails', async (_, setUp, text, colour) => {
+    setUp();
+    mockGetUnassignedBankTx
+      .mockResolvedValueOnce([baseEntry({ id: 42, ...BOUND })])
+      .mockRejectedValueOnce(new Error('Reload failed'));
+    render(<ComplianceBankTxUnassignedScreen />);
+    await waitFor(() => expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await confirmResend();
 
-    await waitFor(() => {
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('BankTx type already set');
-    });
-    expect(screen.getByTestId('type-dropdown')).toBeInTheDocument();
-    expect(mockGetUnassignedBankTx).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed'));
+    const line = screen.getByTestId('resend-feedback');
+    expect(line).toHaveTextContent(`Bank transaction 42: ${text}`);
+    expect(line.className).toContain(colour);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an error', new Error('Network down'), 'Network down'],
+    ['an API error of another status', { statusCode: 502, message: 'Bad gateway' }, 'Bad gateway'],
+    ['a plain value', 'boom', 'boom'],
+    ['nothing', undefined, 'undefined'],
+  ])('shows the text of %s it does not know', async (_, failure, text) => {
+    mockResendUnassignedTxMail.mockRejectedValue(failure);
+    await renderWithData([baseEntry({ id: 42, ...BOUND })]);
+
+    await confirmResend();
+
+    await waitFor(() => expect(screen.getByTestId('resend-feedback')).toHaveTextContent(text));
   });
 });

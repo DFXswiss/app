@@ -37,7 +37,6 @@ import {
   cleanupCreatedData,
   createBankAccount,
   createBankTx,
-  createBuy,
   createCallQueueEntry,
   createKycStep,
   createTransaction,
@@ -47,15 +46,6 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
-
-/**
- * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
- * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it.
- */
-async function grantsBuyAssignment(jwt: string): Promise<boolean> {
-  const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
-  return user.capabilities?.canAssignBankTxToBuy === true;
-}
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -734,12 +724,9 @@ test.describe('Compliance area (cases)', () => {
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  // The assignment of Compliance follows the capability canAssignBankTxToBuy the API grants the session in
-  // GET /v2/user: granted, Compliance assigns a credit to a buy route like Admin; refused, the list offers Compliance
-  // no assignment.
-  test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
-    page,
-  }) => {
+  // Only Admin assigns a credit a type (PUT bankTx/:id). Staff never assign a customer's payment to a buy route: the
+  // customer confirms it through the unassigned-transaction mail, so Compliance sees the list without an assignment.
+  test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin only', async ({ page }) => {
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffReady(userId);
 
@@ -760,192 +747,129 @@ test.describe('Compliance area (cases)', () => {
 
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
-    const granted = await grantsBuyAssignment(complianceJwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+    // thead <th> cells map to ARIA role "cell" in this app, not "columnheader": a columnheader query would never match.
+    await expect(page.locator('thead').getByText('Assign', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Buy candidate', { exact: true })).toHaveCount(0);
   });
 
-  test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
+  // The customer confirms an unassigned credit himself through the unassigned-transaction mail; Support resends that
+  // mail for a credit bound to a customer (PUT bankTx/:id/unassignedMail, DFXswiss/backend#7140, behind the API
+  // switch unassignedTxApprovalMail). The case reads the switch's effect from the API (mailResendAllowed of the bound
+  // credit in GET /v1/bankTx/unassigned) and follows it: allowed, Support orders the resend (202, the order and the
+  // request's audit entry); not allowed, the row offers no resend and the route answers 404. Starting state: a customer with a mail address, an unassigned credit bound to that customer by
+  // staff (as a bank data approval leaves it) whose last mail is an old one, and a Support account with a verified name
+  // (the clerk of the support log entry).
+  test('/compliance/bank-tx/unassigned shows the bound customer and Support orders the unassigned-transaction mail again', async ({
     page,
   }) => {
-    const { jwt, userId } = await loginAs('Compliance');
-    await ensureStaffReady(userId);
-    // the API stamps the clerk from the verified name of the staff account (StaffActorService)
+    const { jwt, userId } = await loginAs('Support');
+    await ensureStaffReady(userId, 'Support');
     await queryRows(
-      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+      `UPDATE user_data SET "verifiedName" = 'E2E Support' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
       [userId],
     );
 
-    // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
-    // reference carries no route code. Like every credit of a bank statement (TxAmt of the SEPA entry), it carries its
-    // transaction amount and currency: the buy the assignment creates takes txCurrency as its input asset
-    // (BuyCryptoService.createFromBankTx), and without it the API answered PUT bankTx/:id/assign with 500 (release run
-    // 50355202890, shard 4).
-    const customer = await createUser({ tag: 'cmp-btx-owner', kycLevel: 30, completePersonalData: true });
-    const iban = syntheticSwissIban();
-    await createBankAccount(customer.jwt, { iban });
-    const { buyId } = await createBuy(customer.jwt);
-    const btx = await createBankTx({ tag: 'cmp-btx-iban', amount: 250, type: 'Pending', iban });
+    const customer = await createUser({ tag: 'cmp-btx-resend', kycLevel: 30, completePersonalData: true });
+    expect(customer.mail, 'the bound customer has a mail address').toBeTruthy();
+    const btx = await createBankTx({
+      tag: 'cmp-btx-resend',
+      amount: 210,
+      type: 'Pending',
+      userDataId: customer.userDataId,
+    });
     trackRow('bank_tx', btx.bankTxId);
-    await queryRows(
-      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 250, "txCurrency" = 'CHF'
-       WHERE id = $2`,
-      [iban, btx.bankTxId],
-    );
+    const transactionId = required(btx.transactionId, 'transaction of the credit');
+    // bound by staff, mailed long ago: the mail job (mails only a credit without a mail date) leaves it alone
+    const oldMailDate = '2026-01-02T12:00:00.000Z';
+    await queryRows(`UPDATE transaction SET "userDataAssignedByStaffId" = $1, "mailSendDate" = $2 WHERE id = $3`, [
+      customer.userDataId,
+      oldMailDate,
+      transactionId,
+    ]);
 
-    const granted = await grantsBuyAssignment(jwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
-
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
+    // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
+    await expect(page.locator('thead').getByText('Customer confirmation', { exact: true })).toBeVisible();
+    await expect(row.getByText('Waits for customer confirmation', { exact: true })).toBeVisible();
+    await expect(row.getByText('Bound by staff', { exact: true })).toBeVisible();
+    await expect(row.getByText('Mail sent 02.01.2026', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
 
-    if (!granted) {
-      // Refused: the list offers Compliance no assignment, and the route of the buy assignment does not exist.
-      await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+    // the API decides whether the resend is offered (its switch unassignedTxApprovalMail); the case follows its answer
+    const listed = await apiGet<{ id: number; mailResendAllowed?: boolean }[]>('/bankTx/unassigned', { jwt });
+    const resendAllowed = listed.find((entry) => entry.id === btx.bankTxId)?.mailResendAllowed === true;
+    if (!resendAllowed) {
+      await expect(row.getByRole('button', { name: 'Resend mail', exact: true })).toHaveCount(0);
       let status = 0;
       await apiPut(
-        `/bankTx/${btx.bankTxId}/assign`,
-        { buyId },
+        `/bankTx/${btx.bankTxId}/unassignedMail`,
+        {},
         { jwt, expectOk: false, onStatus: (code) => (status = code) },
       );
-      expect(status, 'PUT bankTx/:id/assign without the capability').toBe(404);
+      expect(status, 'PUT bankTx/:id/unassignedMail while the API offers no resend').toBe(404);
       return;
     }
 
-    await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
-    await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
-
-    await row.getByRole('button', { name: 'Assign', exact: true }).click();
-    // the API sends the routes of the suggested customer (its loc configuration has bankTxRoutePicker on): the only
-    // route is preselected in the list
-    await expect(page.getByLabel('Buy route', { exact: true })).toHaveValue(String(buyId));
-    const assignAnswer = page.waitForResponse(
+    await row.getByRole('button', { name: 'Resend mail', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resend the mail?' });
+    await expect(dialog).toBeVisible();
+    const resendAnswer = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' &&
-        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/unassignedMail`),
     );
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    // the audited staff route answers the assignment with 200
-    expect((await assignAnswer).status()).toBe(200);
+    await dialog.getByRole('button', { name: 'Resend mail', exact: true }).click();
+    // the API accepts the order and answers at once; a job of the worker sends the mail (DFXswiss/backend#7140)
+    expect((await resendAnswer).status()).toBe(202);
 
-    // the assigned credit leaves the list, and the API stored the assignment with its clerk
-    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
-      timeout: 20000,
-    });
-    const assigned = await waitForRow<{ type: string }>(
-      `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
+    await expect(row.getByText('The mail will be sent shortly.', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(dialog).toHaveCount(0);
+    await expect(row.getByText('Waits for customer confirmation', { exact: true })).toBeVisible();
+
+    // The order: one processing event of the credit, stored with the request. The harness's API runs no process outside
+    // its DISABLED_PROCESSES allowlist (env/api.env), which does not hold UnassignedMailResend, so the job never sends
+    // here: the mail, its new mail date and the outcome entry of the job are not checked by this case.
+    const order = await waitForRow<{ id: number }>(
+      `SELECT id FROM processing_event WHERE type = 'UnassignedMailResend' AND "entityType" = 'BankTx' AND "entityId" = $1`,
       [btx.bankTxId],
       20000,
     );
-    expect(assigned.type).toBe('BuyCrypto');
-    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
-      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
-      [btx.bankTxId],
-      20000,
-    );
-    trackRow('buy_crypto', buyCrypto.id);
-    expect(buyCrypto.buyId).toBe(buyId);
-    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text, as the other
-    // support log checks of this file do; the clerk is the verified name this case gave the Compliance account above
+    trackRow('processing_event', order.id);
+    // the request's audit: support_log.message is stored encrypted (PII column), so the entry is matched on its text
     const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
       `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
       [customer.userDataId],
-      (entry) =>
-        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`,
+      (entry) => decryptPii(entry.message) === `bankTx ${btx.bankTxId} unassigned mail resend requested`,
       20000,
     );
     trackRow('support_log', log.id);
-    expect(log.clerk).toBe('E2E Compliance');
+    expect(log.clerk).toBe('E2E Support');
   });
 
-  test('/compliance/bank-tx/unassigned searches the customer of an unknown sender and assigns a picked route', async ({
-    page,
-  }) => {
-    const { jwt, userId } = await loginAs('Compliance');
-    await ensureStaffReady(userId);
-    await queryRows(
-      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
-      [userId],
-    );
+  test('/compliance/bank-tx/unassigned offers no resend for a credit bound to nobody', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Support');
+    await ensureStaffReady(userId, 'Support');
 
-    // Starting state: a customer with two buy routes of different assets, and a credit from an IBAN nobody entered
-    // whose reference carries no route code, so the list suggests no customer.
-    const customer = await createUser({ tag: 'cmp-btx-search', kycLevel: 30, completePersonalData: true });
-    const first = await createBuy(customer.jwt);
-    const otherAsset = await queryOne<{ id: number }>(
-      `SELECT id FROM asset WHERE buyable = true AND id <> (SELECT "assetId" FROM buy WHERE id = $1) ORDER BY id LIMIT 1`,
-      [first.buyId],
-    );
-    const second = await createBuy(customer.jwt, { assetId: otherAsset?.id });
-    const secondRoute = await queryOne<{ bankUsage: string }>(`SELECT "bankUsage" FROM buy WHERE id = $1`, [
-      second.buyId,
-    ]);
-    const btx = await createBankTx({ tag: 'cmp-btx-search', amount: 180, type: 'Pending' });
+    const btx = await createBankTx({ tag: 'cmp-btx-unbound', amount: 95, type: 'Pending' });
     trackRow('bank_tx', btx.bankTxId);
-    await queryRows(
-      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 180, "txCurrency" = 'CHF'
-       WHERE id = $2`,
-      [syntheticSwissIban(), btx.bankTxId],
-    );
+    // an old mail date keeps the mail job (and its owner rule) away from the credit, so it stays bound to nobody
+    await queryRows(`UPDATE transaction SET "mailSendDate" = '2026-01-02T12:00:00.000Z' WHERE id = $1`, [
+      required(btx.transactionId, 'transaction of the credit'),
+    ]);
 
     await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
     const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(row).toBeVisible({ timeout: 15000 });
-    // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user) and
-    // tested by the cases above; this case needs the assignment.
-    const assign = row.getByRole('button', { name: 'Assign', exact: true });
-    test.skip((await assign.count()) === 0, 'Compliance has no assignment in this build');
-    await assign.click();
-
-    // no customer yet: Save stays off until a customer and a route are chosen
-    const save = page.getByRole('button', { name: 'Save', exact: true });
-    await expect(page.getByText('Choose a customer first', { exact: true })).toBeVisible();
-    await expect(save).toBeDisabled();
-
-    await page.getByLabel('Search customer', { exact: true }).fill(String(customer.userDataId));
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await page
-      .getByRole('list', { name: 'Customers' })
-      .getByRole('button', { name: new RegExp(`^#${customer.userDataId}\\b`) })
-      .click();
-
-    // two routes: none is preselected, so Save waits for the pick
-    const routeSelect = page.getByLabel('Buy route', { exact: true });
-    await expect(routeSelect.locator('option')).toHaveCount(3, { timeout: 15000 });
-    await expect(routeSelect).toHaveValue('');
-    await expect(save).toBeDisabled();
-    await expect(routeSelect.locator('option', { hasText: secondRoute?.bankUsage })).toHaveCount(1);
-    await routeSelect.selectOption(String(second.buyId));
-
-    const assignAnswer = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'PUT' &&
-        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
-    );
-    await save.click();
-    expect((await assignAnswer).status()).toBe(200);
-
-    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
-      timeout: 20000,
-    });
-    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
-      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
-      [btx.bankTxId],
-      20000,
-    );
-    trackRow('buy_crypto', buyCrypto.id);
-    expect(buyCrypto.buyId).toBe(second.buyId);
-    const log = await waitForMatchingRow<{ id: number; message: string | null }>(
-      `SELECT id, message FROM support_log WHERE "userDataId" = $1`,
-      [customer.userDataId],
-      (entry) =>
-        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${second.buyId}`,
-      20000,
-    );
-    trackRow('support_log', log.id);
+    await expect(row.getByText('Not bound to a customer', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Resend mail', exact: true })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: /^Customer #/ })).toHaveCount(0);
   });
 
   // -------------------------------------------------------------------------

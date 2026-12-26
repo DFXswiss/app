@@ -1,3 +1,4 @@
+import type { ApiError } from '@dfx.swiss/react';
 import {
   Form,
   SpinnerSize,
@@ -10,7 +11,7 @@ import {
 } from '@dfx.swiss/react-components';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { BankTxRoutePicker } from 'src/components/compliance/bank-tx-route-picker';
+import { ConfirmDialog } from 'src/components/confirm-dialog';
 import { ErrorHint } from 'src/components/error-hint';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSessionUser } from 'src/contexts/session-user.context';
@@ -18,7 +19,6 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   AssignableBankTxTypes,
   AssignBankTxDto,
-  BuyCandidateReason,
   UnassignedBankTx,
   useBankTxAssignment,
 } from 'src/hooks/bank-tx-assignment.hook';
@@ -33,12 +33,23 @@ interface AssignFormData {
   buyId: string;
 }
 
+// The outcome of the last mail resend: in the row of its credit while the list holds it, otherwise above the list, named with its bank transaction.
+interface ResendFeedback {
+  id: number;
+  ok: boolean;
+  message: string;
+}
+
 const BUY_CRYPTO = 'BuyCrypto';
 
-const ReasonLabels: Record<BuyCandidateReason, string> = {
-  Code: 'Code in reference',
-  Iban: 'Sender IBAN',
-  IbanNearCode: 'Sender IBAN, similar code',
+// The refusals of PUT bankTx/:id/unassignedMail (DFXswiss/backend#7140) whose status alone names what
+// happened, each as a sentence staff can act on: 404 unknown credit or switch off; 409 the credit is no longer unassigned
+// (already assigned) or a debit, bound to no account, or the owner rule no longer names the bound account. A 400 has
+// several reasons (the account has no mail address, the clerk of the session has no verified name), so it shows the
+// API's own message: the app reads no meaning out of an error text. A refusal queues nothing.
+const ResendErrorMessages: Record<number, string> = {
+  404: 'This credit was not found, or resending the mail is switched off.',
+  409: 'The mail was not resent: the credit was already assigned, or it is no longer bound to this customer.',
 };
 
 const headerClass = 'px-3 py-2 text-sm font-semibold text-dfxBlue-800';
@@ -48,18 +59,14 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   useSupportStaffGuard();
 
   const { translate } = useSettingsContext();
-  // The API decides both assignments (capabilities of the session's user): the buy assignment of PUT bankTx/:id/assign
-  // (Support and above, while its switch bankTxStaffAssignment is on) and every other type through PUT bankTx/:id
-  // (Admin). Without them the list stays read-only.
+  // Staff never assign a customer's payment to a buy route here: the customer confirms an unassigned credit himself
+  // through the unassigned-transaction mail. What stays is the admin type assignment of PUT bankTx/:id, which the API
+  // grants in the capabilities of the session's user (canAssignBankTx); without it the list stays read-only.
   const { user: staffUser } = useSessionUser();
-  const capabilities = staffSessionCapabilities(staffUser);
-  const { navigate } = useNavigation();
-  const staffAssign = capabilities.canAssignBankTxToBuy;
-  const isAdmin = capabilities.canAssignBankTx;
-  const canAssign = isAdmin || staffAssign;
-  const assignableTypes = isAdmin ? AssignableBankTxTypes : [BUY_CRYPTO];
-  const { getUnassignedBankTx, assignBankTx, assignBankTxToBuy } = useBankTxAssignment();
+  const canAssign = staffSessionCapabilities(staffUser).canAssignBankTx;
+  const { getUnassignedBankTx, assignBankTx, resendUnassignedTxMail } = useBankTxAssignment();
   const { rootRef } = useLayoutContext();
+  const { navigate } = useNavigation();
 
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -67,13 +74,16 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   const [expandedId, setExpandedId] = useState<number>();
   const [isSaving, setIsSaving] = useState(false);
   const [assignError, setAssignError] = useState<string>();
+  // The credit whose mail resend waits for the confirmation of the dialog, the running resend and its outcome.
+  const [resendId, setResendId] = useState<number>();
+  const [isResending, setIsResending] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState<ResendFeedback>();
 
   const {
     control: assignControl,
     formState: { errors: assignErrors },
     watch: watchAssign,
     reset: resetAssignForm,
-    setValue: setAssignValue,
   } = useForm<AssignFormData>({ defaultValues: { type: '', buyId: '' } });
 
   const selectedType = watchAssign('type');
@@ -106,12 +116,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   function openAssignForm(entry: UnassignedBankTx): void {
     setExpandedId(entry.id);
     setAssignError(undefined);
-    // With the switch on, a suggested route pre-fills BuyCrypto, and staff other than Admin can only assign BuyCrypto.
-    const presetBuyCrypto = staffAssign && (entry.buyCandidateId != null || !isAdmin);
-    resetAssignForm({
-      type: presetBuyCrypto ? BUY_CRYPTO : '',
-      buyId: entry.buyCandidateId != null ? String(entry.buyCandidateId) : '',
-    });
+    resetAssignForm({ type: '', buyId: '' });
   }
 
   function canSubmitAssign(): boolean {
@@ -142,10 +147,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     setAssignError(undefined);
 
     try {
-      // A buy assignment goes through the audited staff route; the other types stay with the admin update. Save is
-      // enabled for BuyCrypto only with a buy id, which was parsed above.
-      if (staffAssign && dto.type === BUY_CRYPTO) await assignBankTxToBuy(id, dto.buyId as number);
-      else await assignBankTx(id, dto);
+      await assignBankTx(id, dto);
       setExpandedId(undefined);
       await loadData();
     } catch (e: unknown) {
@@ -155,24 +157,101 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     }
   }
 
-  function renderSuggestion(entry: UnassignedBankTx): JSX.Element {
-    const reason = staffAssign ? entry.buyCandidateReason : undefined;
-    const userDataId = staffAssign ? entry.buyCandidateUserDataId : undefined;
+  function resendErrorMessage(e: unknown): string {
+    const apiError = e as ApiError | undefined;
+    const known = ResendErrorMessages[apiError?.statusCode ?? 0];
+    if (known) return translate('screens/compliance', known);
+    if (e instanceof Error) return e.message;
+    return apiError?.message ?? String(e);
+  }
+
+  // Only reachable from the dialog, which opens only for a row whose resend the API allows.
+  async function handleResend(): Promise<void> {
+    const id = resendId as number;
+    setIsResending(true);
+    setResendFeedback(undefined);
+
+    try {
+      await resendUnassignedTxMail(id);
+      // the API accepts the order (202) and a job sends the mail; the mail date of the row changes once it has run
+      setResendFeedback({ id, ok: true, message: translate('screens/compliance', 'The mail will be sent shortly.') });
+      setResendId(undefined);
+      await loadData();
+    } catch (e: unknown) {
+      setResendFeedback({ id, ok: false, message: resendErrorMessage(e) });
+      setResendId(undefined);
+      // a refusal may follow a change of the credit (assigned or no longer bound meanwhile): the list shows the state
+      // the API has now. The feedback shows in the credit's row while the list holds it, else above the list (see
+      // renderFeedbackLine), so it is never lost when the credit left the list or the reload failed
+      await loadData();
+    } finally {
+      setIsResending(false);
+    }
+  }
+
+  function feedbackClass(feedback: ResendFeedback): string {
+    return feedback.ok ? 'text-dfxBlue-800' : 'text-dfxRed-100';
+  }
+
+  // The outcome of the last resend above the list, named with its credit, whenever its row is not shown: the reload no
+  // longer returned the credit (assigned meanwhile, gone), returned no credit at all, or failed (`showsTable` false).
+  function renderFeedbackLine(showsTable: boolean): JSX.Element | null {
+    if (!resendFeedback) return null;
+    if (showsTable && data.some((entry) => entry.id === resendFeedback.id)) return null;
 
     return (
-      <div className="flex flex-col items-end gap-0.5">
-        <span>{entry.buyCandidateId != null ? entry.buyCandidateId : '-'}</span>
-        {reason && (
-          <span className="text-xs text-dfxGray-700">{translate('screens/compliance', ReasonLabels[reason])}</span>
+      <div role="status" className={`text-sm text-left ${feedbackClass(resendFeedback)}`} data-testid="resend-feedback">
+        {translate('screens/compliance', 'Bank transaction {{id}}', { id: resendFeedback.id })}:{' '}
+        {resendFeedback.message}
+      </div>
+    );
+  }
+
+  // Who the credit waits for, whether staff bound it, the last mail and the resend the API allows.
+  function renderConfirmation(entry: UnassignedBankTx): JSX.Element {
+    const feedback = resendFeedback?.id === entry.id ? resendFeedback : undefined;
+
+    return (
+      <div className="flex flex-col items-start gap-1">
+        {entry.boundUserDataId != null ? (
+          <>
+            <span>{translate('screens/compliance', 'Waits for customer confirmation')}</span>
+            <button
+              type="button"
+              className="text-xs text-dfxBlue-800 underline hover:text-dfxBlue-400"
+              onClick={() => navigate(`/compliance/user/${entry.boundUserDataId}`)}
+            >
+              {translate('screens/compliance', 'Customer')} #{entry.boundUserDataId}
+            </button>
+            {entry.boundByStaff && (
+              <span className="text-xs text-dfxGray-700">{translate('screens/compliance', 'Bound by staff')}</span>
+            )}
+          </>
+        ) : (
+          <span className="text-dfxGray-700">{translate('screens/compliance', 'Not bound to a customer')}</span>
         )}
-        {userDataId != null && (
+        <span className="text-xs text-dfxGray-700 whitespace-nowrap">
+          {entry.mailSendDate
+            ? translate('screens/compliance', 'Mail sent {{date}}', { date: formatSwissDate(entry.mailSendDate) })
+            : translate('screens/compliance', 'No mail sent yet')}
+        </span>
+        {entry.mailResendAllowed === true && (
           <button
             type="button"
-            className="text-xs text-dfxBlue-800 underline hover:text-dfxBlue-400"
-            onClick={() => navigate(`/compliance/user/${userDataId}`)}
+            className="px-3 py-1.5 bg-white border border-dfxGray-400 text-dfxBlue-800 rounded-lg text-sm hover:bg-dfxGray-300 transition-colors disabled:opacity-50 whitespace-nowrap"
+            disabled={isResending}
+            onClick={() => {
+              setResendFeedback(undefined);
+              setResendId(entry.id);
+            }}
           >
-            {translate('screens/compliance', 'Customer')} #{userDataId}
+            {translate('screens/compliance', 'Resend mail')}
           </button>
+        )}
+        {feedback && (
+          <span role="status" className={`text-xs ${feedbackClass(feedback)}`} data-testid="resend-feedback">
+            {feedback.message}
+          </span>
         )}
       </div>
     );
@@ -189,6 +268,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   if (error) {
     return (
       <StyledVerticalStack gap={6} full>
+        {renderFeedbackLine(false)}
         <ErrorHint message={error} />
       </StyledVerticalStack>
     );
@@ -200,6 +280,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
 
   return (
     <StyledVerticalStack gap={6} full>
+      {renderFeedbackLine(true)}
       {data.length === 0 ? (
         <div className="text-center text-dfxGray-700 py-8">
           {translate('screens/compliance', 'No unassigned bank transactions')}
@@ -216,7 +297,9 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                 <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Sender')}</th>
                 <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Remittance info')}</th>
                 <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Type')}</th>
-                <th className={`${headerClass} text-right`}>{translate('screens/compliance', 'Buy candidate')}</th>
+                <th className={`${headerClass} text-left`}>
+                  {translate('screens/compliance', 'Customer confirmation')}
+                </th>
                 {canAssign && (
                   <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Assign')}</th>
                 )}
@@ -254,7 +337,7 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                         {entry.remittanceInfo ?? '-'}
                       </td>
                       <td className={`${cellClass} text-left`}>{entry.type}</td>
-                      <td className={`${cellClass} text-right`}>{renderSuggestion(entry)}</td>
+                      <td className={`${cellClass} text-left`}>{renderConfirmation(entry)}</td>
                       {canAssign && (
                         <td className="px-3 py-2 text-left text-sm align-top">
                           <button
@@ -289,31 +372,19 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                                 name="type"
                                 label={translate('screens/compliance', 'Type')}
                                 placeholder={translate('general/actions', 'Select') + '...'}
-                                items={assignableTypes}
+                                items={AssignableBankTxTypes}
                                 labelFunc={(item) => item}
                                 full
                                 smallLabel
                               />
-                              {/* With the routes from the API, a BuyCrypto assignment picks customer and route;
-                                  otherwise (an API without the route picker, or another type) the id is typed. */}
-                              {selectedType === BUY_CRYPTO && entry.buyCandidateRoutes !== undefined ? (
-                                <BankTxRoutePicker
-                                  key={entry.id}
-                                  entry={entry}
-                                  value={selectedBuyId}
-                                  onChange={(buyId) => setAssignValue('buyId', buyId)}
-                                  disabled={isSaving}
-                                />
-                              ) : (
-                                <StyledInput
-                                  name="buyId"
-                                  type="number"
-                                  label={translate('screens/compliance', 'Buy ID')}
-                                  placeholder={translate('screens/compliance', 'Buy ID')}
-                                  full
-                                  smallLabel
-                                />
-                              )}
+                              <StyledInput
+                                name="buyId"
+                                type="number"
+                                label={translate('screens/compliance', 'Buy ID')}
+                                placeholder={translate('screens/compliance', 'Buy ID')}
+                                full
+                                smallLabel
+                              />
                               {assignError && <ErrorHint message={assignError} />}
                               <StyledButton
                                 label={translate('general/actions', 'Save')}
@@ -334,6 +405,18 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
           </table>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={resendId != null}
+        title={translate('screens/compliance', 'Resend the mail?')}
+        message={translate(
+          'screens/compliance',
+          'The customer receives the mail about the unassigned transaction again, with a new link. The link of the earlier mail stops working.',
+        )}
+        confirmLabel={translate('screens/compliance', 'Resend mail')}
+        isLoading={isResending}
+        onConfirm={() => void handleResend()}
+        onCancel={() => setResendId(undefined)}
+      />
     </StyledVerticalStack>
   );
 }

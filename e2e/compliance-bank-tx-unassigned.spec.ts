@@ -1,13 +1,12 @@
-// Visual variants: admin list, expanded admin assign form, the list of a Support staff member, and the route picker of
-// the assign form (several routes, customer search, customer without a route).
+// Visual variants: admin list, expanded admin assign form, the list of a Support staff member with the customer
+// confirmation of each credit, and the confirmation dialog of the mail resend on the desktop and a mobile width.
 import { expect, Page, Route, test } from './visual/fixtures';
 import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 import { withStaffCapabilities } from './helpers/staff-capabilities';
 
-// The API decides who assigns and answers it in the capabilities of GET /v2/user: Admin assigns a credit to any target
-// (canAssignBankTx), Support to a buy route (canAssignBankTxToBuy, which the API grants while its switch
-// bankTxStaffAssignment is on and withholds while it is off). These shots answer the capabilities of the switch on;
-// the read-only list of a session without them is tested by src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx.
+// The API decides who assigns and answers it in the capabilities of GET /v2/user: only Admin assigns a credit a type
+// (canAssignBankTx, PUT bankTx/:id). Staff never assign a customer's payment to a buy route here; the customer confirms
+// it through the unassigned-transaction mail, so every other staff session sees the list read-only.
 type StaffRole = 'Admin' | 'Support';
 
 type UnassignedBankTxFixture = {
@@ -23,10 +22,13 @@ type UnassignedBankTxFixture = {
   iban?: string;
   remittanceInfo?: string;
   endToEndId?: string;
-  buyCandidateId?: number;
+  boundUserDataId?: number;
+  boundByStaff: boolean;
+  mailSendDate?: string;
+  mailResendAllowed: boolean;
 };
 
-const UNASSIGNED_ROW_CREDIT_WITH_CANDIDATE: UnassignedBankTxFixture = {
+const UNASSIGNED_ROW_CREDIT: UnassignedBankTxFixture = {
   id: 501,
   accountServiceRef: 'ASR-SYN-000501',
   bookingDate: '2026-01-15T00:00:00.000Z',
@@ -38,7 +40,11 @@ const UNASSIGNED_ROW_CREDIT_WITH_CANDIDATE: UnassignedBankTxFixture = {
   iban: 'CH9300762011623852957',
   remittanceInfo: 'Invoice 2026-0501',
   type: 'Unknown',
-  buyCandidateId: 777,
+  // bound to its customer, who was mailed and has not confirmed yet
+  boundUserDataId: 8801,
+  boundByStaff: false,
+  mailSendDate: '2026-01-15T09:30:00.000Z',
+  mailResendAllowed: true,
 };
 
 const UNASSIGNED_ROW_DEBIT: UnassignedBankTxFixture = {
@@ -53,6 +59,8 @@ const UNASSIGNED_ROW_DEBIT: UnassignedBankTxFixture = {
   iban: 'CH5604835012345678009',
   remittanceInfo: 'Refund request 0502',
   type: 'Unknown',
+  boundByStaff: false,
+  mailResendAllowed: false,
 };
 
 const UNASSIGNED_ROW_MISSING_OPTIONALS: UnassignedBankTxFixture = {
@@ -63,6 +71,10 @@ const UNASSIGNED_ROW_MISSING_OPTIONALS: UnassignedBankTxFixture = {
   currency: 'EUR',
   creditDebitIndicator: 'CRDT',
   type: 'Unknown',
+  // bound by staff (a bank data approval), no mail recorded yet
+  boundUserDataId: 8803,
+  boundByStaff: true,
+  mailResendAllowed: true,
 };
 
 function jwt(role: StaffRole): string {
@@ -106,11 +118,7 @@ async function installSyntheticApi(page: Page, role: StaffRole): Promise<{ unexp
     }
 
     if (request.method() === 'GET' && path === '/v1/bankTx/unassigned') {
-      await fulfillJson(route, [
-        UNASSIGNED_ROW_CREDIT_WITH_CANDIDATE,
-        UNASSIGNED_ROW_DEBIT,
-        UNASSIGNED_ROW_MISSING_OPTIONALS,
-      ]);
+      await fulfillJson(route, [UNASSIGNED_ROW_CREDIT, UNASSIGNED_ROW_DEBIT, UNASSIGNED_ROW_MISSING_OPTIONALS]);
       return;
     }
 
@@ -213,8 +221,8 @@ test.describe('Compliance: unassigned bank transactions', () => {
     expect(unexpectedRequests).toEqual([]);
   });
 
-  // Support assigns a credit to a buy route, so it sees Assign on every row.
-  test('renders the list for a Support staff member with Assign', async ({ page }) => {
+  // Support assigns nothing: the list shows without the Assign column, with the customer confirmation of each credit.
+  test('renders the read-only list for a Support staff member', async ({ page }) => {
     await page.setViewportSize({ width: 2000, height: 1000 });
     const { unexpectedRequests } = await installSyntheticApi(page, 'Support');
 
@@ -223,193 +231,37 @@ test.describe('Compliance: unassigned bank transactions', () => {
 
     await expect(page.getByText('Anna Gutschrift')).toBeVisible();
     await expect(page.getByRole('table')).toBeVisible();
-    // one Assign button per row (three rows)
-    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(3);
-    await expect(page.getByRole('columnheader', { name: 'Assign' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'Assign' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Resend mail' })).toHaveCount(2);
     await resetHorizontalScroll(page);
 
-    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-support-assign.png', { fullPage: true });
+    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-03-support-read-only.png', { fullPage: true });
 
     expect(unexpectedRequests).toEqual([]);
   });
-});
 
-// The route picker of the assign form, while the API sends the routes of the suggested customer (buyCandidateRoutes,
-// DFXswiss/backend switch bankTxRoutePicker): a suggested customer with several routes, the customer search with its
-// candidates, and a customer without an active route. All data is synthetic.
-const PICKER_ROUTES = [
-  { id: 9101, assetName: 'USDC', blockchain: 'Ethereum', bankUsage: 'AAAA-1111-BBBB' },
-  { id: 9102, assetName: 'USDT', blockchain: 'Ethereum', bankUsage: 'CCCC-2222-DDDD' },
-  { id: 9103, assetName: 'ETH', blockchain: 'Ethereum', bankUsage: 'EEEE-3333-FFFF' },
-];
+  // The confirmation dialog of the mail resend (CONTRIBUTING.md, "Overlays": shown open on both widths). Opening it sends
+  // nothing; only its confirmation calls PUT bankTx/:id/unassignedMail.
+  for (const [name, width, height] of [
+    ['04-resend-dialog', 2000, 1000],
+    ['05-resend-dialog-mobile', 390, 844],
+  ] as const) {
+    test(`renders the confirmation dialog of the mail resend (${width} px)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const { unexpectedRequests } = await installSyntheticApi(page, 'Support');
 
-const PICKER_ROW_SUGGESTED = {
-  ...UNASSIGNED_ROW_CREDIT_WITH_CANDIDATE,
-  id: 601,
-  accountServiceRef: 'ASR-SYN-000601',
-  name: 'Max Muster',
-  remittanceInfo: 'Eingang IP',
-  buyCandidateId: undefined,
-  buyCandidateUserDataId: 8801,
-  buyCandidateReason: 'Iban',
-  buyCandidateRoutes: PICKER_ROUTES,
-};
+      await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Support')}`);
+      await page.waitForLoadState('networkidle');
 
-const PICKER_ROW_UNKNOWN = {
-  ...PICKER_ROW_SUGGESTED,
-  id: 602,
-  accountServiceRef: 'ASR-SYN-000602',
-  buyCandidateUserDataId: undefined,
-  buyCandidateReason: undefined,
-  buyCandidateRoutes: [],
-};
+      await page.getByRole('button', { name: 'Resend mail' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Resend the mail?' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Resend mail' })).toBeVisible();
 
-const PICKER_ROW_NO_ROUTE = {
-  ...PICKER_ROW_SUGGESTED,
-  id: 603,
-  accountServiceRef: 'ASR-SYN-000603',
-  buyCandidateUserDataId: 8803,
-  buyCandidateRoutes: [],
-};
+      await expect(page).toHaveScreenshot(`compliance-bank-tx-unassigned-${name}.png`, { fullPage: true });
 
-async function installRoutePickerApi(page: Page): Promise<{ unexpectedRequests: string[] }> {
-  const unexpectedRequests: string[] = [];
-
-  await page.route('**/v1/**', async (route) => {
-    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
-    const request = route.request();
-    const url = new URL(request.url());
-
-    if (
-      request.method() === 'GET' &&
-      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(url.pathname)
-    ) {
-      await fulfillJson(route, []);
-      return;
-    }
-
-    if (request.method() === 'GET' && url.pathname === '/v1/setting/infoBanner') {
-      await fulfillJson(route, null);
-      return;
-    }
-
-    if (request.method() === 'GET' && url.pathname === '/v1/bankTx/unassigned') {
-      await fulfillJson(route, [PICKER_ROW_SUGGESTED, PICKER_ROW_UNKNOWN, PICKER_ROW_NO_ROUTE]);
-      return;
-    }
-
-    if (request.method() === 'GET' && url.pathname === '/v1/support' && url.searchParams.get('key') === 'Muster') {
-      await fulfillJson(route, {
-        type: 'Name',
-        userDatas: [
-          { id: 8811, kycStatus: 'Completed', kycLevel: 20, name: 'Erika Muster' },
-          { id: 8812, kycStatus: 'Completed', kycLevel: 50, name: 'MUSTER MAX' },
-        ],
-        bankTx: [],
-      });
-      return;
-    }
-
-    unexpectedRequests.push(`${request.method()} ${url.pathname}`);
-    await route.fulfill({
-      status: 501,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'Unexpected test request' }),
+      expect(unexpectedRequests).toEqual([]);
     });
-  });
-
-  await page.route('**/v2/**', async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-
-    if (request.method() === 'GET' && path === '/v2/user') {
-      // the capabilities of a Support session, whose canAssignBankTxToBuy opens the assign form these shots show
-      await fulfillJson(
-        route,
-        withStaffCapabilities(
-          {
-            id: 1,
-            activeAddress: { address: '0x0000000000000000000000000000000000000001', wallet: 'DFX' },
-            addresses: [],
-            kyc: { level: 50, status: 'Completed' },
-            language: { id: 1, name: 'German', symbol: 'DE' },
-          },
-          'Support',
-        ),
-      );
-      return;
-    }
-
-    unexpectedRequests.push(`${request.method()} ${path}`);
-    await route.fulfill({
-      status: 501,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'Unexpected test request' }),
-    });
-  });
-
-  return { unexpectedRequests };
-}
-
-async function openPickerRow(page: Page, rowId: number): Promise<void> {
-  await page.goto(`/compliance/bank-tx/unassigned?session=${jwt('Support')}`);
-  await page.waitForLoadState('networkidle');
-  const row = page.getByRole('cell', { name: String(rowId), exact: true }).locator('..');
-  await row.getByRole('button', { name: 'Assign' }).click();
-  await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
-}
-
-test.describe('Compliance: unassigned bank transactions, route picker', () => {
-  test.use({ timezoneId: 'Europe/Zurich' });
-
-  test('renders the suggested customer with several routes to pick from', async ({ page }) => {
-    await page.setViewportSize({ width: 2000, height: 1000 });
-    const { unexpectedRequests } = await installRoutePickerApi(page);
-
-    await openPickerRow(page, PICKER_ROW_SUGGESTED.id);
-    const routeList = page.getByLabel('Buy route', { exact: true });
-    await expect(routeList.locator('option')).toHaveCount(4);
-    await expect(routeList).toHaveValue('');
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
-    await resetHorizontalScroll(page);
-
-    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-04-route-picker.png', { fullPage: true });
-
-    expect(unexpectedRequests).toEqual([]);
-  });
-
-  test('renders the customer search with the candidate named like the sender first', async ({ page }) => {
-    await page.setViewportSize({ width: 2000, height: 1000 });
-    const { unexpectedRequests } = await installRoutePickerApi(page);
-
-    await openPickerRow(page, PICKER_ROW_UNKNOWN.id);
-    await expect(page.getByText('Choose a customer first', { exact: true })).toBeVisible();
-    await page.getByLabel('Search customer', { exact: true }).fill('Muster');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
-    const candidates = page.getByRole('list', { name: 'Customers' }).getByRole('button');
-    await expect(candidates).toHaveCount(2);
-    await expect(candidates.first()).toContainText('#8812');
-    await expect(candidates.first()).toContainText('Name matches sender');
-    await resetHorizontalScroll(page);
-
-    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-05-customer-search.png', { fullPage: true });
-
-    expect(unexpectedRequests).toEqual([]);
-  });
-
-  test('renders a customer without an active route, which cannot be saved', async ({ page }) => {
-    await page.setViewportSize({ width: 2000, height: 1000 });
-    const { unexpectedRequests } = await installRoutePickerApi(page);
-
-    await openPickerRow(page, PICKER_ROW_NO_ROUTE.id);
-    await expect(
-      page.getByText('This customer has no active buy route, so the credit cannot be assigned to a buy route.'),
-    ).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
-    await resetHorizontalScroll(page);
-
-    await expect(page).toHaveScreenshot('compliance-bank-tx-unassigned-06-no-route.png', { fullPage: true });
-
-    expect(unexpectedRequests).toEqual([]);
-  });
+  }
 });
