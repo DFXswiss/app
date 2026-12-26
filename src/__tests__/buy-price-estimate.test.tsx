@@ -1,6 +1,6 @@
 const mockReceiveFor = jest.fn();
 const mockConfirmFor = jest.fn();
-const mockApiCall = jest.fn();
+const mockQuoteFor = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockGetPersonalIbans = jest.fn();
 const mockPersonalIban = jest.fn();
@@ -14,8 +14,11 @@ const mockCurrencies = [
   { id: 1, name: 'CHF', sellable: true },
   { id: 2, name: 'EUR', sellable: true },
 ];
-const mockFiatCurrencies = [{ name: 'EUR' }, { name: 'CHF' }];
-const mockPrefCurrency = { name: 'CHF' };
+const mockFiatCurrencies = [
+  { name: 'EUR', personalIbanAvailable: true },
+  { name: 'CHF', personalIbanAvailable: true },
+];
+const mockPrefCurrency = { name: 'CHF', personalIbanAvailable: true };
 const mockAssetsMap = new Map([['Bitcoin', mockAssets]]);
 const mockUser = { accountId: 1, kyc: { level: 0 } };
 const mockGetAssets = () => mockAssets;
@@ -32,8 +35,8 @@ jest.mock('@dfx.swiss/react', () => {
     receiveFor: (...args: unknown[]) => mockReceiveFor(...args),
     confirmFor: (...args: unknown[]) => mockConfirmFor(...args),
     getPersonalIbans: (...args: unknown[]) => mockGetPersonalIbans(...args),
+    quoteFor: (...args: unknown[]) => mockQuoteFor(...args),
   };
-  const apiInterface = { call: (...args: unknown[]) => mockApiCall(...args) };
   return {
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
@@ -65,7 +68,6 @@ jest.mock('@dfx.swiss/react', () => {
     TransactionType: { BUY: 'Buy' },
     Utils: { formatAmount: (value: number) => String(value), createRules: () => ({}) },
     Validations: { Required: undefined },
-    useApi: () => apiInterface,
     useAsset: () => ({
       getAsset: mockGetAsset,
       isSameAsset: mockIsSameAsset,
@@ -275,7 +277,7 @@ function accountQuote(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const kycRefusal = { statusCode: 400, message: 'KycRequired' };
+const kycRefusal = { statusCode: 400, message: 'KycRequired', code: 'KycRequired' };
 
 function targetAmountField(): HTMLInputElement {
   return screen.getByLabelText('targetAmount') as HTMLInputElement;
@@ -302,7 +304,7 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
 
   it('shows amount, rate and fees of the standard quote next to the KYC notice for an unverified account', async () => {
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockResolvedValue(standardQuote());
+    mockQuoteFor.mockResolvedValue(standardQuote());
 
     const { container } = render(<BuyScreen />);
 
@@ -311,13 +313,13 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     expect(screen.getByText('You get about')).toBeInTheDocument();
     expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('KycRequired');
 
-    // the estimate asks the public quote without the account's token, for the same request
-    expect(mockApiCall).toHaveBeenCalledTimes(1);
-    expect(mockApiCall).toHaveBeenCalledWith({
-      url: 'buy/quote',
-      method: 'PUT',
-      token: false,
-      data: { currency: { id: 1 }, asset: { id: 113 }, amount: 300, paymentMethod: 'Bank' },
+    // the estimate asks the public quote of the SDK (no token) for the same request
+    expect(mockQuoteFor).toHaveBeenCalledTimes(1);
+    expect(mockQuoteFor).toHaveBeenCalledWith({
+      currency: expect.objectContaining({ id: 1, name: 'CHF' }),
+      asset: expect.objectContaining({ id: 113, name: 'BTC' }),
+      amount: 300,
+      paymentMethod: 'Bank',
     });
 
     // writing the estimate into the form starts no new quote
@@ -333,23 +335,24 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
   it('asks the estimate for the target amount and writes the spend amount when the customer entered what they get', async () => {
     mockUseAppParams.mockReturnValue(appParams({ amountIn: undefined, amountOut: '0.0031' }));
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockResolvedValue(standardQuote());
+    mockQuoteFor.mockResolvedValue(standardQuote());
 
     render(<BuyScreen />);
 
     await waitFor(() => expect(screen.getByTestId('exchange-rate')).toHaveTextContent(ESTIMATE));
-    expect(mockApiCall).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { currency: { id: 1 }, asset: { id: 113 }, targetAmount: 0.0031, paymentMethod: 'Bank' },
-      }),
-    );
+    expect(mockQuoteFor).toHaveBeenCalledWith({
+      currency: expect.objectContaining({ id: 1 }),
+      asset: expect.objectContaining({ id: 113 }),
+      targetAmount: 0.0031,
+      paymentMethod: 'Bank',
+    });
     expect((screen.getByLabelText('amount') as HTMLInputElement).value).toBe('300');
     expect(mockReceiveFor).toHaveBeenCalledTimes(1);
   });
 
   it('shows the standard price, never the account quote with its own fee, when the API answers a limit error', async () => {
     mockReceiveFor.mockResolvedValue(accountQuote());
-    mockApiCall.mockResolvedValue(standardQuote());
+    mockQuoteFor.mockResolvedValue(standardQuote());
 
     render(<BuyScreen />);
 
@@ -358,20 +361,18 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('LimitExceeded');
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: CONFIRM })).not.toBeInTheDocument();
-    expect(mockApiCall).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'buy/quote', token: false, data: expect.objectContaining({ amount: 300 }) }),
-    );
+    expect(mockQuoteFor).toHaveBeenCalledWith(expect.objectContaining({ amount: 300 }));
     // the refused account quote asks no exact price
     expect(mockReceiveFor).toHaveBeenCalledTimes(1);
   });
 
   it('shows no price for an account quote with a limit error when the estimate cannot be loaded', async () => {
     mockReceiveFor.mockResolvedValue(accountQuote());
-    mockApiCall.mockRejectedValue({ statusCode: 503, message: 'Price temporarily unavailable' });
+    mockQuoteFor.mockRejectedValue({ statusCode: 503, message: 'Price temporarily unavailable' });
 
     render(<BuyScreen />);
 
-    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockQuoteFor).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
     expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('LimitExceeded');
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
@@ -390,14 +391,14 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ exactPrice: true }));
     expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument();
     expect(screen.getByTestId('exchange-rate')).toHaveTextContent('300 CHF -> 0.003 BTC at 96000 (97000), fee 4');
-    expect(mockApiCall).not.toHaveBeenCalled();
+    expect(mockQuoteFor).not.toHaveBeenCalled();
   });
 
   it('shows the estimate for the personal-IBAN KYC refusal as well', async () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockRequestedPersonalIban.mockReturnValue('Frick');
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockResolvedValue(standardQuote());
+    mockQuoteFor.mockResolvedValue(standardQuote());
 
     render(<BuyScreen />);
 
@@ -407,12 +408,16 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
   });
 
   it('shows no price for a refusal that verification does not lift', async () => {
-    mockReceiveFor.mockRejectedValue({ statusCode: 400, message: 'NationalityNotAllowed' });
+    mockReceiveFor.mockRejectedValue({
+      statusCode: 400,
+      message: 'PaymentMethodNotAllowed',
+      code: 'PaymentMethodNotAllowed',
+    });
 
     render(<BuyScreen />);
 
-    await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('NationalityNotAllowed'));
-    expect(mockApiCall).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('PaymentMethodNotAllowed'));
+    expect(mockQuoteFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
     expect(targetAmountField().value).toBe('');
   });
@@ -424,7 +429,7 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     render(<BuyScreen />);
 
     await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('KycRequired'));
-    expect(mockApiCall).not.toHaveBeenCalled();
+    expect(mockQuoteFor).not.toHaveBeenCalled();
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
     expect(targetAmountField().value).toBe('');
   });
@@ -437,7 +442,7 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
 
     const { unmount } = render(<BuyScreen />);
     await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('KycRequired'));
-    expect(mockApiCall).not.toHaveBeenCalled();
+    expect(mockQuoteFor).not.toHaveBeenCalled();
     unmount();
 
     mockPersonalIban.mockReturnValue(undefined);
@@ -449,16 +454,16 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     // as before: the exact price of the account quote fills the amount, without rate and fees
     await waitFor(() => expect(targetAmountField().value).toBe('0.003'));
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
-    expect(mockApiCall).not.toHaveBeenCalled();
+    expect(mockQuoteFor).not.toHaveBeenCalled();
   });
 
   it('keeps the notice alone when the estimate cannot be loaded', async () => {
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockRejectedValue({ statusCode: 503, message: 'Price temporarily unavailable' });
+    mockQuoteFor.mockRejectedValue({ statusCode: 503, message: 'Price temporarily unavailable' });
 
     render(<BuyScreen />);
 
-    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockQuoteFor).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
     expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('KycRequired');
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
@@ -469,11 +474,11 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
   it('shows no price for a private asset without its flag', async () => {
     mockAssets[0].category = 'Private';
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockResolvedValue(standardQuote());
+    mockQuoteFor.mockResolvedValue(standardQuote());
 
     render(<BuyScreen />);
 
-    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockQuoteFor).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(targetAmountField().value).toBe('0.0031'));
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
   });
@@ -481,28 +486,28 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
   it('drops an estimate that arrives after the customer changed the amount', async () => {
     let resolveEstimate: (value: unknown) => void = () => undefined;
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
-    mockApiCall.mockResolvedValue(standardQuote({ amount: 500, estimatedAmount: 0.0052 }));
+    mockQuoteFor.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
+    mockQuoteFor.mockResolvedValue(standardQuote({ amount: 500, estimatedAmount: 0.0052 }));
 
     render(<BuyScreen />);
 
-    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockQuoteFor).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText('amount'), { target: { value: '500' } });
     await act(async () => resolveEstimate(standardQuote()));
 
     await waitFor(() => expect(targetAmountField().value).toBe('0.0052'));
-    expect(mockApiCall).toHaveBeenCalledTimes(2);
+    expect(mockQuoteFor).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('exchange-rate')).toHaveTextContent('500 CHF -> 0.0052 BTC');
   });
 
   it('drops an estimate that arrives after the customer emptied the amount', async () => {
     let resolveEstimate: (value: unknown) => void = () => undefined;
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
+    mockQuoteFor.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
 
     render(<BuyScreen />);
 
-    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockQuoteFor).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByLabelText('amount'), { target: { value: '' } });
     await act(async () => resolveEstimate(standardQuote()));
 
@@ -513,11 +518,11 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
   it('drops an estimate that arrives after the page was left', async () => {
     let resolveEstimate: (value: unknown) => void = () => undefined;
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
+    mockQuoteFor.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
 
     const { unmount } = render(<BuyScreen />);
 
-    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockQuoteFor).toHaveBeenCalledTimes(1));
     unmount();
     await act(async () => resolveEstimate(standardQuote()));
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
@@ -526,11 +531,11 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
   it('drops an estimate that arrives for another account', async () => {
     let resolveEstimate: (value: unknown) => void = () => undefined;
     mockReceiveFor.mockRejectedValue(kycRefusal);
-    mockApiCall.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
+    mockQuoteFor.mockReturnValueOnce(new Promise((resolve) => (resolveEstimate = resolve)));
 
     const { rerender } = render(<BuyScreen />);
 
-    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockQuoteFor).toHaveBeenCalledTimes(1));
     mockCustomerIdentity = 2;
     rerender(<BuyScreen />);
     await act(async () => resolveEstimate(standardQuote()));
@@ -557,7 +562,12 @@ describe('isEstimateQuoteError', () => {
 
   it('refuses no error and the refusals that verification does not lift', () => {
     expect(isEstimateQuoteError(undefined)).toBe(false);
-    for (const error of ['NationalityNotAllowed', 'IbanCurrencyMismatch', 'PaymentMethodNotAllowed', 'TradingNotAllowed']) {
+    for (const error of [
+      'NationalityNotAllowed',
+      'IbanCurrencyMismatch',
+      'PaymentMethodNotAllowed',
+      'TradingNotAllowed',
+    ]) {
       expect(isEstimateQuoteError(error as never)).toBe(false);
     }
   });

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
 const root = new URL('../../', import.meta.url);
@@ -21,40 +22,27 @@ const PR = 1863;
 const HEAD = 'c'.repeat(40);
 const OLD = 'd'.repeat(40);
 const CONTEXT = 'release gate';
-// The item contexts `release gate / <name>`: each heavy suite by its workflow name, and the two reviews.
-export const SUITE_NAMES = {
-  'full-stack-e2e.yml': 'Full-stack E2E',
-  'visual.yml': 'Visual regression',
-  'codeql.yml': 'CodeQL Advanced',
-  'pr-review-bot.yml': 'PR Review Bot',
-  'handbook-check.yaml': 'Handbook Build Check',
-  'pr.yml': 'PR CI full',
-};
+// The item contexts `release gate / <name>`: the two reviews, and the two lists.
 export const KIND_NAMES = {
   'release-review': 'release review',
   'cloudflare-security-review': 'Cloudflare security review',
 };
-const itemContext = (key) => `${CONTEXT} / ${SUITE_NAMES[key] ?? KIND_NAMES[key]}`;
-export const ITEM_CONTEXTS = [...Object.keys(SUITE_NAMES), ...Object.keys(KIND_NAMES)].map(itemContext);
+// The lists a script judges: scripts/test-runs/check.js and scripts/response-times/check.js.
+export const LIST_NAMES = { 'test-runs': 'test runs', 'response-times': 'response times' };
+const TEST_RUNS = 'test-runs';
+const RESPONSE_TIMES = 'response-times';
+const itemContext = (key) => `${CONTEXT} / ${LIST_NAMES[key] ?? KIND_NAMES[key]}`;
+export const ITEM_CONTEXTS = [TEST_RUNS, ...Object.keys(KIND_NAMES), RESPONSE_TIMES].map(itemContext);
 // The status the gate set before `release gate`; no rule may require it any more, so only a judged head that carries it
 // as success gets it once as error with this text.
 export const OLD_CONTEXT = 'Release gate (main)';
 const REPLACED_TEXT = 'replaced by release gate';
 const RUN_ID = '1';
 const RUN_URL = `https://github.com/${REPO}/actions/runs/${RUN_ID}`;
-const runUrl = (id) => `https://github.com/${REPO}/actions/runs/${id}`;
 // What a status description may hold: fixed words, numbers, file names and commands, never other text.
 const SAFE_TEXT = /^[A-Za-z0-9 .,:;()/=_-]*$/;
 const CREATED = '2026-12-12T10:00:00Z';
 const EDITED = '2026-12-12T10:05:00Z';
-export const HEAVY = [
-  'full-stack-e2e.yml',
-  'visual.yml',
-  'codeql.yml',
-  'pr-review-bot.yml',
-  'handbook-check.yaml',
-  'pr.yml',
-];
 const LIST = `repos/${REPO}/pulls?state=open&base=main&per_page=100`;
 
 // The stub: `gh api [-X POST] [-f k=v ...] [--paginate] <path>`. Every request goes to $GH_LOG; a GET answers the file
@@ -88,6 +76,19 @@ const keyOf = (target) => target.replace(/[^A-Za-z0-9]/g, '_');
 const STUB_SLEEP = `#!/usr/bin/env bash
 printf 'SLEEP\\t%s\\t\\n' "$1" >> "$GH_LOG"
 `;
+// `npm ci --prefix <directory> --ignore-scripts ...` links the compiler of this repository instead of loading it, and
+// `node` is the real one; both refuse to run with the token.
+const STUB_NPM = `#!/usr/bin/env bash
+[ -z "\${GH_TOKEN:-}" ] || { echo 'stub npm: it got the token' >&2; exit 9; }
+[ "$1" = ci ] && [ "$2" = --prefix ] && [ "$4" = --ignore-scripts ] || { echo "stub npm: $*" >&2; exit 9; }
+jq -e '.lockfileVersion == 3 and (.packages["node_modules/typescript"].integrity | startswith("sha512-"))' "$3/package-lock.json" > /dev/null || exit 9
+[ "$(jq -r .dependencies.typescript "$3/package.json")" = "$(jq -r '.packages[""].dependencies.typescript' "$3/package-lock.json")" ] || exit 9
+mkdir -p "$3/node_modules" && ln -s '${fileURLToPath(new URL('node_modules/typescript', root))}' "$3/node_modules/typescript"
+`;
+const STUB_NODE = `#!/usr/bin/env bash
+[ -z "\${GH_TOKEN:-}" ] || { echo 'stub node: it got the token' >&2; exit 9; }
+exec '${process.execPath}' "$@"
+`;
 
 export const record = (kind, result = 'pass', head = HEAD) =>
   `<!-- A38-RELEASE-RECORD:v1 {"kind":"${kind}","head":"${head}","result":"${result}"} -->`;
@@ -102,41 +103,48 @@ const comment = (login, body, extra = {}) => ({
 const bot = (login) => ({ user: { login, type: 'Bot' } });
 const viaApp = { performed_via_github_app: { slug: 'dfx-agent' } };
 const edited = { updated_at: EDITED };
-const run = (id, extra = {}) => ({
-  id,
-  head_sha: HEAD,
-  event: 'workflow_dispatch',
-  status: 'completed',
-  conclusion: 'success',
-  head_repository: { full_name: REPO },
-  ...extra,
+// The contents API answers base64 in lines of 60 characters.
+const contentsOf = (text) => ({
+  type: 'file',
+  encoding: 'base64',
+  content: `${Buffer.from(text).toString('base64').replace(/.{60}/g, '$&\n')}\n`,
 });
-const job = (name, conclusion = 'success') => ({ name, conclusion });
-// The run names (display_title) of full-stack-e2e.yml and pr-review-bot.yml, and the summary job name of
-// full-stack-e2e.yml, as their run-name and job name templates make them.
-export const stackTitle = ({ branch = 'staging', app = '-', walletApi = '-', frontApi = '-', backend = '-' } = {}) =>
-  `Full-stack E2E (branch ${branch}, app ${app}, wallet-api ${walletApi}, front-api ${frontApi}, backend ${backend})`;
-export const stackJob = ({ branch = 'staging', app = HEAD, api = 'a'.repeat(40) } = {}) =>
-  `Full-stack E2E (branch ${branch}, app ${app}, api ${api}, wallet-api ${'b'.repeat(40)}, front-api ${'e'.repeat(40)})`;
-export const botTitle = (number = PR, base = 'main') => `PR Review Bot #${number} into ${base}`;
-const TITLES = { 'full-stack-e2e.yml': stackTitle(), 'pr-review-bot.yml': botTitle(), 'pr.yml': 'PR CI full' };
+
+// The scripts and the lock file as the default branch has them (this checkout). At the head, two test runs that passed
+// one and two hours ago, and a router of two pages with their rows of the same times, one of them over 100 ms.
+const DEFAULT_BRANCH_FILES = [
+  'scripts/test-runs/check.js',
+  'scripts/test-runs/list.js',
+  'scripts/response-times/check.js',
+  'scripts/response-times/update.js',
+  'scripts/response-times/routes.js',
+  'e2e-stack/package-lock.json',
+];
+const HOUR_MS = 60 * 60 * 1000;
+const START = Date.now();
+const hoursAgo = (hours) => new Date(START - hours * HOUR_MS).toISOString();
+const ROUTER = `export const Routes = [
+  { path: '/', element: <Home /> },
+  { path: '/tx/:id', element: <Transaction /> },
+];
+`;
+const atHead = (file) => `repos/${REPO}/contents/${file}?ref=${HEAD}`;
+const RUNS = JSON.stringify({ runs: [{ name: 'codeql' }, { name: 'jest/buy' }] });
+const testList = (...rows) =>
+  `${['test,last_run,duration_seconds,cpu_cores,result,ignored_until', ...rows].join('\n')}\n`;
+const ranAt = (hours) => `${hoursAgo(hours).slice(0, 19)}Z`;
+const RAN_ROWS = [`codeql,${ranAt(1)},61.500,4,pass`, `jest/buy,${ranAt(2)},12.000,4,pass`];
+const RAN_TEXT = `All 2 test runs passed within 72 h, 0 ignored; valid until ${ranAt(2 - 72).replace('Z', '.000Z')}`;
+const TABLE_TARGET = `repos/${REPO}/contents/docs/response-times.csv?ref=${HEAD}`;
+const table = (...rows) => `${['endpoint,duration_ms,measured_at,ignored_until', ...rows].join('\n')}\n`;
+const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
+const MEASURED_TEXT = `All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored; valid until ${hoursAgo(2 - 72)}`;
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
   return {
     list: [{ number: PR, head: { ref: 'staging', repo: { full_name: REPO } } }],
     pull: { state: 'open', base: { ref: 'main' }, head: { ref: 'staging', sha: HEAD, repo: { full_name: REPO } } },
-    runs: Object.fromEntries(
-      HEAVY.map((file, index) => [file, [run(100 + index, { display_title: TITLES[file] ?? `${file} run` })]]),
-    ),
-    jobs: {
-      100: [job('Resolve heads'), job('Shard 1'), job(stackJob())],
-      101: [job('Visual shard 1/10'), job('Visual regression')],
-      102: [job('Analyze (actions)'), job('Analyze (javascript-typescript)')],
-      103: [job('review')],
-      104: [job('Build handbook image + container smoke')],
-      105: [job('Lint and Markdown format'), job('Build and test')],
-    },
     comments: [
       comment('alice', `The release review of ${HEAD} found no defect.\n${record('release-review')}`),
       comment('bob', `Cloudflare security review, complete.\n${record('cloudflare-security-review')}`),
@@ -152,6 +160,13 @@ export function passingWorld() {
       'dfx-agent[bot]': 'none',
     },
     recorders: '["alice", "bob", "carol", "erin"]',
+    // scripts/test-runs/runs.json, docs/test-results.csv, docs/response-times.csv (null: no such file) and src/App.tsx
+    // at the head, and files of the default branch that differ from this checkout.
+    runs: RUNS,
+    tests: testList(...RAN_ROWS),
+    table: table(...MEASURED_ROWS),
+    router: ROUTER,
+    defaultBranch: {},
     fail: [],
   };
 }
@@ -165,17 +180,23 @@ function prepareRun(world, env) {
   fs.mkdirSync(fixtures);
   fs.writeFileSync(path.join(bin, 'gh'), STUB_GH, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'sleep'), STUB_SLEEP, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'npm'), STUB_NPM, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'node'), STUB_NODE, { mode: 0o755 });
   const put = (target, value) => fs.writeFileSync(path.join(fixtures, keyOf(target)), JSON.stringify(value));
   put(LIST, world.list);
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
   const head = world.pull.head.sha;
-  for (const file of HEAVY) {
-    put(`repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&per_page=100`, {
-      workflow_runs: world.runs[file] ?? [],
-    });
+  for (const file of DEFAULT_BRANCH_FILES) {
+    const text = world.defaultBranch[file] ?? fs.readFileSync(new URL(file, root), 'utf8');
+    put(`repos/${REPO}/contents/${file}`, contentsOf(text));
   }
-  for (const [id, jobs] of Object.entries(world.jobs)) {
-    put(`repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100`, { total_count: jobs.length, jobs });
+  put(`repos/${REPO}/contents/src/App.tsx?ref=${head}`, contentsOf(world.router));
+  for (const [file, text] of [
+    ['scripts/test-runs/runs.json', world.runs],
+    ['docs/test-results.csv', world.tests],
+    ['docs/response-times.csv', world.table],
+  ]) {
+    if (text !== null) put(`repos/${REPO}/contents/${file}?ref=${head}`, contentsOf(text));
   }
   // The statuses the commit has already: the combined status, the newest of each context first.
   put(`repos/${REPO}/commits/${head}/status?per_page=100`, { state: 'pending', statuses: world.statuses ?? [] });
@@ -199,6 +220,10 @@ function prepareRun(world, env) {
   const vars = {
     PATH: `${bin}:${process.env.PATH}`,
     HOME: dir,
+    TMPDIR: dir,
+    GH_TOKEN: 'stub-token',
+    // The compiler is loaded once per run of the gate; its compiled code is kept between the runs.
+    NODE_COMPILE_CACHE: path.join(os.tmpdir(), 'release-gate-compile-cache'),
     GH_LOG: log,
     GH_FIXTURES: fixtures,
     GITHUB_OUTPUT: output,
@@ -277,15 +302,13 @@ const change = (edit) => {
   edit(world);
   return world;
 };
-const withRun = (file, runs) => change((w) => (w.runs[file] = runs));
-const withJobs = (id, jobs) => change((w) => (w.jobs[id] = jobs));
 const withComments = (...comments) => change((w) => (w.comments = comments));
 const withRecorders = (recorders) => change((w) => (w.recorders = recorders));
 const passRecords = [comment('alice', record('release-review')), comment('bob', record('cloudflare-security-review'))];
 const EDITED_TEXT = 'edited record - post a new record comment';
 const MALFORMED_TEXT = 'malformed record - post a new record comment';
 const REVIEW_TEXT = 'record in a review comment - post a new record comment';
-const SUCCESS_TEXT = 'Every heavy suite, the release review and the Cloudflare security review passed on this head';
+const SUCCESS_TEXT = 'The test runs, both reviews and the response times passed on this head';
 const ERROR_TEXT = 'The release gate could not judge this head; see the run';
 const status = (state, description, context = CONTEXT, target_url = RUN_URL) => ({
   context,
@@ -293,27 +316,19 @@ const status = (state, description, context = CONTEXT, target_url = RUN_URL) => 
   description,
   target_url,
 });
-const PASSED_TEXT = 'passed on this head';
 const RECORDED_TEXT = 'recorded as passed';
 const NOT_RECORDED_TEXT = 'not recorded yet';
-const startText = (file) =>
-  `not started - start by hand: gh workflow run ${file} --ref staging${
-    {
-      'full-stack-e2e.yml': ' -f branch=staging',
-      'pr-review-bot.yml': ` -f pr_number=${PR} -f base_ref=main`,
-      'pr.yml': ` -f head=${HEAD}`,
-    }[file] ?? ''
-  }`;
 // The statuses a run of the passing world sets, as the combined status of the commit lists them afterwards.
 const passingStatuses = () => [
-  ...HEAVY.map((file, index) => status('success', PASSED_TEXT, itemContext(file), runUrl(100 + index))),
+  status('success', RAN_TEXT, itemContext(TEST_RUNS)),
   ...Object.keys(KIND_NAMES).map((kind) => status('success', RECORDED_TEXT, itemContext(kind))),
+  status('success', MEASURED_TEXT, itemContext(RESPONSE_TIMES)),
   status('success', SUCCESS_TEXT),
 ];
 
 // Each case of the job evaluate: its world, the number, event and environment, and what must happen: `final` the state
 // of the overall status `release gate` on HEAD (`none` when no status may be set at all, `unchanged` when the overall
-// status may not be posted), `exit` the exit status, `missing` the item that is not success (a heavy suite by file, a
+// status may not be posted), `exit` the exit status, `missing` the item that is not success (a
 // review kind, `<kind> failed` for a fail record, `<kind>: <reason>` for a blocked entry), `items` exact expectations of
 // item statuses ({context, state, description, target_url}), `posts` the number of statuses it may post, `retire`
 // whether it must set the old status `Release gate (main)` to error (once; without `retire` it may not post that status
@@ -322,299 +337,154 @@ export const CASES = [
   { name: 'everything recorded on the head passes', world: passingWorld(), final: 'success' },
   { name: 'it passes on a pull_request event too', world: passingWorld(), event: 'pull_request', final: 'success' },
   {
-    name: 'each item has its own status with the link of the run that decides it',
+    name: 'each item has its own status',
     world: passingWorld(),
     final: 'success',
     items: passingStatuses().slice(0, -1),
   },
-  ...HEAVY.map((file) => ({
-    name: `no run of ${file} is pending, never failure`,
-    world: withRun(file, []),
-    final: 'pending',
-    missing: file,
-    items: [status('pending', startText(file), itemContext(file))],
-  })),
   {
-    name: 'a heavy run on another head is pending (not started on this head)',
-    world: withRun('visual.yml', [run(101, { head_sha: OLD })]),
+    name: 'without a record the overall status names both reviews',
+    world: withComments(),
     final: 'pending',
-    items: [status('pending', startText('visual.yml'), itemContext('visual.yml'))],
+    description: 'waiting for: release review, Cloudflare security review',
   },
   {
-    name: 'a queued run is pending with its attempt and link',
-    world: withRun('visual.yml', [run(101, { status: 'queued', conclusion: null })]),
-    final: 'pending',
-    items: [status('pending', 'running (attempt 1)', itemContext('visual.yml'), runUrl(101))],
-  },
-  {
-    name: 'a running re-run is pending with its attempt and link',
-    world: withRun('codeql.yml', [run(102, { status: 'in_progress', conclusion: null, run_attempt: 3 })]),
-    final: 'pending',
-    items: [status('pending', 'running (attempt 3)', itemContext('codeql.yml'), runUrl(102))],
-  },
-  {
-    name: 'a waiting run is pending',
-    world: withRun('handbook-check.yaml', [run(104, { status: 'waiting', conclusion: null, run_attempt: 1 })]),
-    final: 'pending',
-    items: [status('pending', 'running (attempt 1)', itemContext('handbook-check.yaml'), runUrl(104))],
-  },
-  {
-    name: 'a failed newest run fails its item with its conclusion and link',
-    world: withRun('visual.yml', [run(101, { conclusion: 'failure' })]),
+    name: 'a pending item next to a failed one: the overall status fails and names the failed one',
+    world: withComments(comment('alice', record('release-review', 'fail'))),
     final: 'failure',
-    items: [status('failure', 'failed: failure; start a new run by hand', itemContext('visual.yml'), runUrl(101))],
+    description: 'failed: release review',
+    items: [status('pending', NOT_RECORDED_TEXT, itemContext('cloudflare-security-review'))],
   },
-  ...['cancelled', 'timed_out', 'skipped', 'startup_failure'].map((conclusion) => ({
-    name: `a newest run that ended ${conclusion} fails its item`,
-    world: withRun('codeql.yml', [run(102, { conclusion })]),
+  {
+    name: 'every item failed: the overall status names them all',
+    world: change((w) => {
+      w.tests = null;
+      w.table = null;
+      w.comments = [comment('alice', record('release-review')), comment('bob', 'x', edited)];
+    }),
     final: 'failure',
-    items: [
-      status('failure', `failed: ${conclusion}; start a new run by hand`, itemContext('codeql.yml'), runUrl(102)),
+    description: 'failed: test runs, release review, Cloudflare security review, response times',
+  },
+  // The test runs: scripts/test-runs/check.test.js holds the rules; here what the gate makes of them.
+  ...[
+    ['no list', (w) => (w.tests = null), 'No file docs/test-results.csv: 2 test runs without a result'],
+    ['no runs', (w) => (w.runs = null), 'No file scripts/test-runs/runs.json: no test run is known'],
+    ['a run without a row', (w) => (w.tests = testList(RAN_ROWS[0])), '2 test runs: 1 without a row, 0 ignored'],
+    [
+      'a run that never ran',
+      (w) => (w.tests = testList(RAN_ROWS[0], 'jest/buy,0,0,0,')),
+      '2 test runs: 1 never run, 0 ignored',
     ],
+    [
+      'a red run',
+      (w) => (w.tests = testList(RAN_ROWS[0], RAN_ROWS[1].replace('pass', 'fail'))),
+      '2 test runs: 1 red, 0 ignored',
+    ],
+    [
+      'a run older than 72 hours',
+      (w) => (w.tests = testList(RAN_ROWS[0], `jest/buy,${ranAt(73)},12.000,4,pass`)),
+      '2 test runs: 1 older than 72 h, 0 ignored',
+    ],
+  ].map(([what, edit, description]) => ({
+    name: `the test runs with ${what} fail`,
+    world: change(edit),
+    final: 'failure',
+    description: 'failed: test runs',
+    items: [status('failure', description, itemContext(TEST_RUNS))],
   })),
   {
-    name: 'a conclusion that is no word of GitHub is named unknown',
-    world: withRun('codeql.yml', [run(102, { conclusion: 'x\n::warning::forged' })]),
-    final: 'failure',
-    items: [status('failure', 'failed: unknown; start a new run by hand', itemContext('codeql.yml'), runUrl(102))],
-  },
-  {
-    name: 'a pending item next to a failed one: the overall status fails',
+    name: 'ignored rows of both lists hold nothing back, and the statuses name them and end with the first of them',
     world: change((w) => {
-      w.runs['visual.yml'] = [];
-      w.runs['codeql.yml'] = [run(102, { conclusion: 'failure' })];
+      const until = `${hoursAgo(-1).slice(0, 19)}Z`;
+      w.tests = testList(RAN_ROWS[0], `jest/buy,${ranAt(200)},12.000,4,fail,${until}`);
+      w.table = table(MEASURED_ROWS[0], `/tx/{id},0,0,${until}`);
     }),
-    final: 'failure',
-    missing: 'codeql.yml',
-  },
-  {
-    name: 'every item pending: the overall status names them all',
-    world: change((w) => {
-      w.runs = {};
-      w.comments = [];
-    }),
-    final: 'pending',
-    description: `waiting for: ${[...Object.values(SUITE_NAMES), ...Object.values(KIND_NAMES)].join(', ')}`.slice(
-      0,
-      140,
-    ),
-  },
-  {
-    name: 'a failed item and the overall status name it',
-    world: withRun('visual.yml', [run(101, { conclusion: 'failure' })]),
-    final: 'failure',
-    description: 'failed: Visual regression',
-  },
-  {
-    name: 'a failed heavy run fails',
-    world: withRun('codeql.yml', [run(102, { conclusion: 'failure' })]),
-    final: 'failure',
-  },
-  {
-    name: 'a heavy run not started by hand does not count: pending',
-    world: withRun('handbook-check.yaml', [run(104, { event: 'push' })]),
-    final: 'pending',
-    missing: 'handbook-check.yaml',
-  },
-  {
-    name: 'a heavy run of a fork does not count: pending',
-    world: withRun('pr-review-bot.yml', [
-      run(103, { display_title: botTitle(), head_repository: { full_name: 'someone/app' } }),
-    ]),
-    final: 'pending',
-    missing: 'pr-review-bot.yml',
-  },
-  {
-    name: 'a successful heavy run with a skipped job fails',
-    world: withJobs(101, [job('Visual shard 1/10', 'skipped'), job('Visual regression')]),
-    final: 'failure',
-    missing: 'visual.yml',
+    final: 'success',
     items: [
       status(
-        'failure',
-        'failed: a job did not succeed; start a new run by hand',
-        itemContext('visual.yml'),
-        runUrl(101),
+        'success',
+        `1 of 2 test runs passed within 72 h, 1 ignored; valid until ${ranAt(-1).replace('Z', '.000Z')}`,
+        itemContext(TEST_RUNS),
+      ),
+      status(
+        'success',
+        `1 of 2 pages measured within 72 h, 0 over 100 ms, 1 ignored; valid until ${ranAt(-1).replace('Z', '.000Z')}`,
+        itemContext(RESPONSE_TIMES),
       ),
     ],
   },
+  ...['scripts/test-runs/runs.json', 'docs/test-results.csv'].map((file) => ({
+    name: `an error reading ${file} sets the status error and fails, never no file`,
+    world: change((w) => w.fail.push(atHead(file))),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(TEST_RUNS)],
+  })),
   {
-    name: 'a successful heavy run with a neutral job fails',
-    world: withJobs(102, [job('Analyze (actions)', 'neutral'), job('Analyze (javascript-typescript)')]),
-    final: 'failure',
-    missing: 'codeql.yml',
+    name: 'runs the script cannot read set the status error and fail',
+    world: change((w) => (w.runs = '{}')),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(TEST_RUNS)],
   },
-  {
-    name: 'a heavy run without jobs fails',
-    world: withJobs(104, []),
-    final: 'failure',
-    missing: 'handbook-check.yaml',
-  },
-  {
-    name: 'a full-stack run of another app commit fails',
-    world: withJobs(100, [job('Resolve heads'), job(stackJob({ app: OLD }))]),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
-    items: [
-      status(
-        'failure',
-        'failed: did not test branch staging with the app at this head; start a new run by hand',
-        itemContext('full-stack-e2e.yml'),
-        runUrl(100),
-      ),
+  // The response times: scripts/response-times/check.test.js holds the rules; here what the gate makes of them.
+  ...[
+    ['no file', null, 'No file docs/response-times.csv: 2 pages not measured'],
+    ['a page without a row', table(MEASURED_ROWS[0]), '2 pages: 1 without a row; 0 over 100 ms, 0 ignored'],
+    [
+      'a page without a measurement',
+      table(MEASURED_ROWS[0], '/tx/{id},0,0'),
+      '2 pages: 1 not measured; 0 over 100 ms, 0 ignored',
     ],
-  },
-  {
-    name: 'a full-stack run whose summary job names another branch fails',
-    world: withJobs(100, [job('Resolve heads'), job(stackJob({ branch: 'develop' }))]),
+    [
+      'a measurement older than 72 hours',
+      table(MEASURED_ROWS[0], `/tx/{id},140.2,${hoursAgo(75)}`),
+      '2 pages: 1 older than 72 h; 1 over 100 ms, 0 ignored',
+    ],
+    [
+      'a measurement in the future',
+      table(MEASURED_ROWS[0], `/tx/{id},20.0,${hoursAgo(-24)}`),
+      '2 pages: 1 in the future; 0 over 100 ms, 0 ignored',
+    ],
+    [
+      'an unreadable row',
+      table(MEASURED_ROWS[0], '/tx/{id},fast,yesterday'),
+      '2 pages: 1 unreadable; 0 over 100 ms, 0 ignored',
+    ],
+  ].map(([what, text, description]) => ({
+    name: `the response times with ${what} fail`,
+    world: change((w) => (w.table = text)),
     final: 'failure',
-    missing: 'full-stack-e2e.yml',
-  },
-  {
-    name: 'a full-stack run with the old summary job name fails',
-    world: withJobs(100, [job('Resolve heads'), job(`Full-stack E2E (app ${HEAD})`)]),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
-  },
-  {
-    name: 'a full-stack run whose summary job failed fails',
-    world: withJobs(100, [job('Resolve heads'), job(stackJob(), 'failure')]),
-    final: 'failure',
-  },
-  ...[
-    ['on branch develop', { branch: 'develop' }],
-    ['on branch main', { branch: 'main' }],
-    ['with a wallet-api override', { walletApi: '107' }],
-    ['with a front-api override', { frontApi: 'f'.repeat(40) }],
-    ['with a backend override', { backend: 'develop' }],
-    ['with an app override of another commit', { app: OLD }],
-    ['with an app override of a pull request', { app: '1953' }],
-    ['with an app override of a branch', { app: 'staging' }],
-  ].map(([what, title]) => ({
-    name: `a full-stack run ${what} does not count, whatever its summary job says: pending`,
-    world: withRun('full-stack-e2e.yml', [run(100, { display_title: stackTitle(title) })]),
-    final: 'pending',
-    missing: 'full-stack-e2e.yml',
+    description: 'failed: response times',
+    items: [status('failure', description, itemContext(RESPONSE_TIMES))],
   })),
   {
-    name: 'a full-stack run without a run name does not count: pending',
-    world: withRun('full-stack-e2e.yml', [run(100)]),
-    final: 'pending',
-    missing: 'full-stack-e2e.yml',
-  },
-  {
-    name: 'a full-stack run with the app override = this head passes',
-    world: withRun('full-stack-e2e.yml', [run(100, { display_title: stackTitle({ app: HEAD }) })]),
-    final: 'success',
-  },
-  {
-    name: 'a second successful full-stack run of the head passes',
-    world: change((w) => {
-      w.runs['full-stack-e2e.yml'] = [
-        run(100, { display_title: stackTitle() }),
-        run(200, { display_title: stackTitle() }),
-      ];
-      w.jobs[100] = [job(stackJob({ app: OLD }))];
-      w.jobs[200] = [job('Resolve heads'), job(stackJob())];
-    }),
-    final: 'success',
-  },
-  // Review 1 (wallet-api): only the newest counted run at the head decides, and a counted run that has not completed
-  // keeps the suite pending; no older success hides a failed, cancelled, queued or running newer run.
-  {
-    name: 'a newer failed run at the head fails, whatever an older success says',
-    world: withRun('visual.yml', [run(101), run(201, { conclusion: 'failure' })]),
+    name: 'a page the router of the head adds fails until it is measured',
+    world: change((w) => (w.router = ROUTER.replace('];', "  { path: '/new', element: <New /> },\n];"))),
     final: 'failure',
-    missing: 'visual.yml',
+    items: [status('failure', '3 pages: 1 without a row; 1 over 100 ms, 0 ignored', itemContext(RESPONSE_TIMES))],
   },
   {
-    name: 'a newer failed run fails also when GitHub lists it first',
-    world: withRun('visual.yml', [run(201, { conclusion: 'failure' }), run(101)]),
-    final: 'failure',
-    missing: 'visual.yml',
+    name: 'an error reading the response times sets the status error and fails, never no file',
+    world: change((w) => w.fail.push(TABLE_TARGET)),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(RESPONSE_TIMES)],
   },
   {
-    name: 'a cancelled newest run is not dropped: it fails, whatever an older success says',
-    world: withRun('codeql.yml', [run(102), run(202, { conclusion: 'cancelled' })]),
-    final: 'failure',
-    missing: 'codeql.yml',
+    name: 'a router the script cannot read sets the status error and fails',
+    world: change((w) => (w.router = 'export const Routes = readRoutes();\n')),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(RESPONSE_TIMES)],
   },
   {
-    name: 'a re-run in progress of a failed run is pending, whatever an older success says',
-    world: withRun('handbook-check.yaml', [
-      run(104, { run_started_at: '2026-12-12T09:00:00Z' }),
-      run(204, { status: 'in_progress', conclusion: null, run_attempt: 2, run_started_at: '2026-12-12T11:00:00Z' }),
-    ]),
-    final: 'pending',
-    items: [status('pending', 'running (attempt 2)', itemContext('handbook-check.yaml'), runUrl(204))],
+    name: 'a script that ends without a verdict of plain text sets the status error and fails',
+    world: change((w) => (w.defaultBranch['scripts/response-times/check.js'] = "console.log('<b>passed</b>');\n")),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(RESPONSE_TIMES)],
   },
-  {
-    name: 'a queued re-run of an older run is pending while the newest run succeeded',
-    world: change((w) => {
-      w.runs['visual.yml'] = [
-        run(101, { status: 'queued', conclusion: null, run_attempt: 2, run_started_at: '2026-12-12T09:00:00Z' }),
-        run(201, { run_started_at: '2026-12-12T10:00:00Z' }),
-      ];
-      w.jobs[201] = w.jobs[101];
-    }),
-    final: 'pending',
-    items: [status('pending', 'running (attempt 2)', itemContext('visual.yml'), runUrl(101))],
-  },
-  {
-    name: 'a queued re-run of an older run is pending while the newest run failed',
-    world: change((w) => {
-      w.runs['visual.yml'] = [
-        run(101, { status: 'queued', conclusion: null, run_attempt: 2, run_started_at: '2026-12-12T09:00:00Z' }),
-        run(201, { conclusion: 'failure', run_started_at: '2026-12-12T10:00:00Z' }),
-      ];
-    }),
-    final: 'pending',
-    items: [status('pending', 'running (attempt 2)', itemContext('visual.yml'), runUrl(101))],
-  },
-  {
-    name: 'a successful re-run of an older run, started after a newer failed run, counts as the newest',
-    world: withRun('visual.yml', [
-      run(101, { run_attempt: 2, run_started_at: '2026-12-12T11:00:00Z' }),
-      run(201, { conclusion: 'failure', run_started_at: '2026-12-12T10:00:00Z' }),
-    ]),
-    final: 'success',
-  },
-  {
-    name: 'a failed re-run of an older run, started after a newer success, fails',
-    world: change((w) => {
-      w.runs['visual.yml'] = [
-        run(101, { conclusion: 'failure', run_attempt: 2, run_started_at: '2026-12-12T11:00:00Z' }),
-        run(201, { run_started_at: '2026-12-12T10:00:00Z' }),
-      ];
-      w.jobs[201] = w.jobs[101];
-    }),
-    final: 'failure',
-    missing: 'visual.yml',
-  },
-  {
-    name: 'a run with another run name neither counts nor blocks, also when newer, failed or running',
-    world: change((w) => {
-      w.runs['full-stack-e2e.yml'].push(
-        run(200, { display_title: stackTitle({ walletApi: '107' }), conclusion: 'failure' }),
-      );
-      w.runs['pr-review-bot.yml'].push(
-        run(203, { display_title: botTitle(1865), status: 'in_progress', conclusion: null }),
-      );
-    }),
-    final: 'success',
-  },
-  ...[
-    ['for another pull request', botTitle(1865)],
-    ['into develop', botTitle(PR, 'develop')],
-    ['into staging', botTitle(PR, 'staging')],
-    ['without a run name', undefined],
-    ['named only by the workflow', 'PR Review Bot'],
-  ].map(([what, title]) => ({
-    name: `a review bot run ${what} does not count: pending`,
-    world: withRun('pr-review-bot.yml', [run(103, title === undefined ? {} : { display_title: title })]),
-    final: 'pending',
-    missing: 'pr-review-bot.yml',
-  })),
   {
     name: 'on a pull_request event a head that moved since the event fails the job without a status',
     world: passingWorld(),
@@ -792,37 +662,6 @@ export const CASES = [
     ),
     final: 'failure',
     missing: `release-review: ${EDITED_TEXT}`,
-  },
-  // Review 2: only runs started by hand in this repository count.
-  {
-    name: 'a green pull_request run at the head does not count for a heavy suite',
-    world: withRun('visual.yml', [run(300, { event: 'pull_request' })]),
-    final: 'pending',
-    missing: 'visual.yml',
-  },
-  {
-    name: 'a green pull_request run before a failed dispatch run does not count',
-    world: withRun('codeql.yml', [run(300, { event: 'pull_request' }), run(102, { conclusion: 'failure' })]),
-    final: 'failure',
-    missing: 'codeql.yml',
-  },
-  {
-    name: 'a green pull_request run of the full-stack E2E with the right names does not count',
-    world: change((w) => {
-      w.runs['full-stack-e2e.yml'] = [run(301, { event: 'pull_request', display_title: stackTitle() })];
-      w.jobs[301] = [job('Resolve heads'), job(stackJob())];
-    }),
-    final: 'pending',
-    missing: 'full-stack-e2e.yml',
-  },
-  {
-    name: 'a green pull_request run of the review bot with the right name does not count',
-    world: change((w) => {
-      w.runs['pr-review-bot.yml'] = [run(302, { event: 'pull_request', display_title: botTitle() })];
-      w.jobs[302] = [job('review')];
-    }),
-    final: 'pending',
-    missing: 'pr-review-bot.yml',
   },
   // Review 2: a permission answer of HTTP 404 is no write access; any other error stops the run.
   {
@@ -1173,21 +1012,7 @@ export const CASES = [
     final: 'failure',
     exit: 1,
   },
-  {
-    name: 'mixed: a pending item next to a failed one fails the pull_request run with the overall status failure',
-    world: change((w) => {
-      w.runs['visual.yml'] = [];
-      w.runs['codeql.yml'] = [run(102, { conclusion: 'failure' })];
-    }),
-    event: 'pull_request',
-    final: 'failure',
-    exit: 1,
-    items: [
-      status('pending', startText('visual.yml'), itemContext('visual.yml')),
-      status('failure', 'failed: failure; start a new run by hand', itemContext('codeql.yml'), runUrl(102)),
-    ],
-  },
-  ...['issue_comment', 'workflow_run', 'schedule', 'workflow_dispatch', 'pull_request'].map((event) => ({
+  ...['issue_comment', 'schedule', 'workflow_dispatch', 'pull_request'].map((event) => ({
     name: `a pending gate on ${event} publishes its pending statuses and ends normally: exit 0`,
     world: withComments(),
     event,
@@ -1198,27 +1023,6 @@ export const CASES = [
       status('pending', NOT_RECORDED_TEXT, itemContext('cloudflare-security-review')),
     ],
   })),
-  {
-    name: 'a pending gate with every item pending publishes every status on its pull_request run and ends normally',
-    world: change((w) => {
-      w.runs = {};
-      w.comments = [];
-    }),
-    event: 'pull_request',
-    final: 'pending',
-    posts: 1 + ITEM_CONTEXTS.length,
-    items: [
-      ...HEAVY.map((file) => status('pending', startText(file), itemContext(file))),
-      ...Object.keys(KIND_NAMES).map((kind) => status('pending', NOT_RECORDED_TEXT, itemContext(kind))),
-    ],
-  },
-  {
-    name: 'a heavy suite still running ends the pull_request run normally too',
-    world: withRun('visual.yml', [run(101, { status: 'in_progress', conclusion: null })]),
-    event: 'pull_request',
-    final: 'pending',
-    items: [status('pending', 'running (attempt 1)', itemContext('visual.yml'), runUrl(101))],
-  },
   {
     name: 'a passing gate ends the pull_request run green',
     world: passingWorld(),
@@ -1298,22 +1102,6 @@ export const CASES = [
     requests: 0,
   },
   {
-    name: 'an error while reading a heavy run sets the status error and fails',
-    world: change((w) =>
-      w.fail.push(
-        `repos/${REPO}/actions/workflows/visual.yml/runs?head_sha=${HEAD}&event=workflow_dispatch&per_page=100`,
-      ),
-    ),
-    final: 'error',
-    exit: 1,
-  },
-  {
-    name: 'an error while reading the jobs of a heavy run sets the status error and fails',
-    world: change((w) => w.fail.push(`repos/${REPO}/actions/runs/101/jobs?filter=latest&per_page=100`)),
-    final: 'error',
-    exit: 1,
-  },
-  {
     name: 'an error while reading a permission sets the status error and fails',
     world: change((w) => w.fail.push(`repos/${REPO}/collaborators/alice/permission`)),
     final: 'error',
@@ -1325,7 +1113,7 @@ export const CASES = [
     final: 'error',
     exit: 1,
   },
-  // A status is posted only when its state, text or link differs from the newest status of its context on the commit.
+  // A status is posted only when its state or text differs from the newest status of its context on the commit.
   {
     name: 'unchanged statuses are not posted again',
     world: change((w) => (w.statuses = passingStatuses())),
@@ -1347,73 +1135,18 @@ export const CASES = [
     final: 'unchanged',
   },
   {
-    name: 'a description cut to 140 characters that is unchanged is not posted again',
-    world: change((w) => {
-      w.runs = {};
-      w.comments = [];
-      w.statuses = [
-        status(
-          'pending',
-          `waiting for: ${[...Object.values(SUITE_NAMES), ...Object.values(KIND_NAMES)].join(', ')}`.slice(0, 140),
-        ),
-      ];
-    }),
-    final: 'unchanged',
-  },
-  {
     name: 'a changed verdict is posted',
     world: change((w) => (w.statuses = [status('pending', 'waiting for: release review')])),
     final: 'success',
   },
-  // The link is compared only where it is the item's own (the run that decides a heavy suite); a link to the gate's own
-  // run (overall, not started, records) changes with every run and is not compared.
+  // The link is the gate's own run, which changes with every run, so it is not compared.
   {
     name: 'statuses that link an earlier run of the gate are not posted again',
     world: change((w) => {
-      w.statuses = passingStatuses().map((s) => (s.target_url === RUN_URL ? { ...s, target_url: runUrl(7) } : s));
+      w.statuses = passingStatuses().map((s) => ({ ...s, target_url: `https://github.com/${REPO}/actions/runs/7` }));
     }),
     final: 'unchanged',
     posts: 0,
-  },
-  {
-    name: 'a not started item that links an earlier run of the gate is not posted again',
-    world: change((w) => {
-      w.runs['visual.yml'] = [];
-      w.statuses = [status('pending', startText('visual.yml'), itemContext('visual.yml'), runUrl(7))];
-    }),
-    final: 'pending',
-    notPosted: [itemContext('visual.yml')],
-  },
-  {
-    name: 'a running item that links a run that no longer decides is posted with the deciding run',
-    world: change((w) => {
-      w.runs['visual.yml'] = [run(201, { status: 'in_progress', conclusion: null })];
-      w.statuses = [status('pending', 'running (attempt 1)', itemContext('visual.yml'), runUrl(101))];
-    }),
-    final: 'pending',
-    items: [status('pending', 'running (attempt 1)', itemContext('visual.yml'), runUrl(201))],
-  },
-  {
-    name: 'a failed item that links a run that no longer decides is posted with the deciding run',
-    world: change((w) => {
-      w.runs['visual.yml'] = [run(201, { conclusion: 'failure' })];
-      w.statuses = [
-        status('failure', 'failed: failure; start a new run by hand', itemContext('visual.yml'), runUrl(101)),
-      ];
-    }),
-    final: 'failure',
-    items: [status('failure', 'failed: failure; start a new run by hand', itemContext('visual.yml'), runUrl(201))],
-  },
-  {
-    name: 'an item with the same state and text but the link of another run is posted again',
-    world: change((w) => {
-      w.statuses = passingStatuses().map((s) =>
-        s.context === itemContext('visual.yml') ? { ...s, target_url: runUrl(7) } : s,
-      );
-    }),
-    final: 'unchanged',
-    posts: 1,
-    items: [status('success', PASSED_TEXT, itemContext('visual.yml'), runUrl(101))],
   },
   {
     name: 'only the newest status of the context counts',
@@ -1522,7 +1255,6 @@ export const check = (c, script) => judge(c, runGate(c.world, caseOptions(c, scr
 const checkAsync = async (c, script) => judge(c, await runGateAsync(c.world, caseOptions(c, script)));
 // `missing` of a case: the item that is not success, and what it must say when that is fixed.
 function missingItem(missing) {
-  if (missing in SUITE_NAMES) return { context: itemContext(missing), name: SUITE_NAMES[missing] };
   const m = /^(release-review|cloudflare-security-review)(?: (failed)|: (.+))?$/.exec(missing);
   if (!m) throw new Error(`a case names an unknown missing item: ${missing}`);
   return {
@@ -1544,12 +1276,7 @@ function judge(c, got) {
     if (!SAFE_TEXT.test(s.description ?? '') || s.description.length > 140) {
       problems.push(`a description that is not fixed text of at most 140 characters: ${JSON.stringify(s.description)}`);
     }
-    if (
-      s.target_url !== RUN_URL &&
-      !/^https:\/\/github\.com\/DFXswiss\/app\/actions\/runs\/[0-9]+$/.test(s.target_url)
-    ) {
-      problems.push(`a link that is no run of this repository: ${s.target_url}`);
-    }
+    if (s.target_url !== RUN_URL) problems.push(`a link that is not this run: ${s.target_url}`);
   }
   const byContext = (context) => got.statuses.filter((s) => s.context === context);
   for (const context of contexts) {
@@ -1684,39 +1411,6 @@ for (const c of RESOLVE_CASES) {
   });
 }
 
-test('release gate: the descriptions fit a commit status (140 characters)', () => {
-  const waiting = runGate(change((w) => (w.runs = {})));
-  for (const status of waiting.statuses) assert.ok(status.description.length <= 140, status.description);
-  assert.equal(waiting.statuses.at(-1).context, CONTEXT);
-  assert.ok(waiting.statuses.at(-1).description.startsWith('waiting for: '));
-  const failing = runGate(
-    change((w) => {
-      for (const file of HEAVY) w.runs[file] = [run(500, { conclusion: 'failure', display_title: TITLES[file] })];
-      w.comments = [comment('alice', record('release-review', 'fail')), comment('bob', 'x', edited)];
-    }),
-  );
-  for (const status of failing.statuses) assert.ok(status.description.length <= 140, status.description);
-  assert.equal(failing.statuses.at(-1).state, 'failure');
-  assert.ok(failing.statuses.at(-1).description.startsWith('failed: Full-stack E2E, Visual regression'));
-});
-
-test('release gate: a description over 140 characters is cut, and the cut text counts as unchanged', () => {
-  const world = change((w) => {
-    w.runs = {};
-    w.comments = [];
-  });
-  const first = runGate(world);
-  const posted = first.statuses.at(-1);
-  assert.equal(posted.context, CONTEXT);
-  assert.equal(posted.state, 'pending');
-  assert.equal(posted.description.length, 140);
-  const again = runGate({
-    ...world,
-    statuses: first.statuses.map((s) => status(s.state, s.description, s.context, s.target_url)),
-  });
-  assert.deepEqual(again.statuses, []);
-});
-
 test('release gate: no status context, workflow name or job name of the gate names the protocol code', () => {
   const workflow = parse(GATE_YML);
   assert.equal(workflow.name, 'release gate');
@@ -1727,10 +1421,7 @@ test('release gate: no status context, workflow name or job name of the gate nam
 });
 
 test('release gate: it starts no workflow, checks out nothing and reads the recorders only from the variable', () => {
-  // `gh workflow run` appears only as the text of the hint a pending item shows (`start="gh workflow run ..."`).
-  const hint = /^\s*start="gh workflow run \$\{file\} --ref staging"$/m;
-  assert.match(gateScript(), hint);
-  for (const script of [resolveScript(), gateScript().replace(hint, '')]) {
+  for (const script of [resolveScript(), gateScript()]) {
     assert.doesNotMatch(
       script,
       /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+(rerun|cancel)|git\s+(clone|checkout|fetch)/,
@@ -1754,13 +1445,10 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
   assert.equal(workflow.jobs.evaluate.steps.length, 1);
 });
 
-// The run names and the summary job name the gate reads come from these templates; the release gates of the other
-// repositories read the same run (also through the log line of "Resolve heads", which stays as it is).
+// The release gates of other repositories read the run name and the summary job name of the full-stack run, also through
+// the log line of "Resolve heads".
 const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${file}`, root), 'utf8');
-const render = (template, values) =>
-  template.replace(/\$\{\{\s*([\w.]+)(?:\s*\|\|\s*'-')?\s*\}\}/g, (_m, name) => values[name] || '-');
-
-test('release gate: the run names and the summary job it reads are those of the heavy workflows', () => {
+test('release gate: the run name and the summary job of the full-stack run stay as other gates read them', () => {
   const stackText = readWorkflowFile('full-stack-e2e.yml');
   const stack = parse(stackText);
   assert.equal(
@@ -1777,24 +1465,6 @@ test('release gate: the run names and the summary job it reads are those of the 
     ),
     'the log line of Resolve heads stays as it is',
   );
-  assert.equal(render(stack['run-name'], { 'inputs.branch': 'staging' }), stackTitle());
-  assert.equal(
-    render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.app': HEAD }),
-    stackTitle({ app: HEAD }),
-  );
-  assert.equal(
-    render(stack.jobs.result.name, {
-      'needs.heads.outputs.branch': 'staging',
-      'needs.heads.outputs.app': HEAD,
-      'needs.heads.outputs.api': 'a'.repeat(40),
-      'needs.heads.outputs.wallet_api': 'b'.repeat(40),
-      'needs.heads.outputs.front_api': 'e'.repeat(40),
-    }),
-    stackJob(),
-  );
-  const bot = parse(readWorkflowFile('pr-review-bot.yml'));
-  assert.equal(bot['run-name'], 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}');
-  assert.equal(render(bot['run-name'], { 'inputs.pr_number': String(PR), 'inputs.base_ref': 'main' }), botTitle());
 });
 
 // "Resolve heads" of full-stack-e2e.yml refuses an override of exactly '-', which the run name could not tell from an
@@ -1834,45 +1504,13 @@ test('release gate: the full-stack run refuses an override of exactly "-"', () =
 
 // Each mutation removes or widens one condition of the job evaluate; at least one case must fail on it.
 export const MUTATIONS = [
-  ...HEAVY.map((file) => [
-    `the heavy suite ${file}`,
-    `heavy='${HEAVY.join(' ')}'`,
-    `heavy='${HEAVY.filter((f) => f !== file).join(' ')}'`,
-  ]),
-  ['the app commit of the full-stack run', `if [ "$file" = 'full-stack-e2e.yml' ] && ! jq`, 'if false && ! jq'],
-  [
-    'the branch in the summary job of the full-stack run',
-    '.name | startswith($prefix)',
-    '.name | contains($prefix | sub("^Full-stack E2E \\\\(branch staging, "; ""))',
-  ],
-  ['the run names of the full-stack run', 'full-stack-e2e.yml)\n', 'full-stack-e2e-unknown.yml)\n'],
-  ['the run name of the review bot', 'pr-review-bot.yml)\n', 'pr-review-bot-unknown.yml)\n'],
-  ['the run name filter', ' and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t)))', ''],
   [
     'the head of a pull_request event',
     `if [ "$EVENT" = 'pull_request' ] && [ "$head" != "\${PR_HEAD:-}" ]; then`,
     'if false; then',
   ],
-  [
-    'the skipped jobs',
-    'all(.jobs[]; .conclusion == "success")',
-    'all(.jobs[]; .conclusion == "success" or .conclusion == "skipped")',
-  ],
-  ['the neutral jobs', 'all(.jobs[]; .conclusion == "success")', 'all(.jobs[]; .conclusion != "failure")'],
-  ['a run without jobs', '(.jobs | length) > 0 and ', ''],
-  ['the head of a heavy run', 'select(.head_sha == $head and ', 'select('],
-  ['the start by hand of a heavy run', '.event == "workflow_dispatch" and .head_repository', '.head_repository'],
-  ['a counted run that has not completed', 'select(.status != "completed")', 'select(false)'],
-  ['the order of the counted runs', 'sort_by([(.run_started_at // ""), .id]) | last', 'last'],
-  ['only the newest counted run', '| last // empty |', '| first // empty |'],
-  ['the start of the latest attempt', '[(.run_started_at // ""), .id]', '[.id]'],
-  ['the success of the newest heavy run', `if [ "$conclusion" != 'success' ]; then`, 'if false; then'],
   // The old required status `Release gate (main)`.
-  [
-    'the replacement of the old status',
-    `post "$head" "$old_context" error 'replaced by release gate' "$RUN_URL"`,
-    'true',
-  ],
+  ['the replacement of the old status', `post "$head" "$old_context" error 'replaced by release gate'`, 'true'],
   [
     'only an old success',
     `if [ "$old_state" = 'success' ]; then`,
@@ -1881,24 +1519,6 @@ export const MUTATIONS = [
   ['only an old status that exists', `if [ "$old_state" = 'success' ]; then`, 'if true; then'],
   ['the context of the old status', ' | map(select(.context == $context))', ''],
   // The item statuses.
-  ['not started is pending', `item "$head" "$name" pending "not started`, `item "$head" "$name" failure "not started`],
-  [
-    'running is pending',
-    `item "$head" "$name" pending "running (attempt`,
-    `item "$head" "$name" failure "running (attempt`,
-  ],
-  ['the attempt of a running run', '"running (attempt ${attempt})"', '"running (attempt 1)"'],
-  [
-    'the link of a running run',
-    '"running (attempt ${attempt})" "${runs_url}/${id}"',
-    '"running (attempt ${attempt})" "$RUN_URL"',
-  ],
-  [
-    'the link of the deciding run',
-    `item "$head" "$name" success 'passed on this head' "\${runs_url}/\${id}"`,
-    `item "$head" "$name" success 'passed on this head' "$RUN_URL"`,
-  ],
-  ['the conclusion words of GitHub only', `[[ "$conclusion" =~ ^[a-z_]{1,30}$ ]] || conclusion='unknown'`, 'true'],
   [
     'not recorded is pending',
     `item "$head" "$name" pending 'not recorded yet'`,
@@ -1914,14 +1534,13 @@ export const MUTATIONS = [
     `item "$head" "$name" failure "\${verdict#*$'\\t'}"`,
     `item "$head" "$name" failure 'blocked'`,
   ],
-  ['each item its own status', 'post "$sha" "${context} / ${name}" "$state" "$description" "$target"', 'true'],
+  ['each item its own status', 'post "$sha" "${context} / ${name}" "$state" "$description"', 'true'],
   ['a failed item counts as failed', 'failure) failed="${failed:+${failed}, }${name}" ;;', 'failure) ;;'],
   ['a waiting item counts as waiting', '*) waiting="${waiting:+${waiting}, }${name}" ;;', '*) ;;'],
   ['a failed item fails the overall status', 'if [ -n "$failed" ]; then', 'if false; then'],
   ['a waiting item keeps the overall status pending', 'elif [ -n "$waiting" ]; then', 'elif false; then'],
   ['the number of this run', 'if ! [[ "${RUN_ID:-}" =~ ^[1-9][0-9]*$ ]] || ', 'if '],
   ['the link of this run', ' || [ "${RUN_URL:-}" != "https://github.com/${REPO}/actions/runs/${RUN_ID}" ]', ''],
-  ['the repository of a heavy run', ' and .head_repository.full_name == $repo and ($titles', ' and ($titles'],
   ['the release review', "kinds='release-review cloudflare-security-review'", "kinds='cloudflare-security-review'"],
   ['the Cloudflare security review', "kinds='release-review cloudflare-security-review'", "kinds='release-review'"],
   // The entries of the recorders.
@@ -1993,17 +1612,13 @@ export const MUTATIONS = [
   ['the pull request number', 'if ! [[ "${NUMBER:-}" =~ ^[1-9][0-9]*$ ]]; then', 'if false; then'],
   [
     'the error status of a run that stops while it judges',
-    `post "$judging" "$context" error 'The release gate could not judge this head; see the run' "$RUN_URL" || true`,
+    `post "$judging" "$context" error 'The release gate could not judge this head; see the run' || true`,
     'true',
   ],
   ['the comparison with the newest status', `if [ "$same" = 'true' ]; then`, 'if false; then'],
-  ['the cut of the compared text', 'description="${4:0:140}" target=$5', 'description="$4" target=$5'],
   ['only the newest status of the context', ' | select(.context == $context)', ''],
   ['the state of a status', '.state == $state and ', ''],
   ['the text of a status', ' and .description == $description', ''],
-  ['the own link of a status', ' and ($own == "false" or .target_url == $target)', ''],
-  ['only an own link is compared', '$own == "false" or ', ''],
-  ['an own link', '[ "$target" = "$RUN_URL" ] || own=true', 'true'],
   [
     'the end of judging after the overall status',
     `judging=''\necho "#\${NUMBER} \${head}: the release gate is`,
@@ -2027,42 +1642,49 @@ export const MUTATIONS = [
     `if [ "$EVENT" = 'pull_request' ]; then\n    echo "::error::#\${NUMBER}: a pull request into main`,
     'if false; then\n    echo "::error::#${NUMBER}: a pull request into main',
   ],
+  // The lists.
+  ['the test runs', 'judge_list test-runs scripts/test-runs/check.js', 'true'],
+  ['the response times', 'judge_list response-times scripts/response-times/check.js', 'true'],
+  ['a read error of the test runs stops the run', '${file}" || [ "$?" = 44 ]', '${file}" || true'],
+  ['the head of the test runs', 'fetch "$file" "$head"', `fetch "$file" ''`],
+  [
+    'the script of the test runs of the default branch',
+    `fetch "scripts/test-runs/\${script}" ''`,
+    'fetch "scripts/test-runs/${script}" "$head"',
+  ],
+  ['a red table fails its item', '"$name" failure "$verdict"', '"$name" success "$verdict"'],
+  ['a green table passes its item', 'if [ "$code" = 0 ]; then', 'if false; then'],
+  [
+    'the exit code of the response times script',
+    '{ [ "$code" != 0 ] && [ "$code" != 1 ]; } || ! [[ "$verdict"',
+    '! [[ "$verdict"',
+  ],
+  ['the plain text of the verdict', ' || ! [[ "$verdict" =~ $verdict_re ]]; then', '; then'],
+  ['a read error of the response times stops the run', 'times.csv" || [ "$?" = 44 ]', 'times.csv" || true'],
+  ['only HTTP 404 is no file', `if [[ "$(< "$error")" == *'(HTTP 404)'* ]]; then`, 'if true; then'],
+  ['the head of the response times', 'fetch docs/response-times.csv "$head"', "fetch docs/response-times.csv ''"],
+  ['the head of the router', 'fetch src/App.tsx "$head"', "fetch src/App.tsx ''"],
+  [
+    'the script of the default branch',
+    `fetch "scripts/response-times/\${script}" ''`,
+    'fetch "scripts/response-times/${script}" "$head"',
+  ],
+  ['the token is not given to the package manager', 'env -u GH_TOKEN npm', 'npm'],
+  ['the token is not given to the script', 'env -u GH_TOKEN node', 'node'],
+  ['no install scripts', ' --ignore-scripts', ''],
   ['the status context', "context='release gate'", "context='Release gate'"],
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];
 
 // The case that catches each mutation of the job evaluate: a case of CASES that fails on it (the first one when it was
 // measured). The proof runs that case first, so a mutant costs one run of the script and not a run of every case
-// before it: in CASES order the 67 mutants took 4067 runs, 161 s in a 4-CPU work VM and 407 s on a GitHub-hosted
-// runner, at the limit of the light job. Whether a mutant is caught does not depend on the order. The test checks only
+// before it. Whether a mutant is caught does not depend on the order. The test checks only
 // that the named case catches its mutant, not that it is the first: it fails when the named case no longer catches
 // the mutant (it then runs every case and names the first that fails), when an entry is missing or names an unknown
 // mutation or case, or when a mutation or case name is duplicated.
 export const CAUGHT_BY = {
-  ...Object.fromEntries(
-    HEAVY.map((file) => [`the heavy suite ${file}`, `no run of ${file} is pending, never failure`]),
-  ),
-  'the app commit of the full-stack run': 'a full-stack run of another app commit fails',
-  'the branch in the summary job of the full-stack run':
-    'a full-stack run whose summary job names another branch fails',
-  'the run names of the full-stack run':
-    'a full-stack run on branch develop does not count, whatever its summary job says: pending',
-  'the run name of the review bot':
-    'a run with another run name neither counts nor blocks, also when newer, failed or running',
-  'the run name filter': 'a full-stack run on branch develop does not count, whatever its summary job says: pending',
   'the head of a pull_request event':
     'on a pull_request event a head that moved since the event fails the job without a status',
-  'the skipped jobs': 'a successful heavy run with a skipped job fails',
-  'the neutral jobs': 'a successful heavy run with a skipped job fails',
-  'a run without jobs': 'a heavy run without jobs fails',
-  'the head of a heavy run': 'a heavy run on another head is pending (not started on this head)',
-  'the start by hand of a heavy run': 'a heavy run not started by hand does not count: pending',
-  'a counted run that has not completed': 'a queued re-run of an older run is pending while the newest run succeeded',
-  'the order of the counted runs': 'a newer failed run fails also when GitHub lists it first',
-  'only the newest counted run': 'a second successful full-stack run of the head passes',
-  'the start of the latest attempt':
-    'a successful re-run of an older run, started after a newer failed run, counts as the newest',
-  'the success of the newest heavy run': 'a failed heavy run fails',
   // The old required status.
   'the replacement of the old status': 'an old Release gate (main) = success on the head is set to error once',
   'only an old success': 'an old Release gate (main) = pending is left as it is: no legacy false red',
@@ -2070,23 +1692,17 @@ export const CAUGHT_BY = {
   'the context of the old status':
     'an old Release gate (main) = success behind a newer status of another context is set to error',
   // The item statuses.
-  'not started is pending': 'no run of full-stack-e2e.yml is pending, never failure',
-  'running is pending': 'a queued run is pending with its attempt and link',
-  'the attempt of a running run': 'a running re-run is pending with its attempt and link',
-  'the link of a running run': 'a queued run is pending with its attempt and link',
-  'the link of the deciding run': 'each item has its own status with the link of the run that decides it',
-  'the conclusion words of GitHub only': 'a conclusion that is no word of GitHub is named unknown',
   'not recorded is pending': 'no release review record is pending, never failure',
   'a fail record fails its item': 'a fail record beside a pass record fails',
   'the reason of a blocked item': 'a blocked entry fails its item with the fixed reason',
-  'each item its own status': 'each item has its own status with the link of the run that decides it',
-  'a failed item counts as failed': 'a failed item and the overall status name it',
-  'a waiting item counts as waiting': 'every item pending: the overall status names them all',
-  'a failed item fails the overall status': 'a pending item next to a failed one: the overall status fails',
-  'a waiting item keeps the overall status pending': 'every item pending: the overall status names them all',
+  'each item its own status': 'each item has its own status',
+  'a failed item counts as failed': 'a failing gate fails the job on a pull_request event',
+  'a waiting item counts as waiting': 'without a record the overall status names both reviews',
+  'a failed item fails the overall status':
+    'a pending item next to a failed one: the overall status fails and names the failed one',
+  'a waiting item keeps the overall status pending': 'without a record the overall status names both reviews',
   'the number of this run': 'a run whose RUN_ID is no number judges nothing',
   'the link of this run': 'a run whose RUN_URL names another run judges nothing',
-  'the repository of a heavy run': 'a heavy run of a fork does not count: pending',
   'the release review': 'no release review record is pending, never failure',
   'the Cloudflare security review': 'no Cloudflare security review record is pending, never failure',
   'skip tainted comments': 'an edited record of a recorder blocks its kind until a newer record follows',
@@ -2125,13 +1741,9 @@ export const CAUGHT_BY = {
   'the error status of a run that stops while it judges':
     'an HTTP 500 whose text holds 404 stops the run with the status error',
   'the comparison with the newest status': 'unchanged statuses are not posted again',
-  'the cut of the compared text': 'a description cut to 140 characters that is unchanged is not posted again',
   'only the newest status of the context': 'a status of another context does not count',
   'the state of a status': 'the same text with another state is posted',
   'the text of a status': 'the same state with another text is posted',
-  'the own link of a status': 'an item with the same state and text but the link of another run is posted again',
-  'only an own link is compared': 'statuses that link an earlier run of the gate are not posted again',
-  'an own link': 'an item with the same state and text but the link of another run is posted again',
   'the end of judging after the overall status': 'a failing gate fails the job on a pull_request event',
   // The release pull request's own pull_request run.
   'the failed job on a pull_request event': 'a failing gate fails the job on a pull_request event',
@@ -2141,8 +1753,28 @@ export const CAUGHT_BY = {
   'only the pull_request run fails': 'a failing gate on issue_comment only posts statuses: exit 0',
   'the failed job of a case variant of the release pull request':
     'a same-repository branch Staging into main fails its pull_request run without a status',
+  // The lists.
+  'the test runs': 'the test runs with no list fail',
+  'the response times': 'the response times with no file fail',
+  'a read error of the test runs stops the run':
+    'an error reading docs/test-results.csv sets the status error and fails, never no file',
+  'the head of the test runs': 'everything recorded on the head passes',
+  'the script of the test runs of the default branch': 'everything recorded on the head passes',
+  'a red table fails its item': 'the response times with no file fail',
+  'a green table passes its item': 'everything recorded on the head passes',
+  'the exit code of the response times script': 'a router the script cannot read sets the status error and fails',
+  'the plain text of the verdict': 'a script that ends without a verdict of plain text sets the status error and fails',
+  'a read error of the response times stops the run':
+    'an error reading the response times sets the status error and fails, never no file',
+  'only HTTP 404 is no file': 'an error reading the response times sets the status error and fails, never no file',
+  'the head of the response times': 'everything recorded on the head passes',
+  'the head of the router': 'everything recorded on the head passes',
+  'the script of the default branch': 'everything recorded on the head passes',
+  'the token is not given to the package manager': 'everything recorded on the head passes',
+  'the token is not given to the script': 'everything recorded on the head passes',
+  'no install scripts': 'everything recorded on the head passes',
   'the status context': 'everything recorded on the head passes',
-  'the stop on errors': 'an error while reading a heavy run sets the status error and fails',
+  'the stop on errors': 'an error while reading the comments sets the status error and fails',
 };
 
 // And the same for the job resolve.

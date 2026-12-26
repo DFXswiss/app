@@ -178,7 +178,19 @@ class FakeWalletApi {
     }
     switch (route) {
       case 'GET wallet/config':
-        return reply(200, { families: { bitcoin: true, evm: false, spark: false } });
+        return reply(200, {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: { bitcoin: true, evm: false, spark: false },
+        });
       case 'GET wallet/addresses':
         return reply(200, this.addresses);
       case 'PUT wallet/addresses':

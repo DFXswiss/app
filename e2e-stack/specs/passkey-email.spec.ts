@@ -4,8 +4,8 @@
  * wallet-api: the real frontend, wallet-api with its own Postgres and sync service, and the Bitcoin regtest chain. No
  * authenticator is installed: nothing of it asks the browser for a passkey.
  *
- * The cases run on the DEV build of the app (API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as
  * passkey-imports-password.spec.ts does, because they need wallet-api's features `passwordWallet` and
  * `emailPasswordLogin`, which its environment files set (src/config/environments/ of wallet-api). The first case checks
  * that they are on there. wallet-api reports `emailPasswordLogin` as its effective state: on only while the two secrets
@@ -58,12 +58,12 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-/** The wallet-api of the DEV build: the environment of the harness with `passwordWallet` and `emailPasswordLogin` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the environment of the harness with `passwordWallet` and `emailPasswordLogin` on. */
+const ENV = 'locdev';
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** A new address per run: wallet-api keeps one account per address. */
@@ -71,7 +71,7 @@ function newAddress(): string {
   return `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 }
 
-/** /wallet of the DEV build, then "Use e-mail and password". */
+/** /wallet of the isolated loc build, then "Use e-mail and password". */
 async function openEmailStep(page: Page): Promise<void> {
   await allowHostedNames(page);
   const origin = await ensureLocalBuildPage(ENV);
@@ -223,7 +223,7 @@ test.describe('Wallet with e-mail and password', () => {
 
     // Send: wallet-api prepares, the device signs, the sync service broadcasts.
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.0001');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');

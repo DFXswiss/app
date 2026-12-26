@@ -158,7 +158,46 @@ services:
       start_period: 60s
     restart: "no"
 
-  # A fourth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
+  # One more process of the same API image on the same database, with the API switch hardwareKeyAdminApproval as the
+  # API's loc environment file sets it (DFXswiss/backend src/config/environments/loc.ts), while every other API process
+  # of this harness turns it off with
+  # LOC_HARDWARE_KEY_ADMIN_APPROVAL=off (env/api.env): the existing hardware-key cases register keys and sign in with
+  # them at once, as an environment with the switch off does. The empty value here clears that override for this process
+  # only. The API honours the override in loc only, never turns the switch on with it, and refuses any other non-empty
+  # value at its start (backend src/config/service-switches.ts). specs/hardware-key.spec.ts sends the page's API requests
+  # of its approval cases here (fixtures/hardware-key-approval.ts): the wait for the approval on the helper and the
+  # WebAuthn path, and the sign-in after an admin approved the key. SERVICES_URL as for api-webauthn (WebAuthn origin
+  # http://localhost:3001, RP ID localhost), with both test chain roots, so both paths register here. CRON_ROLE=api and
+  # SQL_SYNCHRONIZE=false as for api-webauthn. Started by up.sh after the api service is healthy and seeded.
+  api-approval:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+    environment:
+      CRON_ROLE: api
+      SQL_SYNCHRONIZE: "false"
+      LOC_HARDWARE_KEY_ADMIN_APPROVAL: ""
+      SERVICES_URL: "http://localhost:3001;http://frontend.e2e.test"
+      LOC_TEST_WEBAUTHN_ROOT_PEM: ${E2E_WEBAUTHN_TEST_ROOT_PEM:-}
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
+  # A fifth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
   # to it, so the DEV build (frontend-dev on https://dev-app.dfx.swiss and http://localhost:3003) and wallet-sync-dev
   # reach this process. It runs the loc environment with every hook of the api service and hands out and verifies the
   # `dev` login text (`[dev]_...`) instead of the `loc` one: LOC_LOGIN_MESSAGE_ENVIRONMENT=dev, which the API honours in
@@ -286,12 +325,15 @@ services:
   # Database routes: GET/HEAD /v1/country and /v1/language come from the API's database (response header
   # `x-front-api: db`), because front-api's feature dbMasterData is on in its test switch set (FEATURE_ENV test,
   # config/features/test.json in DFXswiss/front-api, every feature on, for test harnesses only) and FRONT_API_DB_ROUTES
-  # lists both paths; a path left out of the list is answered from the cache. front-api reads them as front_api_e2e, a login
-  # with SELECT on country and language only (all front-api needs, front-api's README, Database routes), which
-  # scripts/up.sh creates once the API has built the schema. kyc.spec.ts checks the header and that both bodies equal
-  # the API's own answer (test.fixme until DFXswiss/front-api#86).
-  # Pending DFXswiss/front-api#86: front-api's develop has no feature dbMasterData and forwards a request with an empty
-  # Authorization header, so these answers do not carry `x-front-api: db` yet.
+  # lists both paths; a path left out of the list is answered from the cache. front-api reads them as front_api_e2e, a
+  # login with SELECT on country and language only (all front-api needs, front-api's README, Database routes), which
+  # scripts/up.sh creates once the API has built the schema. A request with an empty Authorization header (the app's
+  # while no one is signed in) is answered there; one with a token is forwarded to the API.
+  # front-api's country read selects the four TIN columns of the tax self-certification (taxTinIndividual,
+  # taxTinEntity, taxTinFormat, taxTinFormatDescription; DFXswiss/front-api#103), which the API's schema has since
+  # DFXswiss/backend#6927. With an API from before it, /v1/country answers 503 `not served` as a database route: a
+  # switched-on database route never falls back to the cache. kyc.spec.ts checks the header of both paths and that
+  # each body equals the API's own answer.
   # FEATURE_ENV (here and in front-api-stg and front-api-dev) is E2E_FRONT_API_FEATURE_ENV, which scripts/up.sh reads
   # from the image (scripts/front-api-feature-env.sh): `test` when the image ships that set; `loc` for a front-api from
   # before it existed (its `staging` and `main` until its release carries it), which refuses `test` at boot and whose
@@ -503,28 +545,19 @@ services:
 
   # ---------------------------------------------------------------------------------------------------------
   # The hosted relying parties: the passkey wallet as it runs on stg-app.dfx.swiss and dev-app.dfx.swiss, and a
-  # STG or DEV build on http://localhost against the hosted wallet-api (README, "Developing against STG";
-  # specs/passkey-wallet-hosted.spec.ts; the DEV build also for specs/passkey-portfolio.spec.ts,
-  # specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts, specs/passkey-wallets-scan.spec.ts,
-  # specs/passkey-wallets-recognition.spec.ts, specs/passkey-password-once.spec.ts,
-  # specs/passkey-password-manager.spec.ts, specs/passkey-imports-password.spec.ts,
-  # specs/passkey-custom-fee.spec.ts, specs/passkey-custom-fee-entry.spec.ts,
-  # specs/passkey-fiat-values.spec.ts, specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts,
-  # specs/passkey-tx-links.spec.ts, specs/passkey-spark-identity-proof.spec.ts (also the STG build),
-  # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-  # specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
-  # specs/passkey-business-history.spec.ts,
-  # specs/passkey-business-history-cases.spec.ts, specs/passkey-offline-kept.spec.ts,
-  # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
-  # specs/passkey-transaction-confirmation.spec.ts, and the password wallet cases of specs/passkey-last-passkey.spec.ts
-  # and specs/passkey-exit.spec.ts). Per environment: wallet-api in that environment with its own
-  # database, its own front-api, and the app built for that environment. tls-edge answers the
-  # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
-  # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
-  # sandbox network: the names never reach a real DFX host.
+  # STG or DEV build on http://localhost against wallet-api with that environment's relying parties and switches
+  # (README, "Developing against STG"; e2e-stack/README.md, "The hosted relying parties", lists the specs). No hosted
+  # Regtest (owner decision of 2026-12-20): the STG and DEV builds run Bitcoin mainnet, and wallet-api answers
+  # BitcoinRegtest only with ENVIRONMENT=loc (DFXswiss/wallet-api#232), so every wallet-api and sync process here runs
+  # loc, the STG and DEV ones with wallet-api's loc-only test profile of that environment (WALLET_LOC_PROFILE). The
+  # cases that fund or pay on the regtest chain with DEV's or STG's switches run on the isolated loc builds below
+  # (frontend-locdev, frontend-locstg). Per environment: wallet-api with its own database, its own front-api, and the
+  # app built for that environment. tls-edge answers the hosted names over HTTPS with a certificate of a certificate
+  # authority made for this run; the tests trust that authority and map the four names onto tls-edge
+  # (images/playwright/entrypoint.sh). Nothing leaves the sandbox network: the names never reach a real DFX host.
   # ---------------------------------------------------------------------------------------------------------
 
-  # wallet-api in STG (ENVIRONMENT=stg): the relying party stg-app.dfx.swiss on https://stg-app.dfx.swiss, and
+  # wallet-api of STG's profile (ENVIRONMENT=loc, WALLET_LOC_PROFILE=stg): the relying party stg-app.dfx.swiss on https://stg-app.dfx.swiss, and
   # the second relying party `localhost` on http://localhost:3002 (PASSKEY_LOCAL_ORIGIN), the page of the STG
   # build in the tests (specs/fixtures/hosted-wallet.ts). Same image as wallet-api, with its own database and
   # sync service (wallet-sync-stg), as STG runs it.
@@ -533,7 +566,11 @@ services:
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: stg
+      # wallet-api in its local environment with the test profile of STG (DFXswiss/wallet-api#232): STG's relying
+      # parties and feature switches, loc's chain list with BitcoinRegtest. A hosted environment never answers regtest,
+      # so the isolated harness runs the STG pair as loc with that profile; the deployed STG runs ENVIRONMENT=stg.
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: stg
       PORT: "3000"
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-stg:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-stg:5432/wallet
@@ -560,7 +597,9 @@ services:
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: stg
+      # As wallet-api-stg: loc with the STG profile, so the sync service may sync BitcoinRegtest.
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: stg
       SYNC_DATABASE_URL: postgres://wallet_sync_e2e:wallet_sync_e2e@wallet-db-stg:5432/wallet
       SYNC_HEALTH_PORT: "3001"
       SYNC_BITCOIN_BLOCKCHAINS: BitcoinRegtest
@@ -605,14 +644,17 @@ services:
       retries: 20
       start_period: 10s
 
-  # wallet-api in DEV (ENVIRONMENT=dev): the relying party dev-app.dfx.swiss on https://dev-app.dfx.swiss, and
+  # wallet-api of DEV's profile (ENVIRONMENT=loc, WALLET_LOC_PROFILE=dev): the relying party dev-app.dfx.swiss on https://dev-app.dfx.swiss, and
   # `localhost` on http://localhost:3003, the page of the DEV build in the tests; its own database and sync service.
   wallet-api-dev:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: dev
+      # loc with the test profile of DEV (DFXswiss/wallet-api#232): DEV's relying parties and feature switches, loc's
+      # chain list with BitcoinRegtest (see wallet-api-stg).
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: dev
       PORT: "3000"
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
@@ -631,6 +673,11 @@ services:
       # DFX history credentials are sealed to. Its private key is SYNC_DFX_CREDENTIAL_KEY of wallet-sync-dev. A test key
       # pair that scripts/up.sh makes per run and never commits (.env.generated).
       WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
+      # The DFX API host whose payment links DEV resolves (wallet-api src/config/lnurl-hosts.ts, `dev`), which `loc` does
+      # not list by itself: a link of https://dev.api.dfx.swiss is looked up at front-api-dev, as the deployed DEV asks
+      # its own API. wallet-api accepts it, wallet-sync-dev resolves it, so both carry the same pair
+      # (specs/spark-lightning.spec.ts, case 8).
+      LNURL_LOCAL_ORIGINS: https://dev.api.dfx.swiss=http://front-api-dev:3000
     depends_on:
       wallet-db-dev:
         condition: service_healthy
@@ -652,7 +699,10 @@ services:
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: dev
+      # loc with the test profile of DEV (DFXswiss/wallet-api#232): DEV's relying parties and feature switches, loc's
+      # chain list with BitcoinRegtest (see wallet-api-stg).
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: dev
       PORT: "3000"
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
@@ -685,7 +735,10 @@ services:
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: dev
+      # loc with the test profile of DEV (DFXswiss/wallet-api#232): DEV's relying parties and feature switches, loc's
+      # chain list with BitcoinRegtest (see wallet-api-stg).
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: dev
       PORT: "3000"
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
@@ -710,8 +763,7 @@ services:
     restart: "no"
 
   # The link between front-api-dev and wallet-api-dev, as wallet-link is for the loc pair: every request passes
-  # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which
-  # runs on the DEV build because only wallet-api in DEV has the portfolio switches on.
+  # unchanged, and its control port switches the link off (setWalletApiReachable with `dev`).
   wallet-link-dev:
     build:
       context: ./images/wallet-link
@@ -742,7 +794,9 @@ services:
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: dev
+      # As wallet-api-dev: loc with the DEV profile, so the sync service may sync BitcoinRegtest.
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: dev
       SYNC_DATABASE_URL: postgres://wallet_sync_e2e:wallet_sync_e2e@wallet-db-dev:5432/wallet
       SYNC_HEALTH_PORT: "3001"
       SYNC_BITCOIN_BLOCKCHAINS: BitcoinRegtest
@@ -759,20 +813,26 @@ services:
       # opens the sealed credentials with the private key of the test key pair of this run (scripts/up.sh).
       SYNC_DFX_API_URL: http://front-api-dev:3000
       SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
+      # As wallet-api-dev: the DFX API of DEV, whose payment links this service looks up.
+      LNURL_LOCAL_ORIGINS: https://dev.api.dfx.swiss=http://front-api-dev:3000
       # Spark and the Lightning address are on in DEV (wallet-api src/config/environments/dev.ts), so the sync service
-      # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK;
+      # needs its Spark backend. Every deployed DFX server (DEV, STG and PRD) runs Spark on mainnet with the Breez SDK
+      # wherever its environment switches Spark on;
       # this isolated harness runs wallet-api's in-process Spark simulator instead, which exists for isolated automated
       # tests only: the start command `sync-hermetic` of the image's `e2e` build target (scripts/up.sh builds it with
       # `--target e2e`), never the deployed `sync`. No Breez key, no SDK, nothing of it reaches a network. Its play-money
       # ledger is a file below the container's /tmp, fresh every run.
       SPARK_STORAGE: /tmp/spark-simulator
       # The address domain of the Lightning addresses and the LNURL server's private address it must resolve to in this
-      # container (the host entry below). The simulator keeps the addresses in its ledger and calls no LNURL server, so
-      # nothing ever answers or is asked on that address; `.invalid` never resolves outside this container.
-      SPARK_LIGHTNING_ADDRESS_DOMAIN: ln.dev-app.e2e.invalid
+      # container (the host entry below). The domain is the one the DEV build accepts as the device's own
+      # (LIGHTNING_ADDRESS_DOMAINS.dev of @dfx.swiss/wallet), so the build under test shows the registered address
+      # (spark-lightning.spec.ts, case 9). The simulator keeps the addresses in its ledger and calls no LNURL server, so
+      # nothing ever answers or is asked on that address; the host entry pins the name to the private address inside
+      # this container, and the sandbox network has no route out.
+      SPARK_LIGHTNING_ADDRESS_DOMAIN: dev.dfx.swiss
       SPARK_LNURL_SERVER_ADDRESS: 10.255.255.1
     extra_hosts:
-      - "ln.dev-app.e2e.invalid:10.255.255.1"
+      - "dev.dfx.swiss:10.255.255.1"
     depends_on:
       wallet-api-dev:
         condition: service_healthy
@@ -855,6 +915,199 @@ services:
         condition: service_healthy
     healthcheck: *front-api-hosted-health
     restart: "no"
+
+  # ---------------------------------------------------------------------------------------------------------
+  # The isolated loc build on DEV's wallet-api profile (owner decision of 2026-12-20: no hosted Regtest). The STG and
+  # DEV builds run Bitcoin mainnet (@dfx.swiss/wallet of DFXswiss/packages#393), which no chain of this sandbox
+  # serves. The onchain cases that need DEV's wallet-api switches (cancel, custom fee, fiat values, the merged history,
+  # the portfolio, the transaction confirmation, ...) therefore run on the app built for a local API (environment
+  # `loc`, BitcoinRegtest) against a wallet-api process of DEV's profile on DEV's database and sync service, with the
+  # same assertions as before. The page is http://localhost:3005, its API http://localhost:3015 (forwarders in the
+  # tests container, specs/fixtures/hosted-wallet.ts, `ensureLocalBuildPage('locdev')`).
+  # ---------------------------------------------------------------------------------------------------------
+
+  # A fourth process of wallet-api on DEV's database and secrets: its second relying party `localhost` is the page of
+  # the isolated loc build on http://localhost:3005. It starts after wallet-api-dev, so its entrypoint finds every
+  # migration applied; wallet-sync-dev syncs its accounts as those of wallet-api-dev.
+  wallet-api-locdev:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: dev
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
+      WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-dev-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-dev-email-verifier-secret-not-for-production-use
+      PASSKEY_RP_ID: dev-app.dfx.swiss
+      PASSKEY_ORIGIN: https://dev-app.dfx.swiss
+      PASSKEY_LOCAL_ORIGIN: http://localhost:3005
+      WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
+    depends_on:
+      wallet-api-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
+  # wallet-api-locdev without WALLET_DFX_CREDENTIAL_PUBLIC_KEY, as wallet-api-dev-unlinked is for wallet-api-dev: a
+  # wallet-api whose DFX link is not configured (503 DfxLinkNotConfigured), on the same database and secrets.
+  wallet-api-locdev-unlinked:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: dev
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
+      WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-dev-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-dev-email-verifier-secret-not-for-production-use
+      PASSKEY_RP_ID: dev-app.dfx.swiss
+      PASSKEY_ORIGIN: https://dev-app.dfx.swiss
+      PASSKEY_LOCAL_ORIGIN: http://localhost:3005
+    depends_on:
+      wallet-api-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
+  # The link in front of wallet-api-locdev, as wallet-link-dev is for wallet-api-dev: its control port switches it off
+  # (setWalletApiReachable with `locdev`). The outage case of specs/passkey-portfolio.spec.ts runs on the loc pair and
+  # switches wallet-link off.
+  wallet-link-locdev:
+    build:
+      context: ./images/wallet-link
+    networks:
+      - sandbox
+    environment:
+      WALLET_LINK_UPSTREAM: http://wallet-api-locdev:3000
+      # The process of DEV's profile without the link key (wallet-api-locdev-unlinked); the control port points the link
+      # there for the refusal case of specs/passkey-business-history-cases.spec.ts (images/wallet-link).
+      WALLET_LINK_ALTERNATE: http://wallet-api-locdev-unlinked:3000
+    depends_on:
+      wallet-api-locdev:
+        condition: service_healthy
+      wallet-api-locdev-unlinked:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3999/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # front-api of the isolated loc build: the loc DFX API (`api`, whose login text a loc build signs) and
+  # wallet-api-locdev through wallet-link-locdev.
+  front-api-locdev:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      <<: *front-api-hosted-env
+      BACKEND_URL: http://api:3000
+      WALLET_API_URL: http://wallet-link-locdev:3000
+    depends_on:
+      api:
+        condition: service_healthy
+      wallet-link-locdev:
+        condition: service_healthy
+    healthcheck: *front-api-hosted-health
+    restart: "no"
+
+  # The app built for a local API (http://localhost:3015: environment `loc`, BitcoinRegtest) with the tests' own switch
+  # set (src/config/features/test.json), served on http://localhost:3005 through a forwarder in the tests container.
+  frontend-locdev:
+    build:
+      context: ..
+      dockerfile: e2e-stack/images/frontend/Dockerfile
+      args:
+        REACT_APP_API_URL: http://localhost:3015
+        REACT_APP_PUBLIC_URL: http://localhost:3005
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  # The isolated loc build on STG's wallet-api profile, as the one on DEV's above: for the two onchain cases that need
+  # STG's switches (`transactionPasskeyConfirmation` off, specs/passkey-transaction-confirmation.spec.ts; `bitcoinSpeedUp`
+  # off, specs/passkey-speed-up-switch.spec.ts). A process of
+  # wallet-api on STG's database and secrets whose second relying party `localhost` is the page on
+  # http://localhost:3006; its API is http://localhost:3016 (front-api-locstg). wallet-sync-stg syncs its accounts.
+  wallet-api-locstg:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: loc
+      WALLET_LOC_PROFILE: stg
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-stg:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-stg:5432/wallet
+      WALLET_SESSION_SECRET: e2e-wallet-stg-session-secret-not-for-production-use
+      PASSKEY_RP_ID: stg-app.dfx.swiss
+      PASSKEY_ORIGIN: https://stg-app.dfx.swiss
+      PASSKEY_LOCAL_ORIGIN: http://localhost:3006
+    depends_on:
+      wallet-api-stg:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
+  front-api-locstg:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      <<: *front-api-hosted-env
+      BACKEND_URL: http://api:3000
+      WALLET_API_URL: http://wallet-api-locstg:3000
+    depends_on:
+      api:
+        condition: service_healthy
+      wallet-api-locstg:
+        condition: service_healthy
+    healthcheck: *front-api-hosted-health
+    restart: "no"
+
+  frontend-locstg:
+    build:
+      context: ..
+      dockerfile: e2e-stack/images/frontend/Dockerfile
+      args:
+        REACT_APP_API_URL: http://localhost:3016
+        REACT_APP_PUBLIC_URL: http://localhost:3006
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   # The app built with the API and public URL scripts/build.sh stg and dev use: API https://stg.api.dfx.swiss or
   # https://dev.api.dfx.swiss and the public URL of that host. Its feature switches are the tests' own set

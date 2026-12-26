@@ -49,6 +49,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     unlockFromDevice: () => Promise.resolve(undefined),
     createPasswordWallet: () => new Promise(() => undefined),
     unlockWithPassword: () => new Promise(() => undefined),
+    cancelCeremony: () => undefined,
   }),
 }));
 

@@ -143,6 +143,7 @@ jest.mock('../components/home/wallet/connect-metamask', () => mockMarker('metama
 jest.mock('../components/home/wallet/connect-ledger', () => mockMarker('ledger'));
 jest.mock('../components/home/wallet/connect-bitbox', () => mockMarker('bitbox'));
 jest.mock('../components/home/wallet/connect-trezor', () => mockMarker('trezor'));
+jest.mock('../components/home/connect-agent', () => mockMarker('agent'));
 jest.mock('../components/home/wallet/connect-cli', () => mockMarker('cli'));
 jest.mock('../components/home/wallet/connect-taro', () => mockMarker('taro'));
 jest.mock('../components/home/wallet/connect-wallet-connect', () => mockMarker('wallet-connect'));
@@ -175,9 +176,19 @@ jest.mock('../components/home/wallet/connect-passkey', () => ({
   },
 }));
 
+// The referral page of the wallet (wallet-referral.tsx has its own test); here only how it is handed over.
+jest.mock('../components/home/wallet-referral', () => ({
+  __esModule: true,
+  default: () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const React = require('react');
+    return React.createElement('div', { 'data-testid': 'wallet-referral-page' });
+  },
+}));
+
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ConnectWrapper, walletTrade } from '../components/home/connect-wrapper';
+import { ConnectWrapper, walletReferral, walletTrade } from '../components/home/connect-wrapper';
 import { WalletTrade } from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
@@ -253,6 +264,16 @@ afterAll(() => {
 });
 
 describe('ConnectWrapper', () => {
+  it('uses the agent form only for its own Ethereum login choice', async () => {
+    render(
+      <Suspense fallback={null}>
+        <ConnectWrapper {...connectProps(WalletType.CLI_ETH)} isConnect={false} agentLogin />
+      </Suspense>,
+    );
+    expect(await screen.findByTestId('connect-agent')).toBeInTheDocument();
+    expect(screen.queryByTestId('connect-cli')).toBeNull();
+  });
+
   it('reads module specifiers from the syntax tree', () => {
     const specifier = './wallet/connect-passkey';
 
@@ -414,6 +435,18 @@ require(path);`,
     const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy });
     expect(form.type).toBe(WalletTrade);
     expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy });
+  });
+
+  it('hands the referral page to the passkey connector for the wallet page /wallet/referral', async () => {
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ referral: walletReferral }));
+    // Its code loads on the page only; until then the page shows its skeleton.
+    render(walletReferral());
+    expect(screen.getByTestId('wallet-referral-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('wallet-referral-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-referral-loading')).not.toBeInTheDocument();
   });
 
   it('hands the invite to the passkey connector for a link to another browser', async () => {

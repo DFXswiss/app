@@ -104,6 +104,8 @@ function visualUser(kycLevel: number): Record<string, unknown> {
     currency: CHF,
     language: LANGUAGES[0],
     kyc: { level: kycLevel, status: kycLevel === 0 ? 'NA' : 'Completed', hash: '' },
+    // the API's answer for an account below the identification level
+    capabilities: { screeningNoticeRequired: kycLevel < 30 },
     tradingLimit: { limit: 50000, period: 'Month' },
     disabledAddresses: [],
   };
@@ -146,7 +148,19 @@ async function installOfflineRoutes(
         return fulfillJson(route, { result: 'Ok' });
       }
       if (method === 'GET' && path === '/v1/wallet/config') {
-        return fulfillJson(route, { families: { bitcoin: false, evm: true, spark: false } });
+        return fulfillJson(route, {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: { bitcoin: false, evm: true, spark: false },
+        });
       }
       if (method === 'GET' && path === '/v2/user') {
         return fulfillJson(route, visualUser(options.kycRequired ? 0 : 30));

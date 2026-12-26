@@ -10,7 +10,8 @@
  *
  * Unlike a browser, the stand-in answers get() with the credential it holds even when allowCredentials does not name
  * it: the API then receives the answer of a credential that is not the account's, which is what the wrong-key case
- * checks. create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
+ * checks; a case sets honorAllowList for the browser's own behaviour, which ends such a prompt with NotAllowedError.
+ * create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
  * 'cancel' both answer NotAllowedError, as the browser does for a cancelled or timed-out prompt.
  */
 import type { Page, Route } from '@playwright/test';
@@ -24,6 +25,7 @@ import {
   X509Certificate,
 } from 'crypto';
 import { queryOne } from './db';
+import { approvePlantedKey } from './hardware-key-proof';
 
 // AAGUID of the YubiKey 5 series (NFC), as the attestation certificate of the test chain names it
 const YUBIKEY_AAGUID = Buffer.from('ee882879721c491397753dfcce97072a', 'hex');
@@ -195,6 +197,9 @@ export interface FakeWebAuthnState {
   key: FakeYubiKey;
   // touch: the YubiKey answers; cancel: the prompt is cancelled or runs out, so the browser answers NotAllowedError
   mode: 'touch' | 'cancel';
+  // true: get() answers as a browser does - a credential that allowCredentials does not name is never offered, and the
+  // prompt ends with NotAllowedError (see the header for the default)
+  honorAllowList?: boolean;
   created: string[]; // credential ids of the answered create() calls
   asserted: string[]; // credential ids of the answered get() calls
   requests: CeremonyRequest[];
@@ -224,6 +229,7 @@ export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeY
       state.created.push(state.key.id);
       return state.key.create(request, attestation);
     }
+    if (state.honorAllowList && !request.credentialIds.includes(state.key.id)) return { error: 'NotAllowedError' };
     state.asserted.push(state.key.id);
     return state.key.get(request);
   });
@@ -315,14 +321,16 @@ export async function useWebAuthnApi(page: Page): Promise<void> {
  * Plants an active WebAuthn credential of this stand-in YubiKey as the starting state of a case, with the columns the
  * API's registration writes (method WebAuthn, credential id, counter 0, AAGUID; no firmware or serial). The
  * attestation was checked at registration, which this row skips; the public key is real, so the API verifies every
- * assertion of the key.
+ * assertion of the key. It is planted approved by an admin (approvePlantedKey), unless the case asks for one without
+ * approval (`approved` false).
  */
-export async function plantWebAuthnKey(userDataId: number, key: FakeYubiKey): Promise<number> {
+export async function plantWebAuthnKey(userDataId: number, key: FakeYubiKey, approved = true): Promise<number> {
   const row = await queryOne<{ id: number }>(
     `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", method, "credentialId", "signCount", aaguid, firmware, serial, attestation, "attestationIntermediate", status)
      VALUES ($1, $2, $3, 'WebAuthn', $4, 0, $5, NULL, NULL, 'e2e placeholder', 'e2e placeholder', 'Active') RETURNING id`,
     [userDataId, key.fingerprint, key.publicKeyLine, key.id, YUBIKEY_AAGUID.toString('hex')],
   );
   if (!row) throw new Error('planting the WebAuthn key returned no row');
+  if (approved) await approvePlantedKey(row.id);
   return row.id;
 }

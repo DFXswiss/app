@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
-import { expect, openScreen, queryOne, queryRows, required, test } from './fixtures';
+import type { Page } from '@playwright/test';
+import {
+  addSpecialExternalAccount,
+  autofill,
+  blockedBankIban,
+  expect,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  test,
+} from './fixtures';
 import {
   createUser,
   createBankAccount,
@@ -17,6 +28,61 @@ async function seedActionSecret(uid: string, secret = ACTION_SECRET): Promise<vo
   await queryRows(`UPDATE transaction SET "actionSecretHash" = $1 WHERE uid = $2`, [actionSecretHash, uid]);
 }
 
+// A pending bank buy whose payer IBAN is `iban`: createTransaction writes the shared TEST_IBAN as the payer, and a case
+// that lists its payer IBAN must not list that one.
+async function pendingBuyPaidFrom(tag: string, iban: string) {
+  const user = await createUser({ tag, kycLevel: 30, completePersonalData: true });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag,
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 187,
+    inputAsset: 'CHF',
+  });
+  await queryRows(`UPDATE bank_tx SET iban = $1 WHERE id = $2`, [iban, required(tx.bankTxId, 'bankTxId')]);
+  await seedActionSecret(tx.uid);
+  return tx;
+}
+
+// The guest refund of a payer IBAN the API refuses: the API offers no refund target for it, so the form asks for an IBAN,
+// and the customer enters the payer IBAN.
+async function requestRefundTo(page: Page, uid: string, iban: string): Promise<void> {
+  await page.context().clearCookies();
+  await page.goto(`/tx/${uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  const ibanInput = page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X');
+  await expect(ibanInput, 'the API offers no refund target for a refused payer IBAN').toBeVisible();
+  await ibanInput.fill(iban);
+  await page.locator('input[placeholder="John Doe"]').fill('Test User');
+  await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+  await page.locator('input[name="house-number"]').fill('1');
+  await page.locator('input[name="zip"]').fill('8001');
+  await page.locator('input[name="city"]').fill('Zurich');
+  await page.locator('input[name="country"]').fill('Switzerland');
+  await page.getByText('Transaction refund', { exact: true }).click();
+
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+}
+
+async function expectNoChargeback(buyCryptoId: number | undefined): Promise<void> {
+  const row = await queryOne<{
+    chargebackAmount: string | number | null;
+    chargebackIban: string | null;
+    chargebackAllowedDateUser: string | Date | null;
+  }>(`SELECT "chargebackAmount", "chargebackIban", "chargebackAllowedDateUser" FROM buy_crypto WHERE id = $1`, [
+    required(buyCryptoId, 'buyCryptoId'),
+  ]);
+  expect(row?.chargebackAmount).toBeNull();
+  expect(row?.chargebackIban).toBeNull();
+  expect(row?.chargebackAllowedDateUser).toBeNull();
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.afterAll(async () => {
@@ -27,11 +93,7 @@ test.afterAll(async () => {
 // Access control (representative for all /tx* routes)
 // ---------------------------------------------------------------------------
 
-test('unauthenticated visit to /tx redirects to /login', async ({ page }) => {
-  await page.goto('/tx');
-  await expect(page).toHaveURL(/\/login/);
-  expect(new URL(page.url()).pathname).toBe('/login');
-});
+// /tx without a session: shared/account-signed-out.spec.ts.
 
 // ---------------------------------------------------------------------------
 // /tx — list view
@@ -842,7 +904,114 @@ test('pending buy refund form submits and writes chargeback columns', async ({ p
     .toEqual({ amountPositive: true, hasIban: true, hasAllowedDate: true });
 });
 
-test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto unchanged', async ({ page }) => {
+// A browser fills the country in the language of its user (here German), without focusing the field: the form must
+// take it as Switzerland, and the API must store CH in the creditor data of the refund.
+test('refund form takes a country autofilled in German and stores CH', async ({ page }) => {
+  const user = await createUser({
+    tag: 'tx-refund-autofill',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag: 'tx-refund-autofill',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 187,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  await autofill(page.locator('input[name="street"]'), 'Bahnhofstrasse');
+  await autofill(page.locator('input[name="house-number"]'), '1');
+  await autofill(page.locator('input[name="zip"]'), '8001');
+  await autofill(page.locator('input[name="city"]'), 'Zurich');
+  await autofill(page.locator('input[name="country"]'), 'Schweiz');
+
+  const nameInput = page.locator('input[placeholder="John Doe"]');
+  if ((await nameInput.count()) === 1) {
+    await autofill(nameInput, 'Test User');
+  }
+
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}$`));
+  await expect
+    .poll(async () => {
+      const row = await queryOne<{ chargebackCreditorData: string | null }>(
+        `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+        [tx.buyCryptoId],
+      );
+      return row?.chargebackCreditorData
+        ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+        : null;
+    })
+    .toBe('CH');
+});
+
+test('refund form with an unknown country names the reason on submit and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  const user = await createUser({
+    tag: 'tx-refund-unknown-country',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag: 'tx-refund-unknown-country',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 186,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+  await page.locator('input[name="house-number"]').fill('1');
+  await page.locator('input[name="zip"]').fill('8001');
+  await page.locator('input[name="city"]').fill('Zurich');
+  await autofill(page.locator('input[name="country"]'), 'Schwei');
+
+  const nameInput = page.locator('input[placeholder="John Doe"]');
+  if ((await nameInput.count()) === 1) {
+    await nameInput.fill('Test User');
+  }
+
+  // the button stays enabled and reachable by keyboard; Enter on it validates instead of sending
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.focus();
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}/${ACTION_SECRET}/refund$`));
+
+  const row = await queryOne<{
+    chargebackCreditorData: string | null;
+    chargebackAllowedDateUser: string | Date | null;
+  }>(`SELECT "chargebackCreditorData", "chargebackAllowedDateUser" FROM buy_crypto WHERE id = $1`, [tx.buyCryptoId]);
+  expect(row?.chargebackCreditorData).toBeNull();
+  expect(row?.chargebackAllowedDateUser).toBeNull();
+});
+
+test('refund form with invalid ZIP names the reason on submit and leaves buy_crypto unchanged', async ({ page }) => {
   const user = await createUser({
     tag: 'tx-refund-zip',
     kycLevel: 30,
@@ -870,14 +1039,20 @@ test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto u
   await page.locator('input[name="zip"]').fill('123456789'); // 9 chars > max 8
   await page.locator('input[name="city"]').fill('Zurich');
   await page.locator('input[name="country"]').fill('Switzerland');
+  // The country's search list stays open over the submit button until the visitor clicks elsewhere.
+  await page.getByText('Transaction refund', { exact: true }).click();
 
   const nameInput = page.locator('input[placeholder="John Doe"]');
   if ((await nameInput.count()) === 1) {
     await nameInput.fill('Test User');
   }
 
+  // the button stays enabled; a click validates and names the reason instead of sending
   const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
-  await expect(submit).toBeDisabled();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}/${ACTION_SECRET}/refund$`));
 
   const row = await queryOne<{
     chargebackAmount: string | number | null;
@@ -891,6 +1066,41 @@ test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto u
   expect(row?.chargebackAmount).toBeNull();
   expect(row?.chargebackIban).toBeNull();
   expect(row?.chargebackAllowedDateUser).toBeNull();
+});
+
+// The two refusals below carry the API's code (DFXswiss/backend#7039): the screen keeps the form and shows its own hint.
+test('refund to a multi-account IBAN shows the personal-account hint and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  const iban = syntheticSwissIban();
+  await addSpecialExternalAccount('MultiAccountIban', iban);
+  const tx = await pendingBuyPaidFrom('tx-refund-multi', iban);
+
+  await requestRefundTo(page, tx.uid, iban);
+
+  await expect(
+    page.getByText('This IBAN cannot be used for refunds. Please select a personal bank account.', { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await expectNoChargeback(tx.buyCryptoId);
+});
+
+test('refund to an IBAN of a blocked bank shows the blocked-bank hint and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  // Starting state: a fresh IBAN of a blocked bank (fixtures/special-accounts.ts).
+  const iban = await blockedBankIban();
+  const tx = await pendingBuyPaidFrom('tx-refund-bic', iban);
+
+  await requestRefundTo(page, tx.uid, iban);
+
+  await expect(
+    page.getByText('This bank is not supported by DFX. Please use an account at a different bank.', { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await expectNoChargeback(tx.buyCryptoId);
 });
 
 test('completed buy is not refundable and shows ErrorHint with DB unchanged', async ({ page }) => {

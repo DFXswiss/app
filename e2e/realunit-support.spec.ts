@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from './visual/fixtures';
+import { staffCapabilitiesForRole } from './helpers/staff-capabilities';
 import { realunitStaffCapabilities } from './visual/realunit-staff';
 
 /**
@@ -62,7 +63,24 @@ interface SupportIssueListItem {
   messageCount: number;
   lastMessageDate?: string;
   lastMessageAuthor?: string;
+  // whose turn it is and how long the customer waits, as the API answers them at the fixed browser clock below
+  needsReply: boolean;
+  unassigned: boolean;
+  customerWaitingSince?: string;
+  waitTiers: string[];
+  escalated: boolean;
 }
+
+// The waiting tiers the API answers with every list page (SupportWaitTiers in DFXswiss/backend).
+const WAIT_TIERS = [
+  { key: 'New', minHours: 1 / 3600, maxHours: 12, escalation: false },
+  { key: '12h', minHours: 12, escalation: false },
+  { key: '24h', minHours: 24, escalation: true },
+];
+
+// A customer who has waited more than a day at the fixed clock: both upper tiers, escalated.
+const CUSTOMER_WAITING = { needsReply: true, waitTiers: ['12h', '24h'], escalated: true };
+const ANSWERED = { needsReply: false, unassigned: false, waitTiers: [], escalated: false };
 
 interface SupportIssueInternalAccountData {
   id: number;
@@ -117,6 +135,9 @@ const OPEN_ISSUES: SupportIssueListItem[] = [
     messageCount: 3,
     lastMessageDate: '2024-01-03T12:00:00.000Z',
     lastMessageAuthor: CUSTOMER_AUTHOR,
+    ...CUSTOMER_WAITING,
+    unassigned: false,
+    customerWaitingSince: '2024-01-03T12:00:00.000Z',
   },
   {
     id: 7002,
@@ -130,6 +151,9 @@ const OPEN_ISSUES: SupportIssueListItem[] = [
     messageCount: 1,
     lastMessageDate: '2024-01-02T08:30:00.000Z',
     lastMessageAuthor: CUSTOMER_AUTHOR,
+    ...CUSTOMER_WAITING,
+    unassigned: true,
+    customerWaitingSince: '2024-01-02T08:30:00.000Z',
   },
   // Answered (we answered last / no customer wait)
   {
@@ -145,6 +169,7 @@ const OPEN_ISSUES: SupportIssueListItem[] = [
     messageCount: 2,
     lastMessageDate: '2024-01-04T15:00:00.000Z',
     lastMessageAuthor: 'Rita Clerk',
+    ...ANSWERED,
   },
   // Answered (we answered last / no customer wait)
   {
@@ -160,6 +185,7 @@ const OPEN_ISSUES: SupportIssueListItem[] = [
     messageCount: 6,
     lastMessageDate: '2024-01-06T09:00:00.000Z',
     lastMessageAuthor: 'Tom Support',
+    ...ANSWERED,
   },
   {
     id: 7005,
@@ -174,6 +200,7 @@ const OPEN_ISSUES: SupportIssueListItem[] = [
     messageCount: 4,
     lastMessageDate: '2024-01-06T13:00:00.000Z',
     lastMessageAuthor: 'Tom Support',
+    ...ANSWERED,
   },
 ];
 
@@ -255,7 +282,7 @@ async function installSupportRoutes(page: Page): Promise<void> {
     const url = request.url();
     const path = new URL(url).pathname;
 
-    if (LIST_RE.test(url)) return json(route, { data: OPEN_ISSUES, total: OPEN_ISSUES.length });
+    if (LIST_RE.test(url)) return json(route, { data: OPEN_ISSUES, total: OPEN_ISSUES.length, waitTiers: WAIT_TIERS });
     if (COUNTS_RE.test(url)) return json(route, COUNTS);
     if (ACTIVITY_RE.test(url)) return json(route, { count: 0 });
     if (CLERKS_RE.test(url)) return json(route, CLERKS);
@@ -284,7 +311,7 @@ async function installSupportRoutes(page: Page): Promise<void> {
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
-        capabilities: realunitStaffCapabilities('Admin'),
+        capabilities: { ...staffCapabilitiesForRole('Admin'), ...realunitStaffCapabilities('Admin') },
       });
     }
     await route.continue();
@@ -294,7 +321,7 @@ async function installSupportRoutes(page: Page): Promise<void> {
 test.describe('RealUnit Support dashboards - Visual Regression Tests', () => {
   const token = jwt();
 
-  // The list shows how long a customer has waited (hours since lastMessageDate), so the browser clock is
+  // The list shows how long a customer has waited (hours since customerWaitingSince), so the browser clock is
   // fixed a few days after the fixture dates; with the real clock the baseline would change every hour.
   // The token's exp (an hour after the real time) stays in the future of this clock.
   test.beforeEach(async ({ page }) => {
