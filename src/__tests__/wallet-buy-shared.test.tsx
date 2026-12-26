@@ -9,7 +9,12 @@ const mockNavigate = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
-  KycStepName: { RECOMMENDATION: 'Recommendation', CONTACT_DATA: 'ContactData', IDENT: 'Ident' },
+  KycStepName: {
+    RECOMMENDATION: 'Recommendation',
+    TAX_RESIDENCE: 'TaxResidence',
+    CONTACT_DATA: 'ContactData',
+    IDENT: 'Ident',
+  },
   KycStepType: { SUMSUB_VIDEO: 'SumsubVideo' },
   PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
   TransactionError: {
@@ -20,6 +25,7 @@ jest.mock('@dfx.swiss/react', () => ({
     BANK_TRANSACTION_OR_VIDEO_MISSING: 'BankTransactionOrVideoMissing',
     VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     EMAIL_REQUIRED: 'EmailRequired',
     KYC_DATA_REQUIRED: 'KycDataRequired',
     KYC_REQUIRED: 'KycRequired',
@@ -150,6 +156,7 @@ describe('quote error actions', () => {
     ['BankTransactionOrVideoMissing', false, 'video'],
     ['VideoIdentRequired', false, 'video'],
     ['RecommendationRequired', false, 'recommendation'],
+    ['TaxResidenceRequired', false, 'taxResidence'],
     ['EmailRequired', false, 'email'],
     ['KycDataRequired', true, 'userData'],
     ['KycRequired', false, 'kyc'],
@@ -162,6 +169,7 @@ describe('quote error actions', () => {
     expect(Object.keys(QUOTE_ERROR_ACTION_LABELS)).toEqual([
       'video',
       'recommendation',
+      'taxResidence',
       'email',
       'userData',
       'limit',
@@ -172,6 +180,8 @@ describe('quote error actions', () => {
     expect(mockStartStep).toHaveBeenCalledWith('Ident', 'SumsubVideo');
     act(() => result.current('recommendation'));
     expect(mockStartStep).toHaveBeenCalledWith('Recommendation');
+    act(() => result.current('taxResidence'));
+    expect(mockStartStep).toHaveBeenCalledWith('TaxResidence');
     act(() => result.current('email'));
     expect(mockStartStep).toHaveBeenCalledWith('ContactData');
     act(() => result.current('userData'));
