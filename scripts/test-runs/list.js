@@ -257,6 +257,44 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   return wrong.length || (option === '--check' && !isCurrent) ? 1 : 0;
 }
 
+// The newest row of each name the branch itself entered into the list `file` since it left `base`: a row newer than the
+// one of every parent of its commit, and none the base ever had. A merge of the base keeps the newer row of the two, so
+// a branch that renewed a row before it took a newer one in has renewed it all the same. `timeAt` is the column of the
+// time and `git` runs a command of git in the repository.
+function ownRows(git, { base, head = 'HEAD', file, timeAt }) {
+  const commits = (...args) =>
+    git('log', '--full-history', '--format=%H %P', ...args, '--', file)
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.trim().split(' '));
+  const timeOf = (row = '') => row.split(',')[timeAt] ?? '0';
+  const tables = new Map();
+  const rowsAt = (commit) => {
+    if (!tables.has(commit)) {
+      const text = git('ls-tree', commit, '--', file) ? git('show', `${commit}:${file}`) : '';
+      const rows = text.split('\n').filter((row) => /^\d/.test(timeOf(row)));
+      tables.set(commit, new Map(rows.map((row) => [row.split(',')[0], row])));
+    }
+    return tables.get(commit);
+  };
+  // The first commit of a shallow clone hides its parents: nothing tells what it entered.
+  const isCut = ([commit, parent]) => !parent && /^tree .*\nparent /.test(git('cat-file', 'commit', commit));
+
+  const entered = [];
+  for (const [commit, ...parents] of commits(`${base}..${head}`).filter((line) => !isCut(line))) {
+    for (const [name, row] of rowsAt(commit)) {
+      if (parents.every((parent) => timeOf(row) > timeOf(rowsAt(parent).get(name)))) entered.push({ name, row });
+    }
+  }
+  if (!entered.length) return new Map();
+  entered.sort((a, b) => (timeOf(a.row) < timeOf(b.row) ? -1 : 1));
+  // No commit from before the oldest of these times can hold one of them.
+  const since = `--since=${timeOf(entered[0].row).slice(0, 19)}Z`;
+  const ofBase = commits(since, base).map(([commit]) => rowsAt(commit));
+  const isOfBase = ({ name, row }) => ofBase.some((rows) => timeOf(rows.get(name)) === timeOf(row));
+  return new Map(entered.filter((entry) => !isOfBase(entry)).map(({ name, row }) => [name, row]));
+}
+
 module.exports = {
   DEFINITION,
   HEADER,
@@ -274,6 +312,7 @@ module.exports = {
   isJestTest,
   loadDefinition,
   main,
+  ownRows,
   parseList,
   problemsOf,
   refusalOf,
