@@ -72,7 +72,13 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
   const [payError, setPayError] = useState<string>();
   const payment = useSellPayment({ wallet: true, onBusy, setErrorMessage: setPayError });
   const [step, setStep] = useState<Step>('form');
-  const [reviewed, setReviewed] = useState<Sell>();
+  // What Continue took to the review: the offer with the payout account and the currency it was made for. The review
+  // shows and the payment uses exactly these, whatever the lists answer later.
+  const [reviewed, setReviewed] = useState<{
+    order: Sell;
+    account: WalletSellQuote['account'];
+    currency: WalletSellQuote['currency'];
+  }>();
   // The quote a payment was started for. A payment runs once per quote: a second click, also before the first one
   // rendered busy, starts nothing, and a quote that went through or whose payment is kept is never paid again. The
   // guard ends where nothing was sent: a payment that failed, a kept payment wallet-api then refused for good
@@ -108,10 +114,10 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     [],
   );
 
-  async function sell(order: Sell): Promise<void> {
+  async function sell({ order, account, currency }: NonNullable<typeof reviewed>): Promise<void> {
     if (started.current !== undefined) return;
     started.current = order.id;
-    const result = await payment.pay(order, quote.account, quote.currency);
+    const result = await payment.pay(order, account, currency);
     // A payment that sent nothing may be tried again for the same quote; one that went through or is kept may not.
     if (result === 'failed') started.current = undefined;
   }
@@ -135,8 +141,8 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
   if (step === 'review' && reviewed) {
     return (
       <SellReview
-        order={reviewed}
-        account={quote.account as BankAccount}
+        order={reviewed.order}
+        account={reviewed.account as BankAccount}
         busy={busy}
         screeningNotice={quote.screeningNotice}
         error={payment.walletError ?? payError}
@@ -150,7 +156,7 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
       onDone={onDone}
       onContinue={(order) => {
         started.current = undefined;
-        setReviewed(order);
+        setReviewed({ order, account: quote.account, currency: quote.currency });
         setPayError(undefined);
         payment.setWalletError(undefined);
         setStep('review');
@@ -284,7 +290,8 @@ function SellForm({
         texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
         quote={order ? sellRateQuote(order, translate) : undefined}
         pending={{
-          title: b('Loading offer'),
+          // Without an amount that can be sold nothing is asked for (idle): the area asks for the amount, as the purchase.
+          title: state.kind === 'idle' ? b('Enter an amount') : b('Loading offer'),
           details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
         }}
         testId="wallet-sell-rate"
@@ -832,33 +839,42 @@ function SellDone({
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
+  // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
+  const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
 
   return (
     <FitScreen
       testId="wallet-sell-done"
       main={
         <div className="wtk-done" role="status">
-          <div className="wtk-done-check">
-            <CheckIcon size={24} strokeWidth={2.4} />
-          </div>
+          {notSent ? null : (
+            <div className="wtk-done-check">
+              <CheckIcon size={24} strokeWidth={2.4} />
+            </div>
+          )}
           <h2 className="wtk-done-title" data-testid="wallet-sell-done-title">
             {translate('screens/home', status ? SALE_OUTGOING_TITLES[status] : SALE_TITLE)}
           </h2>
-          <div className="wtk-done-amount" data-fit-text>
-            ≈ {fiatAmount(order.estimatedAmount)} {order.currency.name}
-          </div>
-          <span className="wtk-status">
-            <i className="wtk-status-dot" aria-hidden="true" />
-            {s('Payout in preparation')}
-          </span>
-          <p className="wtk-done-text wsf-done-text">
-            {s('Your {{amount}} {{asset}} go to DFX. As soon as they have arrived, we pay out to {{account}}.', {
-              amount: cryptoAmount(order.amount),
-              asset: order.asset.name,
-              account: payoutAccount,
-            })}
-            {hasMail ? ` ${s('We will keep you informed about the progress by email.')}` : null}
-          </p>
+          {/* A payment wallet-api names as not gone out pays out nothing: only its state, no check and no promise. */}
+          {notSent ? null : (
+            <>
+              <div className="wtk-done-amount" data-fit-text>
+                ≈ {fiatAmount(order.estimatedAmount)} {order.currency.name}
+              </div>
+              <span className="wtk-status">
+                <i className="wtk-status-dot" aria-hidden="true" />
+                {s('Payout in preparation')}
+              </span>
+              <p className="wtk-done-text wsf-done-text">
+                {s('Your {{amount}} {{asset}} go to DFX. As soon as they have arrived, we pay out to {{account}}.', {
+                  amount: cryptoAmount(order.amount),
+                  asset: order.asset.name,
+                  account: payoutAccount,
+                })}
+                {hasMail ? ` ${s('We will keep you informed about the progress by email.')}` : null}
+              </p>
+            </>
+          )}
         </div>
       }
       actions={

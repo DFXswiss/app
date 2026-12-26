@@ -121,7 +121,16 @@ import {
   walletRefusedPersonalIbanCase,
   walletUnrecognizedProviderCase,
 } from './fixtures/wallet-buy';
-import { reviewSale, sellFlowOff, WALLET_SELL_FLOW_OFF, walletSellFlowOn } from './fixtures/wallet-sell';
+import {
+  pickSaleFlow,
+  reviewSale,
+  SALE_FLOW_TITLES,
+  SALE_FLOWS,
+  sellFlowOff,
+  WALLET_SELL_FLOW_OFF,
+  walletSellFlowOn,
+  type SaleFlow,
+} from './fixtures/wallet-sell';
 import { expectBuyOpen } from './fixtures/business-history';
 import {
   expectWalletApiRefuses,
@@ -2810,10 +2819,22 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletPersonalIbanCurrenciesCase(page, wallet);
   });
 
-  test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
-    page,
-  }) => {
+  // Both positions of the switch walletSellFlow run: Staging and Production ship it off, where /wallet/sell frames the
+  // app's sell form (SALE_FLOWS: 'own' is skipped while the test switch set has it off, 'form' switches it off at
+  // runtime with sellFlowOff).
+  for (const flow of SALE_FLOWS) tradeTilesCase(flow);
+
+  function tradeTilesCase(flow: SaleFlow): void {
+    test(`the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address${SALE_FLOW_TITLES[flow]}`, async ({
+      page,
+    }) => {
+      await tradeTiles(page, flow);
+    });
+  }
+
+  async function tradeTiles(page: Page, flow: SaleFlow): Promise<void> {
     test.setTimeout(420_000);
+    await pickSaleFlow(page, flow);
     await setWalletApiReachable(true);
     // The app switch walletTradePages (fixtures/feature-switches.ts), followed and recorded as in the password twin
     // below: while it is off, the tile signs in with the same wallet address and hands off to the app's earlier /buy
@@ -2895,7 +2916,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // walletSellFlow, read from the test switch set and recorded): step 1 quotes the amount against the real API, names
     // what the wallet can spend, and its review opens only for the exact price. While it is off, /wallet/sell frames the
     // app's sell form.
-    const ownSale = walletSellFlowOn();
+    const ownSale = flow === 'own';
     if (ownSale) {
       await expect(sell.getByTestId('wallet-sell-primary')).toBeEnabled({ timeout: 60_000 });
     } else {
@@ -2927,17 +2948,26 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
     }
     expect(await shownAddresses(page)).toEqual([]);
-  });
+  }
 
   // PW-TR-006, the password twin of the case above: a password account (a passkey without PRF) on the loc build against
   // the wallet-api of the loc build, whose DFX login the harness's `api` accepts (the `loc` login text). It follows the
   // password wallet on both sides of that build (passwordWalletOn with the loc wallet-api) and the app switch
   // walletTradePages: while that one is off, the tile hands off to the app's earlier /buy (expectBuyOpen) and the case
   // ends there.
-  test('for a password wallet the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
-    page,
-  }) => {
+  for (const flow of SALE_FLOWS) passwordTradeTilesCase(flow);
+
+  function passwordTradeTilesCase(flow: SaleFlow): void {
+    test(`for a password wallet the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address${SALE_FLOW_TITLES[flow]}`, async ({
+      page,
+    }) => {
+      await passwordTradeTiles(page, flow);
+    });
+  }
+
+  async function passwordTradeTiles(page: Page, flow: SaleFlow): Promise<void> {
     test.setTimeout(420_000);
+    await pickSaleFlow(page, flow);
     await setWalletApiReachable(true);
     if (!(await passwordWalletOn(page, 'E2E password trade switched off', 'loc'))) return;
     const ownPages = switchOn('walletTradePages');
@@ -3030,9 +3060,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const sell = walletPage(page, 'Sell');
-    // The wallet's own bank sale or, while it is off, the app's sell form in the page (walletSellFlowOn, as in the case
-    // above).
-    if (walletSellFlowOn()) {
+    // The wallet's own bank sale or, with the switch off, the app's sell form in the page (as in the case above).
+    if (flow === 'own') {
       await expect(sell.getByTestId('wallet-sell-primary')).toBeEnabled({ timeout: 60_000 });
       await expect
         .poll(() => sellQuotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 })
@@ -3054,7 +3083,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     }
     // The DFX sign-ins of this visit were all the wallet's own login address.
     expect(new Set(signIns)).toEqual(new Set([address]));
-  });
+  }
 
   test('the buy and sell pages say they are not available while the DFX API trades nothing on the wallet chain', async ({
     page,
@@ -3114,11 +3143,20 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
   // With the wallet's own sale (walletSellFlowOn) the account row and its menu offer the IBANs; while it is off, the app's
   // sell form and its dialog do.
-  test("/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before", async ({
-    page,
-  }) => {
+  for (const flow of SALE_FLOWS) ibanOverSessionCase(flow);
+
+  function ibanOverSessionCase(flow: SaleFlow): void {
+    test(`/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before${SALE_FLOW_TITLES[flow]}`, async ({
+      page,
+    }) => {
+      await ibanOverSession(page, flow);
+    });
+  }
+
+  async function ibanOverSession(page: Page, flow: SaleFlow): Promise<void> {
     test.setTimeout(360_000);
-    const ownSale = walletSellFlowOn();
+    await pickSaleFlow(page, flow);
+    const ownSale = flow === 'own';
     await setWalletApiReachable(true);
     await installPrfAuthenticator(page);
     const isSignIn = (request: Request) =>
@@ -3229,7 +3267,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(ibanDialog.getByText('Wallet own BA')).toBeVisible();
     await expect(ibanDialog.getByText('Other account BA')).toHaveCount(0);
     expect(await shownAddresses(page)).toEqual([]);
-  });
+  }
 
   test('Cancel keeps the DFX session of another account and signs the wallet in nowhere', async ({ page }) => {
     test.setTimeout(240_000);
@@ -3278,18 +3316,17 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // Both positions of the switch walletSellFlow: the wallet's own sale as the test switch set has it (skipped while the
   // set has it off), and the app's sell form in the page with the runtime switch-off (sellFlowOff), as a build with the
   // switch off has it.
-  for (const flow of ['own', 'form'] as const) {
-    test(`a sell on /wallet/sell is paid by the wallet itself to the quoted deposit address (${flow === 'own' ? "the wallet's own sale" : 'switch walletSellFlow off'})`, async ({
+  for (const flow of SALE_FLOWS) {
+    test(`a sell on /wallet/sell is paid by the wallet itself to the quoted deposit address${SALE_FLOW_TITLES[flow]}`, async ({
       page,
     }) => {
       test.setTimeout(420_000);
-      if (flow === 'own') test.skip(!walletSellFlowOn(), WALLET_SELL_FLOW_OFF);
-      else await sellFlowOff(page);
+      await pickSaleFlow(page, flow);
       await paidSaleCase(page, flow);
     });
   }
 
-  async function paidSaleCase(page: Page, flow: 'own' | 'form'): Promise<void> {
+  async function paidSaleCase(page: Page, flow: SaleFlow): Promise<void> {
     await setWalletApiReachable(true);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);

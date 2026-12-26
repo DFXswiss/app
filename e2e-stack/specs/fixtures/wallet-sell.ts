@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { walletPage } from './passkey-wallet';
 import { switchOn } from './password-wallet';
 
@@ -33,6 +33,28 @@ export async function sellFlowOff(page: Page): Promise<void> {
   await page.addInitScript(() => {
     (window as unknown as { __dfxWalletSellFlowOff?: boolean }).__dfxWalletSellFlowOff = true;
   });
+}
+
+/**
+ * The two positions of walletSellFlow a case of /wallet/sell runs in: 'own' is the wallet's own sale as the test switch
+ * set has it, 'form' the app's sell form in the page, as Staging and Production ship it.
+ */
+export const SALE_FLOWS = ['own', 'form'] as const;
+export type SaleFlow = (typeof SALE_FLOWS)[number];
+
+/** What the title of a case adds for its position. */
+export const SALE_FLOW_TITLES: Record<SaleFlow, string> = {
+  own: " (the wallet's own sale)",
+  form: ' (switch walletSellFlow off)',
+};
+
+/**
+ * Puts the case into its position before the app starts: 'own' skips it while the test switch set leaves the wallet
+ * without its own sale, 'form' switches the sale off at runtime (sellFlowOff).
+ */
+export async function pickSaleFlow(page: Page, flow: SaleFlow): Promise<void> {
+  if (flow === 'own') test.skip(!walletSellFlowOn(), WALLET_SELL_FLOW_OFF);
+  else await sellFlowOff(page);
 }
 
 /**

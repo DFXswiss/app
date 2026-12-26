@@ -1608,7 +1608,8 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
 
 - **Schritt 1, der Betrag (Sell):** der Betrag in Bitcoin unter **You sell**, darunter **You get about** mit dem
   geschätzten Erlös in der Auszahlungswährung, die die DFX API für den Verkauf anbietet, das Auszahlungskonto und die
-  Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. Das Betragsfeld nimmt nur Ziffern mit
+  Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. Ohne verkaufbaren Betrag steht in
+  der Kurszeile **Enter an amount**. Das Betragsfeld nimmt nur Ziffern mit
   einem Dezimalpunkt oder Komma und höchstens acht Nachkommastellen. Unter dem Betrag steht das verfügbare Guthaben
   (**Available … BTC**); ein Betrag über dem Guthaben (**More than your balance of … BTC**) oder unter dem Minimum
   sperrt **Continue to review**. Das Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
@@ -1628,8 +1629,9 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   die Wallet offen bleibt.
 - **Bestätigung:** der Titel nennt den Stand der Zahlung bei wallet-api, darunter der geschätzte Erlös, **Payout in
   preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Der Hinweis auf eine
-  Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. **To the wallet** führt zurück zur
-  Wallet-Startseite.
+  Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. Meldet wallet-api die Zahlung als
+  abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz. **To
+  the wallet** führt zurück zur Wallet-Startseite.
 
 Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht dort wie ohne den Schalter **Selling
 from this wallet is not available yet.** Für das Scrollen, die Anmeldung bei DFX beim direkten Öffnen der Seite und

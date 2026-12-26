@@ -347,6 +347,13 @@ describe('WalletSellFlow', () => {
     expect(value.setCurrency).toHaveBeenCalledWith('EUR');
   });
 
+  it('asks for an amount while no offer is asked for', () => {
+    show(quote({ state: { kind: 'idle' } }));
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Enter an amount');
+    expect(screen.getByTestId('wallet-trade-rate')).not.toHaveTextContent('Loading offer');
+    expect(primary()).toBeDisabled();
+  });
+
   it('keeps the button off while the offer loads and while it is not final', () => {
     const { rerender } = show(quote({ state: { kind: 'loading' } }));
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
@@ -704,6 +711,20 @@ describe('WalletSellFlow', () => {
     expect(screen.getByRole('status')).not.toHaveTextContent('by email');
     expect(screen.getByTestId('wallet-sell-done-title')).toHaveTextContent('Sale of Bitcoin');
     expect(mockStatus).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rejected', 'Sale refused by the Bitcoin network'],
+    ['failed', 'Sale could not be sent'],
+    ['replaced', 'Sale cancelled'],
+  ])('promises no payout for a payment wallet-api names as %s', async (status, title) => {
+    mockStatus.mockResolvedValue(status);
+    show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid-3' }));
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.queryByText('Payout in preparation')).not.toBeInTheDocument();
+    expect(screen.queryByText('≈ 84.95 CHF')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveTextContent('go to DFX');
+    expect(screen.getByRole('button', { name: 'To the wallet' })).toBeEnabled();
   });
 
   it('drops a status that arrives after the confirmation left the screen', async () => {
