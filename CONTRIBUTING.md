@@ -3961,6 +3961,14 @@ compliance and staff pages and the widget build:
    dialog) and by screen reader (it has an accessible name), and it works also
    when the page was opened directly by its URL or after a reload with no
    history before it: it then leads to the nearest parent page, never nowhere.
+4. **The very top left, before anything else.** The way back stands at the very
+   top left of its page, card, sheet, dialog or overlay and is the first element
+   there: no title, logo, text or empty row stands above it, and nothing stands
+   to its left. A title stands beside it on its right, or below it, never above
+   it. A screen nested in a card that has its own header puts its way back into
+   that header, not into its content. The rule comes from the sign-in on
+   `/wallet`, where a back arrow stood in a row of its own below the card's
+   title (owner order of 2026-12-26).
 
 The shared controls keep the rule by construction, so a screen brings only its
 content:
