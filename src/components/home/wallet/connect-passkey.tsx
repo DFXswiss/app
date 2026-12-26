@@ -1402,7 +1402,7 @@ export default function ConnectPasskey(
           kyc={kyc}
           kycCode={kycCode}
           onCancel={onCancel}
-          onRevoked={() => setNotice('The passkey wallet was revoked.')}
+          onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
         />
       </StyledVerticalStack>
     );

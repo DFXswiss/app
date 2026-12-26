@@ -37,7 +37,7 @@ jest.mock('@dfx.swiss/react', () => ({
 // The passkey payment pulls in the wallet-api client and with it the ESM bundle of @dfx.swiss/core, which this
 // Jest setup does not load; its path is covered by tx-helper-passkey.test.ts.
 jest.mock('../components/home/wallet/passkey-payment', () => ({
-  PASSKEY_LOCKED: 'Open your passkey wallet first.',
+  PASSKEY_LOCKED: 'Open your DFX Web Wallet first.',
   sendPasskeyPayment: jest.fn(),
 }));
 // The session check of the passkey payment pulls in @dfx.swiss/wallet; it is covered by tx-helper-passkey.test.ts.
