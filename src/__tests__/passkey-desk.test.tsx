@@ -4714,7 +4714,7 @@ describe('PasskeyDesk', () => {
       open();
       act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
       await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy');
-      expect(within(page('Verify identity')).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+      expect(within(page('Verify identity')).getByRole('alert')).toHaveTextContent('Open your DFX Web Wallet first.');
       expect(mockConnect).not.toHaveBeenCalled();
     });
 

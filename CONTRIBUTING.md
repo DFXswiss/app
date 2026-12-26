@@ -916,7 +916,7 @@ build with the switch off has them; the routes of the support pages follow the s
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.
-- `walletKyc` (identity verification inside the passkey wallet, the owner's decision of 2026-12-17): when it is on, the
+- `walletKyc` (identity verification in the DFX Web Wallet, the owner's decision of 2026-12-17): when it is on, the
   route `/wallet/kyc` is a wallet page titled "Verify identity" with the wallet's own Back at the top left. It signs in
   to the DFX API with the wallet's own login address like `/wallet/buy` and `/wallet/sell`, and then frames the app's
   KYC flow (`src/screens/kyc.screen.tsx` with its `wallet` mode, through `src/components/home/wallet-kyc.tsx`), not a
