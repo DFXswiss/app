@@ -18,7 +18,7 @@
   "walletUltraFee": true,
   "walletBtcAmount": true,
   "walletFiatAmount": true,
-  "languageFromAccount": false,
+  "languageFromAccount": true,
   "walletBitcoinCancel": true,
   "walletDataCentral": false,
   "walletOfflineView": true,
@@ -30,7 +30,7 @@
   "complianceCustomerBankData": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
-  "buyPriceEstimate": false,
+  "buyPriceEstimate": true,
   "walletPullToRefresh": true,
   "walletAssetIcons": true,
   "walletOnchainIcon": true,
@@ -43,5 +43,5 @@
   "walletLoginCreate": false,
   "walletExpertMode": false,
   "walletReferral": false,
-  "complianceBankDataReReview": false
+  "complianceBankDataReReview": true
 }
