@@ -110,9 +110,71 @@ describe('writeClipboard', () => {
     void writeClipboard('now');
     expect(writeText).toHaveBeenCalledWith('now');
   });
+
+  // A first copy the browser refuses only after a second copy succeeded must not put the older value back on the
+  // clipboard: only the latest copy may fall back to the copy by selection.
+  it('copies no older value by selection over a newer copy', async () => {
+    let board = '';
+    execCommand.mockImplementation(() => {
+      board = (document.querySelector('textarea') as HTMLTextAreaElement).value;
+      return true;
+    });
+    let refuseFirst!: (reason: unknown) => void;
+    writeText.mockImplementationOnce(() => new Promise<void>((_, reject) => (refuseFirst = reject)));
+    writeText.mockImplementationOnce(async (text) => {
+      board = text;
+    });
+    let latest = 0;
+    const own = (id: number) => () => id === latest;
+
+    latest = 1;
+    const first = writeClipboard('first', own(1));
+    latest = 2;
+    await expect(writeClipboard('second', own(2))).resolves.toBe(true);
+    refuseFirst(new Error('denied'));
+    await expect(first).resolves.toBe(false);
+    expect(board).toBe('second');
+    expect(execCommand).not.toHaveBeenCalled();
+
+    // Still the latest copy, a refusal falls back to the copy by selection as before.
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    latest = 3;
+    await expect(writeClipboard('third', own(3))).resolves.toBe(true);
+    expect(board).toBe('third');
+  });
 });
 
 describe('useCopyFeedback', () => {
+  // Two copies: the first is refused late, after the second succeeded. The older value must not come back on the
+  // clipboard by selection; the second stays there and its feedback shows. The write itself still starts at the tap.
+  it('puts no older value back over a newer copy when the older one is refused late', async () => {
+    let board = '';
+    execCommand.mockImplementation(() => {
+      board = (document.querySelector('textarea') as HTMLTextAreaElement).value;
+      return true;
+    });
+    let refuseFirst!: (reason: unknown) => void;
+    writeText.mockImplementationOnce(() => new Promise<void>((_, reject) => (refuseFirst = reject)));
+    writeText.mockImplementationOnce(async (text) => {
+      board = text;
+    });
+    const { result } = renderHook(() => useCopyFeedback());
+    let first: Promise<void> | undefined;
+    act(() => {
+      first = result.current.copy('first', ADDRESS_COPIED);
+    });
+    expect(writeText).toHaveBeenLastCalledWith('first');
+    await act(async () => result.current.copy('second', TXID_COPIED));
+    expect(board).toBe('second');
+    await act(async () => {
+      refuseFirst(new Error('denied'));
+      await first;
+    });
+    expect(board).toBe('second');
+    expect(execCommand).not.toHaveBeenCalled();
+    expect(result.current.feedback).toEqual({ text: TXID_COPIED, ok: true });
+  });
+
   it('shows what was copied for a while, and a refused copy as such', async () => {
     jest.useFakeTimers();
     const { result } = renderHook(() => useCopyFeedback());

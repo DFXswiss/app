@@ -66,6 +66,7 @@
   "passkey-tx-links.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-unconfirmed-forward.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-wallet-block.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "passkey-wallet-buy-paused.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-wallet-hosted.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-wallet-lock.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-wallet-networks-dev.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
