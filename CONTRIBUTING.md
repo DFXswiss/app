@@ -3575,7 +3575,7 @@ commit in your pull request:
   by hand: no label, no ready for review and no comment starts it. A person or
   the agent of the task that changes the UI starts it (see
   [Tests on demand](#tests-on-demand)).
-- `.github/workflows/visual-update.yml` renders every gate screenshot of the
+- Without `specs`, `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
   spec. A screenshot that the gate would still accept as its committed baseline
@@ -3589,6 +3589,35 @@ commit in your pull request:
   writes, and no npm package or app code runs there (only
   `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
   workflow file, only people with write access change).
+- A partial run renders only the spec files you name and writes, changes or
+  removes only their baselines; every other baseline stays as it is:
+  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch> -f specs='a.spec.ts b.spec.ts'`
+  (bare names of gate specs directly in `e2e/`, separated by spaces or commas,
+  at most 15). It is enough only when your change touches no screen but those
+  of the named specs; otherwise, and for more than 15 specs, run the full
+  update without `specs`. The specs a pull request needs are the new or changed
+  spec files of `e2e/` in its diff against `develop`
+  (`git diff --name-only --diff-filter=AM origin/develop...HEAD -- 'e2e/*.spec.ts'`)
+  and the specs whose comparison failed in its last `visual.yml` run
+  (`gh run view <run id> --repo DFXswiss/app --log-failed | grep -o 'e2e/[a-z0-9-]*\.spec\.ts' | sort -u`).
+  `Resolve the branch` checks every name with
+  `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
+  that is no gate spec there; the input reaches no script but through the
+  environment. The parts `Render part <n>/<m>` (three specs each, one after
+  another) render only those specs, and the commit job takes the list of names
+  from `Resolve the branch`, never from an upload: it refuses a file of a spec
+  that was not named, and a named spec that rendered nothing, so a skipped test
+  never removes its baselines. A spec that no longer takes screenshots, or a
+  deleted spec, loses its baselines in the full run.
+- A failed run is continued, not started anew: "Re-run failed jobs" on the run
+  page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
+  shard stops none of the others, every green shard keeps its uploaded
+  screenshots for the re-run, a re-run shard replaces the upload of its own
+  earlier attempt, and the commit job then takes all of them. A push of the
+  branch cancels the run; its re-run cannot commit any more (the branch is no
+  longer at the rendered commit), so start a new run then.
+- A visual regression run (`visual.yml`) on the new head stays the authority:
+  the update renders baselines, it tests nothing.
 - GitHub does not run the workflows of the baseline commits by itself: their
   runs wait for a maintainer's approval ("requires action"). Run
   `gh workflow run visual.yml --ref <branch>` to compare the new head.
