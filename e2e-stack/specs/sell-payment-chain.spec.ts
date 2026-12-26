@@ -26,6 +26,8 @@
 import { expect, gotoWithSession, required, test } from './fixtures';
 import {
   captureExactQuote,
+  chainStateOnTimeout,
+  dumpSellChainState,
   expectCompletedInHistory,
   expectFreshNetworkFee,
   expectNoNodeFeeEstimate,
@@ -119,6 +121,9 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
     // by one block. From here on only the API's jobs move the transaction.
     const payInTxId = await paymentsPayTo(depositAddress, btcToSats(quote.amount));
     await paymentsMineBlocks(1);
+    // Every wait from here on prints the sale's rows and the chain when it times out (fixtures/payment-chain.ts), so a
+    // failed run names the step the sale stopped at.
+    const sellChainState = chainStateOnTimeout('sell chain state', () => dumpSellChainState(sellRoute.id, payInTxId));
     // The fee step of the sale (BuyFiat refreshFee) runs only after the AML check, which needs this confirmed
     // deposit, and the node's fee estimator changes only when a block is connected: the node still has no estimate
     // now, so the jobs price the network fee at the fallback rate of the quote.
@@ -136,7 +141,12 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
         );
       },
       (row) => row?.fiatOutputId != null,
-      { what: 'the fiat output of the sale', timeoutMs: PAYMENT_CHAIN_LIMITS.sellOutputMs, intervalMs: 3000 },
+      {
+        what: 'the fiat output of the sale',
+        timeoutMs: PAYMENT_CHAIN_LIMITS.sellOutputMs,
+        intervalMs: 3000,
+        onTimeout: sellChainState,
+      },
     ).then((row) => required(row, 'buy-fiat row'));
     expect(sale.inTxId).toBe(payInTxId);
     const fiatOutputId = required(sale.fiatOutputId, 'fiat output id');
@@ -150,6 +160,7 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
         what: 'the booked bank payment order of the payout',
         timeoutMs: PAYMENT_CHAIN_LIMITS.sellBookedMs,
         intervalMs: 3000,
+        onTimeout: sellChainState,
       },
     ).then((o) => required(o, 'bank payment order'));
 
@@ -176,7 +187,12 @@ test.describe('Payment chain: one complete sell through the API jobs', () => {
        WHERE bf.id = $1`,
       [sale.id],
       (row) => row.isComplete === true,
-      { what: 'the completed sale', timeoutMs: PAYMENT_CHAIN_LIMITS.sellCompleteMs, intervalMs: 3000 },
+      {
+        what: 'the completed sale',
+        timeoutMs: PAYMENT_CHAIN_LIMITS.sellCompleteMs,
+        intervalMs: 3000,
+        onTimeout: sellChainState,
+      },
     );
     // Still no estimate at the end: a fee that differs from the quote below is then no change of the node's rate.
     await expectNoNodeFeeEstimate('at the end of the sale');

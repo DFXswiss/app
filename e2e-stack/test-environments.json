@@ -3,6 +3,7 @@
   "auth.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "buy-payment-chain.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "buy.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "chain-state.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "compliance-cases.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "compliance.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "cross-cutting.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

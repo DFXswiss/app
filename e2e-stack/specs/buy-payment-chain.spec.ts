@@ -27,6 +27,8 @@ import {
   BUY_AFTER_FEE_CHECK_MS,
   BUY_CASE_TIMEOUT_MS,
   captureExactQuote,
+  chainStateOnTimeout,
+  dumpBuyChainState,
   expectCompletedInHistory,
   expectFreshNetworkFee,
   expectNoNodeFeeEstimate,
@@ -119,6 +121,9 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
       senderName: customer.name,
     });
     expect(bookingNr).not.toBe('');
+    // Every wait from here on prints the buy's rows and the chain when it times out (fixtures/payment-chain.ts), so a
+    // failed run names the step the buy stopped at.
+    const buyChainState = chainStateOnTimeout('buy chain state', () => dumpBuyChainState(buyRoute.id));
 
     // Import, assignment to the buy, checks, price and fee, liquidity and the payout order: the payout transaction.
     const paidOut = await waitForPaymentsRow<{ id: number; txId: string | null }>(
@@ -129,6 +134,7 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
         what: 'the payout transaction of the buy-crypto',
         timeoutMs: PAYMENT_CHAIN_LIMITS.buyPayoutMs,
         intervalMs: 3000,
+        onTimeout: buyChainState,
       },
     );
     // The buy's fee steps (price and fee, payout) ran before this point, and no block was mined since the check before
@@ -162,7 +168,12 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
         );
       },
       (row) => row?.isComplete === true,
-      { what: 'the completed buy-crypto', timeoutMs: PAYMENT_CHAIN_LIMITS.buyCompleteMs, intervalMs: 3000 },
+      {
+        what: 'the completed buy-crypto',
+        timeoutMs: PAYMENT_CHAIN_LIMITS.buyCompleteMs,
+        intervalMs: 3000,
+        onTimeout: buyChainState,
+      },
     ).then((row) => required(row, 'buy-crypto row'));
     // Still no estimate at the end: a fee that differs from the quote below is then no change of the node's rate.
     await expectNoNodeFeeEstimate('at the end of the buy');
@@ -184,7 +195,7 @@ test.describe('Payment chain: one complete buy through the API jobs', () => {
     const receipts = await waitForState(
       () => receiptsAt(customer.address),
       (r) => r.some((x) => x.txid === final.txId && x.confirmations > 0),
-      { what: 'the confirmed payout at the customer address', timeoutMs: 30_000 },
+      { what: 'the confirmed payout at the customer address', timeoutMs: 30_000, onTimeout: buyChainState },
     );
     expect(receipts).toHaveLength(1);
     expect(receipts[0].sats).toBe(btcToSats(Number(final.outputAmount)));

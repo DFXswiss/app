@@ -72,6 +72,12 @@ export interface WaitOptions {
   timeoutMs: number;
   /** Time between two reads; a poll interval, not a wait for the state itself. */
   intervalMs?: number;
+  /**
+   * Called once when the wait times out, before it throws: a read-only account of the state (the payment chain's
+   * dumps, fixtures/payment-chain.ts). Its text is appended to the error; a failure of its own is appended instead and
+   * never replaces the timeout.
+   */
+  onTimeout?: () => Promise<string>;
 }
 
 /**
@@ -81,7 +87,7 @@ export interface WaitOptions {
 export async function waitForState<T>(
   read: () => Promise<T>,
   accept: (value: T) => boolean,
-  { what, timeoutMs, intervalMs = 1000 }: WaitOptions,
+  { what, timeoutMs, intervalMs = 1000, onTimeout }: WaitOptions,
 ): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   let last: T | undefined;
@@ -96,7 +102,12 @@ export async function waitForState<T>(
     }
     if (Date.now() >= deadline) {
       const seen = lastError ? `last error: ${String(lastError)}` : `last value: ${JSON.stringify(last)}`;
-      throw new Error(`waitForState: ${what} not reached within ${timeoutMs} ms (${seen})`);
+      const state = onTimeout
+        ? await onTimeout().catch(
+            (e: unknown) => `(the state dump failed: ${e instanceof Error ? e.message : String(e)})`,
+          )
+        : undefined;
+      throw new Error(`waitForState: ${what} not reached within ${timeoutMs} ms (${seen})${state ? `\n${state}` : ''}`);
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
