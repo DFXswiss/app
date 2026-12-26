@@ -163,7 +163,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
   `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**
-  `e2e-stack/specs/support-debug.spec.ts` writes `["SupportDebug"]` into the `disabledProcess` setting row as the
+  `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
   answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
@@ -326,7 +326,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   completed buy without a payment to DFX: DFXswiss/backend `realunit-customer-export.projection.spec.ts` proves the
   scope of the export (RealUnit customers only), payments to DFX, orders that are confirmed but not completed, and
   promo codes against a real database. A second case shows the API's refusal of a period that ends before it starts. A third pauses the
-  export on purpose: it writes `["RealUnitCustomerExport"]` into the `disabledProcess` setting row, waits until the API
+  export on purpose: it adds `RealUnitCustomerExport` to the list in the `disabledProcess` setting row, waits until the API
   answers the export with HTTP 503, and checks that the panel shows the paused message of `TRANSACTIONS_PAUSED` and
   offers the button again; it restores the row in a `finally` and waits until the export answers 200. A green run
   does not prove how production writes the setting.
@@ -434,6 +434,111 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   those payloads, that the API attaches UserData to the address, that login or token
   verification works, or that the staff, stats, prize-wallet, alert, payout, buy-limit
   or account endpoints return real data.
+- **The wallet support visual spec answers the DFX sign-in and the support routes itself.**
+  `e2e/passkey-wallet-support.spec.ts` (switch `walletSupport`) fulfils `GET /v1/auth/signMessage`, `POST /v1/auth`
+  (an unsigned token), `GET /v2/user` with a synthetic user and the capabilities the DFX API answers with it, `PUT /v2/user/mail` (saved; 409 with the code
+  `ACCOUNT_MERGE_REQUESTED`, the merge request sent; or 409 with the code `ACCOUNT_EXISTS`, another account that cannot
+  be merged), `GET` and `POST /v1/support/issue`, `GET /v1/support/issue/:uid` and a refused `POST …/message` with
+  fixtures, some held open or answered 500/404 for the loading and failure states (`GET /v2/user` too, for the account
+  that could not be read); for the page while the wallet signs in it holds `GET /v1/auth/signMessage` open, and for the
+  failed sign-in (`passkey-support-dfx-error`) it answers it 503; for the code of the support pages that did not load
+  it aborts the script chunks the page requests. That state (**The support could not be loaded.** with **Try again**)
+  has no baseline: a declared visual variant without one, decided by the owner, because develop's visual update fails
+  on its own country-hint tests, so no render of it can be committed; the spec still drives it and checks its text and
+  Try again. Declared visual variants without a baseline as well, which the spec does not shoot: the spinner of the slot
+  while the code of the support pages loads (decided by the owner); `/wallet/support/new` while it reads the account;
+  its note **This account cannot get an e-mail address, so no ticket can be sent from here.** (no ticket, no e-mail step);
+  **That did not work. Please try again.** on the e-mail steps, and those steps while the address is saved or the merge
+  mail is checked; in the chat a file chosen in the input line, a refused file, an attachment while it loads, after
+  **Download failed** and once loaded, a message of the customer on its way, the input line while the file of a send is
+  read (disabled), and **That did not work. Your message is still here, please try again.** with text and file kept
+  after a file that could not be read; the chat's input line with typed text (Send enabled); a closed ticket that a
+  message of the customer opened again (the badge turns Open, the note of the closed ticket goes); every support page
+  from 640 px wide (the centred column of 560 px of `main.passkey-support-main`); **Open your passkey wallet first.** on
+  a support page; and the settings with `walletSettingsGroups` off and the row Contact support. For the settings of a
+  build with the switch off and `walletSettingsGroups` on (the FAQ row; with both off there is no Support group)
+  (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
+  development or test build reads (`passkey-support-switch.ts`), which takes away only the settings entry; the gate
+  builds with the switch on, so the shot does not prove the routes of a build with it off (Jest: `App.tsx`'s
+  `featureRoute`). The calls the desk makes around them get fixtures as
+  well (`POST /v1/historyGrant`, `GET /v1/asset`, `GET /v1/fiat`, and `POST /v1/log/clientError` with 204). One case
+  takes no shot: it moves the focus by keyboard onto the only row of the tickets card and checks the row's computed
+  focus ring (3px, solid, offset -3px), which the wallet shell would otherwise draw outside the card's clipped edges. A
+  green run
+  proves how the wallet's support pages render those answers, not that the DFX API gives them;
+  `e2e-stack/specs/wallet-support.spec.ts` runs them against the real API.
+- **The wallet support full-stack spec answers as staff through the harness's Support login.**
+  `e2e-stack/specs/wallet-support.spec.ts` writes five starting states: for the merge paths of the first e-mail
+  address, the other account with that address (`createUser`, as `auth.spec.ts` sets up a merge); for the address of
+  an account the DFX API cannot merge, another account with that address and KYC level -10 (`createUser` with
+  `kycLevel`, written in SQL; a terminated account is blocked, so the DFX API refuses the merge and answers
+  `ACCOUNT_EXISTS`); in the merge case, before the last I have confirmed, a second tab of the same browser signed in to
+  a third account (a mail sign-in through the real API, `requestMailLogin` and `completeMailLogin`, whose session a
+  second page opens on the wallet's origin with `gotoWithSession` and then closes, so its token is the session stored on
+  the device that the wallet's tab does not see; the case checks the question before the wallet's new sign-in, that
+  Cancel keeps that token stored, and that Continue replaces it); for another account's DFX session, a mail sign-in of
+  another account through the real API (`requestMailLogin` and `completeMailLogin`) whose session the wallet's tab opens
+  with `gotoWithSession` before the wallet exists, so it is the session stored on the device when the support page asks
+  (the case checks that Cancel keeps it and that Continue replaces it); and in the password case the address the account gets from another client while the page checks
+  a first one (`PUT /v2/user/mail` with the wallet's own DFX session; the DFX API then refuses a second address without
+  2FA). The staff answer comes from the real `/support/dashboard/issue/:id` screen with the `loginAs('Support')`
+  session, and the merge is confirmed on the real `/account-merge` page with the code of its `account_merge` row, not
+  through the mail. The FAQ link of the list opens a new tab whose address is the FAQ on docs.dfx.swiss; the harness
+  has no route to the internet, so the browser context answers that address with a page of the test. For each failure
+  state the browser aborts one request as a lost connection (`page.route`, no answer replaced), and Try again (or a
+  second Send, Confirm, I have confirmed or click) sends it to the real API: `POST /v1/support/issue` (the send of a
+  new ticket), `POST /v1/support/issue/:uid/message` (the message marked Not sent), `GET /v1/support/issue` (the list),
+  `GET /v1/support/issue/:uid` without `fromMessageId` (the ticket), `GET /v1/support/issue/:uid/message/:id/file` (the
+  attachment), `GET /v2/user` (the account of a new ticket), `PUT /v2/user/mail` (the save of the first address) and
+  `POST /v1/auth` (the new sign-in of I have confirmed, and the wallet's sign-in on the arrival of a support page,
+  whose page then says that DFX could not be reached). For the code of the support pages the browser aborts every
+  script chunk (`*.chunk.js`) the page requests from the click on Contact support until Try again, as a lost
+  connection would, with the app's shell worker blocked (`serviceWorkers: 'block'`): `page.route` does not see what a
+  service worker serves; a green run does not prove which chunk the build puts that code in. For the held way back the
+  browser holds one request until the case has checked the waiting page, then lets it go on to the real API unchanged:
+  `POST /v1/support/issue` (Send), `PUT /v2/user/mail` (Confirm, also of a password wallet), `POST /v1/auth` (the new
+  sign-in of I have confirmed) and `POST /v1/support/issue/:uid/message` (a message of the chat: the SDK's send
+  resolves as soon as it started that request, and the chat holds while the SDK shows the message as on its way, until
+  the held request's answer settles it; so the case proves the hold on the SDK's real state, not on the call).
+  Every file of the chat and of the form is attached through Attach file and the browser's file chooser
+  (`waitForEvent('filechooser')`), never by setting the hidden input.
+  The reload of the chat follows the app switch `walletReload` and the loc wallet-api's `sessionReloadSecret`: with
+  both on the wallet opens again by itself, otherwise the case signs in with the passkey; the list follows either way.
+  The case on Testnet runs on the DEV build (`https://dev-app.dfx.swiss`) against wallet-api-dev, whose profile has
+  Expert mode (the loc wallet-api refuses it with 403 `WalletFeatureDisabled`); its DFX API is `api-dev-login` behind
+  `front-api-dev`, on the database of the api service.
+  After the merge mail was confirmed, Back and Confirm send the
+  address over the session the DFX API now refuses (HTTP 401): the SDK drops that DFX session and the passkey wallet
+  locks, as develop's rule says; the case unlocks it with the passkey and sees the form. A green run does not prove
+  that the FAQ on docs.dfx.swiss exists or what it says, nor how the question behaves when the other tab signs in only
+  after it was answered, nor that the DFX API refuses a merge for any other reason than
+  a blocked account, nor that a mail reaches a mailbox, nor that the link in the support's answer opens the wallet's
+  chat (it opens `/support/chat/<uid>` of the main app, set by the DFX API), nor how the pages behave when the DFX API itself refuses
+  a message, a file, the list, the ticket or the account, nor that the refused session carries `switchToCode`, nor the
+  note of an account that may not set an address (**This account cannot get an e-mail address, so no ticket can be sent
+  from here.**): the DFX API answers `canEditMail` false only for a KYC level Rejected or Terminated, a negative level
+  blocks the account, and it refuses the sign-in of a blocked account, so no signed-in wallet reaches the note against
+  the real API; it is a fail-closed fallback that only Jest proves.
+- **The wallet support timing spec plants the volume of production in SQL.**
+  `e2e-stack/specs/wallet-support-timing.spec.ts` (the 100 ms rule, `docs/100-ms-rule.md`) writes, after the measuring
+  wallet's own sign-in and its first address (both through the page and the real API), rows into `support_issue` and
+  `support_message` in SQL: as many tickets and messages as the run is given for production (`E2E_SUPPORT_ISSUE_ROWS`,
+  `E2E_SUPPORT_MESSAGE_ROWS`), the measuring account's own tickets (`E2E_SUPPORT_ACCOUNT_TICKETS`) and the messages of
+  its newest ticket (`E2E_SUPPORT_TICKET_MESSAGES`), the rest on one account of their own (`createUser`). It also fills
+  `user_data` and `user` up to production's counts (`E2E_SUPPORT_USER_DATA_ROWS`, `E2E_SUPPORT_USER_ROWS`) with copies
+  of that account's rows in SQL, each with its own `kycHash`, mail and address and without a KYC file, identity
+  document, ref or API key; without all six figures it is skipped. It then opens the pages by in-app navigations (the
+  router's history, or a click of the page's own button), also right after Use another passkey and Log in so that the
+  page signs in to the DFX API first, and as the first support page of a fresh page load (a reload, then
+  `/wallet/referral`) over the wallet's own DFX session, when the code of the support pages is not loaded yet (each of
+  these visits measured, none a warm-up), and reads each request's time from Playwright's request timing once its answer
+  ended; no answer is replaced. The planted rows have the shape the DFX API writes (kind, reason Other, state, author,
+  text) but none of the transactions, files or mail fields some production rows have; the copied accounts all have the
+  filler account's KYC state, language, country and wallet, and none of the KYC steps, files, transactions or other
+  rows production's accounts have; and the schema is the one `synchronize` builds from the entities (the indexes the
+  entities declare, not necessarily production's). So a green run does not prove production's own timing, nor the
+  timing of the calls over the tables it leaves at the harness's volume (`wallet`, `kyc_step` and the others the
+  account's read and the sign-in touch).
 - **The RealUnit support visual spec answers the issue list and thread itself.**
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.
@@ -874,6 +979,107 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   insert a `kyc_step` named `AdditionalDocuments` or `ResidencePermit` in status `InProgress` by SQL,
   so that the real upload endpoint accepts the customer's file. A green run does **not** prove that
   the customer KYC flow creates that open step.
+- **The full-stack tax residence spec SQL-inserts an open TaxResidence step.**
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` inserts a `kyc_step` named `TaxResidence` in status `InProgress` by
+  SQL on a synthetic account for its declaration cases, so that the customer fills in the real form and the real API
+  stores the self-certification; it also writes the account type, the date of birth and an organization row by SQL.
+  The form checks no TIN format: its first case sends a TIN out of Austria's format, which the real API refuses with
+  its finding for that row, before it sends the right one. Two cases remove a row (a tax residence, a controlling
+  person) through the real form and read the renumbered rest from the stored self-certification; the tax residence
+  case also checks that the finding the API gave for the old row number is gone after the removal. One case completes
+  the form with the keyboard alone (Tab, typing, Space, Enter). The spec finds every control of the tax residence
+  form and of the staff tab by its role and accessible name; it finds the heading that opens the Pending Reviews
+  section by its text, and in the Safe cases the amount field of the order form by its placeholder and the target
+  asset of the swap by the picker's text. Its quote-gate cases write the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote of
+  `/buy`, `/buy/info`, `/sell` and `/sell/info` with
+  `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
+  create the customer's bank account through the API first. The case of `/swap` is written the same way and does
+  **not** run in this harness: it first asks `PUT /v1/swap/paymentInfos` as the customer and is skipped, with the
+  reason, on the unmounted-route answer (`404`) or the paused one (`503` `TRANSACTIONS_PAUSED`), as
+  `e2e-stack/specs/fixtures/paused.ts` tells them apart. It needs an API with the feature flag `swap` on (which mounts
+  the swap routes; while it is off, the process `Swap` stays off whatever `DISABLED_PROCESSES` says) and `!Swap` in
+  `DISABLED_PROCESSES` of the api service; the flags are in `src/config/feature-flags.ts` and
+  `src/config/environments/` of DFXswiss/backend. A skipped case checks nothing, so `/swap` has no executed case of
+  the hint until a run with such an API. Two further cases do the same on the passkey wallet's own
+  pages `/wallet/buy` and `/wallet/sell`: each registers a wallet with a virtual passkey, lets its tile sign in to the
+  API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
+  mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
+  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. Three cases are written for
+  the order forms of the Safe (deposit, withdrawal, swap) and do **not** run in this harness either. The Safe sends an
+  order with the token of its custody user (`POST /v1/custody/order`, a route of the role Custody), so they need an
+  API with the feature flag `custody` on (which mounts the custody routes), with the feature flag `custodyWalletLogin`
+  on and `!CustodyWalletLogin` in `DISABLED_PROCESSES` (the API refuses every token of a custody user otherwise,
+  `src/shared/auth/jwt.strategy.ts` of DFXswiss/backend); the withdrawal also needs the process `Sell`, which the
+  harness has on, and the swap the process `Swap` with its flag, as the `/swap` case. Each case asks the API first on
+  the path the Safe takes: `GET /v1/custody/account` with the customer's token (`404`: no custody routes, see the
+  custody entry above), then a probe account creates its custody user (`POST /v1/custody`) and sends that user's token
+  to `POST /v1/custody/order` without an order (`401`: the token is refused; `400`: accepted), and the swap case the
+  swap quote as above; it is skipped with the reason the API gave. Until a run with such an API the Safe has no
+  executed case of the hint. When it runs, each of the three checks the API's own answer to the custody order before it follows the hint: `201`, the
+  order `Created`, its quote invalid with `TaxResidenceRequired`. The withdrawal and the swap start from a funded Safe
+  written by SQL for the custody user the page created, as a completed deposit of 500 ZCHF leaves it: a
+  `custody_order` of the type `Deposit` in status `Completed` with `completedAt`, `inputAmount` 500, the asset ZCHF on
+  Ethereum as `inputAsset` and that user, and a `custody_balance` row of 500 for the same user and asset. The API takes
+  the funds an order may spend from the completed orders (`CustodyOrderService.isCoveredByBalance`) and refuses an
+  order they do not cover before it asks the quote; the balance row is the portfolio the Safe shows. Both rows are
+  tracked for cleanup. The harness has no customer route that completes a custody deposit (no bank import, no custody
+  job), so a green run does **not** prove that a real deposit writes that order or that balance. The API reads the
+  cut-off
+  setting through its settings cache of 5 minutes on every signed-in quote and in the AML check, so after the write
+  the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at
+  most 6 minutes, until it answers `TaxResidenceRequired`; after it restores the previous value (or removes the row)
+  it waits, with the same bound, until the probe's quote is no longer refused with it, so no later case of the shard
+  gets the cached cut-off. The teardown restores only what the setup captured: when the setup fails before it has read
+  the setting, the teardown leaves the setting and the probe alone, so a value of the shared harness is never removed.
+  Its case of an optional
+  TIN sets the TIN level of individuals of Germany (`country."taxTinIndividual"`) to `Optional` by SQL, waits until
+  the API's cached country list serves it and front-api's database route, the browser's source of that list
+  (`FRONT_API_DB_ROUTES` lists `/v1/country`), serves it too, and writes the value it read back afterwards, only
+  when the setup has read it. Its
+  staff decision cases (accept an organization's step, reject an individual's step with a reason, the same two
+  decisions on an account whose type was changed by SQL after the submission, and the acceptance of an organization's
+  step after the account's link to its organization row was removed by SQL, which the API keeps in `ManualReview` with
+  `OrganizationMissing`) let the customer submit the
+  self-certification through the API's own route (`PUT /v2/kyc/data/tax/:id` with the KYC code), which stores it and
+  leaves the step `InternalReview`; the harness runs no KYC job (`DISABLED_PROCESSES`), so the case then writes by SQL
+  what the API's review job writes for that declaration: the status `ManualReview` and its reason code
+  (`EntitySelfCertification` for the organization, `TaxResidenceCountryMismatch` for the individual who declares only
+  Austria). Staff then decide through the real tab and the real API, and the cases read the step and the KYC log entry
+  from the database. A further staff case seeds a pending declaration the same way and finds it through the real
+  Pending Reviews overview: the API's own summary (`GET /v1/support/pending-reviews`) names the step, a click on its
+  row asks the items (`GET /v1/support/pending-reviews/items`), and the item of the account opens its review tab on
+  its own step (`?tab=taxResidence&step=<id of the step>`). Another case gives one account two declarations in
+  `ManualReview` the same way (two submissions through the API's route, each with the review job's write by SQL): each
+  item of the overview opens its own declaration, the rejection of the older one is sent for its step alone and leaves
+  the newer one in `ManualReview`, the newer one then opens from the only item left, and a link that names a step the
+  account does not have says so. A green run does **not** prove that the API itself sends two attempts of one account
+  to review (it does so when a changed date of birth differs from the one several completed attempts declare). The
+  spec needs an API with the switch `kycTaxResidence` on (`src/config/environments/` of DFXswiss/backend) and the
+  process `KycTaxResidence` permitted (`!KycTaxResidence` in `DISABLED_PROCESSES`): the request side of the feature
+  (the step in the KYC ladder, its data routes, the quote gate) runs only with both. The harness permits the process
+  and keeps it switched off at runtime for every other spec (the "Known gaps" entry on `DISABLED_PROCESSES` below), as
+  a KYC ladder with the step is not what they expect (`e2e-stack/specs/kyc-continue-race.spec.ts`, for one, completes
+  the steps up to the ident and expects `FinancialData` next). Before its cases the spec checks the TIN columns of the
+  table `country` (`e2e-stack/scripts/up.sh` skips its TIN settings, with a log line, on a schema without them), then
+  takes `KycTaxResidence` out of the setting `disabledProcess` and asks `GET /v2/kyc/data/tax/:id` of a probe
+  account's open step every 2.5 seconds, for at most 2 minutes, until the API serves it; when it keeps answering `404`
+  `KYC step not found`, the setup fails and names the switched-off request side, apart from the missing schema. After
+  its cases it writes the setting back and waits, with the same bound, until the API refuses that route again, so no
+  later spec of the shard meets the step. A green run does **not** prove that the KYC flow or the invitation job of the API opens that step
+  for an account without a quote, nor that the review job sends a submitted step to `ManualReview`, nor that the API
+  mails the customer the rejection (the harness sends no KYC mail).
+- **The full-stack harness writes the TIN settings of four countries at boot.** The API's migration
+  `SeedCountryTaxSettings1797900000001` (DFXswiss/backend#6927) writes the TIN settings of the tax self-certification,
+  and this harness builds its schema by synchronize and runs no migrations, so every country would keep the column
+  defaults (Required for both person types, no format). `e2e-stack/scripts/up.sh` therefore writes, in its boot-seed
+  block before the API restart, the values of that migration for the countries `e2e-stack/specs/kyc-tax-residence.spec.ts`
+  uses: Switzerland NotIssued for individuals and entities; Austria Optional and Required with the format
+  `\d{2}-?\d{3}/?\d{4}` and the description `9 digits (99-999/9999)`; Germany Required and Optional without a format;
+  the Netherlands Required and Required with `\d{9}` and `9 digits`. Every case of that spec that declares a country
+  depends on them. The browser reads them through front-api's database route `/v1/country`, which reads the TIN columns
+  the API's schema has only from DFXswiss/backend#6927 on: the cases that depend on the levels check the browser's own
+  `/v1/country` answer and fail with that cause on an API without them. A green run does **not** prove that the migration writes these values, nor the settings of any other
+  country; they are copied from the migration by hand and change only with this block.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at
@@ -2788,7 +2994,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
   risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, the payment-link processes
-  and the fiat balance process of the "Known gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`, set for the api service in
+  and the fiat balance process of the "Known gaps" entry below, and permits the request side of the tax
+  self-certification, which stays off outside its own spec (same entry) (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -3986,7 +4193,7 @@ All seven points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
   there — every process-gated cron job but the payment address pool and the fiat balance jobs — so the processing
   chain never executes;
@@ -4007,7 +4214,13 @@ All seven points below concern the full-stack harness.
   booking runs, so the processing chain stays off; no payment-link payment is settled. `FiatBalance` opens the
   request gate of the fiat balance routes under `/v1/fiatBalance` (`e2e-stack/specs/fiat-balance.spec.ts`; it needs the
   DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
-  one, so no fiat balance order is executed. A process added to the API
+  one, so no fiat balance order is executed. One more, `KycTaxResidence`, is permitted by the list and switched off at
+  runtime: it is the request side of the tax self-certification (the KYC step `TaxResidence` in the ladder, its data
+  routes and the quote gate; it needs the DFX API's switch `kycTaxResidence`) and runs no job.
+  `e2e-stack/scripts/up.sh` lists it in the setting `disabledProcess` before the API restart, so no other spec meets
+  the step in the KYC ladder, and `e2e-stack/specs/kyc-tax-residence.spec.ts` takes it out of that setting for its own
+  cases and writes the setting back afterwards. The hourly job of the self-certification
+  (`KycTaxResidenceInvitation`), its review job (`Kyc`) and its mails (`KycMail`) stay off. A process added to the API
   later is off under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
