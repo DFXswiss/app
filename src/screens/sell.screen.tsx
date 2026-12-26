@@ -73,14 +73,14 @@ import {
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
 import {
   PAYMENT_RESUBMIT_HINT,
+  paymentCause,
   paymentFailure,
-  paymentRefusal,
   submitFailureCode,
 } from '../components/home/wallet/passkey-submit';
 import { displayWalletAddress } from '../util/lnurl';
+import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
 
 enum Side {
   SPEND = 'SPEND',
@@ -113,9 +113,8 @@ interface ValidatedData extends SellPaymentInfo {
   sideToUpdate?: Side;
 }
 
-// The text of a failed payment on the wallet's sell page. It offers no manual transfer: the wallet never shows a
-// deposit address.
-export const WALLET_SELL_FAILED = 'The payment from your wallet failed. Please try again.';
+// The texts of a failed payment, shared with /sell-info (src/util/sell-failure.ts).
+export { WALLET_SELL_FAILED };
 
 // The text of the wallet's sell page when the DFX API sells no asset of the wallet's chain, instead of an empty form.
 export const WALLET_SELL_UNAVAILABLE = 'Selling from this wallet is not available yet.';
@@ -126,7 +125,6 @@ interface KeptSellPayment {
   paymentInfo: Sell;
   iban?: string;
 }
-const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the deposit address for manual transfer.';
 
 // Shown instead of the form when its bank accounts or currencies could not be loaded, with Try again.
 export const SELL_FORM_LOAD_FAILED = 'The sell form could not be loaded. Please try again.';
@@ -837,7 +835,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   // text of the error's code; only an error without a known cause shows the general failure, which offers to try the
   // payment again. The app's /sell offers the manual transfer.
   function showPaymentFailure(error: unknown): void {
-    const cause = wallet ? (paymentRefusal(error)?.userMessage ?? passkeyErrorText(error)) : undefined;
+    const cause = wallet ? paymentCause(error) : undefined;
     if (cause) setWalletError(translate('screens/home', cause));
     else setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
   }

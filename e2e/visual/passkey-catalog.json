@@ -2361,6 +2361,12 @@
       "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt, with the line that Speed up prepares a new one below it, shown only while the button is"
     },
     {
+      "id": "tx-speed-up-sign-check-refused",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "unreachable": "No visitor reaches it: the app's check before the signature (wallet-client.ts openSessionCheck) refuses only when the session the speed-up was built for has ended (locked or signed out) or its key ring was wiped, and then connect-passkey.tsx shows the login in place of the transaction page and its review; passkey-speed-up.test.tsx covers the refusal and its text.",
+      "description": "The app's check before the signature refused the speed-up: This speed-up can no longer be signed. Nothing was sent, and this transaction stays as it is. Please start the speed-up again."
+    },
+    {
       "id": "tx-speed-up-not-confirmed",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-not-confirmed",

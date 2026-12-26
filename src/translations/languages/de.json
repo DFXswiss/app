@@ -686,6 +686,7 @@
     "The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.": "Der aktuelle Stand dieser Transaktion konnte nicht geladen werden, deshalb wurde das Beschleunigen abgebrochen. Es wurde nichts gesendet.",
     "Your last attempt to speed up this transaction ended with this message:": "Dein letzter Versuch, diese Transaktion zu beschleunigen, endete mit dieser Meldung:",
     "This speed-up has expired. Nothing was sent.": "Diese Beschleunigung ist abgelaufen. Es wurde nichts gesendet.",
+    "This speed-up can no longer be signed. Nothing was sent, and this transaction stays as it is. Please start the speed-up again.": "Diese Beschleunigung kann nicht mehr signiert werden. Es wurde nichts gesendet, und diese Transaktion bleibt, wie sie ist. Bitte starte die Beschleunigung neu.",
     "Speed up prepares a new one.": "«Beschleunigen» bereitet eine neue vor.",
     "The details of the speed-up changed. Check them and confirm again.": "Die Angaben der Beschleunigung haben sich geändert. Prüfe sie und bestätige erneut.",
     "Keep as it is": "So lassen",

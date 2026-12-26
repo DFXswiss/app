@@ -686,6 +686,7 @@
     "The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.": "L’état actuel de cette transaction n’a pas pu être chargé, l’accélération a donc été interrompue. Rien n’a été envoyé.",
     "Your last attempt to speed up this transaction ended with this message:": "Votre dernière tentative d’accélérer cette transaction s’est terminée avec ce message :",
     "This speed-up has expired. Nothing was sent.": "Cette accélération a expiré. Rien n’a été envoyé.",
+    "This speed-up can no longer be signed. Nothing was sent, and this transaction stays as it is. Please start the speed-up again.": "Cette accélération ne peut plus être signée. Rien n’a été envoyé, et cette transaction reste telle quelle. Veuillez recommencer l’accélération.",
     "Speed up prepares a new one.": "« Accélérer » en prépare une nouvelle.",
     "The details of the speed-up changed. Check them and confirm again.": "Les détails de l’accélération ont changé. Vérifiez-les et confirmez à nouveau.",
     "Keep as it is": "Laisser tel quel",
