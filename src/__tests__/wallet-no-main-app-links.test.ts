@@ -259,6 +259,12 @@ describe('the passkey wallet has no way into the main app', () => {
     expect(findExits('wallet-support.tsx', readFileSync(slot, 'utf8'))).toEqual([]);
   });
 
+  it('holds the slot of the KYC page to the same rule', () => {
+    // The KYC flow keeps its exits behind its `wallet` mode (kyc-screen-wallet.test.tsx); the slot opens nothing itself.
+    const slot = join(__dirname, '..', 'components', 'home', 'wallet-kyc.tsx');
+    expect(findExits('wallet-kyc.tsx', readFileSync(slot, 'utf8'))).toEqual([]);
+  });
+
   it('declares every href of every wallet UI file', () => {
     const files = walletUiFiles();
     expect(files).toEqual(expect.arrayContaining(Object.keys(WALLET_HREFS)));
