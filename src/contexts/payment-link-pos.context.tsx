@@ -45,18 +45,16 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
   const lightning = urlParams.get('lightning') ?? undefined;
   const key = urlParams.get('key') ?? '';
 
-  // a set, not a single id: creating a payment starts a wait of its own, so more than one
-  // retry can be pending at a time and a single slot would lose the older one
-  const waitRetryTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  // the number of the newest wait: a newer wait and the end of the page end every older one
+  const waitRun = useRef(0);
+  const waitTimer = useRef<ReturnType<typeof setTimeout>>();
 
-  useEffect(() => {
-    const timers = waitRetryTimers.current;
+  const endWait = () => {
+    waitRun.current += 1;
+    clearTimeout(waitTimer.current);
+  };
 
-    return () => {
-      timers.forEach(clearTimeout);
-      timers.clear();
-    };
-  }, []);
+  useEffect(() => endWait, []);
 
   const fetchPayRequest = async (url: string) => {
     const api = new URL(url);
@@ -92,35 +90,42 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
     return history?.[0]?.payments[0] ? payRequest.externalId : undefined;
   };
 
+  // The API holds the wait for a limited time only and then answers with the state on hand, so `Pending` means "ask
+  // again", as an error does. Both ask again after a pause, so an answer that comes back at once is no tight loop. A 401
+  // ends the wait: the same key would only be refused again.
   const fetchWait = async (): Promise<void> => {
+    endWait();
+    const run = waitRun.current;
+    let isWaiting: boolean;
+
+    try {
+      const status = await fetchWaitStatus();
+      if (run !== waitRun.current) return;
+
+      setPaymentStatus(status);
+      isWaiting = status === PaymentLinkPaymentStatus.PENDING;
+    } catch (e) {
+      isWaiting = (e as ApiError).statusCode !== 401;
+    }
+
+    if (isWaiting && run === waitRun.current) waitTimer.current = setTimeout(fetchWait, 2 * 1000);
+  };
+
+  const fetchWaitStatus = async (): Promise<ExtendedPaymentLinkStatus> => {
     const externalLinkId = await checkIsPendingPayment();
-    if (!externalLinkId) return setPaymentStatus(NoPaymentLinkPaymentStatus.NO_PAYMENT);
+    if (!externalLinkId) return NoPaymentLinkPaymentStatus.NO_PAYMENT;
 
     const params = new URLSearchParams({
       externalLinkId,
       key,
     });
 
-    return call<{ payment: { status: PaymentLinkPaymentStatus } }>({
+    const { payment } = await call<{ payment: { status: PaymentLinkPaymentStatus } }>({
       url: `paymentLink/payment/wait?${params.toString()}`,
       method: 'GET',
-    })
-      .then(({ payment }) => setPaymentStatus(payment.status))
-      .catch(unauthorizedResponse)
-      // The wait call answers 408 once its window closes, which lands here like any other
-      // error. Ask again after a moment, so an error that comes back immediately cannot turn
-      // this retry into a tight loop — but stop once the session is gone, since re-asking
-      // without a valid key only repeats the same 401.
-      .catch((e: ApiError) => {
-        if (e.statusCode === 401) return;
+    }).catch(unauthorizedResponse);
 
-        const timer = setTimeout(() => {
-          waitRetryTimers.current.delete(timer);
-          void fetchWait();
-        }, 2 * 1000);
-
-        waitRetryTimers.current.add(timer);
-      });
+    return payment.status;
   };
 
   const createPayment = useCallback(

@@ -41,7 +41,7 @@ const payRequest = { id: 'pl_1', externalId: 'ext-1', displayName: 'Shop' };
 const olderPayment = { id: 'p1', status: 'Completed', date: '2026-01-01T00:00:00Z' };
 const newerPayment = { id: 'p2', status: 'Pending', date: '2026-02-01T00:00:00Z' };
 
-function renderContext(): { current: () => ContextValue } {
+function renderContext(): { current: () => ContextValue; unmount: () => void } {
   let value: ContextValue | undefined;
 
   function Consumer(): null {
@@ -49,13 +49,13 @@ function renderContext(): { current: () => ContextValue } {
     return null;
   }
 
-  render(
+  const { unmount } = render(
     <PaymentLinkPosContext>
       <Consumer />
     </PaymentLinkPosContext>,
   );
 
-  return { current: () => value as ContextValue };
+  return { current: () => value as ContextValue, unmount };
 }
 
 // answers the API calls by method and path; a function answer gets the request
@@ -194,24 +194,149 @@ describe('PaymentLinkPosContext', () => {
       expect(callsTo('GET', 'paymentLink/payment/wait')).toHaveLength(0);
     });
 
-    it('waits for a pending payment and retries the wait after a failure', async () => {
-      let waits = 0;
-      routeCalls({
-        'GET paymentLink/history': [{ payments: [newerPayment] }],
-        'GET paymentLink/payment/wait': () => {
-          waits += 1;
-          if (waits === 1) throw apiError(500);
-          return { payment: { status: 'Completed' } };
-        },
+    describe('waiting for a payment', () => {
+      const waits = () => callsTo('GET', 'paymentLink/payment/wait');
+
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      // passes the time, then lets the answers and the renders they cause settle, one round per request of a wait
+      async function advance(ms: number): Promise<void> {
+        act(() => {
+          jest.advanceTimersByTime(ms);
+        });
+        for (let round = 0; round < 5; round++) {
+          await act(async () => {
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+          });
+        }
+      }
+
+      it.each([
+        ['the payment is still pending', () => ({ payment: { status: 'Pending' } })],
+        [
+          'the wait fails',
+          () => {
+            throw apiError(500);
+          },
+        ],
+      ])('asks again after two seconds when %s', async (_, firstAnswer) => {
+        routeCalls({
+          'GET paymentLink/history': [{ payments: [newerPayment] }],
+          'GET paymentLink/payment/wait': () =>
+            waits().length === 1 ? firstAnswer() : { payment: { status: 'Completed' } },
+        });
+
+        const context = renderContext();
+        await advance(0);
+        expect(waits().map((request) => request.url)).toEqual([
+          'paymentLink/payment/wait?externalLinkId=ext-1&key=secret',
+        ]);
+        expect(context.current().paymentStatus).toBe('Pending');
+
+        await advance(1999);
+        expect(waits()).toHaveLength(1);
+        await advance(1);
+        expect(waits()).toHaveLength(2);
+        expect(context.current().paymentStatus).toBe('Completed');
+
+        await advance(60_000);
+        expect(waits()).toHaveLength(2);
       });
 
-      const context = renderContext();
+      it('asks again when the check for a pending payment fails', async () => {
+        let historyCalls = 0;
+        routeCalls({
+          'GET paymentLink/history': () => {
+            historyCalls += 1;
+            // the first call authenticates
+            if (historyCalls === 2) throw apiError(500);
+            return [{ payments: [newerPayment] }];
+          },
+          'GET paymentLink/payment/wait': { payment: { status: 'Completed' } },
+        });
 
-      await waitFor(() => expect(context.current().paymentStatus).toBe('Completed'));
-      expect(callsTo('GET', 'paymentLink/payment/wait')).toHaveLength(2);
-      expect(callsTo('GET', 'paymentLink/payment/wait')[0].url).toBe(
-        'paymentLink/payment/wait?externalLinkId=ext-1&key=secret',
-      );
+        const context = renderContext();
+        await advance(0);
+        expect(waits()).toHaveLength(0);
+
+        await advance(2000);
+        expect(context.current().paymentStatus).toBe('Completed');
+      });
+
+      it('does not ask again once the session is gone', async () => {
+        routeCalls({
+          'GET paymentLink/history': [{ payments: [newerPayment] }],
+          'GET paymentLink/payment/wait': () => {
+            throw apiError(401);
+          },
+        });
+
+        const context = renderContext();
+        await advance(0);
+        expect(context.current().isAuthenticated).toBe(false);
+        const calls = mockCall.mock.calls.length;
+
+        await advance(60_000);
+        expect(waits()).toHaveLength(1);
+        expect(mockCall).toHaveBeenCalledTimes(calls);
+      });
+
+      it('asks no more after the page is left, neither from a pause nor after an open wait', async () => {
+        let answerWait: (answer: unknown) => void = () => undefined;
+        routeCalls({
+          'GET paymentLink/history': [{ payments: [newerPayment] }],
+          'GET paymentLink/payment/wait': () =>
+            waits().length === 1
+              ? { payment: { status: 'Pending' } }
+              : new Promise((resolve) => {
+                  answerWait = resolve;
+                }),
+        });
+
+        const paused = renderContext();
+        await advance(0);
+        paused.unmount();
+        await advance(60_000);
+        expect(waits()).toHaveLength(1);
+
+        const open = renderContext();
+        await advance(0);
+        expect(waits()).toHaveLength(2);
+        open.unmount();
+        answerWait({ payment: { status: 'Pending' } });
+        await advance(60_000);
+        expect(waits()).toHaveLength(2);
+      });
+
+      it('ends the older wait when a new payment starts one', async () => {
+        const answers: Array<{ resolve: (answer: unknown) => void; reject: (error: unknown) => void }> = [];
+        routeCalls({
+          'GET paymentLink/history': [{ payments: [newerPayment] }],
+          'GET paymentLink/payment/wait': () =>
+            new Promise((resolve, reject) => {
+              answers.push({ resolve, reject });
+            }),
+          'POST paymentLink/payment': {},
+        });
+        const context = renderContext();
+        await advance(0);
+        await act(async () => context.current().createPayment({ amount: 5 }));
+        await act(async () => context.current().createPayment({ amount: 6 }));
+        await advance(0);
+        expect(answers).toHaveLength(3);
+
+        // the first payment was cancelled, and the wait of the second one failed
+        answers[0].resolve({ payment: { status: 'Cancelled' } });
+        answers[1].reject(apiError(500));
+        await advance(60_000);
+        expect(context.current().paymentStatus).toBe('Pending');
+        expect(answers).toHaveLength(3);
+
+        answers[2].resolve({ payment: { status: 'Completed' } });
+        await advance(0);
+        expect(context.current().paymentStatus).toBe('Completed');
+      });
     });
 
     it('logs out when the wait is refused', async () => {
