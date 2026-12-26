@@ -4717,16 +4717,16 @@ describe('PasskeyDesk', () => {
       // Locked: the note inside the frame, without an action.
       act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
       // The locked ring reads the config again; the note shows once its answer is there.
-      expect(await within(page('Buy')).findByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+      expect(await within(page('Buy')).findByRole('alert')).toHaveTextContent('Open your DFX Web Wallet first.');
       expect(tradeFrame).toHaveBeenLastCalledWith('buy', { content: expect.anything() });
-      expect(within(framed()).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+      expect(within(framed()).getByRole('alert')).toHaveTextContent('Open your DFX Web Wallet first.');
 
       // Sell: the slot frames nothing, the note shows as it is.
       await browse('/wallet/sell');
       expect(tradeFrame).toHaveBeenLastCalledWith('sell', { content: expect.anything() });
       expect(screen.queryByTestId('trade-frame')).not.toBeInTheDocument();
       expect(within(page('Sell')).getByTestId('passkey-trade-locked')).toHaveTextContent(
-        'Open your passkey wallet first.',
+        'Open your DFX Web Wallet first.',
       );
     });
 
