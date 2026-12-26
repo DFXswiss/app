@@ -141,8 +141,12 @@ export default function SettingsScreen(): JSX.Element {
   const { bankAccounts, updateAccount, isLoading: isLoadingBankAccounts } = useBankAccountContext();
   const { isEmbedded } = useAppHandlingContext();
 
+  // The anchor scroll waits until every section that loads on its own has its final height: the bank accounts
+  // above the anchor and the Emails section below it. A section that grows after the scroll moves the anchor, or,
+  // at the end of a short page, leaves the scroll short of the place it can reach.
+  const [isMailsLoaded, setIsMailsLoaded] = useState(!FeatureFlags.optionalMails);
   const verificationCallRef = useRef<HTMLHeadingElement>(null);
-  useAnchor('call', verificationCallRef, !isUserLoading);
+  useAnchor('call', verificationCallRef, !isUserLoading && !isLoadingBankAccounts && isMailsLoaded);
 
   const [overlayData, setOverlayData] = useState<UserAddress | BankAccount>();
   const [overlayType, setOverlayType] = useState<OverlayType>(OverlayType.NONE);
@@ -162,8 +166,23 @@ export default function SettingsScreen(): JSX.Element {
   const selectedPreferredPhoneTimes = useWatch({ control, name: 'preferredPhoneTimes' });
   const acceptCall = useWatch({ control, name: 'acceptCall' });
 
+  // The language the screen itself shows: the context's, which can change after the first render (the account's
+  // language arrives after the browser's, languageFromAccount). Only a selection other than it is the customer's
+  // choice; the screen's own copy of the context language is never sent to the account.
+  const shownLanguage = useRef<Language>();
+
+  // Declared before the field follows the context below: in a render where both changed, the field still holds the
+  // language shown before, which is no choice.
   useEffect(() => {
-    if (language && !selectedLanguage) setValue('language', language);
+    if (selectedLanguage && selectedLanguage.id !== shownLanguage.current?.id) {
+      changeLanguage(selectedLanguage);
+      flashLanguage();
+    }
+  }, [selectedLanguage]);
+
+  useEffect(() => {
+    shownLanguage.current = language;
+    if (language && selectedLanguage?.id !== language.id) setValue('language', language);
   }, [language]);
 
   useEffect(() => {
@@ -182,13 +201,6 @@ export default function SettingsScreen(): JSX.Element {
       setValue('acceptCall', value);
     }
   }, [user?.kyc.phoneCallAccepted]);
-
-  useEffect(() => {
-    if (selectedLanguage && selectedLanguage?.id !== language?.id) {
-      changeLanguage(selectedLanguage);
-      flashLanguage();
-    }
-  }, [selectedLanguage]);
 
   useEffect(() => {
     if (selectedCurrency && selectedCurrency?.id !== currency?.id) {
@@ -441,7 +453,7 @@ export default function SettingsScreen(): JSX.Element {
             )}
 
           {/* off: no section and no request to /v1/mailPreference */}
-          {FeatureFlags.optionalMails && <OptionalMailsSetting />}
+          {FeatureFlags.optionalMails && <OptionalMailsSetting onLoaded={() => setIsMailsLoaded(true)} />}
 
           <StyledVerticalStack full gap={2}>
             <button

@@ -1,4 +1,6 @@
-import type { JSX } from 'react';
+import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
+import { useState, type JSX, type ReactNode } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   formatAssetBalance,
@@ -7,8 +9,47 @@ import {
   type FiatHoldingCurrency,
   type ShownPortfolioRow,
 } from './passkey-portfolio';
+import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
+
+// The receive address of a network family as the expanded asset row shows it: the address with the name of its
+// network, or the sentence that says why it cannot be shown.
+export type AssetAddress = { label: string; address: string } | { label: string; error: string };
+
+// The addresses the open wallet can show in its asset rows (none in the offline view, none without keys).
+export interface AssetAddresses {
+  // Whether the wallet has an address on this registry network of this family; a row of another network, or a fiat
+  // balance, has none.
+  offers: (network: string, family: string) => boolean;
+  // Derives the address of a family; read only while a row of that family is expanded.
+  read: (family: string) => AssetAddress;
+  // A note under the address of a family, for example that all Bitcoin addresses are used.
+  note?: (family: string) => ReactNode;
+  onCopy: (address: string) => void;
+}
+
+// One asset row a network adapter feeds directly (Testnet of Expert mode: Bitcoin Testnet (Mutinynet) and Waystone),
+// beside the registry rows of Mainnet, drawn by the same row as those: the asset's icon, its name and network, its
+// balance, and - once the network named the wallet's address - the same expansion to that address with Copy. Each row
+// has its own state, so one network failing never touches another one. Texts are translated by the caller.
+export interface NetworkAssetItem {
+  network: string;
+  title: string;
+  subtitle: string;
+  // The asset's symbol for its icon (switch walletAssetIcons), as a registry row names it.
+  symbol?: string;
+  state: 'loading' | 'ready' | 'unavailable' | 'error';
+  // ready: the balance.
+  balance?: string;
+  // ready: a second line under the balance; unavailable or error: why.
+  detail?: string;
+  // ready: the wallet's receive address on this network, which the row expands to. `family` names the kind of address
+  // (an on-chain one gets the chain mark).
+  address?: { family: string; label: string; address: string };
+  // error: Try again.
+  onRetry?: () => void;
+}
 
 interface PasskeyAssetListProps {
   // The holdings as `assetRows` reads them (registry assets and fiat balances); undefined while loading or after a
@@ -16,63 +57,375 @@ interface PasskeyAssetListProps {
   rows?: ShownPortfolioRow[];
   failed?: boolean;
   currency: WalletCurrency;
+  addresses?: AssetAddresses;
+  // The rows of network adapters (Testnet); with them the list shows only these rows. Copy of their addresses.
+  networkRows?: NetworkAssetItem[];
+  onCopyAddress?: (address: string) => void;
 }
 
 const FIAT_NAMES: Record<FiatHoldingCurrency, string> = { EUR: 'Euro', CHF: 'Swiss franc' };
 
-// The assets of the central registry and the fiat balances with their balance and value, as wallet-api names them. A
-// holding that is still syncing says so instead of showing a zero.
-export default function PasskeyAssetList({ rows, failed, currency }: PasskeyAssetListProps): JSX.Element {
+// The icon the app's asset selectors show for a symbol (an asset's or a fiat currency's; they name the variant by the
+// symbol, as `assetIconFunc` of the sell page does), or undefined when the icon set has none for it.
+export function knownAssetIcon(symbol: string): AssetIconVariant | undefined {
+  return (Object.values(AssetIconVariant) as string[]).includes(symbol) ? (symbol as AssetIconVariant) : undefined;
+}
+
+// Whether a subtitle only repeats the title (for example the network Bitcoin under the asset Bitcoin).
+export function repeatsTitle(title: string, subtitle: string): boolean {
+  return title.trim().toLowerCase() === subtitle.trim().toLowerCase();
+}
+
+// The icon of an asset. Without a label it is decorative, because the name shows next to it; with a label it stands in
+// for the name and carries it as its accessible name.
+function AssetIcon({ icon, label }: { icon: AssetIconVariant; label?: string }): JSX.Element {
+  const name = label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
+  return (
+    <span
+      data-testid="passkey-asset-icon"
+      data-icon={icon}
+      className="inline-flex h-6 w-6 shrink-0 items-center justify-center"
+      {...name}
+    >
+      <DfxAssetIcon asset={icon} size={AssetIconSize.MD} />
+    </span>
+  );
+}
+
+function CopyIcon(): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 9h10v10H9zM5 15V5h10" />
+    </svg>
+  );
+}
+
+// What one row of the list shows, whichever source it has (a registry holding, a fiat balance, a network adapter).
+interface RowView {
+  key: string;
+  attrs: Record<string, string | undefined>;
+  title: string;
+  subtitle: string;
+  icon?: AssetIconVariant;
+  // The right side: the balance and its value, or the state of the row.
+  right: ReactNode;
+  // The address the row expands to, read only while it is expanded; the icon that stands in for its label.
+  expand?: {
+    family: string;
+    read: () => AssetAddress;
+    note?: ReactNode;
+    onCopy: (address: string) => void;
+    labelIcon?: AssetIconVariant;
+  };
+  // A line of its own under the name, from the name's column to the end of the row, only on a row that does not
+  // expand: the error of a network row with its Try again. A sentence and a button beside the name and the value
+  // would leave the sentence a column of a few letters on a phone.
+  below?: ReactNode;
+}
+
+// The line of `below`: from the name's column (the second with icons, the first without) to the end of the row.
+export function belowColumns(icon: boolean): string {
+  return icon ? 'col-[2/-1]' : 'col-span-full';
+}
+
+const ROW_HEADER = 'grid min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
+const SMALL = 'block text-sm leading-[1.43] text-dfxBlue-400';
+// The columns of a row (the icon, the name, the value, the chevron) share its width on every screen, from
+// 320 px up and with the longer German texts. The name's column is never narrower than its longest word, so the name
+// never runs into the value; the value's column takes what is left, up to the value's whole width, so a balance and
+// its unit stay on one line wherever they fit; only then does the value wrap, inside its own column: a sentence at its
+// spaces, a balance between amount and unit. Whatever the value leaves goes to the name. The value keeps 8 px more
+// distance to the name than the icon has (16 px in all).
+export function rowColumns(icon: boolean, trailing: boolean): string {
+  if (icon && trailing) return 'grid-cols-[auto_minmax(min-content,1fr)_minmax(0,max-content)_auto]';
+  if (icon) return 'grid-cols-[auto_minmax(min-content,1fr)_minmax(0,max-content)]';
+  if (trailing) return 'grid-cols-[minmax(min-content,1fr)_minmax(0,max-content)_auto]';
+  return 'grid-cols-[minmax(min-content,1fr)_minmax(0,max-content)]';
+}
+export const ROW_NAME = 'block min-w-0 break-words';
+export const ROW_VALUE = 'block min-w-0 pl-2 text-right break-words';
+
+// The assets of the central registry and the fiat balances with their balance and value, as wallet-api names them, or
+// the rows of Testnet's network adapters. A holding that is still syncing says so instead of showing a zero. A row with
+// an address of the wallet expands, collapsed at first, to that address with a copy button.
+export default function PasskeyAssetList({
+  rows,
+  failed,
+  currency,
+  addresses,
+  networkRows,
+  onCopyAddress,
+}: PasskeyAssetListProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+
+  function toggle(key: string): void {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  // Switch walletAssetIcons: each row starts with the icon of its asset (a neutral circle for an asset the icon set
+  // lacks), a subtitle that only repeats the name is left out, and the expanded row of native BTC on a Bitcoin network
+  // shows the Bitcoin icon in place of the label over the address.
+  const icons = FeatureFlags.walletAssetIcons;
+
+  function addressPanel(id: string, expand: NonNullable<RowView['expand']>): JSX.Element {
+    const row = expand.read();
+    return (
+      <div id={id} data-testid="passkey-asset-address" className="border-t border-dfxGray-400">
+        <div className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2">
+          <div className="min-w-0">
+            {expand.labelIcon ? (
+              <AssetIcon icon={expand.labelIcon} label={row.label} />
+            ) : (
+              <b className="font-medium">{row.label}</b>
+            )}
+            {/* The Spark address is no on-chain address: it gets no chain. */}
+            {'address' in row && expand.family !== 'spark' && <PasskeyOnchainIcon className="ml-1" />}
+            {'address' in row ? (
+              <p
+                className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"
+                title={row.address}
+              >
+                {row.address.slice(0, 10)}…{row.address.slice(-8)}
+              </p>
+            ) : (
+              <p className="text-sm leading-[1.43] text-dfxRedBlue-400">{row.error}</p>
+            )}
+          </div>
+          {'address' in row && (
+            <button
+              type="button"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              aria-label={`${t('Copy address')} ${row.label}`}
+              onClick={() => expand.onCopy(row.address)}
+            >
+              <CopyIcon />
+            </button>
+          )}
+        </div>
+        {expand.note}
+      </div>
+    );
+  }
+
+  // The one row of the list, for every source.
+  function rowOf(view: RowView, index: number): JSX.Element {
+    const showSubtitle = !icons || !repeatsTitle(view.title, view.subtitle);
+    const open = view.expand !== undefined && expanded.has(view.key);
+    const panelId = `passkey-asset-addresses-${index}`;
+    const columns = rowColumns(icons, view.expand !== undefined);
+    const content = (
+      <>
+        {icons &&
+          (view.icon ? (
+            <AssetIcon icon={view.icon} />
+          ) : (
+            <span
+              data-testid="passkey-asset-icon-placeholder"
+              aria-hidden="true"
+              className="h-6 w-6 shrink-0 rounded-full bg-dfxGray-400"
+            />
+          ))}
+        <span data-testid="passkey-asset-name" className={ROW_NAME}>
+          <b className="font-semibold">{view.title}</b>
+          {showSubtitle && <span className={SMALL}>{view.subtitle}</span>}
+        </span>
+        {view.right}
+      </>
+    );
+    return (
+      <li
+        key={view.key}
+        data-testid="passkey-asset-row"
+        {...view.attrs}
+        className="border-b border-dfxGray-400 last:border-b-0"
+      >
+        {view.expand ? (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? panelId : undefined}
+            className={`${ROW_HEADER} ${columns} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]`}
+            onClick={() => toggle(view.key)}
+          >
+            {content}
+            <svg
+              viewBox="0 0 24 24"
+              className={`h-5 w-5 shrink-0 text-dfxBlue-400 motion-safe:transition-transform motion-safe:duration-[240ms] ${
+                open ? 'rotate-180' : ''
+              }`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </button>
+        ) : (
+          <div className={`${ROW_HEADER} ${columns}`}>
+            {content}
+            {view.below}
+          </div>
+        )}
+        {open && view.expand && addressPanel(panelId, view.expand)}
+      </li>
+    );
+  }
+
+  // A registry holding or a fiat balance.
+  function holdingView(row: ShownPortfolioRow): RowView {
+    const { holding } = row;
+    let fiat: FiatHoldingCurrency | undefined;
+    // The family whose address the row can show, if the wallet has one on the asset's network.
+    let family: string | undefined;
+    let title: string;
+    let subtitle: string;
+    let balance: string;
+    let icon: AssetIconVariant | undefined;
+    if (isFiatHoldingRow(row)) {
+      fiat = row.fiat;
+      title = t(FIAT_NAMES[row.fiat]);
+      subtitle = t('Cash balance');
+      balance = holding.balance === null ? t(SYNCING) : formatFiatHolding(holding.balance, row.fiat, locale);
+      if (icons) icon = knownAssetIcon(row.fiat);
+    } else {
+      const rowFamily = row.network?.family;
+      if (rowFamily !== undefined && addresses?.offers(row.asset.network, rowFamily)) family = rowFamily;
+      title = row.asset.name;
+      subtitle = row.network?.name ?? row.asset.network;
+      balance = holding.balance === null ? t(SYNCING) : formatAssetBalance(holding.balance, row.asset);
+      if (icons) icon = knownAssetIcon(row.asset.symbol);
+    }
+    // A fiat balance shown in its own currency already is its value: no second line with the same amount.
+    const showValue = holding.value !== null && fiat !== currency;
+    const shown = addresses as AssetAddresses;
+    return {
+      key: `${holding.assetId}:${holding.source}`,
+      attrs: { 'data-state': holding.state, 'data-source': holding.source },
+      title,
+      subtitle,
+      icon,
+      right: (
+        <span data-testid="passkey-asset-value" className={ROW_VALUE}>
+          <span className="block">{balance}</span>
+          {showValue && <span className={SMALL}>{formatMoney(holding.value as number, currency, locale)}</span>}
+        </span>
+      ),
+      expand:
+        family !== undefined
+          ? {
+              family,
+              read: () => shown.read(family as string),
+              note: shown.note?.(family),
+              onCopy: shown.onCopy,
+              // The label names the address family; only the Bitcoin icon depicts it (family bitcoin). Every other
+              // family, such as the EVM address all EVM chains share, keeps its label.
+              labelIcon: family === 'bitcoin' && icon === AssetIconVariant.BTC ? icon : undefined,
+            }
+          : undefined,
+    };
+  }
+
+  // A row of a network adapter (Testnet): the same row, its state on the right where it shows no balance.
+  function networkView(item: NetworkAssetItem): RowView {
+    const icon = icons && item.symbol ? knownAssetIcon(item.symbol) : undefined;
+    let right: ReactNode;
+    let below: ReactNode;
+    if (item.state === 'ready') {
+      right = (
+        <span data-testid="passkey-asset-value" className={ROW_VALUE}>
+          <span data-testid="passkey-asset-balance" className="block">
+            {item.balance}
+          </span>
+          {item.detail && <span className={SMALL}>{item.detail}</span>}
+        </span>
+      );
+    } else if (item.state === 'error') {
+      // The value's cell stays empty; the sentence and Try again take a line of their own under the name.
+      right = <span data-testid="passkey-asset-value" aria-hidden="true" className={ROW_VALUE} />;
+      below = (
+        <div
+          data-testid="passkey-asset-error"
+          className={`${belowColumns(icons)} flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2`}
+        >
+          <span
+            role="alert"
+            className="min-w-0 flex-[1_1_12rem] break-words text-sm leading-[1.43] text-dfxRedBlue-400"
+          >
+            {item.detail}
+          </span>
+          {item.onRetry && (
+            <button
+              type="button"
+              onClick={item.onRetry}
+              className="min-h-11 shrink-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+            >
+              {t('Try again')}
+            </button>
+          )}
+        </div>
+      );
+    } else if (item.state === 'unavailable') {
+      right = (
+        <span data-testid="passkey-asset-unavailable" className={`${ROW_VALUE} ${SMALL}`}>
+          {item.detail}
+        </span>
+      );
+    } else {
+      right = (
+        <span role="status" aria-busy="true" className={ROW_VALUE}>
+          <span
+            className="inline-block h-4 w-16 animate-pulse rounded bg-dfxGray-400/60 align-middle"
+            aria-hidden="true"
+          />
+          <span className="sr-only">{t('Loading assets')}</span>
+        </span>
+      );
+    }
+    const address = item.state === 'ready' ? item.address : undefined;
+    return {
+      key: item.network,
+      attrs: { 'data-network': item.network, 'data-state': item.state },
+      title: item.title,
+      subtitle: item.subtitle,
+      icon,
+      right,
+      expand:
+        address && onCopyAddress
+          ? {
+              family: address.family,
+              read: () => ({ label: address.label, address: address.address }),
+              onCopy: onCopyAddress,
+              labelIcon: address.family === 'bitcoin' && icon === AssetIconVariant.BTC ? icon : undefined,
+            }
+          : undefined,
+      below,
+    };
+  }
 
   let body: JSX.Element;
-  if (rows && rows.length > 0) {
-    body = (
-      <ul>
-        {rows.map((row) => {
-          const { holding } = row;
-          let fiat: FiatHoldingCurrency | undefined;
-          let title: string;
-          let subtitle: string;
-          let balance: string;
-          if (isFiatHoldingRow(row)) {
-            fiat = row.fiat;
-            title = t(FIAT_NAMES[row.fiat]);
-            subtitle = t('Cash balance');
-            balance = holding.balance === null ? t(SYNCING) : formatFiatHolding(holding.balance, row.fiat, locale);
-          } else {
-            title = row.asset.name;
-            subtitle = row.network?.name ?? row.asset.network;
-            balance = holding.balance === null ? t(SYNCING) : formatAssetBalance(holding.balance, row.asset);
-          }
-          // A fiat balance shown in its own currency already is its value: no second line with the same amount.
-          const showValue = holding.value !== null && fiat !== currency;
-          return (
-            <li
-              key={`${holding.assetId}:${holding.source}`}
-              data-testid="passkey-asset-row"
-              data-state={holding.state}
-              data-source={holding.source}
-              className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3 last:border-b-0"
-            >
-              <div className="min-w-0">
-                <b className="font-semibold">{title}</b>
-                <p className="text-sm leading-[1.43] text-dfxBlue-400">{subtitle}</p>
-              </div>
-              <div className="text-right">
-                <div>{balance}</div>
-                {showValue && (
-                  <div className="text-sm leading-[1.43] text-dfxBlue-400">
-                    {formatMoney(holding.value as number, currency, locale)}
-                  </div>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    );
+  if (networkRows) {
+    body = <ul>{networkRows.map((item, index) => rowOf(networkView(item), index))}</ul>;
+  } else if (rows && rows.length > 0) {
+    body = <ul>{rows.map((row, index) => rowOf(holdingView(row), index))}</ul>;
   } else if (rows) {
     body = <p className="px-4 py-4 text-dfxGray-800">{t('No assets yet')}</p>;
   } else if (failed) {

@@ -28,6 +28,15 @@ export const HISTORY_GRANT_INVALID = 'DFX did not issue the read-only access to 
 // or account signed in, or a logout): nothing is asked for then, and the next DFX login of this wallet tries again.
 export const HISTORY_GRANT_SESSION_CHANGED = 'The DFX session changed. The read-only access was not requested.';
 
+// connect() refused to replace the DFX session of another account without the customer's yes. The caller stops quietly:
+// the wallet asks before every such sign-in (passkey-desk.tsx, connectDfx), so this is no state the customer meets.
+export class DfxReplaceNotConfirmed extends Error {
+  constructor() {
+    super('The DFX session of another account was not replaced: the customer did not confirm it.');
+    this.name = 'DfxReplaceNotConfirmed';
+  }
+}
+
 // A history grant the DFX API issued: the credential for wallet-api and the revocation of this one grant, for a grant
 // that wallet-api did not store (the DFX API keeps at most 10 active grants per account).
 export interface HistoryGrant {
@@ -37,8 +46,15 @@ export interface HistoryGrant {
 
 export interface PasskeyDfxAccount {
   // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open; while an
-  // invitation is due, also over that session, which was opened without it.
-  connect: (keys: KeyRing) => Promise<void>;
+  // invitation is due, also over that session, which was opened without it. Over the DFX session of another account
+  // (replacesSession) it signs in only with `replaceConfirmed`, the customer's yes to the wallet's question; without it
+  // it rejects with DfxReplaceNotConfirmed: nothing is signed or sent and that session stays as it is.
+  connect: (keys: KeyRing, replaceConfirmed: boolean) => Promise<void>;
+  // A DFX session of another account is live on this device (a mail sign-in, a crypto wallet, a launch, also one
+  // another tab signed in: the stored token is read at the call): the wallet's DFX sign-in would replace it, so the
+  // wallet asks first. False without a session and over the wallet's own, unless an invitation is due and the stored
+  // session is another account's.
+  replacesSession: (keys: KeyRing) => boolean;
   // The history grant at the DFX login: called right after connect, it binds the grant to the DFX session that login
   // opened (none without a session). The grant it returns asks the DFX API for the read-only history grant of that DFX
   // account with that session's token (no second login), and only while it is still the open DFX session; its
@@ -51,8 +67,8 @@ export interface PasskeyDfxAccount {
   // these keys. The wallet's buy and sell pages show their form only then.
   isOwnSession: (keys: KeyRing) => boolean;
   // The page came through an invitation link that the passkey wallet's own sign-in has not carried yet: the wallet
-  // signs in at once, also over an open DFX session of another account (a mail sign-in, a launch), so the DFX
-  // account it opens is recorded as that invitation on the server and not only in this browser.
+  // signs in at once, so the DFX account it opens is recorded as that invitation on the server and not only in this
+  // browser. Over an open DFX session of another account (a mail sign-in, a launch) it asks first, like every sign-in.
   invitationPending: boolean;
 }
 
@@ -64,7 +80,7 @@ export function dfxLoginAddress(keys: KeyRing): string {
 // wallet-api session. The two tokens are separate: this one is the SDK customer session.
 // `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
 export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
-  const { login, activeWallet } = useWalletContext();
+  const { login, activeWallet, replacesStoredSession } = useWalletContext();
   const { session, getAuthToken } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
   const { call } = useApi();
@@ -76,21 +92,43 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     return isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === dfxLoginAddress(keys);
   }
 
-  async function connect(keys: KeyRing): Promise<void> {
+  function replacesSession(keys: KeyRing): boolean {
+    const own = isOwnSession(keys);
+    // over the wallet's own session no sign-in happens, unless an invitation is due
+    if (own && !invitationDue()) return false;
+    // this tab's SDK state, or the token stored on this device now, which another tab may have signed in meanwhile
+    return (isLoggedIn && !own) || replacesStoredSession(WalletType.PASSKEY, dfxLoginAddress(keys));
+  }
+
+  async function connect(keys: KeyRing, replaceConfirmed: boolean): Promise<void> {
     const address = dfxLoginAddress(keys);
     const due = invitationDue();
     if (!due && isOwnSession(keys)) return;
+    // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
+    // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
+    const replaces = replacesSession(keys);
+    // The customer did not say yes to replacing that session: nothing is signed, sent or consumed, it stays live, and
+    // the caller stops (fails closed) instead of going on as after a sign-in.
+    if (replaces && !replaceConfirmed) throw new DfxReplaceNotConfirmed();
     // The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key
     // stays in the ring. The env is the one the ring was opened with (same host mapping as wallet-client).
     const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
-    await login(WalletType.PASSKEY, address, Blockchain.BITCOIN, async (_address, message) => {
-      try {
-        return await signer.sign('bitcoin', address, message);
-      } catch (error) {
-        if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
-        throw error;
-      }
-    });
+    await login(
+      WalletType.PASSKEY,
+      address,
+      Blockchain.BITCOIN,
+      async (_address, message) => {
+        try {
+          return await signer.sign('bitcoin', address, message);
+        } catch (error) {
+          if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
+          throw error;
+        }
+      },
+      undefined,
+      undefined,
+      replaces,
+    );
     if (due) invitationCarried.current = true;
   }
 
@@ -130,5 +168,12 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     await logout();
   }
 
-  return { connect, sessionHistoryGrant, disconnect, isOwnSession, invitationPending: invitationDue() };
+  return {
+    connect,
+    replacesSession,
+    sessionHistoryGrant,
+    disconnect,
+    isOwnSession,
+    invitationPending: invitationDue(),
+  };
 }

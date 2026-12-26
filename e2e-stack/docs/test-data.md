@@ -19,19 +19,22 @@ The same entrypoint generates and exports a fresh `TEST_IBAN` and a distinct
 `TEST_COUNTERPARTY_IBAN` for every tests container. Both are valid synthetic Swiss IBANs with the
 non-bank clearing number `00000`; the fixture module rejects missing, malformed or equal values
 before a test can write them, and the entrypoint does not log them. A case that approves its bank data takes its own
-fresh IBAN (`syntheticSwissIban()` in `specs/transactions.spec.ts`), because an approved IBAN belongs to one account only.
+fresh IBAN (`syntheticSwissIban()` in `specs/fixtures/test-data.ts`), because an approved IBAN belongs to one account only.
 
-The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`. The hosted-relying-party cases (`passkey-wallet-hosted.spec.ts`) open `https://stg-app.dfx.swiss` and `https://dev-app.dfx.swiss`, which the browser of the tests container resolves to `tls-edge`, and relay `http://localhost:3002` and `:3003` to the STG and DEV builds. `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts` open the DEV build on `http://localhost:3003`, against wallet-api in `dev`.
+The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`. The hosted-relying-party cases (`passkey-wallet-hosted.spec.ts`) open `https://stg-app.dfx.swiss` and `https://dev-app.dfx.swiss`, which the browser of the tests container resolves to `tls-edge`, and relay `http://localhost:3002` and `:3003` to the STG and DEV builds. `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts`, `passkey-cancel-cases.spec.ts`, the PRF wallet case of `offline-start.spec.ts` and the password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts` open the isolated loc build of DEV's profile on `http://localhost:3005` (BitcoinRegtest, against `wallet-api-locdev`). `passkey-unconfirmed-forward.spec.ts` and the five `passkey-speed-up*.spec.ts` open the isolated loc build of DEV's profile on `http://localhost:3005` (BitcoinRegtest, against `wallet-api-locdev`), the off position of `passkey-speed-up-switch.spec.ts` the one of STG's profile on `http://localhost:3006`.
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 The api service in `compose.yml` sets
-`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`
 (it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
 (DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
-`SupportDebug` and `PaymentLinkPayment` are request-path gates, not jobs. `Lightning` opens the Lightning request
-gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` is the
-one job that runs: every minute it fills the pool of per-quote EVM payment addresses. No job of the processing chain
+`SupportDebug`, `PaymentLinkPayment` and `RealUnitCustomerExport` (the customer export of the RealUnit compliance page)
+are request-path gates, not jobs. `Lightning` opens the Lightning request
+gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` runs
+one job: every minute it fills the pool of per-quote EVM payment addresses. `FiatBalance` is the request gate of the
+fiat balance routes under `/v1/fiatBalance` (it needs the DFX API's feature `fiatBalance`) and also runs their minute
+jobs, which find nothing to credit or pay out, because no spec funds a balance. No other job of the processing chain
 runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
@@ -40,8 +43,8 @@ Elevated API endpoints (Admin / Compliance / Support / RealUnit / Debug) also re
 clearance: a non-empty `user_data.verifiedName` plus the account's `user_data.id` in the
 in-memory `staffKycClearance` set. `loginAs` sets `verifiedName` on every call.
 `global.setup.ts` seeds the `staffKycClearance` setting for the eight roles User, Admin, SuperAdmin,
-Compliance, Support, Marketing, RealUnit and Debug once per test run (a Partner does not need it on the
-Partner routes; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
+Compliance, Support, Marketing, RealUnit and Debug once per test run (a VipPartner does not need it on the
+routes of the onboarding-fee dashboard; an Admin or SuperAdmin does) and polls until the API's ~30s `resyncStaffKycClearance` picks it up — so elevated
 roles reach gated endpoints/screens instead of being redirected to `/staff-kyc-required`.
 
 **ChargebackBase fee seed**
@@ -68,7 +71,7 @@ without this workaround `PUT /v1/buy/paymentInfos` hangs or fails.
 
 **Wallet indices**
 
-- Sibling `auth.ts` reserves indices `0–7` for `loginAs` / default `testWallet`.
+- `ROLE_WALLET_INDEX` in `test-data.ts` reserves indices `0–10` for `loginAs` / default `testWallet`.
 - Factories use indices `100 + counter` so they never collide with role wallets.
 - The factory counter no longer starts at `0` in every process: once per process it is raised
   to a value derived from the DB (highest already-used `FACTORY_WALLET_INDEX_BASE`-relative
@@ -269,6 +272,7 @@ The self-reference check is deliberately conservative for a key spanning several
 | Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |
 | **Checkout / card** txs                                          | External Checkout provider mocked; not covered by these factories                                                                                                                                                                                                       |
 | Customer-created RealUnit **buy quote** via `/buy`               | RealUnit admin quote screens still SQL-insert a `transaction_request` for a REALU token quote. That is not the customer bank-buy path: a `WaitingForPayment` CHF/EUR buy is created through `PUT /buy/paymentInfos` plus confirm (`waiting_for_payment_buy`).           |
+| Completed RealUnit **REALU purchase**                            | The settlement of a REALU buy runs at RealUnit, outside this stack: the customer export case SQL-inserts a `Completed` `transaction_request` with `completedAt` and sets `user_data.serviceProviders` to `RealUnit`                                                     |
 
 ### Transaction states attempted
 

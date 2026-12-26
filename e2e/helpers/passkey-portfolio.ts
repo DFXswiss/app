@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
-// The pre-computed portfolio answers of wallet-api for the visual gate (switch walletPortfolio, on in loc.json):
+// The pre-computed portfolio answers of wallet-api for the visual gate (wallet-api feature portfolioHistory, on in the
+// mocked config):
 // GET wallet/portfolio, GET wallet/portfolio/history and GET wallet/assets, shaped as DFXswiss/wallet-api#87 and
 // #89 describe them. Placeholder values, not real prices: the account's 150 000 sats on regtest are worth the
 // DESK_FIAT value of the currency, marked as a test value as wallet-api does. They do not prove a real
@@ -8,9 +9,10 @@ import type { Page } from '@playwright/test';
 
 // `gaps` has a history with points without a value; `registryOff` answers the registry with 403
 // WalletFeatureDisabled (wallet-api's switch assetList off); `fiat` adds the EUR and CHF balances of a linked DFX
-// account (source `fiat`, assets `fiat:EUR` and `fiat:CHF`, balance in cents; DFXswiss/wallet-api#119).
+// account (source `fiat`, assets `fiat:EUR` and `fiat:CHF`, balance in cents; DFXswiss/wallet-api#119); `lightning`
+// adds the account's Lightning wallet (source `spark`, asset `Spark:BTC`, balance in sats) to the registry and total.
 export type PortfolioFixture =
-  'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail' | 'gaps' | 'registryOff' | 'fiat';
+  'synced' | 'syncing' | 'stale' | 'empty' | 'none' | 'assets' | 'fail' | 'gaps' | 'registryOff' | 'fiat' | 'lightning';
 
 // The EUR and CHF balances of the `fiat` fixture in cents, and their values in each display currency.
 const FIAT_EUR_CENTS = '125050';
@@ -62,6 +64,15 @@ export const PORTFOLIO_REGISTRY = {
   ],
   assets: [BTC, TESTNET4_BTC, ETH],
   updatedAt: '2026-11-28T00:00:00.000Z',
+};
+
+// BTC on Spark: the asset of the account's Lightning wallet, listed by wallet-api while the spark family is on.
+const SPARK_BTC = { ...BTC, id: 'Spark:BTC', network: 'Spark', family: 'spark', sortOrder: 4 };
+
+const LIGHTNING_REGISTRY = {
+  ...PORTFOLIO_REGISTRY,
+  networks: [...PORTFOLIO_REGISTRY.networks, { id: 'Spark', name: 'Spark', family: 'spark', testnet: false }],
+  assets: [...PORTFOLIO_REGISTRY.assets, SPARK_BTC],
 };
 
 function currencyOf(url: URL): string {
@@ -134,6 +145,25 @@ export function portfolioAnswer(url: URL, fixture: PortfolioFixture): Record<str
       ],
     };
   }
+  if (fixture === 'lightning') {
+    // The Lightning wallet's 21 000 sats, worth 14 % of the 150 000 sats on the chain, in the same total.
+    const lightning = Math.round(fiat * 0.14 * 100) / 100;
+    return {
+      ...status,
+      total: Math.round((fiat + lightning) * 100) / 100,
+      assets: [
+        holding(BTC.id, '150000', fiat, 'synced'),
+        {
+          assetId: SPARK_BTC.id,
+          source: 'spark',
+          balance: '21000',
+          value: lightning,
+          state: 'synced',
+          testValue: false,
+        },
+      ],
+    };
+  }
   return { ...status, total: fiat, assets: [holding(BTC.id, '150000', fiat, status.state)] };
 }
 
@@ -194,7 +224,7 @@ export function portfolioRoute(
           body: { statusCode: 403, code: 'WalletFeatureDisabled', message: 'This wallet feature is disabled' },
           status: 403,
         }
-      : { body: PORTFOLIO_REGISTRY, status: 200 };
+      : { body: fixture === 'lightning' ? LIGHTNING_REGISTRY : PORTFOLIO_REGISTRY, status: 200 };
   }
   if (path.endsWith('/wallet/portfolio/history')) {
     return fixture === 'fail'

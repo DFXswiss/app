@@ -1,4 +1,4 @@
-import { expect, Locator, Page, Route, test } from './visual/fixtures';
+import { expect, imagesLoaded, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
  * Handbook baselines: the special-code confirmation (SEC-082)
@@ -93,6 +93,7 @@ async function installRoutes(page: Page, specialCodeAnswer: SpecialCodeAnswer = 
         currency: { id: 1, name: 'CHF' },
         language: { id: 2, name: 'English', symbol: 'EN' },
         kyc: { level: 20, status: 'InProgress' },
+        capabilities: { screeningNoticeRequired: true },
         disabledAddresses: [],
       });
     }
@@ -119,6 +120,7 @@ test.describe('Special-code confirmation - Visual Regression Tests', () => {
     await expect(dialog.getByRole('button', { name: 'Dismiss' })).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Add special code' })).toBeVisible();
 
+    await imagesLoaded(page);
     await expect(page).toHaveScreenshot('special-code-confirmation-01-resting.png', { fullPage: true });
   });
 
@@ -134,6 +136,7 @@ test.describe('Special-code confirmation - Visual Regression Tests', () => {
     // while the code is being added, the button is disabled and shows its spinner
     await expect(dialog.getByRole('button', { name: 'Add special code' })).toBeDisabled();
 
+    await imagesLoaded(page);
     await expect(page).toHaveScreenshot('special-code-confirmation-02-adding.png', {
       fullPage: true,
       animations: 'disabled',
@@ -147,6 +150,7 @@ test.describe('Special-code confirmation - Visual Regression Tests', () => {
     await dialog.getByRole('button', { name: 'Add special code' }).click();
     await expect(dialog.getByText('Special code is not valid')).toBeVisible({ timeout: 10_000 });
 
+    await imagesLoaded(page);
     await expect(page).toHaveScreenshot('special-code-confirmation-03-error.png', { fullPage: true });
   });
 });

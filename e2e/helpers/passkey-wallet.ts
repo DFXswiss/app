@@ -1,7 +1,14 @@
 import { expect, type Page, type Route } from '@playwright/test';
+// No import of @dfx.swiss/wallet here: Playwright loads this helper in Node, which cannot resolve the extensionless
+// relative imports of the package's ESM build, so every spec that imports this helper would fail to load.
+import { HDKey } from '@scure/bip32';
+import { entropyToMnemonic, mnemonicToSeedSync } from '@scure/bip39';
+import { wordlist } from '@scure/bip39/wordlists/english.js';
 import * as bitcoin from 'bitcoinjs-lib';
+import { createHash, hkdfSync } from 'node:crypto';
 import {
   DESK_CREDENTIAL_BYTES,
+  DESK_PRF_BYTES,
   DESK_PRF_SECOND_BYTES,
   deskBase64Url,
   installDeskAuthenticator,
@@ -46,7 +53,12 @@ export async function installLoginRoutes(page: Page): Promise<void> {
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
-    // walletPendingInvite: only a page that keeps the key of a pending invite asks for its status
+    // the switches of the invitation flow, which the app takes from the DFX API: both on, as the API of the full-stack
+    // harness has them (its loc environment)
+    if (request.method() === 'GET' && path === '/v1/auth/invite/config') {
+      return fulfillJson(route, { invitation: true, pendingInvite: true });
+    }
+    // pending invites: only a page that keeps the key of a pending invite asks for its status
     if (request.method() === 'GET' && path === '/v1/auth/invite') return fulfillJson(route, { status: 'Pending' });
     if (request.method() === 'GET' && ['/v1/country', '/v1/asset', '/v1/bankAccount'].includes(path)) {
       return fulfillJson(route, []);
@@ -77,12 +89,100 @@ export const DESK_CHALLENGE = {
   timeout: 600000,
 };
 
-export interface WalletConfigFixture {
-  families: { bitcoin: boolean; evm: boolean; spark: boolean };
+// The answer of `POST prepare/:prepareId/confirm/begin` (wallet-api feature transactionPasskeyConfirmation): request
+// options for the session's passkey with a challenge of 64 bytes, 32 fixed bytes and the digest wallet-api binds to the
+// payment (SHA-256 of `dfx-wallet-transaction-confirmation:v1`, blockchain, lower-case prepareId and txid, one per
+// line), which the device checks before the ceremony; the prepared payment it is bound to.
+export function deskConfirmationChallenge(prepareId: string, txid: string, session: { credentialId: string }) {
+  const digest = createHash('sha256')
+    .update(
+      ['dfx-wallet-transaction-confirmation:v1', 'BitcoinRegtest', prepareId.toLowerCase(), txid.toLowerCase()].join(
+        '\n',
+      ),
+    )
+    .digest();
+  return {
+    challengeId: '22222222-2222-4222-8222-222222222222',
+    challenge: deskBase64Url([...Array.from({ length: 32 }, (_, index) => 64 - index), ...digest]),
+    rpId: 'localhost',
+    timeout: 600000,
+    userVerification: 'required',
+    allowCredentials: [{ id: session.credentialId, type: 'public-key' }],
+    prepareId,
+    txid,
+  };
 }
 
-// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
-export const BITCOIN_ONLY: WalletConfigFixture = { families: { bitcoin: true, evm: false, spark: false } };
+export interface WalletConfigFixture {
+  // wallet-api's networks by registry identifier; a network it does not name is not offered.
+  networks?: Record<string, boolean>;
+  families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // The Spark network wallet-api's sync service runs on (`mainnet` or `regtest`); absent means mainnet. Any other
+  // value is one the wallet package refuses at the sign-in, also with the spark family off.
+  sparkNetwork?: string;
+  // wallet-api's switches (`features`); a switch it does not report counts as off, and the app follows those it has no
+  // switch of its own for.
+  features?: Record<string, boolean>;
+}
+
+// The registry networks of wallet-api's `networks` (GET /v1/wallet/config), every one a case may switch.
+export const WALLET_NETWORK_IDS = [
+  'Bitcoin',
+  'BitcoinMutinynet',
+  'BitcoinTestnet4',
+  'BitcoinRegtest',
+  'Spark',
+  'Lightning',
+  'Ethereum',
+  'Waystone',
+] as const;
+export type WalletNetworkFixtureId = (typeof WALLET_NETWORK_IDS)[number];
+
+/**
+ * wallet-api's `networks` of a case, naming every one of the eight networks: those of `on` exactly true, every other one
+ * false. On the gate's local host the session runs on BitcoinRegtest, so its Bitcoin Onchain needs that entry.
+ */
+export function walletNetworks(...on: WalletNetworkFixtureId[]): Record<WalletNetworkFixtureId, boolean> {
+  return Object.fromEntries(WALLET_NETWORK_IDS.map((id) => [id, on.includes(id)])) as Record<
+    WalletNetworkFixtureId,
+    boolean
+  >;
+}
+
+// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
+// transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
+export const BITCOIN_ONLY: WalletConfigFixture = {
+  networks: {
+    Bitcoin: true,
+    BitcoinMutinynet: true,
+    BitcoinTestnet4: true,
+    BitcoinRegtest: true,
+    Spark: true,
+    Lightning: true,
+    Ethereum: true,
+    Waystone: true,
+  },
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { transactionPasskeyConfirmation: true },
+};
+
+// The config of the speed-up states (the desk routes answer BITCOIN_ONLY by default; a state passes this one to
+// openWallet): the launch configuration (with wallet-api's passkey confirmation on) and wallet-api's switch
+// bitcoinSpeedUp on, which the app follows (it has no switch of its own). A row without wallet-api's speed-up fields
+// shows as without the feature.
+export const DESK_CONFIG: WalletConfigFixture = {
+  ...BITCOIN_ONLY,
+  features: { ...BITCOIN_ONLY.features, bitcoinSpeedUp: true },
+};
+
+// The features every config of the mocked wallet-api answers unless the fixture names its own: portfolioHistory on,
+// as its portfolio routes answer (portfolioRoute). A case that needs the balance chart switches the portfolio off with
+// the handbook override.
+export const DESK_FEATURES: Record<string, boolean> = { portfolioHistory: true };
+
+export function deskConfig(config: WalletConfigFixture = BITCOIN_ONLY): WalletConfigFixture {
+  return { ...config, features: { ...DESK_FEATURES, ...config.features } };
+}
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 export const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -93,6 +193,13 @@ export const DESK_FEES = {
   unit: 'sat/vB',
   rates: { fast: 3, normal: 2, slow: 1 },
 };
+
+// `custom` of GET fees as wallet-api answers it for DESK_FEES while its features customFeeRate and nextBlockFee are both
+// on, as in its dev, stg and prd environments (customFeeRateLimits: from the relay minimum, 0.1, to 1000 whatever
+// `fast` is). Without a stored mempool histogram, as here, that answer carries no `nextBlock`. A speed-up refusal names
+// no bounds (InsufficientFunds and ParentFeeSufficient carry none), so a review refused at its first prepare takes
+// these (DeskRouteOptions.feeRateBounds).
+export const WIDE_FEE_RATE_BOUNDS = { min: 0.1, max: 1000 };
 
 // The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
 // case). The app shows it as it is and converts nothing. Placeholder values, not real prices.
@@ -147,6 +254,8 @@ export interface DeskHistoryRow {
   netAmount: number;
   fee?: number;
   direction: 'incoming' | 'outgoing' | 'self';
+  // wallet-api's word on a speed-up of the row (feature bitcoinSpeedUp).
+  speedUp?: { possible: boolean; reason?: string };
 }
 
 // The one confirmed transaction the account holds: 0.0015 BTC received.
@@ -339,12 +448,71 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   };
 }
 
-const CANCEL_FEE = 392; // 4 sat/vB × 98 vB, at most 110 vB: one P2WPKH input, one P2WPKH output.
+// 392 sats for a reported 110 vB (one P2WPKH input, one P2WPKH output): 3.56 sat/vB, which wallet-api reports rounded
+// up to 0.1 sat/vB as 3.6. The SDK refuses a reported rate the fee does not pay (rate − 0.1 < fee / vsize ≤ rate).
+const CANCEL_FEE = 392;
+const CANCEL_FEE_RATE = 3.6;
+
+// The desk's wallet: the seed the device derives from the desk passkey's PRF output (DESK_PRF_BYTES; derivation v1 of
+// @dfx.swiss/wallet: HKDF-SHA-256 → 16 bytes of BIP-39 entropy → 12 words, empty passphrase), BIP-84 regtest account
+// m/84'/1'/0'. Test code only, never in the app.
+function deskWalletAccount(): HDKey {
+  const entropy = new Uint8Array(
+    hkdfSync('sha256', Uint8Array.from(DESK_PRF_BYTES), 'dfx.swiss/passkey-seed/hkdf/v1', 'bip39-entropy-128', 16),
+  );
+  return HDKey.fromMasterSeed(mnemonicToSeedSync(entropyToMnemonic(entropy, wordlist))).derive("m/84'/1'/0'");
+}
+
+// The key of `address` in the desk's wallet, searched on the receive chain of its account.
+function deskKey(address: string): HDKey {
+  const account = deskWalletAccount();
+  for (let index = 0; index < 20; index++) {
+    const key = account.deriveChild(0).deriveChild(index);
+    if (bitcoin.payments.p2wpkh({ pubkey: key.publicKey as Uint8Array, network: REGTEST }).address === address) {
+      return key;
+    }
+  }
+  throw new Error(`${address} is no receive address of the desk wallet`);
+}
+
+// The payment a cancellation replaces, as wallet-api sends it signed (`originalTransaction`): the input of the
+// cancellation below, SEND_AMOUNT to SEND_DESTINATION and the change back to `own`, at SEND_FEE, signed with the key
+// of `own` (SIGHASH_ALL, a deterministic low-S signature, so the shots stay the same). @dfx.swiss/wallet proves the
+// payment from it (`replaced`, SEC-276): its txid, its inputs, its fee and the signature of each input. `broken` gives
+// it a signature that does not verify, as of a payment this wallet did not sign: the same txid, refused on the device.
+export function cancelledPayment(own: string, broken = false): bitcoin.Transaction {
+  const funding = fundingTransaction(own);
+  const key = deskKey(own);
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: funding.getId(),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+  });
+  psbt.addOutput({ address: SEND_DESTINATION, value: BigInt(SEND_AMOUNT) });
+  psbt.addOutput({ address: own, value: BigInt(DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE) });
+  psbt.signInput(0, {
+    publicKey: key.publicKey as Uint8Array,
+    sign: (hash: Uint8Array) => key.sign(hash),
+  });
+  psbt.finalizeAllInputs();
+  const payment = psbt.extractTransaction();
+  if (broken) {
+    // One byte of r changed: still a DER signature with SIGHASH_ALL, but not one of this digest.
+    const [signature, publicKey] = payment.ins[0].witness;
+    const forged = Uint8Array.from(signature);
+    forged[10] ^= 0x01;
+    payment.setWitness(0, [forged, publicKey]);
+  }
+  return payment;
+}
 
 // A wallet-api cancellation (`POST outgoing/:txid/cancel`, feature bitcoinCancel) the SDK verifies: the input of the
 // payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
-// that address. A fixture: no wallet-api decided it and no node will see it.
-export function preparedCancel(txid: string, own: string): Record<string, unknown> {
+// that address, and, when given, the signed payment it replaces (`originalTransaction`). A fixture: no wallet-api
+// decided it and no node will see it.
+export function preparedCancel(txid: string, own: string, originalTransaction?: string): Record<string, unknown> {
   const funding = fundingTransaction(own);
   const inputTxid = funding.getId();
   const refund = DESK_BALANCE_SATS - CANCEL_FEE;
@@ -367,9 +535,10 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
     refundAddress: own,
     refund,
     fee: CANCEL_FEE,
-    feeRate: 4,
+    feeRate: CANCEL_FEE_RATE,
     vsize: 110,
-    originalFee: 282,
+    originalFee: SEND_FEE,
+    ...(originalTransaction === undefined ? {} : { originalTransaction }),
     originalAmount: SEND_AMOUNT,
     totalInput: DESK_BALANCE_SATS,
     inputs: [{ txid: inputTxid, vout: 0, value: DESK_BALANCE_SATS, address: own }],
@@ -377,22 +546,221 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
   };
 }
 
+// Speed up (wallet-api's switch bitcoinSpeedUp, which the app follows): fixtures the SDK of DFXswiss/packages#350
+// verifies. A fixture: no wallet-api decided it and no node will see it.
+const SPEED_UP_VSIZE = 141; // one P2WPKH input, two P2WPKH outputs, as wallet-api prices a replacement
+const CHILD_VSIZE = 110; // one P2WPKH input, one P2WPKH output
+// The bounds of a speed-up's rate wallet-api answers (`feeRateLimits`, customFeeRateLimits) for DESK_CONFIG of the
+// speed-up states (nextBlockFee off) and DESK_FEES (fast 3 sat/vB): from the relay minimum to 5 × fast, at least 10.
+const SPEED_UP_RATE_LIMITS = { min: 0.1, max: 15 };
+export const SPEED_UP_INCOMING_SATS = 60_000;
+
+// The fee at `rate` sat/vB for `vsize` as wallet-api prices it (feeForVsize): rate × vsize in 0.1 steps, rounded up.
+// The speed-up states ask the suggested fast rate of DESK_FEES (3 sat/vB) and, in the high-fee state, 15 sat/vB, where
+// every fee is a whole number already.
+function feeAtRate(rate: number, vsize: number): number {
+  return Math.ceil((Math.round(rate * 10) * vsize) / 10);
+}
+
+// The rate a fee pays for `vsize` as wallet-api reports it (feeRateOf): rounded up to 0.1 sat/vB.
+function rateOfFee(fee: number, vsize: number): number {
+  return Math.ceil((fee * 10) / vsize) / 10;
+}
+
+// The desk wallet's first receive address (BIP-84 receive index 0), which the app posts first.
+export function deskReceiveAddress(): string {
+  const key = deskWalletAccount().deriveChild(0).deriveChild(0);
+  const { address } = bitcoin.payments.p2wpkh({ pubkey: key.publicKey as Uint8Array, network: REGTEST });
+  if (address === undefined) throw new Error('the desk wallet has no first receive address');
+  return address;
+}
+
+// The payment the speed-up replaces as wallet-api stores it (`originalTransactionHex`, the one element of
+// `versionTransactionsHex` of a first speed-up): the account's balance on `own` pays SEND_AMOUNT to SEND_DESTINATION at
+// 2 sat/vB, the change back to `own`, signed by the desk wallet (the device proves recipient and amount from it, and
+// accepts a speed-up only of a version this wallet signed): SIGHASH_ALL, a deterministic low-S signature.
+function speedUpOriginal(own: string): bitcoin.Transaction {
+  const funding = fundingTransaction(own);
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: funding.getId(),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: funding.toBuffer(),
+  });
+  psbt.addOutput({ address: SEND_DESTINATION, value: BigInt(SEND_AMOUNT) });
+  psbt.addOutput({ address: own, value: BigInt(DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE) });
+  const key = deskKey(own);
+  psbt.signInput(0, {
+    publicKey: key.publicKey as Uint8Array,
+    sign: (hash: Uint8Array) => key.sign(hash),
+  });
+  psbt.finalizeAllInputs();
+  return psbt.extractTransaction();
+}
+
+// The txid of the payment a first speed-up of the desk wallet replaces: the account answer of the speed-up states names
+// it, as the device demands the payment the app names to be the first of `versionTransactionsHex`.
+export function deskSpeedUpPaymentTxid(): string {
+  return speedUpOriginal(deskReceiveAddress()).getId();
+}
+
+// A wallet-api speed-up of the payment `txid` (`POST outgoing/:txid/speed-up`) at `rate`: the same input, the same
+// recipient and amount, the change back to `own`, a higher fee.
+export function preparedSpeedUp(txid: string, own: string, rate: number): Record<string, unknown> {
+  const funding = fundingTransaction(own);
+  const original = speedUpOriginal(own);
+  // At least the payment's fee plus 0.1 sat/vB (BIP 125), as wallet-api's planSpeedUp.
+  // wallet-api refuses a rate below the payment's own plus 0.1 sat/vB (FeeRateTooLow): no state asks one.
+  if (rate < rateOfFee(SEND_FEE, SPEED_UP_VSIZE) + 0.1) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
+  const fee = Math.max(feeAtRate(rate, SPEED_UP_VSIZE), SEND_FEE + feeAtRate(0.1, SPEED_UP_VSIZE));
+  const change = DESK_BALANCE_SATS - SEND_AMOUNT - fee;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: funding.getId(),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: funding.toBuffer(),
+  });
+  psbt.addOutput({ address: SEND_DESTINATION, value: BigInt(SEND_AMOUNT) });
+  psbt.addOutput({ address: own, value: BigInt(change) });
+  return {
+    prepareId: '44444444-4444-4444-8444-444444444444',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    blockchain: 'BitcoinRegtest',
+    kind: 'speedUp',
+    psbt: psbt.toBase64(),
+    txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
+    replacesTxid: txid,
+    currentTxid: original.getId(),
+    originalTransactionHex: original.toHex(),
+    // The chain of versions of the payment: a first speed-up replaces the payment itself.
+    versionTransactionsHex: [original.toHex()],
+    destination: SEND_DESTINATION,
+    amount: SEND_AMOUNT,
+    currentFee: SEND_FEE,
+    currentFeeRate: rateOfFee(SEND_FEE, SPEED_UP_VSIZE),
+    fee,
+    feeRate: rateOfFee(fee, SPEED_UP_VSIZE),
+    additionalFee: fee - SEND_FEE,
+    remaining: change,
+    change,
+    changeAddress: own,
+    changeAddedToFee: 0,
+    addedInputs: 0,
+    vsize: SPEED_UP_VSIZE,
+    totalInput: DESK_BALANCE_SATS,
+    inputs: [{ txid: funding.getId(), vout: 0, value: DESK_BALANCE_SATS, address: own }],
+    outputs: [
+      { address: SEND_DESTINATION, value: SEND_AMOUNT, kind: 'destination' },
+      { address: own, value: change, kind: 'change' },
+    ],
+    feeRateLimits: SPEED_UP_RATE_LIMITS,
+  };
+}
+
+// An unconfirmed incoming payment of SPEED_UP_INCOMING_SATS to `own` at 1 sat/vB from a fixed outpoint, so its txid is
+// the same from run to run for the same address.
+export function incomingParent(own: string): bitcoin.Transaction {
+  const parent = new bitcoin.Transaction();
+  parent.version = 2;
+  parent.addInput(new Uint8Array(32).fill(0xf1), 0, 0xfffffffd);
+  parent.addOutput(bitcoin.address.toOutputScript(own, REGTEST), BigInt(SPEED_UP_INCOMING_SATS));
+  return parent;
+}
+
+// A wallet-api child of that incoming payment (`POST incoming/:txid/speed-up`) at `rate`: it spends the parent's output
+// back to `own` and carries what the parent lacks for the rate (`packageFee`, wallet-api's packageFeeDeficit: the
+// parent's own vsize at the rate less what it pays, 1 sat/vB).
+export function preparedChildPaysForParent(own: string, rate: number): Record<string, unknown> {
+  const parent = incomingParent(own);
+  const parentVsize = parent.virtualSize();
+  const parentFee = parentVsize;
+  const packageFee = feeAtRate(rate, parentVsize) - parentFee;
+  // wallet-api refuses a rate the parent pays already (ParentFeeSufficient): no state asks one.
+  if (packageFee <= 0) throw new Error(`wallet-api refuses ${rate} sat/vB here`);
+  const fee = feeAtRate(rate, CHILD_VSIZE) + packageFee;
+  const amount = SPEED_UP_INCOMING_SATS - fee;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: parent.getId(),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(SPEED_UP_INCOMING_SATS) },
+    nonWitnessUtxo: parent.toBuffer(),
+  });
+  psbt.addOutput({ address: own, value: BigInt(amount) });
+  return {
+    prepareId: '55555555-5555-4555-8555-555555555555',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    blockchain: 'BitcoinRegtest',
+    kind: 'childPaysForParent',
+    psbt: psbt.toBase64(),
+    txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
+    parentTxid: parent.getId(),
+    originalTransactionHex: parent.toHex(),
+    destination: own,
+    amount,
+    currentFee: parentFee,
+    currentFeeRate: rateOfFee(parentFee, parentVsize),
+    fee,
+    // wallet-api develop reports the package rate of parent and child, rounded up.
+    feeRate: rateOfFee(parentFee + fee, parentVsize + CHILD_VSIZE),
+    additionalFee: fee,
+    remaining: amount,
+    vsize: CHILD_VSIZE,
+    totalInput: SPEED_UP_INCOMING_SATS,
+    inputs: [{ txid: parent.getId(), vout: 0, value: SPEED_UP_INCOMING_SATS, address: own }],
+    outputs: [{ address: own, value: amount, kind: 'destination' }],
+    feeRateLimits: SPEED_UP_RATE_LIMITS,
+    packageFee: { fee: packageFee, ancestorCount: 1, ancestorVsize: parentVsize },
+  };
+}
+
 export interface DeskRouteOptions {
+  // How the speed-up routes (`POST outgoing/:txid/speed-up`, `POST incoming/:txid/speed-up`) answer: a speed-up the SDK
+  // accepts, no answer at all (the review stays at "Preparing the speed-up…"), or a refusal of wallet-api.
+  speedUp?: 'ok' | 'hold' | Record<string, unknown>;
+  // When set, the account answer holds an unconfirmed incoming payment to the wallet's first receive address
+  // (incomingParent) with this `speedUp` of wallet-api (`OutputAlreadySpent` once its child was sent); unset, it holds none.
+  incomingSpeedUp?: { possible: boolean; reason?: string };
   // How `POST outgoing/:txid/cancel` answers: a cancellation the SDK accepts, no answer at all (the review stays at
-  // "Preparing the cancellation…"), or a refusal of wallet-api.
-  cancel?: 'ok' | 'hold' | Record<string, unknown>;
+  // "Preparing the cancellation…"), or a refusal of wallet-api. `proven` adds the signed payment it replaces
+  // (cancelledPayment), and every outgoing payment of the account takes that payment's txid, so the device proves its
+  // fee; `unproven` does the same with a signature that does not verify, which the device refuses (SEC-276).
+  cancel?: 'ok' | 'proven' | 'unproven' | 'hold' | Record<string, unknown>;
   // wallet-api error answer of prepare (status in `statusCode`).
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
-  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
-  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired';
+  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
+  // refusals of the passkey confirmation: a confirmation it refused, and a submit without one while its feature is on.
+  submit?:
+    | 'ok'
+    | 'already'
+    | 'refused'
+    | 'hold'
+    | 'other-txid'
+    | 'retryable'
+    | 'expired'
+    | 'broadcast-rejected'
+    | 'confirmation-invalid'
+    | 'confirmation-required';
+  // How `POST prepare/:prepareId/confirm/begin` answers (the passkey confirmation of every transaction, wallet-api's
+  // transactionPasskeyConfirmation, on in BITCOIN_ONLY): by default the challenge of the prepared payment, which the desk
+  // authenticator confirms; otherwise this refusal of wallet-api (status in `statusCode`).
+  confirmBegin?: Record<string, unknown>;
   config?: WalletConfigFixture;
   account?: DeskAccountOptions;
   // Fee estimates fail.
   feesFail?: boolean;
+  // GET fees adds these bounds of a custom fee rate as `custom` (wallet-api's feature customFeeRate on, for example
+  // WIDE_FEE_RATE_BOUNDS). Without it the answer is DESK_FEES, as while that feature is off.
+  feeRateBounds?: { min: number; max: number };
   // The account holds an address of another seed.
   foreignAddress?: boolean;
   // How the pre-computed portfolio answers (default `synced`; `empty` with account.empty).
@@ -400,19 +768,61 @@ export interface DeskRouteOptions {
   // The passkey answers its second PRF output and the session names its account, so the device holds the slot key
   // that encrypts private keys of the wallet list (see openDesk).
   slotKey?: boolean;
+  // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all; GET /v1/wallet/config then reports
+  // wallet-api's switch fiatBalances on (the app has no switch of its own for the balances). Without it the config
+  // does not report the switch, GET /v1/wallet/fiat answers that it is off, and the desk shows no balance section.
+  fiatBalances?: Record<string, unknown> | 'fail' | 'hold';
   // wallet-api's feature fiatValues is on: GET prices/btc/value answers SEND_FIAT_VALUE and prepare carries
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // With `fiat`: wallet-api's stored price is older than its freshness limit, so the value route and prepare's `fiat`
+  // answer `stale: true` (DFXswiss/app#2106).
+  fiatStale?: boolean;
+  // The session names its wallet account, as wallet-api does, and wallet-api answers the challenge for the proof of
+  // the Spark identity of that account. A wallet with the spark family on then stores its Spark address without an
+  // error (the package signs the proof with the device's Spark signer).
+  sparkAccount?: boolean;
+  // How POST /v1/wallet/destination answers: wallet-api's answer, its refusal (with `statusCode`), or no answer at
+  // all ('hold': the page stays at "Checking the destination…"). Absent, the route is not mocked (404).
+  destination?: Record<string, unknown> | 'hold';
+  // GET /v1/wallet/prices names a price of every display currency, so a Lightning amount can be entered in fiat.
+  prices?: boolean;
+  // Scan to pay (wallet-api's /v1/wallet/lnurl/lookups): what POST answers (a lookup, a refusal with `statusCode`, or
+  // 'hold': no answer, the page stays at the lookup's progress), what GET …/:id answers (the created lookup unless
+  // named) and what POST …/:id/renew answers (the created lookup unless named). Absent, the routes are not mocked.
+  lnurl?: {
+    create: Record<string, unknown> | 'hold';
+    read?: Record<string, unknown>;
+    renew?: Record<string, unknown>;
+  };
+  // The origin the page is opened on (default the dev server, `localhost`). A passkey challenge names the page host as
+  // its RP ID, as wallet-api does for its relying party (helpers/passkey-waystone.ts opens the DEV host this way).
+  origin?: string;
+  // The account's settings of GET and POST /v1/wallet/settings with Expert mode and the network mode (switch
+  // walletExpertMode, DFXswiss/wallet-api#232): a POST changes only the fields it names and answers the settings after
+  // it. Without it the route is not answered, as before (passkey-expert-mode.spec.ts names it).
+  settings?: Record<string, unknown>;
+  // Bitcoin Testnet (Mutinynet) of the Testnet (switch walletExpertMode, DFXswiss/wallet-api#232): POST
+  // bitcoin/BitcoinMutinynet/account answers the receive scan of the addresses the device sends, with this balance on
+  // the first one. Without it the route answers 404 EsploraNotConfigured, as a wallet-api without Mutinynet does.
+  mutinynet?: { balanceSats: number };
+}
+
+/** The passkey challenge of wallet-api for the page's origin: its host is the RP ID (localhost by default). */
+function deskChallenge(options: DeskRouteOptions): typeof DESK_CHALLENGE {
+  return options.origin ? { ...DESK_CHALLENGE, rpId: new URL(options.origin).hostname } : DESK_CHALLENGE;
 }
 
 // Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
-// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer.
+// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer. Each fee value is SEND_FEE sats at the
+// price its amount value names for SEND_AMOUNT sats, rounded to 2 decimals (282 × 108.77 ÷ 50 000 = 0.6135 → 0.61),
+// because the review keeps a currency's values only while they fit the verified sats (withPrepareFiat).
 export const SEND_FIAT_VALUE = '108.77';
 export const SEND_PREPARE_FIAT = {
-  chf: { amount: '108.77', fee: '0.32' },
-  eur: { amount: '116.68', fee: '0.34' },
-  usd: { amount: '135.35', fee: '0.40' },
+  chf: { amount: '108.77', fee: '0.61' },
+  eur: { amount: '116.68', fee: '0.66' },
+  usd: { amount: '135.35', fee: '0.76' },
   sourceTime: '2026-12-11T12:00:00.000Z',
   stale: false,
   // The desk pays on BitcoinRegtest: wallet-api marks its values as test values.
@@ -421,6 +831,21 @@ export const SEND_PREPARE_FIAT = {
 
 // The wallet account of a session with a slot key (DeskRouteOptions.slotKey).
 export const DESK_ACCOUNT_ID = '0b5c6f3e-2b1d-4c58-9d4c-0f4f8f5f7a11';
+
+// wallet-api's answer while its fiatBalances switch is off.
+export const FIAT_BALANCES_OFF = {
+  statusCode: 403,
+  code: 'WalletFeatureDisabled',
+  message: 'WalletFeatureDisabled',
+};
+
+// The answer of GET /v1/wallet/config: the case's config with the desk's features (deskConfig), with wallet-api's
+// switch fiatBalances on where the case answers the fiat balances.
+function walletConfig(options: DeskRouteOptions): WalletConfigFixture {
+  const config = deskConfig(options.config);
+  if (!options.fiatBalances) return config;
+  return { ...config, features: { ...config.features, fiatBalances: true } };
+}
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
@@ -431,20 +856,133 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   // The prepared cancellation, and the same once its submit was answered.
   let cancelPrepared: { txid: string; replaces: string; refund: number } | undefined;
   let cancelled: { txid: string; replaces: string; refund: number } | undefined;
-  const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
+  // The prepared speed-up, and the same once its submit was answered.
+  type SpeedUpFixture = {
+    direction: 'outgoing' | 'incoming';
+    txid: string;
+    target: string;
+    fee: number;
+    amount: number;
+  };
+  let speedUpPrepared: SpeedUpFixture | undefined;
+  let spedUp: SpeedUpFixture | undefined;
+  const session =
+    options.slotKey || options.sparkAccount ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
+  const settings = options.settings && { ...options.settings };
+  // The account answer with the incoming payment of `incomingSpeedUp` and, after a submitted speed-up, what wallet-api
+  // reports then: the faster version of the payment, or the child of the incoming payment.
+  function withSpeedUp(account: DeskAccountOptions | undefined): DeskAccountOptions | undefined {
+    if (!options.incomingSpeedUp && !spedUp) return account;
+    const done = spedUp;
+    const parentTxid = firstReceive ? incomingParent(firstReceive).getId() : '';
+    const history = [
+      ...(options.incomingSpeedUp && parentTxid
+        ? [
+            {
+              txid: parentTxid,
+              confirmed: false,
+              netAmount: SPEED_UP_INCOMING_SATS,
+              direction: 'incoming',
+              speedUp:
+                done?.direction === 'incoming'
+                  ? { possible: false, reason: 'OutputAlreadySpent' }
+                  : options.incomingSpeedUp,
+            } satisfies DeskHistoryRow,
+          ]
+        : []),
+      ...(account?.history ?? [DESK_RECEIVED]),
+    ];
+    const outgoing = (account?.outgoing ?? []).map((row) =>
+      done?.direction === 'outgoing' && row.txid === done.target ? { ...row, currentTxid: done.txid } : row,
+    );
+    if (done) {
+      outgoing.push({
+        ...deskOutgoing(done.txid, 'broadcast'),
+        createdAt: '2026-11-28T10:05:00.000Z',
+        broadcastAt: '2026-11-28T10:05:01.000Z',
+        fee: done.fee,
+        cancellable: false,
+        cancellation: null,
+        currentTxid: done.txid,
+        // As wallet-api's `outgoingView` answers them: a faster version is a replacement (neither cancellable nor sped
+        // up itself); a broadcast child is a payment of the account like any other, cancellable and sped up.
+        ...(done.direction === 'outgoing'
+          ? {
+              replacesTxid: done.target,
+              replacementKind: 'speedUp',
+              parentTxid: null,
+              speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
+            }
+          : {
+              replacesTxid: null,
+              replacementKind: null,
+              parentTxid: done.target,
+              destination: firstReceive,
+              amount: done.amount,
+              cancellable: true,
+              speedUp: { possible: true },
+            }),
+      });
+    }
+    return { ...account, history, outgoing };
+  }
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    if (method === 'POST' && path.endsWith('/wallet/destination') && options.destination) {
+      if (options.destination === 'hold') return;
+      const status = Number(options.destination.statusCode ?? 200);
+      return fulfillJson(route, options.destination, status);
+    }
+    const lnurl = options.lnurl;
+    if (lnurl && /\/wallet\/lnurl\/lookups(?:\/[^/]+(?:\/renew)?)?$/.test(path)) {
+      if (lnurl.create === 'hold') return;
+      const created = lnurl.create;
+      if (method === 'POST' && path.endsWith('/renew')) return fulfillJson(route, lnurl.renew ?? created);
+      if (method === 'POST') return fulfillJson(route, created, Number(created.statusCode ?? 201));
+      return fulfillJson(route, lnurl.read ?? created);
+    }
+    if (method === 'GET' && path.endsWith('/wallet/prices') && options.prices) {
+      return fulfillJson(route, {
+        bitcoin: { chf: 72514.31, eur: 77810.2, usd: 90233.5 },
+        sourceTime: '2026-12-01T10:00:00.000Z',
+        syncedAt: '2026-12-01T10:00:05.000Z',
+        ageSeconds: 12,
+        stale: false,
+      });
+    }
+    if (method === 'POST' && path.endsWith('/spark/identity-challenge') && options.sparkAccount) {
+      // wallet-api's challenge for the account of the session: the text the device builds itself and compares.
+      const asked = JSON.parse(request.postData() ?? '{}') as { identityPublicKey?: string; purpose?: string };
+      const challenge = '5a'.repeat(32);
+      return fulfillJson(route, {
+        purpose: asked.purpose,
+        identityPublicKey: asked.identityPublicKey,
+        challenge,
+        message: [
+          'DFX wallet: prove Spark identity',
+          `purpose: ${asked.purpose}`,
+          `account: ${DESK_ACCOUNT_ID}`,
+          `identity: ${asked.identityPublicKey}`,
+          `challenge: ${challenge}`,
+        ].join('\n'),
+        expiresAt: '2099-01-01T00:00:00.000Z',
+      });
+    }
+    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
+    if (settings && path.endsWith('/wallet/settings')) {
+      if (method === 'POST') Object.assign(settings, parseBody(request.postData()));
+      return fulfillJson(route, settings);
+    }
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
-    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/register/finish')) return fulfillJson(route, session);
-    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/authenticate/finish')) return fulfillJson(route, session);
-    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
+    if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, deskChallenge(options));
     if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
     if (method === 'GET' && path.endsWith('/credentials')) {
       // wallet-api's answer for an account with one active passkey: it marks that one as the last active passkey.
@@ -465,15 +1003,45 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, options.foreignAddress ? [{ chain: 'bitcoin', address: SEND_DESTINATION }] : []);
     }
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
-    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
+    if (method === 'POST' && path.endsWith('/bitcoin/BitcoinMutinynet/account')) {
+      if (!options.mutinynet) {
+        return fulfillJson(route, { statusCode: 404, code: 'EsploraNotConfigured', message: 'Not configured' }, 404);
+      }
+      const answer = deskAccountAnswer(request.postData(), { empty: true });
+      const sats = options.mutinynet.balanceSats;
+      return fulfillJson(route, {
+        ...answer,
+        blockchain: 'BitcoinMutinynet',
+        balance: { confirmed: sats, unconfirmed: 0, total: sats },
+      });
+    }
+    // The desk's own Bitcoin account: BitcoinRegtest on the gate's local host, Bitcoin on the DEV host (DFXswiss/packages#393:
+    // a hosted build is Bitcoin mainnet), answered alike and named by the chain it was asked for.
+    const deskChain = /\/bitcoin\/(BitcoinRegtest|Bitcoin)\/account$/.exec(path)?.[1];
+    if (method === 'POST' && deskChain) {
       firstReceive = postedReceiveAddresses(request.postData())?.[0] ?? firstReceive;
+      // A cancellation with a signed payment replaces the payment of cancelledPayment: the outgoing payments, and their
+      // rows in the history, carry its txid.
+      const signed = options.cancel === 'proven' || options.cancel === 'unproven';
+      const provenTxid = signed && firstReceive ? cancelledPayment(firstReceive).getId() : '';
+      const outgoingTxids = new Set(options.account?.outgoing?.map((row) => row.txid));
+      const listed =
+        provenTxid && options.account
+          ? {
+              ...options.account,
+              outgoing: options.account.outgoing?.map((row) => ({ ...row, txid: provenTxid })),
+              history: options.account.history?.map((row) =>
+                outgoingTxids.has(row.txid) ? { ...row, txid: provenTxid } : row,
+              ),
+            }
+          : options.account;
       // After a cancellation was submitted, wallet-api reports it pending on its payment, which it no longer offers.
       const done = cancelled;
       const account =
-        done && options.account?.outgoing
+        done && listed?.outgoing
           ? {
-              ...options.account,
-              outgoing: options.account.outgoing.map((row) =>
+              ...listed,
+              outgoing: listed.outgoing.map((row) =>
                 row.txid === done.replaces
                   ? {
                       ...row,
@@ -489,14 +1057,48 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
                   : row,
               ),
             }
-          : options.account;
-      return fulfillJson(route, deskAccountAnswer(request.postData(), account));
+          : listed;
+      return fulfillJson(route, {
+        ...deskAccountAnswer(request.postData(), withSpeedUp(account)),
+        blockchain: deskChain,
+      });
+    }
+    const speedUp = /\/bitcoin\/BitcoinRegtest\/(outgoing|incoming)\/([0-9a-f]{64})\/speed-up$/.exec(path);
+    if (method === 'POST' && speedUp && options.speedUp) {
+      if (options.speedUp === 'hold') return;
+      if (options.speedUp !== 'ok') return fulfillJson(route, options.speedUp, Number(options.speedUp.statusCode));
+      const rate = Number(parseBody(request.postData()).feeRateSatPerVb);
+      const prepared =
+        speedUp[1] === 'outgoing'
+          ? preparedSpeedUp(speedUp[2], firstReceive, rate)
+          : preparedChildPaysForParent(firstReceive, rate);
+      preparedTxid = String(prepared.txid);
+      speedUpPrepared = {
+        direction: speedUp[1] as 'outgoing' | 'incoming',
+        txid: preparedTxid,
+        target: speedUp[2],
+        fee: Number(prepared.fee),
+        amount: Number(prepared.amount),
+      };
+      return fulfillJson(route, prepared, 201);
+    }
+    if (
+      method === 'POST' &&
+      path.endsWith('/bitcoin/BitcoinRegtest/submit') &&
+      speedUpPrepared &&
+      options.submit === 'ok'
+    ) {
+      spedUp = speedUpPrepared;
     }
     const cancel = /\/bitcoin\/BitcoinRegtest\/outgoing\/([0-9a-f]{64})\/cancel$/.exec(path);
     if (method === 'POST' && cancel && options.cancel) {
       if (options.cancel === 'hold') return;
-      if (options.cancel !== 'ok') return fulfillJson(route, options.cancel, Number(options.cancel.statusCode));
-      const prepared = preparedCancel(cancel[1], firstReceive);
+      if (typeof options.cancel === 'object') {
+        return fulfillJson(route, options.cancel, Number(options.cancel.statusCode));
+      }
+      const original =
+        options.cancel === 'ok' ? undefined : cancelledPayment(firstReceive, options.cancel === 'unproven').toHex();
+      const prepared = preparedCancel(cancel[1], firstReceive, original);
       preparedTxid = String(prepared.txid);
       cancelPrepared = { txid: preparedTxid, replaces: cancel[1], refund: Number(prepared.refund) };
       return fulfillJson(route, prepared, 201);
@@ -509,11 +1111,20 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     ) {
       cancelled = cancelPrepared;
     }
+    // The passkey confirmation of a prepared payment or cancellation (wallet-api feature transactionPasskeyConfirmation):
+    // the challenge wallet-api binds to it, for the session's passkey, which the desk authenticator answers.
+    const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);
+    if (method === 'POST' && confirmBegin) {
+      if (options.confirmBegin) {
+        return fulfillJson(route, options.confirmBegin, Number(options.confirmBegin.statusCode));
+      }
+      return fulfillJson(route, deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, session));
+    }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
       if (options.feesFail) {
         return fulfillJson(route, { statusCode: 502, code: 'OutboundRequestFailed', message: 'No fee estimate' }, 502);
       }
-      return fulfillJson(route, DESK_FEES);
+      return fulfillJson(route, options.feeRateBounds ? { ...DESK_FEES, custom: options.feeRateBounds } : DESK_FEES);
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData(), options.account?.empty));
@@ -524,7 +1135,8 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared = preparedPayment(request.postData());
       preparedTxid = String(prepared.txid);
-      return fulfillJson(route, options.fiat ? { ...prepared, fiat: SEND_PREPARE_FIAT } : prepared);
+      const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
+      return fulfillJson(route, options.fiat ? { ...prepared, fiat } : prepared);
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit') && options.submit) {
       if (options.submit === 'hold') return;
@@ -540,6 +1152,32 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
           409,
         );
       }
+      if (options.submit === 'broadcast-rejected') {
+        // wallet-api's answer when the node refuses the signed transaction (bitcoin-send.service.ts, 422).
+        const body = { statusCode: 422, code: 'BroadcastRejected', message: 'BroadcastRejected' };
+        const userMessage =
+          'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 422);
+      }
+      if (options.submit === 'confirmation-invalid') {
+        const body = {
+          statusCode: 400,
+          code: 'TransactionConfirmationInvalid',
+          message: 'TransactionConfirmationInvalid',
+        };
+        const userMessage = 'The confirmation of this payment is not valid. Nothing was sent.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 400);
+      }
+      // A signed submit without a confirmation while wallet-api has the feature on (the tab read it as off).
+      if (options.submit === 'confirmation-required') {
+        const body = {
+          statusCode: 403,
+          code: 'TransactionConfirmationRequired',
+          message: 'TransactionConfirmationRequired',
+        };
+        const userMessage = 'Please confirm this payment. Nothing was sent.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 403);
+      }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
         return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
@@ -548,6 +1186,15 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         txid: preparedTxid,
         ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
       });
+    }
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      if (options.fiatBalances === 'hold') return;
+      if (options.fiatBalances === 'fail') {
+        return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Internal error' }, 500);
+      }
+      return options.fiatBalances
+        ? fulfillJson(route, options.fiatBalances)
+        : fulfillJson(route, FIAT_BALANCES_OFF, 403);
     }
     if (method === 'GET' && path.endsWith('/prices/btc/value')) {
       if (!options.fiat) {
@@ -559,7 +1206,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         currency: url.searchParams.get('currency'),
         value: SEND_FIAT_VALUE,
         sourceTime: SEND_PREPARE_FIAT.sourceTime,
-        stale: false,
+        stale: options.fiatStale === true,
         // As wallet-api: a test network named in `blockchain` is a test value.
         testValue: (url.searchParams.get('blockchain') ?? 'Bitcoin') !== 'Bitcoin',
       });
@@ -572,6 +1219,22 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
   });
+}
+
+/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
+export type SettingsGroup = 'Security' | 'Export' | 'Help';
+
+/**
+ * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
+ * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ */
+export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible();
+  const toggle = sheet.getByRole('button', { name: group, exact: true });
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
 export async function openDesk(
@@ -588,9 +1251,10 @@ export async function openDesk(
   );
   await installLoginRoutes(page);
   await installDeskRoutes(page, options);
-  await page.goto('/login?feature=Passkey&lang=en');
-  await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
-  await page.locator('img[src$="login-passkey.jpg"]').click();
+  // The wallet's own login card with its Log in, which the cases press themselves: /wallet opened directly. The
+  // Passkey tile of /login has the wallet open the passkey prompt instead while walletPasskeyTilePrompt is on
+  // (passkey-login.spec.ts, "the Passkey tile of /login").
+  await page.goto(`${options.origin ?? ''}/wallet?feature=Passkey&lang=en`);
   await waitForPlatform(page);
 }
 
@@ -602,4 +1266,33 @@ export async function registerThroughGuidance(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create wallet' }).click();
+}
+
+// The first line of the Spark identity proof (SPARK_IDENTITY_PROOF_TITLE of @dfx.swiss/wallet, which Playwright's Node
+// cannot import); a device that finds another title refuses the challenge, so a change of the package shows here.
+const SPARK_IDENTITY_PROOF_TITLE = 'DFX wallet: prove Spark identity';
+
+/**
+ * wallet-api's challenge of the Spark identity proof (`POST /v1/wallet/spark/identity-challenge`), which the device
+ * signs before it stores its Spark address: the message of the session's account, as wallet-api builds it
+ * (sparkIdentityProofMessage of @dfx.swiss/wallet), so the address sync of a wallet with Spark ends without a refusal (whose toast would otherwise race the
+ * screenshot). The session must name its account (`slotKey`), and the route is installed after installDeskRoutes,
+ * whose answers it then precedes.
+ */
+export async function answerSparkChallenge(page: Page, accountId: string = DESK_ACCOUNT_ID): Promise<void> {
+  await page.route('**/v1/wallet/spark/identity-challenge', (route) => {
+    const { identityPublicKey, purpose } = JSON.parse(route.request().postData() ?? '{}') as {
+      identityPublicKey: string;
+      purpose: string;
+    };
+    const challenge = 'c'.repeat(64);
+    const message = [
+      SPARK_IDENTITY_PROOF_TITLE,
+      `purpose: ${purpose}`,
+      `account: ${accountId}`,
+      `identity: ${identityPublicKey}`,
+      `challenge: ${challenge}`,
+    ].join('\n');
+    return fulfillJson(route, { challenge, message, purpose, identityPublicKey });
+  });
 }

@@ -7,13 +7,10 @@ import { PayoutsPanel } from 'src/components/realunit/payouts-panel';
 import { RealunitPrizeWalletAlertPanel } from 'src/components/realunit/prize-wallet-alert-panel';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitPrizeWallet } from 'src/dto/realunit-referral.dto';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
 
 export default function RealunitTreasuryScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { getPrizeWallet } = useRealunitReferral();
   const [prizeWallet, setPrizeWallet] = useState<RealUnitPrizeWallet>();
@@ -68,9 +65,7 @@ export default function RealunitTreasuryScreen(): JSX.Element {
             <RealunitPrizeWalletAlertPanel translate={translate} />
           </div>
         ) : prizeWalletError?.includes('not configured') ? (
-          <p className="text-sm text-dfxGray-700">
-            {translate('screens/referral', 'Prize wallet is not configured')}
-          </p>
+          <p className="text-sm text-dfxGray-700">{translate('screens/referral', 'Prize wallet is not configured')}</p>
         ) : (
           <ErrorHint message={prizeWalletError ?? 'Unknown error'} />
         )}

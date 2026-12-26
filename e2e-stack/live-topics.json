@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "areas": [
+    { "area": "App", "groups": ["Start", "Login", "Email links", "Error page"] },
+    { "area": "Buy", "groups": ["Signed out", "Payment result"] },
+    { "area": "Sell", "groups": ["Signed out", "Wallet partners"] },
+    { "area": "Swap", "groups": ["Signed out"] },
+    { "area": "Payments", "groups": ["Payment links", "Point of sale", "Invoices", "Stickers", "Bank transfer"] },
+    { "area": "Account", "groups": ["Signed out"] },
+    { "area": "API", "groups": ["Version"] }
+  ]
+}

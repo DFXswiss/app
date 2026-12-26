@@ -18,21 +18,19 @@ concurrency:
 env:
   NODE_VERSION: '24.x'
 
-# Two stages that share 9 minutes, like dev.yml: lint and test, the app build and the widget build
-# run in parallel (limit 6 each), then the deploy job (limit 3) publishes both builds and runs the
-# smoke test (at most 75 s). The limits are guards, not targets. Measured on 4-vCPU GitHub-hosted
-# runners, whose speed varies by a factor of two: npm ci 0:35-2:05 (with the npm cache of
-# setup-node), lint 0:12-0:21, the Jest suite 0:36-1:30, the app build 1:35-2:50, the widget build
-# 1:10-2:15. That makes Lint and test 1.5 to 4.25 minutes, Build app 2.5 to 5.25 and Build widget
-# 2 to 4.75; download, wrangler and the upload take under 1 minute. The limits guarantee that the
-# jobs of a run take at most 6 + 3 = 9 minutes together. Waiting counts towards the 10 minutes a
-# run may take: the run waits for no older run (see concurrency above), and the minute the limits
-# leave is the room for its jobs to get their runners.
+# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job lints and builds the push, so the packages are
+# installed once (without install scripts, which a browser build and eslint do not need), and the deploy job publishes
+# its two builds only when both builds and eslint passed. The push of staging is the only automatic run of its commit
+# besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not run on it, and the
+# release pull request shows the checks of this run. Jest does not run here: the change passed Jest in its scope on its
+# pull request's head. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
+# 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
+# the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
-  verify:
-    name: Lint and test
+  build:
+    name: Lint and build
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -43,33 +41,12 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # No install scripts: eslint and the browser builds use no native module.
       - name: Install packages
-        run: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run linter
         run: npm run lint
-
-      - name: Run tests
-        run: npm run test
-
-  build-app:
-    name: Build app
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Use Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      # No install scripts: a browser build uses none of the native modules they compile, and the
-      # install is about a fifth faster (as in visual.yml and e2e-stack/images).
-      - name: Install packages
-        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Build code
         env:
@@ -85,29 +62,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  build-widget:
-    name: Build widget
-    runs-on: ubuntu-latest
-    timeout-minutes: 6
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Use Node.js ${{ env.NODE_VERSION }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      # No install scripts, as in Build app.
-      - name: Install packages
-        run: npm ci --ignore-scripts --no-audit --no-fund
-
       - name: Build widget
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
-        run: |
-          npm run widget:stg
+        run: npm run widget:stg
 
       - name: Upload widget build
         uses: actions/upload-artifact@v4
@@ -120,7 +78,7 @@ jobs:
 
   deploy:
     name: Deploy to STG
-    needs: [verify, build-app, build-widget]
+    needs: [build]
     # Deploy only staging (also on workflow_dispatch); the deploy secrets live in the environment.
     if: github.ref == 'refs/heads/staging'
     environment: staging

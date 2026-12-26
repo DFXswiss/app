@@ -1,24 +1,29 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { SALE_ROW_TITLE, SALE_UNCONFIRMED, saleProceedsText, type PasskeySale } from './passkey-sale';
 import type { PasskeyTx } from './passkey-wallet-history';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // Display and request helpers for the passkey Bitcoin account. Balances, fees, input selection,
 // destination checks and the unsigned payment come from wallet-api; nothing here computes them.
 
-export type PasskeyBitcoinNetwork = 'mainnet' | 'testnet4' | 'regtest';
-export type PasskeyBitcoinBlockchain = 'Bitcoin' | 'BitcoinTestnet4' | 'BitcoinRegtest';
+// Mutinynet: the test network of the wallet's Testnet (switch walletExpertMode), its sibling key ring of the session's seed.
+export type PasskeyBitcoinNetwork = 'mainnet' | 'testnet4' | 'regtest' | 'mutinynet';
+export type PasskeyBitcoinBlockchain = 'Bitcoin' | 'BitcoinTestnet4' | 'BitcoinRegtest' | 'BitcoinMutinynet';
 
 const BLOCKCHAINS: Record<PasskeyBitcoinNetwork, PasskeyBitcoinBlockchain> = {
   mainnet: 'Bitcoin',
   testnet4: 'BitcoinTestnet4',
   regtest: 'BitcoinRegtest',
+  mutinynet: 'BitcoinMutinynet',
 };
 
 const LABELS: Record<PasskeyBitcoinNetwork, string> = {
   mainnet: 'Bitcoin',
   testnet4: 'Bitcoin Testnet4',
   regtest: 'Bitcoin Regtest',
+  mutinynet: 'Bitcoin Testnet (Mutinynet)',
 };
 
 // The `:blockchain` path segment of /v1/wallet/bitcoin/:blockchain for the ring's network.
@@ -80,7 +85,8 @@ export function sendAddresses(
 }
 
 // Whole sats as the decimal string wallet-api expects, or undefined for anything that is no whole number. Which
-// amounts can be paid (zero, dust, more than the wallet holds) is wallet-api's answer, not a check of this device.
+// amounts can be paid (more than the wallet holds, more than 21 million BTC) is wallet-api's answer; only an amount
+// below the dust limit of the recipient is refused on this device, at the amount step (passkey-send-recipient).
 export function parseSats(input: string): string | undefined {
   const trimmed = input.trim();
   if (!/^\d+$/.test(trimmed)) return undefined;
@@ -122,7 +128,7 @@ export function browserLanguages(
 // The user's BTC text as whole sats, or undefined for anything that is no BTC amount: digits with at most one decimal
 // separator and at most 8 decimals. '.' is always a separator, ',' only where the language writes it so. No sign,
 // exponent, thousands separator, rounding or truncation; the conversion is on the digits only, never a float. Which
-// amounts can be paid (zero, dust, more than the wallet holds, more than 21 million BTC) is wallet-api's answer.
+// amounts can be paid is decided as for parseSats.
 export function parseBtc(input: string, separator = '.'): string | undefined {
   const trimmed = input.trim();
   const pattern = separator === ',' ? /^(\d*)(?:[.,](\d{0,8}))?$/ : /^(\d*)(?:\.(\d{0,8}))?$/;
@@ -194,13 +200,16 @@ export interface PasskeyBitcoinHistoryRow {
   direction: 'incoming' | 'outgoing' | 'self';
   // wallet-api's opaque id of the entry while its feature `opaqueHistoryIds` is on; absent while it is off.
   historyId?: string;
+  // Only on a transaction the wallet sent for a DFX sale (wallet-api README "Sales"): the sale it pays.
+  sale?: PasskeySale;
 }
 
-// Public explorers know mainnet and testnet4. A regtest chain is local, so it gets no link.
+// Public explorers know mainnet, testnet4 and Mutinynet. A regtest chain is local, so it gets no link.
 const EXPLORER_TX: Record<PasskeyBitcoinNetwork, string | undefined> = {
   mainnet: 'https://mempool.space/tx/',
   testnet4: 'https://mempool.space/testnet4/tx/',
   regtest: undefined,
+  mutinynet: 'https://mutinynet.com/tx/',
 };
 
 export function bitcoinExplorerTxUrl(network: PasskeyBitcoinNetwork, txid: string): string | undefined {
@@ -228,9 +237,10 @@ export interface TxLinkConfig {
 }
 
 // Transaction pages carry wallet-api's opaque history id instead of the txid only while both switches are on: the app's
-// `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds`. Either one off keeps the txid in the URL as before.
+// `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds` (passkey-wallet-features.ts). Either one off keeps the txid
+// in the URL as before.
 export function opaqueTxLinks(config: TxLinkConfig): boolean {
-  return FeatureFlags.walletOpaqueTxIds && config.features?.opaqueHistoryIds === true;
+  return FeatureFlags.walletOpaqueTxIds && isWalletFeatureEnabled(config, 'opaqueHistoryIds');
 }
 
 // The id of the page /wallet/tx/<id> of a transaction, or undefined for one that opens no page. With opaque links only
@@ -246,6 +256,7 @@ const ADDRESS_HINT: Record<PasskeyBitcoinNetwork, string> = {
   mainnet: 'Starts with bc1, 1 or 3.',
   testnet4: 'Starts with tb1, m, n or 2.',
   regtest: 'Starts with bcrt1.',
+  mutinynet: 'Starts with tb1, m, n or 2.',
 };
 
 export function bitcoinAddressHint(network: PasskeyBitcoinNetwork): string {
@@ -270,22 +281,30 @@ export const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], strin
 export type ShownHistoryRow = Pick<PasskeyBitcoinHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'> & {
   txid?: string;
   historyId?: string;
+  // The sale of a transaction the wallet sent for a DFX sale: its currency and quoted proceeds, as the row shows them.
+  sale?: Pick<PasskeySale, 'currency' | 'amount'>;
 };
 
 // wallet-api returns the history already merged and capped; this only maps rows to the list layout.
-// wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself.
+// wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself. A transaction of a
+// sale is a row of a sale (passkey-sale.ts): «Sold», with the proceeds DFX quoted, waiting for its confirmation.
 export function historyItems(rows: ShownHistoryRow[], translate: (key: string) => string, locale: string): PasskeyTx[] {
-  return rows.map((row) => ({
-    txid: row.txid,
-    historyId: row.historyId,
-    type: row.direction === 'incoming' ? 'receive' : 'send',
-    title: translate(HISTORY_TITLES[row.direction]),
-    // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
-    date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
-    amount: formatSignedBtc(row.netAmount),
-    direction: row.direction === 'incoming' ? 'in' : 'out',
-    fiatValue: '',
-    pending: !row.confirmed,
-    pendingLabel: 'Unconfirmed',
-  }));
+  return rows.map((row) => {
+    const sale = row.direction === 'outgoing' ? row.sale : undefined;
+    return {
+      txid: row.txid,
+      historyId: row.historyId,
+      type: sale ? 'sell' : row.direction === 'incoming' ? 'receive' : 'send',
+      title: translate(sale ? SALE_ROW_TITLE : HISTORY_TITLES[row.direction]),
+      // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
+      date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
+      amount: formatSignedBtc(row.netAmount),
+      direction: row.direction === 'incoming' ? 'in' : 'out',
+      fiatValue: sale ? saleProceedsText(sale) : '',
+      pending: !row.confirmed,
+      pendingLabel: sale ? SALE_UNCONFIRMED : 'Unconfirmed',
+      // Every row of the Bitcoin history is a transaction of the wallet on the blockchain.
+      onchain: true,
+    };
+  });
 }

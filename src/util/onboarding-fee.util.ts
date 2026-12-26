@@ -17,8 +17,7 @@ export function onboardingFeeFailureMessage(e: unknown, fallback: string): strin
 }
 
 // Onboarding fees are whole CHF amounts of any size within the range below. The Swiss grouping keeps
-// large values readable and the prefix makes the currency explicit in suggestions and confirmation
-// messages.
+// large values readable and the prefix makes the currency explicit in confirmation messages.
 export function formatChf(amount: number): string {
   return `CHF ${formatSwissNumber(amount)}`;
 }
@@ -27,8 +26,8 @@ export function formatChf(amount: number): string {
 export const ONBOARDING_FEE_MIN_AMOUNT = 1;
 export const ONBOARDING_FEE_MAX_AMOUNT = 1_000_000;
 
-// Plain digits, or digits in correct Swiss thousands grouping: the screens show the range, the
-// suggestions and the notices with that grouping (e.g. 1’000’000), so an amount typed the way it is
+// Plain digits, or digits in correct Swiss thousands grouping: the screens show the range and the
+// notices with that grouping (e.g. 1’000’000), so an amount typed the way it is
 // shown must not be refused. Both the typographic apostrophe the locale data produces and the ASCII
 // apostrophe a keyboard types are accepted, but one amount uses one of them throughout and every group
 // after the first has exactly three digits, so a slip such as "1'0000" is not read as a different

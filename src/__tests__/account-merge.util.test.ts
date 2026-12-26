@@ -2,8 +2,7 @@ jest.mock('@dfx.swiss/react', () => ({
   UserRole: { USER: 'User', SUPPORT: 'Support', MARKETING: 'Marketing', COMPLIANCE: 'Compliance', ADMIN: 'Admin' },
 }));
 
-import { UserRole } from '@dfx.swiss/react';
-import { canMergeAccounts, MERGED_STATUS, MergeAccount, planAccountMerge } from 'src/util/account-merge.util';
+import { MERGED_STATUS, MergeAccount, planAccountMerge } from 'src/util/account-merge.util';
 
 function account(overrides: Partial<MergeAccount> = {}): MergeAccount {
   return {
@@ -15,16 +14,6 @@ function account(overrides: Partial<MergeAccount> = {}): MergeAccount {
     ...overrides,
   };
 }
-
-describe('canMergeAccounts', () => {
-  it.each([UserRole.COMPLIANCE, UserRole.ADMIN])('allows the %s role', (role) => {
-    expect(canMergeAccounts(role)).toBe(true);
-  });
-
-  it.each([UserRole.SUPPORT, UserRole.MARKETING, UserRole.USER, undefined])('refuses %s', (role) => {
-    expect(canMergeAccounts(role)).toBe(false);
-  });
-});
 
 describe('planAccountMerge', () => {
   it.each([

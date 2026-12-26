@@ -32,7 +32,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
 import { PrivateAssetHint } from 'src/components/private-asset-hint';
@@ -42,7 +42,6 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import useDebounce from 'src/hooks/debounce.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { getKycErrorFromMessage } from 'src/util/api-error';
 import { displayWalletAddress } from 'src/util/lnurl';
 import { ExchangeRate, UnavailableFeeDisclosure } from '../components/exchange-rate';
 import { ReceivingAddress } from '../components/order/receiving-address';
@@ -61,6 +60,7 @@ import { useAppParams } from '../hooks/app-params.hook';
 import { useBlockchain } from '../hooks/blockchain.hook';
 import { useAddressGuard } from '../hooks/guard.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { usePendingHardwareKeySession } from '../hooks/pending-hardware-key-session.hook';
 import { useTxHelper } from '../hooks/tx-helper.hook';
 
 enum Side {
@@ -120,6 +120,9 @@ export default function SwapScreen(): JSX.Element {
     setParams,
   } = useAppParams();
   const { receiveFor } = useSwap();
+  // receiveFor switches to the receiver address first (POST /v1/user/change) when it is not the active one, and a
+  // pending staff session has none before its hardware-key proof: it requests no quote
+  const pendingProof = usePendingHardwareKeySession();
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
   const walletDesign = useWalletDesign();
@@ -154,8 +157,8 @@ export default function SwapScreen(): JSX.Element {
   const selectedTargetAsset = useWatch({ control, name: 'targetAsset' });
   const selectedAddress = useWatch({ control, name: 'address' });
 
-  const previousAmountRef = useRef<string>();
-  const previousTargetAmountRef = useRef<string>();
+  const previousAmountRef = useRef<string | undefined>(undefined);
+  const previousTargetAmountRef = useRef<string | undefined>(undefined);
   const spendClearedByUserRef = useRef(false);
   const targetClearedByUserRef = useRef(false);
   const isExactPriceWriteRef = useRef(false);
@@ -446,7 +449,7 @@ export default function SwapScreen(): JSX.Element {
     setIsQuoteFinal(false);
     setIsLoading(undefined);
 
-    if (!validatedData) return;
+    if (!validatedData || pendingProof) return;
 
     const generation = quoteGeneration.current;
     const data: SwapPaymentInfo = { ...validatedData, externalTransactionId };
@@ -485,20 +488,15 @@ export default function SwapScreen(): JSX.Element {
       })
       .catch((error: ApiError) => {
         if (!isRunning || generation !== quoteGeneration.current) return;
-        if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
-          navigate('/profile');
+        // PUT /v1/swap/paymentInfos sends no coded KYC or ident-data rejection: its KYC limits come in the quote's
+        // error field (validateSwap), so every rejection here is shown with its message.
+        setPaymentInfo(undefined);
+        setIsQuoteFinal(false);
+        if (error.statusCode === 401) {
+          // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
+          setErrorMessage(SESSION_EXPIRED_ERROR);
         } else {
-          setPaymentInfo(undefined);
-          setIsQuoteFinal(false);
-          const kycErrorFromMessage = getKycErrorFromMessage(error.message);
-          if (error.statusCode === 401) {
-            // The login was rejected: a retry would resend the same request, so ask for a new sign-in.
-            setErrorMessage(SESSION_EXPIRED_ERROR);
-          } else if (kycErrorFromMessage) {
-            setKycError(kycErrorFromMessage);
-          } else {
-            setErrorMessage(error.message ?? 'Unknown error');
-          }
+          setErrorMessage(error.message ?? 'Unknown error');
         }
       })
       .finally(() => {
@@ -508,7 +506,7 @@ export default function SwapScreen(): JSX.Element {
     return () => {
       isRunning = false;
     };
-  }, [useDebounce(validatedData, 500), retryToken]);
+  }, [useDebounce(validatedData, 500), retryToken, pendingProof]);
 
   function validateSwap(swap: Swap): void {
     setCustomAmountError(undefined);

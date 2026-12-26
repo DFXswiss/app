@@ -234,11 +234,14 @@ describe('Trezor Connect 10 on Suite Web', () => {
 
   it('answers a pending call with Method_Interrupted when an overlapping call cannot open the popup', async () => {
     // Why the hook ignores a superseded call: this answer looks like a closed popup, although nobody closed anything.
-    const { open } = play({});
+    // Suite Web holds every call without an answer, so the first one is still pending when the second one comes
+    let calls = 0;
+    const { open } = play({ onCall: () => (calls += 1) });
     const connect = await freshConnect();
 
     const first = getAddress(connect);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // not a fixed time: on a loaded machine the popup of the first call may not be open yet after any fixed delay
+    await waitForCalls(() => calls, 1);
     open.mockReturnValue(null);
     const second = getAddress(connect);
 

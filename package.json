@@ -12,10 +12,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@dfx.swiss/core": "1.0.0-beta.13",
-    "@dfx.swiss/react": "1.12.0-beta.15",
-    "@dfx.swiss/react-components": "1.3.4-beta.0",
-    "@dfx.swiss/wallet": "1.0.0-beta.19",
+    "@dfx.swiss/core": "2.0.0-beta.7",
+    "@dfx.swiss/react": "2.0.0-beta.9",
+    "@dfx.swiss/react-components": "1.3.4-beta.1",
+    "@dfx.swiss/wallet": "2.0.0-beta.5",
     "@fontsource-variable/inter": "^5.3.0",
     "@ledgerhq/hw-app-eth": "^6.33.7",
     "@ledgerhq/hw-transport": "^6.31.13",
@@ -104,6 +104,7 @@
     "test:e2e": "./scripts/e2e-test.sh",
     "test:e2e:local": "npx playwright test --project=local",
     "test:e2e:metamask": "npx playwright test --config=playwright.synpress.config.ts",
+    "test:e2e:metamask-driver": "npx playwright test --config=playwright.metamask-driver.config.ts",
     "synpress:install-chrome": "npx @puppeteer/browsers install chrome@126.0.6478.0",
     "synpress:download-metamask": "mkdir -p .cache-synpress && curl -L https://github.com/MetaMask/metamask-extension/releases/download/v11.9.1/metamask-chrome-11.9.1.zip -o .cache-synpress/metamask.zip && unzip -o .cache-synpress/metamask.zip -d .cache-synpress/metamask-chrome-11.9.1",
     "synpress:setup": "npm run synpress:install-chrome && npm run synpress:download-metamask",
@@ -114,7 +115,8 @@
     "start-widget": "node start-widget.js",
     "e2e:stack:up": "bash e2e-stack/scripts/up.sh",
     "e2e:stack:down": "bash e2e-stack/scripts/down.sh",
-    "e2e:stack": "bash e2e-stack/scripts/run.sh"
+    "e2e:stack": "bash e2e-stack/scripts/run.sh",
+    "e2e:waystone-dev": "node e2e-stack/scripts/waystone-dev-acceptance.mjs"
   },
   "overrides": {
     "react-scripts": {
@@ -181,14 +183,7 @@
     "rollup@^2": "^2.80.0",
     "rollup@^4": "^4.70.2",
     "tiny-secp256k1@^1": "^1.1.7",
-    "toml": "^5.0.1",
-    "@synthetixio/synpress": {
-      "esbuild": "^0.28.2",
-      "glob": "^14.0.9",
-      "tsup": "^8.5.1",
-      "unzipper": "^0.12.5",
-      "viem": "$viem"
-    }
+    "toml": "^5.0.1"
   },
   "eslintConfig": {
     "extends": [
@@ -243,7 +238,6 @@
     "@babel/core": "^7.28.5",
     "@babel/plugin-transform-modules-commonjs": "^7.24.7",
     "@playwright/test": "^1.57.0",
-    "@synthetixio/synpress": "^4.1.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^5.16.5",

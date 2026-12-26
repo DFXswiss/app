@@ -1,5 +1,5 @@
 /**
- * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, on in loc.json).
+ * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, on in test.json).
  *
  * The visitor opens the wallet in the real frontend of the stack, the browser installs the worker the page registers,
  * and the next start of the wallet runs under it, online and offline. The checks read what the browser itself
@@ -174,7 +174,8 @@ test.describe('Installable wallet', () => {
         .poll(() => viewportContent(phonePage), { timeout: 20000 })
         .toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);
     } finally {
-      await phone.close();
+      // A close that fails (the browser is gone already) must not replace the error of the case itself.
+      await phone.close().catch(() => undefined);
     }
   });
 });

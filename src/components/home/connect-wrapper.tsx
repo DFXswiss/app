@@ -1,17 +1,19 @@
-import { lazy, type JSX } from 'react';
+import { lazy, Suspense, type JSX } from 'react';
 import { useAppHandlingContext } from '../../contexts/app-handling.context';
 import { useAppParams } from '../../hooks/app-params.hook';
 import { useLayoutContext } from '../../contexts/layout.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { isInviteDelivered } from '../../util/invite-delivery';
-import { isPendingInviteOn } from '../../util/pending-invite';
+import { isPendingInviteOn } from '../../util/invite-switches';
 import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
+import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { WalletTrade, type WalletTradeKind } from './wallet-trade';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
+const ConnectAgent = lazy(() => import('./connect-agent'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));
 const ConnectLedger = lazy(() => import('./wallet/connect-ledger'));
 const ConnectMetaMask = lazy(() => import('./wallet/connect-metamask'));
@@ -36,11 +38,23 @@ export function walletTrade(
   return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} />;
 }
 
+// The referral link and invitations of the passkey wallet's own page /wallet/referral, handed to the wallet from here
+// for the same reason: they are data of the DFX account on the DFX API.
+const WalletReferral = lazy(() => import('./wallet-referral'));
+
+export function walletReferral(): JSX.Element {
+  return (
+    <Suspense fallback={<WalletReferralSkeleton />}>
+      <WalletReferral />
+    </Suspense>
+  );
+}
+
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
   const { isEmbedded, invitePending } = useAppHandlingContext();
   const { scrollRef } = useLayoutContext();
   // Read here, outside the wallet folder: the passkey wallet gets whether an invitation is still due, and the invitation
-  // itself only to put it in a link to another browser. While the DFX API keeps the invite (walletPendingInvite), it is
+  // itself only to put it in a link to another browser. While the DFX API keeps the invite (its switch pendingInvite), it is
   // due while the API reports it as pending; otherwise while no passkey sign-in of this browser has carried it.
   const { invite } = useAppParams();
   const invitation = isPendingInviteOn() ? Boolean(invitePending) : Boolean(invite && !isInviteDelivered(invite));
@@ -61,6 +75,9 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.TREZOR_ETH:
       return <ConnectTrezor {...props} wallet={props.wallet} />;
 
+    case WalletType.CLI_ETH:
+      return props.agentLogin ? <ConnectAgent {...props} /> : <ConnectCli {...props} />;
+
     case WalletType.CLI_BTC:
     case WalletType.CLI_SPARK:
     case WalletType.CLI_ARK:
@@ -69,7 +86,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.CLI_XMR:
     case WalletType.CLI_ZANO:
     case WalletType.CLI_ICP:
-    case WalletType.CLI_ETH:
     case WalletType.CLI_ADA:
     case WalletType.CLI_AR:
     case WalletType.CLI_SOL:
@@ -107,7 +123,14 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey {...props} scrollRef={scrollRef} invitation={invitation} invite={invite} trade={walletTrade} />
+        <ConnectPasskey
+          {...props}
+          scrollRef={scrollRef}
+          invitation={invitation}
+          invite={invite}
+          trade={walletTrade}
+          referral={walletReferral}
+        />
       );
   }
 }

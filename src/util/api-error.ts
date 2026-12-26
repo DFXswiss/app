@@ -1,32 +1,45 @@
 import { TransactionError } from '@dfx.swiss/react';
 
 /**
- * Maps API error messages to TransactionError enum values.
- * This is needed because the API sometimes returns errors as HTTP exceptions
- * instead of successful responses with an error field.
+ * The stable codes the DFX API puts into the `code` field of a rejection the app acts on; the app branches on them,
+ * not on messages.
  */
-export function getKycErrorFromMessage(message?: string): TransactionError | undefined {
-  if (!message) return undefined;
+export enum ApiErrorCode {
+  TRANSACTION_REQUEST_ALREADY_CONFIRMED = 'TRANSACTION_REQUEST_ALREADY_CONFIRMED',
+  PAYMENT_LINK_NOT_ASSIGNED = 'PAYMENT_LINK_NOT_ASSIGNED',
+}
 
-  const errorMap: Record<string, TransactionError> = {
-    EmailRequired: TransactionError.EMAIL_REQUIRED,
-    RecommendationRequired: TransactionError.RECOMMENDATION_REQUIRED,
-    'KYC required': TransactionError.KYC_REQUIRED,
-    'Trading not allowed': TransactionError.TRADING_NOT_ALLOWED,
-    KycDataRequired: TransactionError.KYC_DATA_REQUIRED,
-    KycRequired: TransactionError.KYC_REQUIRED,
-    KycRequiredInstant: TransactionError.KYC_REQUIRED_INSTANT,
-    LimitExceeded: TransactionError.LIMIT_EXCEEDED,
-    BankTransactionMissing: TransactionError.BANK_TRANSACTION_MISSING,
-    BankTransactionOrVideoMissing: TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
-    VideoIdentRequired: TransactionError.VIDEO_IDENT_REQUIRED,
-    NationalityNotAllowed: TransactionError.NATIONALITY_NOT_ALLOWED,
-    PaymentMethodNotAllowed: TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
-  };
+/** The `code` of an API error or error body, or undefined when it carries none. */
+export function getApiErrorCode(error: unknown): string | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
 
-  for (const [key, error] of Object.entries(errorMap)) {
-    if (message.includes(key)) return error;
-  }
+  const { code } = error as { code?: unknown };
+  return typeof code === 'string' ? code : undefined;
+}
 
-  return undefined;
+export function hasApiErrorCode(error: unknown, code: ApiErrorCode): boolean {
+  return getApiErrorCode(error) === code;
+}
+
+/**
+ * The codes PUT /v1/buy/paymentInfos sends with a trade or KYC rejection, each equal to its message, and the
+ * TransactionError the buy screens show for it. Built on first use, so a module that only imports this file never
+ * reads TransactionError while it loads.
+ */
+let buyQuoteErrorCodes: ReadonlyMap<string, TransactionError> | undefined;
+
+function getBuyQuoteErrorCodes(): ReadonlyMap<string, TransactionError> {
+  buyQuoteErrorCodes ??= new Map([
+    ['EmailRequired', TransactionError.EMAIL_REQUIRED],
+    ['RecommendationRequired', TransactionError.RECOMMENDATION_REQUIRED],
+    ['KycRequired', TransactionError.KYC_REQUIRED],
+    ['PaymentMethodNotAllowed', TransactionError.PAYMENT_METHOD_NOT_ALLOWED],
+  ]);
+  return buyQuoteErrorCodes;
+}
+
+/** The TransactionError of a buy quote rejection's `code`, or undefined when it carries none of these codes. */
+export function getBuyQuoteErrorFromCode(error: unknown): TransactionError | undefined {
+  const code = getApiErrorCode(error);
+  return code === undefined ? undefined : getBuyQuoteErrorCodes().get(code);
 }

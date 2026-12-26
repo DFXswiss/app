@@ -1,14 +1,14 @@
 /**
  * The custom fee rate of the passkey wallet against the real wallet-api (switch `walletCustomFee` of the app, on in
- * dev.json and loc.json; wallet-api's feature `customFeeRate`, on only in its `dev` environment): wallet-api's bounds of
+ * test.json; wallet-api's feature `customFeeRate`, on only in its `dev` environment): wallet-api's bounds of
  * a custom rate, its refusal of a rate above them in its words, and a payment prepared, sent and confirmed at a rate
  * inside them. The device is a Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of
  * the harness.
  *
- * The case runs on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against wallet-api
- * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the one wallet-api of the harness with
  * `customFeeRate` on (DFXswiss/wallet-api#136); its loc environment, which the loc app of this stack uses, keeps it off
- * and has no switch to turn it on. The DEV build has walletBtcAmount on too, so the amount is typed in BTC.
+ * and has no switch to turn it on. test.json has walletBtcAmount on too, so the amount is typed in BTC.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -17,7 +17,7 @@
  * (`btc_outgoing_transaction`) and the chain.
  *
  * Not covered here (docs/test-architecture.md): the bounds from real fee estimates (regtest has none, so wallet-api's
- * rates and bounds come from its fallback rates), the refusal of a rate below 1 sat/vB, and the loc app.
+ * rates and bounds come from its fallback rates), the refusal of a rate below 0.1 sat/vB, and the loc app.
  */
 
 import { expect, test } from './fixtures';
@@ -30,6 +30,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import {
   bitcoinRpc,
   blockCount,
@@ -46,13 +47,14 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `customFeeRate` on. */
+const ENV = 'locdev';
 
 test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {
@@ -79,14 +81,15 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await payTo(address, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    // 200 000 sats at 72 514.31 CHF/BTC.
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
+    // 200 000 sats at 72 514.31 CHF/BTC, on the coin's row (fundedCoinRow: the total of DEV's profile counts the
+    // account's Spark wallet, not the regtest coin).
+    await reloadUntilShown(page, fundedCoinRow(page, 200_000), 180_000);
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
-    // The DEV build has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
+    const amount = await openSendAmount(page, destination, ENV);
+    // test.json has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -105,48 +108,59 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
       await page.getByRole('button', { name: 'Try again' }).click();
     }
     await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-    const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
-    // Fast, Normal and Slow with wallet-api's rates, then Custom.
-    const rates = (await options.allTextContents()).slice(0, 3).map((text) => Number(/(\d+) sat\/vB/.exec(text)?.[1]));
+    const options = review.getByRole('group', { name: 'Network fee' });
+    // Fast and Normal with wallet-api's rates (test.json has walletUltraFee on: no Slow, and Ultra only while wallet-api
+    // sends its next-block rate), then Custom.
+    // wallet-api's rates are sat/vB in steps of 0.1, at least the relay minimum of 0.1 (DFXswiss/wallet-api#168): the
+    // pattern reads at most one decimal, a rate it cannot read is NaN and fails.
+    const rates: number[] = [];
+    for (const name of [/^Fast/, /^Normal/]) {
+      const text = (await options.getByRole('button', { name }).textContent()) ?? '';
+      rates.push(Number(/^\D*(\d+(?:\.\d)?) sat\/vB$/.exec(text)?.[1]));
+    }
     expect(
-      rates.every((rate) => Number.isInteger(rate) && rate > 0),
+      rates.every((rate) => rate >= 0.1),
       `rates ${rates.join(', ')}`,
     ).toBe(true);
 
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     const field = review.getByLabel('Fee rate (sat/vB)');
     await expect(field).toBeVisible();
-    // The payment on the review is still the one at Normal: no confirm before Apply.
+    // The payment on the review is still the one at Fast (preselected with walletUltraFee): no confirm before Apply.
     await expect(confirm).toBeDisabled();
     await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
 
     // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate, which
     // its dev environment has on: a missing line is a failure, not a reason to skip.
-    const bounds = review.getByText(/^\d+ to \d+ sat\/vB$/);
+    const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
     await expect(
       bounds,
       'wallet-api in DEV names the bounds of a custom fee rate (its feature customFeeRate is on there)',
     ).toBeVisible({ timeout: 10_000 });
-    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
-    // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB.
-    expect(min).toBe(1);
-    expect(max).toBe(Math.min(1000, Math.max(10, 5 * rates[0])));
+    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+    // wallet-api's rule: the relay minimum of 0.1, and five times the fast rate in steps of 0.1, at least 10 and at
+    // most 1000 sat/vB; with its feature nextBlockFee on 1000 whatever Fast is. The feature is read from wallet-api's
+    // GET /v1/wallet/config, not from the Ultra option, which shows only while wallet-api has a next-block rate.
+    expect(min).toBe(0.1);
+    const nextBlockFee = await walletApiFeature('nextBlockFee', ENV);
+    expect(max).toBe(nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
 
-    // Above the bounds: wallet-api refuses the rate (422 FeeRateOutOfRange), in its words, and the fee choice stays.
-    await field.fill(String(max + 1));
+    // Above the shown bounds: refused at the field with those bounds, before wallet-api is asked; the payment at
+    // Fast stays on the review and cannot be confirmed until a rate is applied. The rate typed is whole: the next
+    // whole number above the maximum.
+    const above = Math.floor(max) + 1;
+    await field.fill(String(above));
     await review.getByRole('button', { name: 'Apply' }).click();
-    const notice = review.getByTestId('passkey-send-review-error');
-    await expect(notice).toContainText('The payment could not be prepared', { timeout: 30_000 });
-    await expect(notice).toContainText(
-      'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
-    );
-    await expect(notice).not.toContainText('FeeRateOutOfRange');
-    await expect(review.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
-    await expect(field).toHaveValue(String(max + 1));
+    const notice = review.getByTestId('passkey-custom-fee-error');
+    await expect(notice).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`);
+    await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
+    await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+    await expect(confirm).toBeDisabled();
+    await expect(field).toHaveValue(String(above));
 
-    // Inside the bounds, a rate none of the three choices has: Apply prepares the payment at that rate.
-    const rate = Array.from({ length: max - min + 1 }, (_, index) => min + index).find(
-      (candidate) => candidate > 1 && !rates.includes(candidate),
+    // Inside the bounds, a whole rate none of the choices has: Apply prepares the payment at that rate.
+    const rate = Array.from({ length: Math.floor(max) }, (_, index) => index + 1).find(
+      (candidate) => candidate > 1 && candidate >= min && !rates.includes(candidate),
     )!;
     expect(rate, `a rate from ${min} to ${max} other than ${rates.join(', ')}`).toBeDefined();
     await field.fill(String(rate));
@@ -156,7 +170,10 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(confirm).toBeEnabled();
     // The network fee wallet-api prepared for that rate.
     const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-    const shownFee = Number(/^(\d+) sats$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1]);
+    // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
+    // after the sats, "≈ CHF 0.41".
+    const feeText = ((await feeRow.locator('dd').textContent()) ?? '').trim();
+    const shownFee = Number(/^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(feeText)?.[1]);
     expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
     await confirm.click();
 

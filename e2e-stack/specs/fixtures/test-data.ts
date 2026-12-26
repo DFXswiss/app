@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 
 /**
  * Test-only BIP39 mnemonic for signature-login wallets (testWallet / loginAs).
@@ -23,6 +23,8 @@ export const ROLE_WALLET_INDEX = {
   Partner: 7,
   Debug: 8,
   SuperAdmin: 9,
+  // The role of the onboarding-fee dashboard; `Partner` above is the legacy role value, which the API refuses there.
+  VipPartner: 10,
 } as const;
 
 /**
@@ -71,6 +73,21 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 17 to 19 and 32 to 34: a computer with an outdated helper (its status lists no registration namespace, or it
+  // refuses that namespace): the own Pending YubiKey on the sign-in (17), a further YubiKey on /hardware-key/add (18,
+  // 19), the sign-in with a key of the account (32) and the first YubiKey of an account (33, 34)
+  17: 'Compliance',
+  18: 'Compliance',
+  19: 'Compliance',
+  32: 'Compliance',
+  33: 'Compliance',
+  34: 'Compliance',
+  // 35: an account whose keys are WebAuthn credentials only, on a computer with the helper
+  35: 'Compliance',
+  // 36 and 37: a pending admin session on /buy and on /account goes to the staff sign-in and comes back (describe
+  // 'pending session')
+  36: 'Admin',
+  37: 'Admin',
   // 38 and 39: the switch-off cases of a client-side navigation from the sitemap (api-switch-off)
   38: 'Admin',
   39: 'Admin',
@@ -85,6 +102,84 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   48: 'Admin',
   // 49: a WebAuthn case (api-webauthn)
   49: 'Compliance',
+  // 20 to 31: the first YubiKey of every covered role from the home page, through the helper (20 to 25) and through
+  // WebAuthn (26 to 31) (describe 'first YubiKey of every staff role')
+  20: 'Admin',
+  21: 'SuperAdmin',
+  22: 'Compliance',
+  23: 'Support',
+  24: 'RealUnit',
+  25: 'Marketing',
+  26: 'Admin',
+  27: 'SuperAdmin',
+  28: 'Compliance',
+  29: 'Support',
+  30: 'RealUnit',
+  31: 'Marketing',
+  // 9400 to 9438: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
+  // admin approves on the admin page (9400, admin 9401), an admin's own key (9402), the wait on the helper path (9403)
+  // and after a WebAuthn registration (9405), both approved by the admin 9404, the wait after a helper registration
+  // (9406), a key without approval while the switch is off (9407), /hardware-key/add through the helper (9408) and in
+  // the browser (9409), the mixed keys: an approved WebAuthn key next to a waiting helper key (9410) and an approved
+  // helper key next to a new browser credential (9411), the admin page: a key that the admin 9404 approved meanwhile
+  // (9412, admin 9413), a waiting browser key (9414, admin 9415) and a refusal without its own text (9416, admin 9417),
+  // the registration of an account whose only key is revoked, without the helper (9418), /hardware-key/add through the
+  // helper whose status read fails (9419), the end of the wait after a signed sign-in of the new YubiKey by the
+  // approval (9420) and by the revocation (9421) of the admin 9404, a YubiKey that is no key of an account with an
+  // approved WebAuthn key and a waiting helper key (9422), the admin page whose admin's proof no longer counts at the
+  // decision (9423, admin 9424), a revoked helper key of an account with an approved WebAuthn key and a waiting
+  // helper key (9425), the own Pending helper key of such an account, activated on /hardware-key/add (9426), a helper
+  // key of the account approved by the admin 9404 between the refused challenge and the keys (9427), the cancelled
+  // touch of a waiting WebAuthn credential next to an approved one, without the helper, and its sign-in once the admin
+  // 9404 approved it (9428), a revoked helper key of an account with an approved WebAuthn key and no active helper key
+  // (9429), a cancelled touch of an account with an approved WebAuthn credential only (9430), a YubiKey that is no
+  // key of an account whose only active key waits (status Approval, 9431), and the wait of an outdated helper's browser
+  // registration, which looks again without the helper and leads to the touch once the admin 9404 approved it (9432),
+  // that wait after the helper was quit and "Check again" was pressed, whose touch names no outdated helper (9433), that
+  // wait whose status reads get no answer, by itself and on "Check again" (9434), the wait on the helper path whose
+  // held status read answers after the sign-in ran out (9435), and /hardware-key/add through the helper whose held
+  // status read answers after the sign-in ran out (9436), the wait of an outdated helper's browser registration after
+  // the helper was quit, whose "Check again" status read gets no answer (9437), and an approved PIV key next to the own
+  // Pending PIV key in an outdated helper, whose step loses the login options (9438)
+  9400: 'Compliance',
+  9401: 'Admin',
+  9402: 'Admin',
+  9403: 'Compliance',
+  9404: 'Admin',
+  9405: 'Compliance',
+  9406: 'Compliance',
+  9407: 'Compliance',
+  9408: 'Compliance',
+  9409: 'Compliance',
+  9410: 'Compliance',
+  9411: 'Compliance',
+  9412: 'Compliance',
+  9413: 'Admin',
+  9414: 'Compliance',
+  9415: 'Admin',
+  9416: 'Compliance',
+  9417: 'Admin',
+  9418: 'Compliance',
+  9419: 'Compliance',
+  9420: 'Compliance',
+  9421: 'Compliance',
+  9422: 'Compliance',
+  9423: 'Compliance',
+  9424: 'Admin',
+  9425: 'Compliance',
+  9426: 'Compliance',
+  9427: 'Compliance',
+  9428: 'Compliance',
+  9429: 'Compliance',
+  9430: 'Compliance',
+  9431: 'Compliance',
+  9432: 'Compliance',
+  9433: 'Compliance',
+  9434: 'Compliance',
+  9435: 'Compliance',
+  9436: 'Compliance',
+  9437: 'Compliance',
+  9438: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
@@ -122,6 +217,26 @@ export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IB
 
 if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
   throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
+}
+
+/**
+ * The IBAN of `country` (CH or LI) for a BBAN of 17 digits, with its valid check digits: the API draws the payment QR
+ * code of a CHF quote from the IBAN, and the QR library refuses one whose check digits are wrong.
+ */
+export function ibanOf(country: 'CH' | 'LI', bban: string): string {
+  if (!/^\d{17}$/.test(bban)) throw new Error(`a ${country} BBAN has 17 digits, got ${JSON.stringify(bban)}`);
+  // ISO 13616: the country letters as numbers (A = 10), then 00 for the check digits
+  const countryDigits = Array.from(country, (letter) => letter.charCodeAt(0) - 55).join('');
+  const checkDigits = (98n - (BigInt(`${bban}${countryDigits}00`) % 97n)).toString().padStart(2, '0');
+  return `${country}${checkDigits}${bban}`;
+}
+
+/**
+ * A fresh synthetic Swiss IBAN with the non-bank clearing number 00000, for a case that approves its bank data:
+ * an approved IBAN belongs to one account only, so such a case never uses the shared TEST_IBAN.
+ */
+export function syntheticSwissIban(): string {
+  return ibanOf('CH', `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`);
 }
 
 /**

@@ -5,7 +5,7 @@
  * Does not claim individual screen routes (see registry/cross-cutting.ts — empty claims).
  */
 
-import type { Page, Route } from '@playwright/test';
+import type { Page, Response, Route } from '@playwright/test';
 import { ethers } from 'ethers';
 import {
   authToken,
@@ -24,6 +24,9 @@ import {
   UNKNOWN_RETURN_URI,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
+
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 test.describe.configure({ mode: 'serial' });
 
@@ -59,6 +62,41 @@ async function storedLanguage(
       linkLanguage: params ? 'lang' in (JSON.parse(params) ?? {}) : false,
     };
   });
+}
+
+/**
+ * The answer to the PUT /v2/user that sends a language to the account. Register it before the click that sends it:
+ * the UI turns to the new language before the API has answered, so only this answer says the row is written.
+ */
+function languageSent(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      if (request.method() !== 'PUT' || !/\/v2\/user\/?$/.test(new URL(response.url()).pathname)) return false;
+      try {
+        return Boolean(request.postDataJSON()?.language);
+      } catch {
+        return false;
+      }
+    },
+    { timeout: 15000 },
+  );
+}
+
+/** Wait for the language answer, check it succeeded for `symbol`, then read the account's language from the DB. */
+async function expectLanguageSaved(sent: Promise<Response>, userDataId: number, symbol: string): Promise<void> {
+  const response = await sent;
+  expect(response.ok(), `PUT /v2/user returned ${response.status()}`).toBe(true);
+  const languageId = (await queryOne<{ id: number }>(`SELECT id FROM language WHERE symbol = $1`, [symbol]))?.id;
+  expect(response.request().postDataJSON()?.language?.id, `PUT /v2/user sends ${symbol}`).toBe(languageId);
+  const dbLang = await queryOne<{ symbol: string }>(
+    `SELECT l.symbol
+     FROM user_data ud
+     JOIN language l ON l.id = ud."languageId"
+     WHERE ud.id = $1`,
+    [userDataId],
+  );
+  expect(dbLang?.symbol, `user_data language should persist as ${symbol} after switch`).toBe(symbol);
 }
 
 /** Open the top-right nav menu (hamburger / close icon in Navigation). */
@@ -221,7 +259,7 @@ test.describe('Cross-cutting', () => {
         ).toBeVisible({ timeout: 5000 });
       }
 
-      // PT / ES / SQ are seeded but filtered out of availableLanguages (appLanguages = DE,EN,FR,IT).
+      // PT / ES / SQ are seeded but filtered out of availableLanguages (appLanguages = EN,DE,FR,IT).
       // stickerLanguages adds SQ only for stickers, not the main switcher.
       for (const symbol of ['PT', 'ES', 'SQ'] as const) {
         const row = await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = $1 LIMIT 1`, [symbol]);
@@ -234,6 +272,7 @@ test.describe('Cross-cutting', () => {
       // Dropdown is already open with all four options visible — select German directly,
       // no need to close and reopen (this custom dropdown does not close on Escape).
       // Finding note: if a string stays English, it is an untranslated key — fail loudly, do not hide.
+      const germanSent = languageSent(page);
       await page
         .getByRole('button', { name: new RegExp(`^${escapeRegExp(deName)}`) })
         .first()
@@ -241,17 +280,10 @@ test.describe('Cross-cutting', () => {
       await expect(page.getByText('Einstellungen', { exact: true }).first()).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Sprache', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
-      // Postgres persistence via user_data.languageId → language.symbol
-      const dbLang = await queryOne<{ symbol: string }>(
-        `SELECT l.symbol
-         FROM user_data ud
-         JOIN language l ON l.id = ud."languageId"
-         WHERE ud.id = $1`,
-        [user.userDataId],
-      );
-      expect(dbLang?.symbol, 'user_data language should persist as DE after switch').toBe('DE');
+      // Postgres persistence via user_data.languageId → language.symbol, read once the API answered the PUT.
+      await expectLanguageSaved(germanSent, user.userDataId, 'DE');
 
-      // Survives reload — UI still German, not only DB. With languageFromAccount (on in loc.json) the account is the
+      // Survives reload — UI still German, not only DB. With languageFromAccount (on in test.json) the account is the
       // only source: the device keeps no language.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle');
@@ -260,22 +292,17 @@ test.describe('Cross-cutting', () => {
       expect(await storedLanguage(page), 'the device keeps no language').toEqual(NO_STORED_LANGUAGE);
 
       // Switch back to English (second selectable language) and confirm UI + DB again.
+      const englishSent = languageSent(page);
       await selectSettingsDropdown(page, /^(Language|Sprache|Langue|Lingua)$/, enName);
       await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Language', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
-      const dbLangEn = await queryOne<{ symbol: string }>(
-        `SELECT l.symbol
-         FROM user_data ud
-         JOIN language l ON l.id = ud."languageId"
-         WHERE ud.id = $1`,
-        [user.userDataId],
-      );
-      expect(dbLangEn?.symbol).toBe('EN');
+      await expectLanguageSaved(englishSent, user.userDataId, 'EN');
     });
 
-    // languageFromAccount (on in loc.json): the link's lang for its visit, else the account's language, else the
-    // browser's (en-US here); nothing of it is kept on the device. The home tiles show the language in their image.
+    // languageFromAccount: the link's lang for its visit, else the account's language, else the browser's (en-US
+    // here); nothing of it is kept on the device. At a bare `/`, rootLoginRedirect selects the login card or home
+    // tiles, which both show the browser's language; a link's language appears on the home tiles.
     test.describe('from the account', () => {
       test.use({ locale: 'en-US' });
 
@@ -284,16 +311,29 @@ test.describe('Cross-cutting', () => {
       }) => {
         const user = await createUser({ tag: 'cc-lang-account', language: 'FR' });
         const homeTile = (language: string) => page.locator(`img[src$="/kaufen_${language}.jpg"]`);
+        const loginCard = (name: string) => page.getByRole('heading', { name, exact: true });
 
         // A language an earlier version stored is removed at the start and does not apply.
         await page.goto('/');
+        if (ROOT_LOGIN_REDIRECT) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
         await page.evaluate(() => {
           window.localStorage.setItem('dfx.srv.language', 'DE');
           window.localStorage.setItem('i18nextLng', 'de');
           window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ lang: 'de' }));
         });
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        if (ROOT_LOGIN_REDIRECT) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
         await expect.poll(() => storedLanguage(page), { timeout: 15000 }).toEqual(NO_STORED_LANGUAGE);
 
         // The link's language applies to its visit and is not kept for the next one.
@@ -302,20 +342,149 @@ test.describe('Cross-cutting', () => {
         await expectParamStripped(page, 'lang');
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
         await page.goto('/');
-        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        if (ROOT_LOGIN_REDIRECT) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
 
         // Signed in, the account's language applies; after logout the browser's applies again.
         await openScreen(page, '/settings', user.jwt);
         await expect(page.getByText('Paramètres', { exact: true }).first()).toBeVisible({ timeout: 20000 });
         await expect(page.getByText('Langue', { exact: true }).first()).toBeVisible({ timeout: 15000 });
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+        // Opening the settings shows the account's language and does not send the browser's to the account.
+        await page.waitForLoadState('networkidle');
+        // The Language field shows the name (item.name) of the API's language list: the account's French, not English.
+        const frName =
+          (await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = 'FR' LIMIT 1`))?.name ?? 'French';
+        const languageField = page
+          .getByText('Langue', { exact: true })
+          .first()
+          .locator('xpath=../following-sibling::button[1]');
+        await expect(languageField.locator('p').first(), 'the Language field shows the account language').toHaveText(
+          frName,
+        );
+        const accountLanguage = await queryOne<{ symbol: string }>(
+          `SELECT l.symbol FROM user_data ud JOIN language l ON l.id = ud."languageId" WHERE ud.id = $1`,
+          [user.userDataId],
+        );
+        expect(accountLanguage?.symbol, 'the settings screen keeps the account language').toBe('FR');
 
         await openNavMenu(page);
         await page.getByRole('button', { name: 'Logout' }).click();
         await expect.poll(async () => await authToken(page), { timeout: 15000 }).toBeFalsy();
         await page.goto('/');
-        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        if (ROOT_LOGIN_REDIRECT) {
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+          await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
+        } else {
+          await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        }
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+      });
+    });
+
+    // The German, French and Italian catalogs are chunks of their own that load on demand (#1181). A German browser
+    // gets the loader until its catalog is there, never an English first paint, and a failed catalog chunk is
+    // reported and recovered by one reload of the standalone app (client-error.ts). The bare `/` shows the login page
+    // with rootLoginRedirect (root-route.tsx) and the home screen without it, so the title checked is that screen's
+    // catalog text: the heading of the login card ("Log in to DFX" without the catalog, "Bei DFX anmelden" with it)
+    // or the home title `screens/home.title` ("Access DFX with this easy toolbox", "Eine einfache Toolbox für DFX").
+    test.describe('first load in a translated language', () => {
+      test.use({ locale: 'de-DE' });
+
+      const germanCatalog = /\/lang-de\.[^/]*\.js(\?|$)/;
+      const firstScreen = ROOT_LOGIN_REDIRECT
+        ? { path: '/login', english: 'Log in to DFX', german: 'Bei DFX anmelden' }
+        : { path: '/', english: 'with this easy', german: 'Eine einfache' };
+      const englishTitle = (page: Page) => page.getByText(firstScreen.english);
+      const germanTitle = (page: Page) => page.getByText(firstScreen.german);
+
+      // The German title of the first screen shows on the path the switch leads `/` to.
+      async function expectGermanFirstScreen(page: Page, timeout: number): Promise<void> {
+        await expect(germanTitle(page).first()).toBeVisible({ timeout });
+        expect(normPath(new URL(page.url()).pathname), 'the screen a bare / leads to').toBe(firstScreen.path);
+      }
+
+      // Records in the page whether the English title of the first screen was ever painted, from the first paint on.
+      async function watchEnglishTitle(page: Page): Promise<void> {
+        await page.addInitScript((english: string) => {
+          const w = window as unknown as { englishTitleSeen?: boolean };
+          new MutationObserver(() => {
+            if ((document.getElementById('root')?.textContent ?? '').includes(english)) w.englishTitleSeen = true;
+          }).observe(document, { subtree: true, childList: true, characterData: true });
+        }, firstScreen.english);
+      }
+
+      test('shows the loader until the German catalog is there, then German without an English first paint', async ({
+        page,
+      }) => {
+        await watchEnglishTitle(page);
+        let release: () => void = () => undefined;
+        const released = new Promise<void>((resolve) => (release = resolve));
+        let catalogRequested = false;
+        await page.route(germanCatalog, async (route: Route) => {
+          catalogRequested = true;
+          await released;
+          await route.continue();
+        });
+        // The providers that load the start data (/v1/language among it) sit inside the gate: an app rendered before
+        // its catalog would request it at once.
+        const languageRequests: string[] = [];
+        page.on('request', (request) => {
+          if (new URL(request.url()).pathname.endsWith('/v1/language')) languageRequests.push(request.url());
+        });
+
+        await page.goto('/', { waitUntil: 'commit' });
+        await expect.poll(() => catalogRequested, { timeout: 20000 }).toBe(true);
+
+        // While the catalog is held, give the app the time it would need to render and load its start data: it shows
+        // the loader, renders no screen in any language and sends no start request.
+        await page.waitForTimeout(5000);
+        expect(languageRequests, 'nothing below the gate rendered while the catalog loads').toEqual([]);
+        await expect(englishTitle(page)).toHaveCount(0);
+        await expect(germanTitle(page)).toHaveCount(0);
+        await expect(page.locator('#root svg').first(), 'the loader shows while the catalog loads').toBeVisible();
+
+        release();
+        await expectGermanFirstScreen(page, 20000);
+        await expect(englishTitle(page)).toHaveCount(0);
+        expect(
+          await page.evaluate(() => (window as unknown as { englishTitleSeen?: boolean }).englishTitleSeen ?? false),
+          'the English title of the first screen was never painted',
+        ).toBe(false);
+      });
+
+      test('a failed German catalog chunk is reported and the app reloads once, then shows German', async ({
+        page,
+      }) => {
+        let catalogRequests = 0;
+        await page.route(germanCatalog, (route: Route) => (++catalogRequests === 1 ? route.abort() : route.continue()));
+
+        const reports: string[] = [];
+        let documentLoads = 0;
+        page.on('request', (request) => {
+          if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/v1/log/clientError')) {
+            reports.push(request.postData() ?? '');
+          }
+          // document requests only: the router's history changes load no document
+          if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documentLoads++;
+        });
+
+        await page.goto('/');
+
+        await expect
+          .poll(() => reports.some((body) => body.includes('ChunkLoadError') && body.includes('lang-de')), {
+            message: 'the failed catalog chunk is reported',
+            timeout: 15000,
+          })
+          .toBe(true);
+        // the reload follows the repair fetch of the chunk, so it is awaited rather than read once
+        await expect.poll(() => documentLoads, { message: 'the first load and one reload', timeout: 15000 }).toBe(2);
+        await expectGermanFirstScreen(page, 30000);
+        expect(documentLoads, 'exactly one reload').toBe(2);
       });
     });
   });
@@ -397,6 +566,34 @@ test.describe('Cross-cutting', () => {
         expect(signIns, 'Keep sends no sign-in').toEqual([]);
       });
 
+      test('a root session link of another account keeps the home screen with the current account', async ({
+        page,
+      }) => {
+        const visitor = await createUser({ tag: 'cc-root-link-keep-visitor', language: 'EN' });
+        const author = await createUser({ tag: 'cc-root-link-keep-author', language: 'EN' });
+        await gotoWithSession(page, '/', visitor.jwt);
+
+        await page.goto(`/?session=${encodeURIComponent(author.jwt)}`);
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText(exactly(visitor.address))).toBeVisible();
+        await expect(page.getByText(exactly(author.address))).toBeVisible();
+        expect(await authToken(page), 'the prompt must not replace the session').toBe(visitor.jwt);
+        await expectParamStripped(page, 'session');
+        const signIns = recordSignIns(page);
+
+        await page.getByRole('button', { name: 'Keep current account' }).click();
+
+        await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
+        await page.waitForLoadState('networkidle');
+        expect(await authToken(page), 'Keep must leave the session of the visitor').toBe(visitor.jwt);
+        expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.srv.launchCredentials'))).toBeNull();
+        expect(signIns, 'Keep sends no sign-in').toEqual([]);
+        expect(normPath(new URL(page.url()).pathname)).toBe('/');
+        await expect(page.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 15000 });
+        await expect(page.getByText('Account', { exact: true })).toHaveCount(0);
+      });
+
       test('a session link of another account switches after the visitor confirms', async ({ page }) => {
         const visitor = await createUser({ tag: 'cc-link-switch-visitor', language: 'EN' });
         const author = await createUser({ tag: 'cc-link-switch-author', language: 'EN' });
@@ -458,6 +655,8 @@ test.describe('Cross-cutting', () => {
           await expectParamStripped(page, 'session');
           await expect(page.getByRole('heading', SWITCH_PROMPT)).toHaveCount(0);
           expect(await authToken(page), `the link "${session}" must not end the session`).toBe(visitor.jwt);
+          expect(normPath(new URL(page.url()).pathname)).toBe('/');
+          await expect(page.locator('img[src*="dfx.swiss/images/app/"]').first()).toBeAttached({ timeout: 15000 });
         }
       });
 
@@ -920,8 +1119,13 @@ test.describe('Cross-cutting', () => {
         .first()
         .isVisible()
         .catch(() => false);
-      const loggedOutUi = path === '/login' || path === '/' || path.startsWith('/login') || loginBtn || loginText;
-      expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
+      if (ROOT_LOGIN_REDIRECT) {
+        const loggedOutUi = path === '/login' || path.startsWith('/login') || loginBtn || loginText;
+        expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
+      } else {
+        const loggedOutUi = path === '/login' || path === '/' || path.startsWith('/login') || loginBtn || loginText;
+        expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
+      }
     });
   });
 
@@ -950,14 +1154,23 @@ test.describe('Cross-cutting', () => {
       // Previously reachable protected screen is no longer authenticated.
       await page.goto('/tx');
       await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: 'after logout, /tx should redirect to login/home',
-          timeout: 15000,
-        })
-        .not.toBe('/tx');
-      const afterPath = normPath(new URL(page.url()).pathname);
-      expect(['/login', '/'].includes(afterPath) || afterPath.startsWith('/login')).toBe(true);
+      if (ROOT_LOGIN_REDIRECT) {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: 'after logout, /tx should redirect to login',
+            timeout: 15000,
+          })
+          .toMatch(/^\/login(?:\/|$)/);
+      } else {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: 'after logout, /tx should redirect to login/home',
+            timeout: 15000,
+          })
+          .not.toBe('/tx');
+        const afterPath = normPath(new URL(page.url()).pathname);
+        expect(['/login', '/'].includes(afterPath) || afterPath.startsWith('/login')).toBe(true);
+      }
     });
 
     test('expired JWT payload is not treated as an active session', async ({ page }) => {

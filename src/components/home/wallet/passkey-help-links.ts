@@ -5,7 +5,17 @@ const DOCS_LANGUAGES = ['de', 'en', 'fr', 'it'];
 // 12 words in a standard Bitcoin wallet, without DFX. It does not explain the loss cases (device, iCloud or Google
 // account, deleted passkey); that help is measure M-17 and does not exist yet.
 export function passkeyExitGuideUrl(languageSymbol?: string): string {
+  return `https://docs.dfx.swiss/${docsLanguage(languageSymbol)}/wallet-exit.html`;
+}
+
+// The DFX FAQ on docs.dfx.swiss, the first answer of the app's support page (support.screen.tsx) to a question. The
+// wallet links it as its support for questions: the support tickets live in the main app, which the wallet does not
+// link (owner decision of 2026-12-10, wallet-no-main-app-links.test.ts).
+export function passkeySupportUrl(languageSymbol?: string): string {
+  return `https://docs.dfx.swiss/${docsLanguage(languageSymbol)}/faq.html`;
+}
+
+function docsLanguage(languageSymbol?: string): string {
   const language = languageSymbol?.toLowerCase();
-  const page = language !== undefined && DOCS_LANGUAGES.includes(language) ? language : 'en';
-  return `https://docs.dfx.swiss/${page}/wallet-exit.html`;
+  return language !== undefined && DOCS_LANGUAGES.includes(language) ? language : 'en';
 }

@@ -2,10 +2,13 @@ const mockSendPasskeyPayment = jest.fn();
 const mockPasskeyResubmit = jest.fn();
 const mockGetBitcoinFees = jest.fn();
 const mockUseWalletApi = jest.fn();
+const mockLoadPasskeySpendable = jest.fn();
+const mockGetParamBalances = jest.fn();
 let mockActiveWallet: string | undefined = 'Passkey';
 let mockSession: { address?: string } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
+  AssetType: { COIN: 'Coin', TOKEN: 'Token' },
   Blockchain: { BITCOIN: 'Bitcoin' },
   useAuthContext: () => ({ session: mockSession }),
   useSessionContext: () => ({ isLoggedIn: true, logout: jest.fn() }),
@@ -30,7 +33,10 @@ jest.mock('../components/home/wallet/passkey-payment', () => ({
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
 jest.mock('../contexts/app-handling.context', () => ({ useAppHandlingContext: () => ({ canClose: false }) }));
-jest.mock('../contexts/balance.context', () => ({ useBalanceContext: () => ({ getBalances: jest.fn() }) }));
+jest.mock('../components/home/wallet/passkey-spendable', () => ({
+  loadPasskeySpendable: () => mockLoadPasskeySpendable(),
+}));
+jest.mock('../contexts/balance.context', () => ({ useBalanceContext: () => ({ getBalances: mockGetParamBalances }) }));
 jest.mock('../contexts/wallet.context', () => ({
   WalletType: {
     META_MASK: 'MetaMask',
@@ -107,10 +113,34 @@ describe('useTxHelper with the passkey wallet', () => {
     // The same open wallet with its own DFX session pays no swap.
     expect(result.current.canSendTransaction('swap')).toBe(false);
     await expect(result.current.sendTransaction(sell)).resolves.toBe('txid-1');
-    expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.001, expect.any(Function));
+    // An order without a currency names no sale: the payment goes as before.
+    expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.001, expect.any(Function), undefined);
     const loadFees = mockSendPasskeyPayment.mock.calls[0][2] as (blockchain: string) => Promise<unknown>;
     await expect(loadFees('BitcoinRegtest')).resolves.toEqual({ rates: { fast: 3, normal: 2, slow: 1 } });
     expect(mockGetBitcoinFees).toHaveBeenCalledWith('BitcoinRegtest');
+  });
+
+  // The production case of 15 December 2026: the Sell page names the sale it pays, so wallet-api shows the payment as a
+  // sale from the first second: the payout currency, the quoted proceeds in cents, the IBAN masked on this device.
+  it('names the sale of the order when it pays it from the passkey wallet', async () => {
+    setOpenPasskey(wallet);
+    mockSendPasskeyPayment.mockResolvedValue('txid-2');
+    const { result } = renderHook(() => useTxHelper());
+    const order = {
+      ...(sell as object),
+      amount: 0.00026,
+      currency: { name: 'EUR' },
+      estimatedAmount: 10.5312,
+      beneficiary: { iban: 'CH93 0076 2011 6238 5295 7', name: 'Holder' },
+    } as never;
+    await expect(result.current.sendTransaction(order)).resolves.toBe('txid-2');
+    expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.00026, expect.any(Function), {
+      currency: 'EUR',
+      amount: '10.53',
+      payoutAccount: 'CH…2957',
+    });
+    // The full IBAN never leaves the device.
+    expect(JSON.stringify(mockSendPasskeyPayment.mock.calls)).not.toContain('0076');
   });
 
   it('rejects a swap before the passkey payment path is called', async () => {
@@ -196,9 +226,44 @@ describe('useTxHelper with the passkey wallet', () => {
     expect(getDeskSend()).toBeUndefined();
   });
 
-  it('has no balance source for the passkey wallet', async () => {
-    const { result } = renderHook(() => useTxHelper());
-    expect(mockUseWalletApi).toHaveBeenLastCalledWith(undefined);
-    await expect(result.current.getBalances([], 'bcrt1qlogin0', 'BitcoinRegtest' as never)).resolves.toBeUndefined();
+  describe('the balance of the passkey wallet', () => {
+    const btc = { id: 1, name: 'BTC', blockchain: 'BitcoinRegtest', type: 'Coin' };
+    const btcMainnet = { id: 2, name: 'BTC', blockchain: 'Bitcoin', type: 'Coin' };
+    const token = { id: 3, name: 'XYZ', blockchain: 'BitcoinRegtest', type: 'Token' };
+    const assets = [btc, btcMainnet, token] as never[];
+
+    it('is what the wallet can spend, on its own coin, also without an address (the sell form names none)', async () => {
+      setOpenPasskey(wallet);
+      mockLoadPasskeySpendable.mockResolvedValue({ blockchain: 'BitcoinRegtest', sats: 38181 });
+      const { result } = renderHook(() => useTxHelper());
+      for (const [address, blockchain] of [
+        [undefined, undefined],
+        ['bcrt1qlogin0', 'BitcoinRegtest'],
+      ]) {
+        await expect(result.current.getBalances(assets, address as never, blockchain as never)).resolves.toEqual([
+          { asset: btc, amount: 0.00038181 },
+        ]);
+      }
+      // The DFX session's stored balances are not the wallet's.
+      expect(mockGetParamBalances).not.toHaveBeenCalled();
+    });
+
+    it("is unknown, not 0, for the assets of another chain (the app's /sell on another chain)", async () => {
+      setOpenPasskey(wallet);
+      mockLoadPasskeySpendable.mockResolvedValue({ blockchain: 'BitcoinRegtest', sats: 38181 });
+      const { result } = renderHook(() => useTxHelper());
+      await expect(
+        result.current.getBalances([btcMainnet, token] as never[], undefined as never),
+      ).resolves.toBeUndefined();
+      expect(mockGetParamBalances).not.toHaveBeenCalled();
+    });
+
+    it('is unknown while the wallet gives none (locked, or no account answer)', async () => {
+      mockLoadPasskeySpendable.mockResolvedValue(undefined);
+      const { result } = renderHook(() => useTxHelper());
+      expect(mockUseWalletApi).toHaveBeenLastCalledWith(undefined);
+      await expect(result.current.getBalances(assets, undefined as never, undefined)).resolves.toBeUndefined();
+      expect(mockGetParamBalances).not.toHaveBeenCalled();
+    });
   });
 });

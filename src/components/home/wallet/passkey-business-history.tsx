@@ -1,3 +1,4 @@
+import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -7,7 +8,6 @@ import {
   businessHistoryClient,
   businessRefusal,
   businessRow,
-  dfxLinkState,
   fileName,
   HISTORY_PAGE_SIZE,
   saveFile,
@@ -15,9 +15,9 @@ import {
   type BusinessHistoryClient,
   type BusinessHistoryPage,
   type CoinTrackingScope,
-  type DfxLinkState,
 } from './passkey-business';
-import PasskeyDfxLink from './passkey-dfx-link';
+import { useLiveVersion } from './passkey-live';
+import { historyWithPayments } from './passkey-outgoing';
 import { displayBusinessRows, type ShownHistoryList } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
@@ -37,20 +37,29 @@ export function useBusinessClient(): { client?: BusinessHistoryClient; token?: s
   return { client: businessHistoryClient(walletApi), token: open?.token };
 }
 
-// `token`: the session whose first page this list is.
+// `token`: the session whose first page this list is. `more`: the list holds pages added with «Show more».
 type Loaded = {
   status: 'loaded';
   token?: string;
   entries: BusinessEntry[];
   nextCursor?: string | null;
-  link?: DfxLinkState;
+  more?: boolean;
 };
 
-// The link state of the DFX account, read beside the first page; a package without the call, a failed read or an
-// answer without a known state shows the history without a notice.
-function readLink(api: BusinessHistoryClient): Promise<DfxLinkState | undefined> {
-  if (!api.getDfxLink) return Promise.resolve(undefined);
-  return api.getDfxLink().then(dfxLinkState, () => undefined);
+// A background load of the first page (a live event) keeps the pages the list added with «Show more»: the new first page
+// replaces the entries up to the last one it also holds, and the shown entries after it follow with the shown cursor.
+// A first page that shares no entry with the shown list may leave a gap before the added pages; then it replaces them.
+export function keepLoadedPages(shown: Loaded, page: BusinessHistoryPage): Loaded {
+  const first: Loaded = { status: 'loaded', token: shown.token, entries: page.entries, nextCursor: page.nextCursor };
+  const ids = new Set(page.entries.map((entry) => entry.id));
+  let last = -1;
+  shown.entries.forEach((entry, index) => {
+    if (ids.has(entry.id)) last = index;
+  });
+  if (last < 0) return first;
+  const tail = shown.entries.slice(last + 1).filter((entry) => !ids.has(entry.id));
+  if (tail.length === 0) return first;
+  return { ...first, entries: [...page.entries, ...tail], nextCursor: shown.nextCursor, more: true };
 }
 
 // A page whose entries are no list (an answer that is not wallet-api's history) is a failed load, never a broken screen.
@@ -60,6 +69,16 @@ function checkedPage(page: BusinessHistoryPage): BusinessHistoryPage {
 }
 
 type View = { status: 'loading' } | { status: 'unavailable' } | { status: 'error' } | Loaded;
+
+// wallet-api's payments that it still sends or could not send (shownOutgoing of the account answer) and the page id each
+// opens: the list shows each as a row (historyWithPayments).
+export interface HistoryPayments {
+  rows: WalletBitcoinOutgoing[];
+  pageId: (row: WalletBitcoinOutgoing) => string | undefined;
+  // Every outbox row of the account answer (the unresolved payment and `outgoing`): the faster versions of a payment
+  // among them name its chain transactions too (historyWithPayments).
+  versions?: WalletBitcoinOutgoing[];
+}
 
 // The merged history of buys, sells, swaps, bank deposits, payouts and chain transactions (wallet-api).
 // Every entry opens its detail page; the list keeps the order and the pages wallet-api answers. Without
@@ -72,11 +91,15 @@ export default function PasskeyBusinessHistory({
   fallback,
   reload = 0,
   onShown,
+  payments,
 }: {
-  onOpen: (id: string) => void;
+  // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page; none for
+  // the row of a payment the merged history does not hold.
+  onOpen: (id: string, entry?: BusinessEntry) => void;
   fallback: JSX.Element;
   reload?: number;
   onShown?: (shown: ShownHistoryList) => void;
+  payments?: HistoryPayments;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -86,34 +109,46 @@ export default function PasskeyBusinessHistory({
   const available = client !== undefined;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [exporting, setExporting] = useState<CoinTrackingScope>();
-  const [exportError, setExportError] = useState(false);
   // Raised on every new load, so a late page of an earlier session or attempt never lands in this list.
   const generation = useRef(0);
   // The session and attempt of the last load: a load for the same ones is a reload, which keeps a shown list.
   const loadedFor = useRef<string | undefined>(undefined);
 
+  // A live event of wallet-api (passkey-live.ts) loads the first page again in the background: the shown list stays
+  // until the answer is in, a failed load keeps it, and the pages added with «Show more» stay (keepLoadedPages).
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+
   useEffect(() => {
     const current = ++generation.current;
     const api = clientRef.current;
     if (!api) return;
+    const background = liveSeen.current !== live;
+    liveSeen.current = live;
     const key = `${token}|${attempt}`;
     const reloading = loadedFor.current === key;
     loadedFor.current = key;
     setView((shown) => (reloading && shown.status === 'loaded' ? shown : { status: 'loading' }));
-    Promise.all([api.getHistory({ limit: HISTORY_PAGE_SIZE }).then(checkedPage), readLink(api)])
-      .then(([page, link]) => {
+    api
+      .getHistory({ limit: HISTORY_PAGE_SIZE })
+      .then(checkedPage)
+      .then((page) => {
         if (current !== generation.current) return;
         // A next page asked for while this reload ran belongs to the list this answer replaces: drop it.
         generation.current += 1;
-        setView({ status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor, link });
+        setView((shown) =>
+          background && shown.status === 'loaded' && shown.more && shown.token === token
+            ? keepLoadedPages(shown, page)
+            : { status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor },
+        );
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
         generation.current += 1;
-        setView({ status: businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error' });
+        const status = businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error';
+        setView((shown) => (background && status === 'error' && shown.status === 'loaded' ? shown : { status }));
       });
-  }, [token, available, attempt, reload]);
+  }, [token, available, attempt, reload, live]);
 
   // A loaded list names the session of its answer, so a list of the session before never counts for the next one.
   useEffect(() => {
@@ -141,15 +176,93 @@ export default function PasskeyBusinessHistory({
       ...(shown as Loaded),
       entries: [...(shown as Loaded).entries, ...page.entries],
       nextCursor: page.nextCursor,
+      more: true,
     }));
   }
 
+  if (!available || view.status === 'unavailable') return fallback;
+
+  if (view.status !== 'loaded') {
+    const state =
+      view.status === 'loading' ? (
+        <p role="status" className="py-5 text-dfxGray-800">
+          {t('Loading transactions…')}
+        </p>
+      ) : (
+        <div className="py-5 text-dfxRedBlue-400">
+          <p role="alert">{t(HISTORY_LOAD_ERROR)}</p>
+          <button type="button" className="min-h-[44px] underline" onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
+      );
+    // wallet-api's payments stay on the home page while the merged history loads or could not load: each is a row of
+    // its own above the state, and a tap opens its Bitcoin page (no entry of the merged history names it yet).
+    if (payments && payments.rows.length > 0) {
+      return (
+        <PasskeyWalletHistory
+          history={{
+            items: historyWithPayments([], [], payments.rows, payments.pageId, t, payments.versions),
+            hasMore: false,
+          }}
+          onOpen={(id) => onOpen(id)}
+        >
+          {state}
+        </PasskeyWalletHistory>
+      );
+    }
+    return (
+      <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={t('History')}>
+        <h2 className="text-[20px] font-bold leading-[1.3]">{t('History')}</h2>
+        {state}
+      </section>
+    );
+  }
+
+  const cursor = view.nextCursor;
+  const rows = view.entries.map((entry) => businessRow(entry, t, locale));
+  return (
+    <PasskeyWalletHistory
+      history={{
+        items: payments
+          ? historyWithPayments(
+              rows,
+              view.entries.map((entry) => ({
+                id: entry.id,
+                txids: (entry.chainTxIds ?? []).map((chain) => chain.txId),
+              })),
+              payments.rows,
+              payments.pageId,
+              t,
+              payments.versions,
+            )
+          : rows,
+        hasMore: Boolean(cursor),
+        loadMore: cursor ? () => loadMore(cursor) : undefined,
+      }}
+      onOpen={(id) =>
+        onOpen(
+          id,
+          view.entries.find((entry) => entry.id === id),
+        )
+      }
+    />
+  );
+}
+
+// The two CoinTracking exports of the merged history (wallet-api) with the hint between them and a failed download.
+// The wallet settings show it while the home page shows the merged history; one export runs at a time.
+export function PasskeyCoinTrackingExport({ client }: { client: BusinessHistoryClient }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  const [exporting, setExporting] = useState<CoinTrackingScope>();
+  const [exportError, setExportError] = useState(false);
+
   async function exportCoinTracking(scope: CoinTrackingScope): Promise<void> {
-    const api = clientRef.current as BusinessHistoryClient;
     setExporting(scope);
     setExportError(false);
     try {
-      const file = await api.getCoinTrackingExport({ scope });
+      const file = await client.getCoinTrackingExport({ scope });
       saveFile(file, fileName(file, `dfx-wallet-cointracking-${scope}.csv`));
     } catch {
       setExportError(true);
@@ -158,66 +271,32 @@ export default function PasskeyBusinessHistory({
     }
   }
 
-  if (!available || view.status === 'unavailable') return fallback;
-
-  if (view.status !== 'loaded') {
-    return (
-      <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={t('History')}>
-        <h2 className="text-[20px] font-bold leading-[1.3]">{t('History')}</h2>
-        {view.status === 'loading' ? (
-          <p role="status" className="py-5 text-dfxGray-800">
-            {t('Loading transactions…')}
-          </p>
-        ) : (
-          <div className="py-5 text-dfxRedBlue-400">
-            <p role="alert">{t(HISTORY_LOAD_ERROR)}</p>
-            <button type="button" className="min-h-[44px] underline" onClick={() => setAttempt((n) => n + 1)}>
-              {t('Try again')}
-            </button>
-          </div>
-        )}
-      </section>
-    );
-  }
-
-  const cursor = view.nextCursor;
   const button =
     'flex min-h-[48px] w-full items-center justify-center rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2';
   return (
-    <>
-      <PasskeyDfxLink state={view.link} />
-      <PasskeyWalletHistory
-        history={{
-          items: view.entries.map((entry) => businessRow(entry, t, locale)),
-          hasMore: Boolean(cursor),
-          loadMore: cursor ? () => loadMore(cursor) : undefined,
-        }}
-        onOpen={onOpen}
-      />
-      <div className="mt-4 grid gap-2">
-        <button
-          type="button"
-          className={button}
-          disabled={exporting !== undefined}
-          onClick={() => void exportCoinTracking('all')}
-        >
-          {t(exporting === 'all' ? 'Preparing the export…' : 'Export for CoinTracking (CSV)')}
-        </button>
-        <button
-          type="button"
-          className={button}
-          disabled={exporting !== undefined}
-          onClick={() => void exportCoinTracking('withoutDfxExport')}
-        >
-          {t(exporting === 'withoutDfxExport' ? 'Preparing the export…' : 'Export without the DFX account (CSV)')}
-        </button>
-        <p className="text-sm text-dfxGray-800">{t(EXPORT_SCOPE_HINT)}</p>
-        {exportError && (
-          <p role="alert" className="text-sm text-dfxRedBlue-400">
-            {t(EXPORT_ERROR)}
-          </p>
-        )}
-      </div>
-    </>
+    <div className="grid gap-2">
+      <button
+        type="button"
+        className={button}
+        disabled={exporting !== undefined}
+        onClick={() => void exportCoinTracking('all')}
+      >
+        {t(exporting === 'all' ? 'Preparing the export…' : 'Export for CoinTracking (CSV)')}
+      </button>
+      <button
+        type="button"
+        className={button}
+        disabled={exporting !== undefined}
+        onClick={() => void exportCoinTracking('withoutDfxExport')}
+      >
+        {t(exporting === 'withoutDfxExport' ? 'Preparing the export…' : 'Export without the DFX account (CSV)')}
+      </button>
+      <p className="text-sm text-dfxGray-800">{t(EXPORT_SCOPE_HINT)}</p>
+      {exportError && (
+        <p role="alert" className="text-sm text-dfxRedBlue-400">
+          {t(EXPORT_ERROR)}
+        </p>
+      )}
+    </div>
   );
 }

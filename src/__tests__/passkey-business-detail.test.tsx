@@ -1,5 +1,6 @@
 const mockUseWalletApi = jest.fn();
 const mockSaveFile = jest.fn();
+const mockWalletSettings = jest.fn();
 let mockLanguage: { symbol: string } | undefined = { symbol: 'DE' };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -9,7 +10,8 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     locale: 'en-US',
     language: mockLanguage,
-    translate: (_namespace: string, text: string) => text,
+    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
 }));
 jest.mock('../components/home/wallet/passkey-business', () => ({
@@ -20,8 +22,13 @@ jest.mock('../components/home/wallet/passkey-business', () => ({
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   usePasskeyDfxAccount: () => ({ connect: jest.fn(), disconnect: jest.fn(), sessionHistoryGrant: jest.fn() }),
 }));
+// The display currency on wallet-api (switch walletDataCentral): GET /v1/wallet/settings of the wallet client.
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ walletSettings: (...args: unknown[]) => mockWalletSettings(...args) }),
+}));
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { type JSX, useEffect } from 'react';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   RECEIPT_ERRORS,
@@ -29,6 +36,8 @@ import {
   type BusinessHistoryClient,
 } from '../components/home/wallet/passkey-business';
 import PasskeyBusinessDetail, { ENTRY_LOAD_ERROR } from '../components/home/wallet/passkey-business-detail';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS } from '../components/home/wallet/passkey-sale';
 import { WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -110,9 +119,17 @@ function fact(label: string): HTMLElement {
   return screen.getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
 }
 
+const dataCentralDefault = FeatureFlags.walletDataCentral;
+afterAll(() => {
+  FeatureFlags.walletDataCentral = dataCentralDefault;
+});
+
 describe('PasskeyBusinessDetail', () => {
   beforeEach(() => {
     FeatureFlags.walletBusinessHistory = true;
+    // The cases keep the display currency on the device; "the receipt currency on wallet-api" switches it on.
+    FeatureFlags.walletDataCentral = false;
+    mockWalletSettings.mockReset();
     mockLanguage = { symbol: 'DE' };
     setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet' });
     onBack.mockReset();
@@ -224,6 +241,43 @@ describe('PasskeyBusinessDetail', () => {
     await show('d-sale');
     expect(fact('Exchange rate')).toHaveTextContent('1 EUR = 0.0000125 BTC');
     expect(screen.queryByText('Final rate')).not.toBeInTheDocument();
+  });
+
+  it('shows an open sale with its proceeds «about» and the payout account, a fixed one with its proceeds', async () => {
+    // The production case of 15 December 2026: 0.00026 BTC sold for about 10.53 EUR to the IBAN CH93 … 2957.
+    const open: BusinessDetail = {
+      ...swap,
+      id: 'h-sale-open',
+      kind: 'sell',
+      state: 'pending',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.00026', direction: 'out' }],
+      fiatLegs: [{ currency: 'EUR', amount: '10.53', direction: 'in', estimated: true }],
+      fees: [],
+      rates: [],
+      payoutAccount: 'CH…2957',
+      chainTransactions: [],
+    };
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockResolvedValue(open) }));
+    const view = await show('h-sale-open');
+    expect(fact(SALE_PROCEEDS)).toHaveTextContent('about 10.53 EUR');
+    expect(fact(SALE_PAYOUT_ACCOUNT)).toHaveTextContent('CH…2957');
+    expect(screen.queryByText('Fiat amount', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Recipient', { selector: 'dt' })).not.toBeInTheDocument();
+    view.unmount();
+
+    // Once DFX fixed the rate, the proceeds are the amount itself; without an account no payout account is named.
+    const fixed: BusinessDetail = {
+      ...open,
+      id: 'h-sale-done',
+      state: 'completed',
+      fiatLegs: [{ currency: 'EUR', amount: '10.40', direction: 'in' }],
+      payoutAccount: null,
+    };
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockResolvedValue(fixed) }));
+    await show('h-sale-done');
+    expect(fact(SALE_PROCEEDS)).toHaveTextContent('+10.40 EUR');
+    expect(fact(SALE_PROCEEDS)).not.toHaveTextContent('about');
+    expect(screen.queryByText(SALE_PAYOUT_ACCOUNT, { selector: 'dt' })).not.toBeInTheDocument();
   });
 
   it('shows a returned bank payout of the fiat balance with what came back and its balance movements', async () => {
@@ -342,6 +396,113 @@ describe('PasskeyBusinessDetail', () => {
     expect(rows[1]).not.toHaveTextContent('Not confirmed yet');
   });
 
+  it('links every chain transaction of a Bitcoin chain to its block explorer, also an unconfirmed one', async () => {
+    const confirmed = 'a'.repeat(64);
+    const unconfirmed = 'b'.repeat(64);
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          ...swap,
+          chainTransactions: [
+            { networkId: 'Bitcoin', txId: confirmed, direction: 'out', amount: '1', assetId: 'Bitcoin:BTC' },
+            {
+              networkId: 'BitcoinTestnet4',
+              txId: unconfirmed,
+              direction: 'in',
+              amount: null,
+              assetId: 'BitcoinTestnet4:BTC',
+              confirmed: false,
+            },
+            {
+              networkId: 'BitcoinRegtest',
+              txId: 'c'.repeat(64),
+              direction: 'in',
+              amount: '1',
+              assetId: 'BitcoinRegtest:BTC',
+            },
+            {
+              networkId: 'Ethereum',
+              txId: `0x${'d'.repeat(64)}`,
+              direction: 'in',
+              amount: '22',
+              assetId: 'Ethereum:ETH',
+            },
+          ],
+        }),
+      }),
+    );
+
+    await show();
+
+    const rows = within(screen.getByRole('region', { name: 'Chain transactions' })).getAllByRole('listitem');
+    const link = (row: HTMLElement) => within(row).getByRole('link', { name: 'View in block explorer' });
+    expect(link(rows[0])).toHaveAttribute('href', `https://mempool.space/tx/${confirmed}`);
+    expect(rows[1]).toHaveTextContent('Not confirmed yet');
+    expect(link(rows[1])).toHaveAttribute('href', `https://mempool.space/testnet4/tx/${unconfirmed}`);
+    for (const row of rows.slice(0, 2)) {
+      expect(link(row)).toHaveAttribute('target', '_blank');
+      expect(link(row)).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    // A regtest chain is local and no other chain has an explorer the wallet knows: no link there.
+    expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(rows[3]).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows a Lightning payment of the merged history with how it was paid and what wallet-api names of it', async () => {
+    const invoice = `lnbc10u1p${'q'.repeat(60)}`;
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          id: 's-abc',
+          kind: 'receive',
+          state: 'completed',
+          time: CREATED,
+          legs: [{ assetId: 'Spark:BTC', amount: '0.00001', direction: 'in' }],
+          fiatLegs: [],
+          fees: [],
+          rates: [],
+          paymentMethod: null,
+          chainTransactions: [],
+          dfx: null,
+          spark: { paymentId: 'p-1', method: 'lightning', invoice, address: null, description: 'Coffee' },
+        }),
+      }),
+    );
+
+    await show('s-abc');
+
+    expect(screen.getByText('+0.00001 BTC', { selector: 'p' })).toBeInTheDocument();
+    expect(fact('Payment')).toHaveTextContent('Lightning');
+    expect(fact('Description')).toHaveTextContent('Coffee');
+    expect(fact('Lightning invoice')).toHaveTextContent(invoice);
+    // wallet-api names no Spark address of a received payment: the row is left out.
+    expect(screen.queryByText('Spark address', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Chain transactions' })).not.toBeInTheDocument();
+  });
+
+  it('shows a payment to a Spark address with that address', async () => {
+    const address = `spark1${'p'.repeat(62)}`;
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          id: 's-def',
+          kind: 'send',
+          state: 'completed',
+          time: CREATED,
+          legs: [{ assetId: 'Spark:BTC', amount: '0.000005', direction: 'out' }],
+          spark: { paymentId: 'p-2', method: 'spark', invoice: null, address, description: null },
+        }),
+      }),
+    );
+
+    await show('s-def');
+
+    expect(fact('Payment')).toHaveTextContent('Spark');
+    expect(fact('Spark address')).toHaveTextContent(address);
+    expect(screen.queryByText('Lightning invoice', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Description', { selector: 'dt' })).not.toBeInTheDocument();
+  });
+
   it('shows a pending buy without the optional fields wallet-api left out', async () => {
     mockUseWalletApi.mockReturnValue(
       client({
@@ -449,8 +610,8 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
   });
 
-  it('hands an id the history does not hold (a Bitcoin txid of Outgoing payments) to the Bitcoin transaction page', async () => {
-    // Both switches on, as on dev and loc: the history answers, and the id is no entry of it.
+  it('hands an id the history does not hold (a Bitcoin txid of a payment wallet-api sends) to the Bitcoin transaction page', async () => {
+    // Both switches on: the history answers, and the id is no entry of it.
     FeatureFlags.walletBitcoinCancel = true;
     const txid = 'f'.repeat(64);
     const api = client({
@@ -465,6 +626,100 @@ describe('PasskeyBusinessDetail', () => {
     expect(api.getHistoryEntry).toHaveBeenCalledWith(txid);
     expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+  });
+
+  // Live updates (passkey-live.ts): a wallet-api event reads the open entry again in the background.
+  it('reads the open entry again on a live event and keeps it shown until the answer is in', async () => {
+    const later = deferred<BusinessDetail>();
+    const api = client({
+      getHistoryEntry: jest
+        .fn()
+        .mockResolvedValueOnce({ ...swap, state: 'pending' })
+        .mockReturnValueOnce(later.promise),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistoryEntry).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+
+    await act(async () => later.resolve(swap));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the open entry when the read of a live event fails, and hands over an entry that is gone', async () => {
+    const api = client({
+      getHistoryEntry: jest
+        .fn()
+        .mockResolvedValueOnce(swap)
+        .mockRejectedValueOnce(new Error('down'))
+        .mockRejectedValueOnce({ statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' }),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistoryEntry).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+
+    await act(async () => publishLiveVersion());
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+  });
+
+  it('keeps the shown Bitcoin page mounted while a live event or the focus reads the id again', async () => {
+    const later = deferred<never>();
+    const notFound = { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
+    const api = client({
+      getHistoryEntry: jest
+        .fn()
+        .mockRejectedValueOnce(notFound)
+        .mockReturnValueOnce(later.promise)
+        .mockRejectedValueOnce(new Error('down')),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    let mounts = 0;
+    function Fallback(): JSX.Element {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      return <p>Bitcoin transaction</p>;
+    }
+    render(<PasskeyBusinessDetail id="t1" onBack={onBack} fallback={<Fallback />} />);
+    await act(async () => undefined);
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+    expect(mounts).toBe(1);
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistoryEntry).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    await act(async () => later.reject(notFound));
+
+    // A failed background read keeps the Bitcoin page as well.
+    await act(async () => publishLiveVersion());
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mounts).toBe(1);
+  });
+
+  it('shows the loading state and a failure again on a live event after a failed load', async () => {
+    const later = deferred<never>();
+    const api = client({
+      getHistoryEntry: jest.fn().mockRejectedValueOnce(new Error('down')).mockReturnValueOnce(later.promise),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+    expect(screen.getByRole('alert')).toHaveTextContent(ENTRY_LOAD_ERROR);
+
+    await act(async () => publishLiveVersion());
+    expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+    await act(async () => later.reject(new Error('down')));
+    expect(screen.getByRole('alert')).toHaveTextContent(ENTRY_LOAD_ERROR);
   });
 
   it('leads back from an entry', async () => {
@@ -512,6 +767,68 @@ describe('PasskeyBusinessDetail', () => {
     expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-receipt-h1.pdf');
     expect(screen.getByRole('button', { name: 'Download receipt (PDF)' })).toBeEnabled();
+  });
+
+  describe('the receipt currency on wallet-api (switch walletDataCentral on)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletDataCentral = true;
+    });
+
+    it('asks wallet-api for the display currency, not the device', async () => {
+      mockWalletSettings.mockResolvedValue({ currency: 'EUR' });
+      const file = { data: new Blob(['%PDF']), headers: {} };
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue(file) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      expect(mockWalletSettings).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(mockWalletSettings).toHaveBeenCalledWith(expect.objectContaining({ token: 'wallet-token' }));
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
+      expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-receipt-h1.pdf');
+      expect(localStorage.getItem(WALLET_CURRENCY_KEY)).toBeNull();
+    });
+
+    it('ignores a currency an earlier build kept on the device', async () => {
+      localStorage.setItem(WALLET_CURRENCY_KEY, 'USD');
+      mockWalletSettings.mockResolvedValue({ currency: 'EUR' });
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue({ data: new Blob(['%PDF']), headers: {} }) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'eur', language: 'de' });
+    });
+
+    it.each([
+      ['wallet-api has walletSettings off', () => mockWalletSettings.mockRejectedValue({ statusCode: 403 })],
+      ['the read fails', () => mockWalletSettings.mockRejectedValue(new Error('down'))],
+      ['the answer names an unknown currency', () => mockWalletSettings.mockResolvedValue({ currency: 'GBP' })],
+    ])('asks for CHF when %s', async (_case, arrange) => {
+      arrange();
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue({ data: new Blob(['%PDF']), headers: {} }) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'chf', language: 'de' });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('asks for CHF without an open session, and nothing of wallet-api', async () => {
+      const api = client({ getHistoryReceipt: jest.fn().mockResolvedValue({ data: new Blob(['%PDF']), headers: {} }) });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      await act(async () => setOpenPasskey(undefined));
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Download receipt (PDF)' })));
+
+      expect(mockWalletSettings).not.toHaveBeenCalled();
+      expect(api.getHistoryReceipt).toHaveBeenCalledWith('h1', { currency: 'chf', language: 'de' });
+    });
   });
 
   // CONTRIBUTING.md, "Password wallets are equal to PRF wallets": the entry and its receipt need no key and no login

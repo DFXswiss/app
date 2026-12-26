@@ -1,14 +1,14 @@
 /**
  * The values in the display currency of the passkey wallet's send flow against the real wallet-api (switch
- * `walletFiatValues` of the app, read from dev.json; wallet-api's feature `fiatValues`, DFXswiss/wallet-api#139, of
+ * `walletFiatValues` of the app, read from test.json; wallet-api's feature `fiatValues`, DFXswiss/wallet-api#139, of
  * its `dev` environment): the amount step's value from wallet-api's value route, the amount and the fee on
  * «Check the payment» from `fiat` of wallet-api's prepare answer, and the value on «Payment sent». The device is a
  * Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of the harness.
  *
- * The case runs on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against wallet-api
- * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * The case runs on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the one wallet-api of the harness with
  * `fiatValues` on; its loc environment, which the loc app of this stack uses, keeps it off and has no switch to turn it
- * on. The amount is typed in BTC, the unit of walletBtcAmount as dev.json sets it; the value is the same in sats.
+ * on. The amount is typed in BTC, the unit of walletBtcAmount in test.json; the value is the same in sats.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -31,6 +31,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { fundedCoinRow } from './fixtures/passkey-send-flow';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   outgoingTransactions,
@@ -43,11 +44,11 @@ import {
   walletApiGet,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `fiatValues` on. */
-const ENV = 'dev';
+/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `fiatValues` on. */
+const ENV = 'locdev';
 /** The CHF price of the price mock in hundredths (images/price-mock/server.mjs). */
 const CHF_CENTS_PER_BTC = 7_251_431n;
 
@@ -99,15 +100,16 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     await payTo(address, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    // 200 000 sats at 72 514.31 CHF/BTC.
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
+    // 200 000 sats at 72 514.31 CHF/BTC, on the coin's row (fundedCoinRow: the total of DEV's profile counts the
+    // account's Spark wallet, not the regtest coin).
+    await reloadUntilShown(page, fundedCoinRow(page, 200_000), 180_000);
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
-    // walletBtcAmount as dev.json sets it: the amount step opens in BTC. It asks the value route for the whole sats
+    // walletBtcAmount (test.json): the amount step opens in BTC. It asks the value route for the whole sats
     // of the typed BTC and shows its answer with the test-value mark; in sats the value is the same.
     const destination = await receiverAddress();
-    const amount = await openSendAmount(page, destination);
+    const amount = await openSendAmount(page, destination, ENV);
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
@@ -116,7 +118,11 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    // walletFiatAmount (test.json): with wallet-api's price the chip offers CHF, EUR and USD before BTC again; the way
+    // back gives the same sats.
+    for (const name of ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']) {
+      await amount.getByRole('button', { name }).click();
+    }
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();

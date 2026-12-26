@@ -12,7 +12,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { apiPost, apiPut } from './api-client';
-import { queryOne, queryRows, withDb } from './db';
+import { queryOne, queryRows, withDb, withSharedDb } from './db';
 import { signatureLogin, testWallet, type TestRole, type TestWallet } from './auth';
 import { proveStaffSession } from './hardware-key-proof';
 import { swapCall } from './paused';
@@ -137,7 +137,7 @@ async function ensureFactoryWalletCounterSeeded(): Promise<void> {
 // reliably slower than one local Postgres round trip) the promise has typically already
 // resolved. Note this only affects `factoryWalletCounter`; `uniqueTag()`/`e2eMail()` use the
 // independent `factoryTagCounter`, seeded separately below.
-void ensureFactoryWalletCounterSeeded();
+void ensureFactoryWalletCounterSeeded().catch(() => {});
 
 /**
  * Scans user_data.mail for the highest numeric suffix already used by an e2e-generated address
@@ -190,7 +190,7 @@ void ensureFactoryTagCounterSeeded().catch(() => {});
 // Test IBANs live in ./test-data — the single place for shared constants. Re-exported here so
 // callers can keep importing them alongside the factories, but not redeclared: two `export const`s
 // of the same name would make `export *` from the barrel drop the name as ambiguous.
-export { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
+export { syntheticSwissIban, TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
 
 interface CreatedRef {
   table: string;
@@ -2189,8 +2189,14 @@ async function deleteRowAndDescendants(
  *
  * Every `test.afterAll` in this suite calls this function and discards the resolved value; the
  * throw is what actually surfaces a failed cleanup to the test runner.
+ *
+ * The walk asks every table that references a row, so it runs on one database connection.
  */
 export async function cleanupCreatedData(): Promise<{ deleted: number; errors: string[] }> {
+  return withSharedDb(deleteCreatedData);
+}
+
+async function deleteCreatedData(): Promise<{ deleted: number; errors: string[] }> {
   const errors: string[] = [];
   const failed: CreatedRef[] = [];
   let deleted = 0;

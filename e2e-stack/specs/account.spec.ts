@@ -3,7 +3,7 @@
  *   /account, /account/mail, /settings, /safe, /recommendation
  *
  * Browser drives the real frontend; Postgres proves language and mail writes, and that a
- * mail-only (KycOnly) account gets no bank account row when it tries to add an IBAN.
+ * mail-only (KycOnly) account, or an account adding a multi-account IBAN, gets no bank account row.
  *
  * Not covered (by design / environment limits):
  * - Custody account portfolio data on /safe: no factory or seed for custody accounts
@@ -15,6 +15,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { FrameLocator, Page } from '@playwright/test';
 import {
+  addSpecialExternalAccount,
   apiGet,
   completeMailLogin,
   decryptPii,
@@ -30,7 +31,7 @@ import {
   testEmail,
   waitForRow,
 } from './fixtures';
-import { cleanupCreatedData, createBankAccount, createUser, e2eMail } from './fixtures/factories';
+import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
   let parsed: { texts?: Array<{ params?: { code?: string } }> };
@@ -144,18 +145,7 @@ test.describe('Account area e2e', () => {
     await expect(page.getByText('Annual trading volume', { exact: true })).toBeVisible();
   });
 
-  test('/account without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/account');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /account should leave /account',
-        timeout: 15000,
-      })
-      .not.toBe('/account');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /account without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /account/mail — gated by check2fa(BASIC); change mail + merge conflict
@@ -240,7 +230,7 @@ test.describe('Account area e2e', () => {
     await mailInput.fill(mailA);
     await page.getByRole('button', { name: 'Save' }).click();
 
-    // 409 with exists+merge → showLinkHint
+    // 409 with code ACCOUNT_MERGE_REQUESTED → showLinkHint
     await expect(page.getByText('It looks like you already have an account with DFX.')).toBeVisible({
       timeout: 20000,
     });
@@ -250,6 +240,53 @@ test.describe('Account area e2e', () => {
       ),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'OK' })).toBeVisible();
+  });
+
+  // The verify step checks the address again: when another account took it between save and verify, the API sends
+  // the merge mail and answers the code ACCOUNT_MERGE_REQUESTED; the screen shows the link hint and keeps the mail.
+  test('/account/mail verify step: an address another account took meanwhile shows the link hint', async ({ page }) => {
+    test.setTimeout(150000);
+
+    const user = await createUser({ tag: 'acct-mail-verify-b', language: 'EN' });
+    const newMail = e2eMail('acct-mail-verify-new');
+
+    await openScreen(page, '/2fa', user.jwt);
+    await completeMail2faOnPage(page, user.userDataId);
+
+    await page.goto('/account/mail');
+    await page.waitForLoadState('networkidle');
+    const mailInput = page.getByRole('textbox', { name: 'Email address' });
+    await expect(mailInput).toBeVisible({ timeout: 20000 });
+    await mailInput.fill(newMail);
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    await expect(page.getByPlaceholder('Email code')).toBeVisible({ timeout: 20000 });
+    const code = await waitForVerificationCode(user.userDataId, 'EmailVerification', 30000);
+
+    // Between save and verify another account signs up with the same address (the product's own signup path).
+    const other = await createUser({ tag: 'acct-mail-verify-a', mail: newMail, language: 'EN' });
+
+    await page.getByPlaceholder('Email code').fill(code);
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await expect(page.getByText('It looks like you already have an account with DFX.')).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(
+      page.getByText(
+        /We have just sent you an email\. To continue with your existing account, please confirm your email address/,
+      ),
+    ).toBeVisible();
+
+    await waitForRow<{ id: number }>(
+      `SELECT id FROM account_merge
+       WHERE ("masterId" = $1 AND "slaveId" = $2) OR ("masterId" = $2 AND "slaveId" = $1)
+       ORDER BY id DESC LIMIT 1`,
+      [other.userDataId, user.userDataId],
+      20000,
+    );
+    const kept = await queryOne<{ mail: string }>(`SELECT mail FROM user_data WHERE id = $1`, [user.userDataId]);
+    expect(kept?.mail, 'the refused verify keeps the old address').toBe(user.mail);
   });
 
   // ---------------------------------------------------------------------------
@@ -325,18 +362,50 @@ test.describe('Account area e2e', () => {
     await expect.poll(stored, { timeout: 15000 }).toBe(true);
   });
 
-  test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/settings');
-    await page.waitForLoadState('networkidle');
+  // Links to /settings?a=call (KYC phone-call step) land on the Verification Call section: the screen scrolls there
+  // once the user, the bank accounts and the Emails section have loaded, and then removes a=call from the URL. A new
+  // account has no phoneCallStatus, so the section is shown. The viewport is short enough that the heading starts
+  // below the fold; the last assertion proves it, so without the scroll the heading is never in view.
+  test('/settings?a=call scrolls to the Verification Call section after every section has loaded', async ({ page }) => {
+    test.setTimeout(90000);
 
+    const user = await createUser({ tag: 'settings-anchor-call', language: 'EN' });
+    await createBankAccount(user.jwt, { label: 'E2E anchor bank' });
+    await page.setViewportSize({ width: 1280, height: 400 });
+
+    await openScreen(page, '/settings', user.jwt);
+    await page.goto('/settings?a=call');
+
+    await expect(
+      page.getByRole('checkbox', {
+        name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
+      }),
+    ).toBeVisible({ timeout: 15000 });
     await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /settings should leave /settings',
+      .poll(() => new URL(page.url()).searchParams.get('a'), {
+        message: 'the screen removes a=call once it has scrolled',
         timeout: 15000,
       })
-      .not.toBe('/settings');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
+      .toBeNull();
+    expect(normPath(new URL(page.url()).pathname)).toBe('/settings');
+
+    const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
+    await expect(heading).toBeInViewport({ timeout: 15000 });
+
+    // The heading is in view only because the scroll area moved: its distance from the top of the unscrolled page
+    // is larger than the viewport.
+    const position = await heading.evaluate((element) => {
+      let scrolled = 0;
+      for (let node = element.parentElement; node; node = node.parentElement) scrolled += node.scrollTop;
+      return { scrolled, top: element.getBoundingClientRect().top + scrolled, height: window.innerHeight };
+    });
+    expect(position.scrolled, 'the scroll area must have scrolled').toBeGreaterThan(0);
+    expect(position.top, 'the heading must start below the fold of the unscrolled page').toBeGreaterThan(
+      position.height,
+    );
   });
+
+  // /settings without a session: shared/account-signed-out.spec.ts.
 
   test('/settings add bank account on a mail-only account shows the wallet hint and links to /connect', async ({
     page,
@@ -373,6 +442,32 @@ test.describe('Account area e2e', () => {
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), { message: 'hint link should open /connect', timeout: 15000 })
       .toBe('/connect');
+  });
+
+  test('/settings add bank account with a multi-account IBAN shows the support hint and stores no bank data', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    // Starting state: a fresh IBAN listed as MultiAccountIban, written through the admin endpoint, which also clears
+    // the API's cache of the list. The API answers such an IBAN with code MULTI_ACCOUNT_IBAN (DFXswiss/backend#7039).
+    const iban = syntheticSwissIban();
+    await addSpecialExternalAccount('MultiAccountIban', iban);
+
+    const user = await createUser({ tag: 'acct-multi-iban', language: 'EN' });
+    await openScreen(page, '/settings', user.jwt);
+    await page.getByRole('heading', { name: 'Your Bank Accounts' }).getByRole('button').click();
+    await page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X').fill(iban);
+    await page.getByRole('button', { name: 'Add bank account' }).click();
+
+    await expect(
+      page.getByText('This is a multi-account IBAN and cannot be added as a personal account.', { exact: false }),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Something went wrong')).toHaveCount(0);
+    const bankData = await queryOne<{ count: string }>(`SELECT COUNT(*) AS count FROM bank_data WHERE iban = $1`, [
+      iban,
+    ]);
+    expect(Number(required(bankData, 'bank_data count').count)).toBe(0);
   });
 
   // ---------------------------------------------------------------------------
@@ -540,18 +635,7 @@ test.describe('Account area e2e', () => {
     expect(custodyAccount404, 'GET /v1/custody/account answered 404').toBeGreaterThan(0);
   });
 
-  test('/safe without session redirects away (useUserGuard → /login)', async ({ page }) => {
-    await page.goto('/safe');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'unauthenticated /safe should leave /safe',
-        timeout: 15000,
-      })
-      .not.toBe('/safe');
-    expect(normPath(new URL(page.url()).pathname)).toMatch(/login/);
-  });
+  // /safe without a session: shared/account-signed-out.spec.ts.
 
   // ---------------------------------------------------------------------------
   // /recommendation — pure loader → /account (+ guard chain when logged out)
@@ -570,15 +654,5 @@ test.describe('Account area e2e', () => {
       .toBe('/account');
   });
 
-  test('/recommendation without session ends on /login (account guard)', async ({ page }) => {
-    await page.goto('/recommendation');
-    await page.waitForLoadState('networkidle');
-
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'logged-out /recommendation → /account → /login',
-        timeout: 15000,
-      })
-      .toBe('/login');
-  });
+  // /recommendation without a session: shared/account-signed-out.spec.ts.
 });

@@ -18,18 +18,16 @@ const mockSaveFile = jest.fn();
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
-import {
-  DFX_LINK_ACTIVE,
-  DFX_LINK_INFO,
-  DFX_LINK_NOTICES,
-  type BusinessEntry,
-  type BusinessHistoryClient,
-} from '../components/home/wallet/passkey-business';
+import { type BusinessEntry, type BusinessHistoryClient } from '../components/home/wallet/passkey-business';
 import PasskeyBusinessHistory, {
   EXPORT_ERROR,
   EXPORT_SCOPE_HINT,
   HISTORY_LOAD_ERROR,
+  keepLoadedPages,
+  PasskeyCoinTrackingExport,
+  useBusinessClient,
 } from '../components/home/wallet/passkey-business-history';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
 function deferred<T>() {
@@ -66,18 +64,69 @@ function client(patch: Partial<BusinessHistoryClient> = {}): jest.Mocked<Busines
   } as jest.Mocked<BusinessHistoryClient>;
 }
 
+// The removed hints about the DFX account link ("Your DFX account is (not) linked ...", "The link to your DFX account
+// ...", "DFX did not accept the link ...").
+const LINK_HINT = /DFX account is (not )?linked|link to your DFX account/i;
+
 const onOpen = jest.fn();
 const fallback = <p>Bitcoin history</p>;
 
-async function show() {
+// The exports as the wallet settings show them: with the history client of the open session, as the desk hands it over.
+function SessionExport() {
+  const { client } = useBusinessClient();
+  return client ? <PasskeyCoinTrackingExport client={client} /> : null;
+}
+
+// `withExport`: the exports beside the list; the home list itself shows none (they are in the wallet settings).
+async function show(withExport = false) {
   const view = render(
     <MemoryRouter>
       <PasskeyBusinessHistory onOpen={onOpen} fallback={fallback} />
+      {withExport && <SessionExport />}
     </MemoryRouter>,
   );
   await act(async () => undefined);
   return view;
 }
+
+// A first page loaded again in the background (a live event) and the list shown with pages added by «Show more».
+describe('keepLoadedPages', () => {
+  const shown = {
+    status: 'loaded' as const,
+    token: 'wallet-token',
+    entries: [entry('h1'), entry('h2'), entry('h3')],
+    nextCursor: 'c3',
+    more: true,
+  };
+
+  it('replaces the added pages by the new first page when the two share no entry (a gap may lie between them)', () => {
+    expect(keepLoadedPages(shown, { entries: [entry('n1'), entry('n2')], nextCursor: 'c2b' })).toEqual({
+      status: 'loaded',
+      token: 'wallet-token',
+      entries: [entry('n1'), entry('n2')],
+      nextCursor: 'c2b',
+    });
+  });
+
+  it('takes the new first page alone when it already holds the last shown entry', () => {
+    expect(keepLoadedPages(shown, { entries: [entry('h0'), entry('h1'), entry('h3')], nextCursor: 'c2b' })).toEqual({
+      status: 'loaded',
+      token: 'wallet-token',
+      entries: [entry('h0'), entry('h1'), entry('h3')],
+      nextCursor: 'c2b',
+    });
+  });
+
+  it('keeps the shown entries after the last one the new first page holds, with the shown cursor', () => {
+    expect(keepLoadedPages(shown, { entries: [entry('h0'), entry('h1')], nextCursor: 'c2b' })).toEqual({
+      status: 'loaded',
+      token: 'wallet-token',
+      entries: [entry('h0'), entry('h1'), entry('h2'), entry('h3')],
+      nextCursor: 'c3',
+      more: true,
+    });
+  });
+});
 
 describe('PasskeyBusinessHistory', () => {
   beforeEach(() => {
@@ -126,6 +175,132 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.getByText('Bitcoin history')).toBeInTheDocument();
   });
 
+  it("shows wallet-api's payments as rows of the merged list: the pending entry of one names its state, the others come on top", async () => {
+    const payment = (txid: string, status: string, patch: Record<string, unknown> = {}) => ({
+      txid,
+      prepareId: `prep-${txid}`,
+      status,
+      amount: 5000,
+      fee: 141,
+      destination: `bc1q${'d'.repeat(38)}`,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: null,
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+      ...patch,
+    });
+    const sending = entry('c-bitcoin-b1', {
+      kind: 'send',
+      state: 'pending',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.00005', direction: 'out' }],
+      chainTxIds: [{ networkId: 'bitcoin', txId: 'b1' }],
+    });
+    mockUseWalletApi.mockReturnValue(
+      client({ getHistory: jest.fn().mockResolvedValue({ entries: [sending, entry('h1')], nextCursor: null }) }),
+    );
+    const cancellation = { txid: 'x1', state: 'pending', fee: 392, refund: 4_608, reason: null };
+    const rows = [
+      payment('q1', 'queued'),
+      payment('c1', 'broadcast', { cancellation }),
+      payment('r1', 'rejected'),
+      payment('f1', 'failed'),
+      payment('b1', 'broadcast'),
+    ];
+    render(
+      <MemoryRouter>
+        <PasskeyBusinessHistory
+          onOpen={onOpen}
+          fallback={fallback}
+          payments={{ rows: rows as never, pageId: (row) => row.txid }}
+        />
+      </MemoryRouter>,
+    );
+    await act(async () => undefined);
+    await act(async () => undefined);
+
+    const buttons = screen.getAllByRole('button').filter((button) => /BTC/.test(button.textContent ?? ''));
+    expect(buttons.map((button) => button.textContent)).toEqual([
+      expect.stringContaining('Being sent'),
+      expect.stringContaining('Cancelling…'),
+      expect.stringContaining('Refused by the Bitcoin network'),
+      expect.stringContaining('Could not be sent'),
+      expect.stringContaining('Sent, waiting for confirmation'),
+    ]);
+    // The list shows five rows first; the swap of the merged list follows them.
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(screen.getByRole('button', { name: /Swapped/ })).toBeInTheDocument();
+    // A payment the merged list does not hold opens by its page id, without an entry; its pending entry with the entry.
+    fireEvent.click(buttons[0]);
+    expect(onOpen).toHaveBeenLastCalledWith('q1', undefined);
+    fireEvent.click(buttons[4]);
+    expect(onOpen).toHaveBeenLastCalledWith('c-bitcoin-b1', sending);
+  });
+
+  describe("keeps wallet-api's payments while the merged list does not show", () => {
+    const queued = {
+      txid: 'q1',
+      prepareId: 'prep-q1',
+      status: 'queued',
+      amount: 5000,
+      fee: 141,
+      destination: `bc1q${'d'.repeat(38)}`,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: null,
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+    };
+
+    async function showWithPayments(rows: unknown[]) {
+      render(
+        <MemoryRouter>
+          <PasskeyBusinessHistory
+            onOpen={onOpen}
+            fallback={fallback}
+            payments={{ rows: rows as never, pageId: (row) => row.txid }}
+          />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+    }
+
+    it('shows the payment rows above the failed load, and a row opens its Bitcoin page', async () => {
+      mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockRejectedValue(new Error('down')) }));
+
+      await showWithPayments([queued]);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      const row = screen.getByRole('button', { name: /Being sent/ });
+      fireEvent.click(row);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(onOpen.mock.calls[0]).toEqual(['q1']);
+    });
+
+    it('shows the payment rows above the loading state, and a row opens its Bitcoin page', async () => {
+      mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockReturnValue(deferred().promise) }));
+
+      await showWithPayments([queued]);
+
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transactions…');
+      expect(screen.getAllByRole('heading', { name: 'History' })).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: /Being sent/ }));
+      expect(onOpen.mock.calls[0]).toEqual(['q1']);
+    });
+
+    it('shows only the state when there is no payment', async () => {
+      mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockRejectedValue(new Error('down')) }));
+
+      await showWithPayments([]);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+      expect(screen.queryByText(/Being sent/)).not.toBeInTheDocument();
+    });
+  });
+
   it('loads the first page of the open session and shows a merged swap as one entry that opens its page', async () => {
     const api = client();
     mockUseWalletApi.mockReturnValue(api);
@@ -137,7 +312,8 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.getByText('Swapped')).toBeInTheDocument();
     expect(screen.getByText('−1 BTC / +22 ETH')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Swapped/ }));
-    expect(onOpen).toHaveBeenCalledWith('h1');
+    // With its entry, so the desk can open a pending payment of this wallet on its Bitcoin page.
+    expect(onOpen).toHaveBeenCalledWith('h1', expect.objectContaining({ id: 'h1' }));
     // The wallet opens no DFX screen beyond the DFX login of buy and sell: no link to the DFX transaction page.
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
@@ -148,63 +324,41 @@ describe('PasskeyBusinessHistory', () => {
     await show();
 
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeEnabled();
+    // The exports are in the wallet settings, not on the home list.
+    expect(screen.queryByRole('button', { name: /Export/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(EXPORT_SCOPE_HINT)).not.toBeInTheDocument();
   });
 
-  it('says that the history holds only the chain transactions while the DFX account is not linked', async () => {
-    const link = deferred<{ state: 'none' }>();
-    const api = client({
-      getDfxLink: jest.fn().mockReturnValueOnce(link.promise),
-      getHistory: jest.fn().mockResolvedValue({
-        entries: [
-          entry('c-Bitcoin-ab', {
-            kind: 'receive',
-            legs: [{ assetId: 'Bitcoin:BTC', amount: '0.1', direction: 'in' }],
-          }),
-        ],
-        nextCursor: null,
-      }),
-    });
-    mockUseWalletApi.mockReturnValue(api);
+  // The history shows no hint about the link of the DFX account, in any link state, and does not read the link state.
+  it.each(['none', 'active', 'revoking', 'revoked', 'refused'] as const)(
+    'shows no hint about the DFX account link while the link is %s',
+    async (state) => {
+      const api = client({
+        getDfxLink: jest.fn().mockResolvedValue({ state }),
+        getHistory: jest.fn().mockResolvedValue({
+          entries: [
+            entry('c-Bitcoin-ab', {
+              kind: 'receive',
+              legs: [{ assetId: 'Bitcoin:BTC', amount: '0.1', direction: 'in' }],
+            }),
+          ],
+          nextCursor: null,
+        }),
+      });
+      mockUseWalletApi.mockReturnValue(api);
 
-    await show();
-    // The list waits for the link state, so the notice never jumps in above a shown list.
-    expect(screen.getByRole('status')).toHaveTextContent('Loading transactions…');
-    await act(async () => link.resolve({ state: 'none' }));
+      await show();
 
-    expect(api.getDfxLink).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES.none);
-    expect(screen.getByText('Received')).toBeInTheDocument();
-    expect(screen.getByText('+0.1 BTC')).toBeInTheDocument();
-  });
-
-  it.each(['revoking', 'revoked', 'refused'] as const)('names the link state %s above the history', async (state) => {
-    mockUseWalletApi.mockReturnValue(client({ getDfxLink: jest.fn().mockResolvedValue({ state }) }));
-
-    await show();
-
-    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES[state]);
-    expect(screen.getByText('Swapped')).toBeInTheDocument();
-  });
-
-  it('says that an active link is linked, and shows the history without a notice when the link cannot be read', async () => {
-    mockUseWalletApi.mockReturnValue(client({ getDfxLink: jest.fn().mockResolvedValue({ state: 'active' }) }));
-    const view = await show();
-    expect(screen.getByText('Swapped')).toBeInTheDocument();
-    expect(screen.getByText(DFX_LINK_ACTIVE)).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.queryByText(DFX_LINK_INFO)).not.toBeInTheDocument();
-    view.unmount();
-
-    mockUseWalletApi.mockReturnValue(
-      client({ getDfxLink: jest.fn().mockRejectedValue({ statusCode: 429, code: 'DfxHistoryRateLimited' }) }),
-    );
-    await show();
-    expect(screen.getByText('Swapped')).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText(DFX_LINK_ACTIVE)).not.toBeInTheDocument();
-  });
+      expect(screen.getByText('Received')).toBeInTheDocument();
+      expect(screen.getByText('+0.1 BTC')).toBeInTheDocument();
+      expect(screen.queryByText(LINK_HINT)).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      expect(api.getDfxLink).not.toHaveBeenCalled();
+      // The exports are in the wallet settings, not on the home list.
+      expect(screen.queryByRole('button', { name: /Export/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(EXPORT_SCOPE_HINT)).not.toBeInTheDocument();
+    },
+  );
 
   it('offers no link and grants nothing from the history: the grant belongs to the DFX login', async () => {
     setOpenPasskey({ token: 'wallet-token', bitcoinNetwork: 'mainnet', keys: { ring: true } as never });
@@ -216,8 +370,8 @@ describe('PasskeyBusinessHistory', () => {
 
     await show();
 
-    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES.none);
-    expect(screen.getByText(DFX_LINK_INFO)).toBeInTheDocument();
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+    expect(screen.queryByText(LINK_HINT)).not.toBeInTheDocument();
     // The only buttons are the list's own and the two exports; none links, connects or grants.
     expect(screen.queryByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -229,9 +383,7 @@ describe('PasskeyBusinessHistory', () => {
     ['nothing', null],
     ['entries that are no list', { entries: {} }],
   ])('shows a failed load, not a broken screen, when wallet-api answers %s', async (_name, answer) => {
-    mockUseWalletApi.mockReturnValue(
-      client({ getHistory: jest.fn().mockResolvedValue(answer), getDfxLink: jest.fn().mockResolvedValue([]) }),
-    );
+    mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockResolvedValue(answer) }));
 
     await show();
 
@@ -280,6 +432,60 @@ describe('PasskeyBusinessHistory', () => {
     await act(async () => again.resolve({ entries: [entry('h2', { kind: 'sell' })], nextCursor: null }));
     expect(screen.getByText('Sold')).toBeInTheDocument();
     expect(screen.queryByText('Swapped')).not.toBeInTheDocument();
+  });
+
+  // Live updates (passkey-live.ts): a wallet-api event loads the first page again in the background.
+  it('shows a new entry on a live event and keeps the shown list until the answer is in', async () => {
+    const again = deferred<{ entries: BusinessEntry[]; nextCursor: null }>();
+    const api = client({
+      getHistory: jest
+        .fn()
+        .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: null })
+        .mockReturnValueOnce(again.promise),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistory).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    await act(async () =>
+      again.resolve({ entries: [entry('h2', { kind: 'buy', state: 'pending' }), entry('h1')], nextCursor: null }),
+    );
+    expect(screen.getByText('Bought')).toBeInTheDocument();
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+  });
+
+  it('keeps the shown list when the load of a live event fails, and follows wallet-api switching it off', async () => {
+    const api = client({
+      getHistory: jest
+        .fn()
+        .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: null })
+        .mockRejectedValueOnce(new Error('down'))
+        .mockRejectedValueOnce({ statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistory).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+
+    await act(async () => publishLiveVersion());
+    expect(screen.getByText('Bitcoin history')).toBeInTheDocument();
+  });
+
+  it('shows a failed load again when the load of a live event after a failure fails too', async () => {
+    const api = client({ getHistory: jest.fn().mockRejectedValue(new Error('down')) });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+    expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+    await act(async () => publishLiveVersion());
+    expect(api.getHistory).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
   });
 
   it('shows the loading state again when a reload follows a failed load', async () => {
@@ -345,7 +551,6 @@ describe('PasskeyBusinessHistory', () => {
 
     it('loads the next page with the cursor wallet-api gave and appends it', async () => {
       const api = client({
-        getDfxLink: jest.fn().mockResolvedValue({ state: 'none' }),
         getHistory: jest
           .fn()
           .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: 'c2' })
@@ -361,9 +566,35 @@ describe('PasskeyBusinessHistory', () => {
       expect(screen.getByText('Swapped')).toBeInTheDocument();
       expect(screen.getByText('Bank deposit')).toBeInTheDocument();
       expect(screen.getByText('That is all your transactions.')).toBeInTheDocument();
-      // The next page keeps the link state of the first.
-      expect(screen.getByText(DFX_LINK_NOTICES.none)).toBeInTheDocument();
-      expect(api.getDfxLink).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the pages added with Show more when a live event loads the first page again', async () => {
+      const api = client({
+        getHistory: jest
+          .fn()
+          .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: 'c2' })
+          .mockResolvedValueOnce({ entries: [entry('h2', { kind: 'deposit' })], nextCursor: 'c3' })
+          .mockResolvedValueOnce({ entries: [entry('h0', { kind: 'buy' }), entry('h1')], nextCursor: 'c2b' })
+          .mockResolvedValueOnce({ entries: [entry('h3', { kind: 'sell' })], nextCursor: null }),
+      });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+
+      await act(async () => publishLiveVersion());
+      expect(api.getHistory).toHaveBeenCalledTimes(3);
+      expect(screen.getByText('Bought')).toBeInTheDocument();
+      expect(screen.getByText('Swapped')).toBeInTheDocument();
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+
+      // The next page continues after the added pages, with their cursor.
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c3' });
+      expect(screen.getByText('Sold')).toBeInTheDocument();
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
     });
 
     it('keeps the shown entries and names a failed page when the next page has no list', async () => {
@@ -461,7 +692,7 @@ describe('PasskeyBusinessHistory', () => {
     });
     mockUseWalletApi.mockReturnValue(api);
 
-    await show();
+    await show(true);
     expect(screen.getByText(EXPORT_SCOPE_HINT)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' }));
     expect(screen.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
@@ -484,7 +715,7 @@ describe('PasskeyBusinessHistory', () => {
     const api = client({ getCoinTrackingExport: jest.fn().mockReturnValueOnce(pending.promise) });
     mockUseWalletApi.mockReturnValue(api);
 
-    await show();
+    await show(true);
     fireEvent.click(screen.getByRole('button', { name: 'Export without the DFX account (CSV)' }));
     expect(screen.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeDisabled();
@@ -506,12 +737,13 @@ describe('PasskeyBusinessHistory', () => {
     const api = client({ getCoinTrackingExport: jest.fn().mockResolvedValue(file) });
     mockUseWalletApi.mockReturnValue(api);
 
-    await show();
+    await show(true);
 
     expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
     expect(api.getHistory).toHaveBeenCalledWith({ limit: 20 });
     fireEvent.click(screen.getByRole('button', { name: /Swapped/ }));
-    expect(onOpen).toHaveBeenCalledWith('h1');
+    // With its entry, so the desk can open a pending payment of this wallet on its Bitcoin page.
+    expect(onOpen).toHaveBeenCalledWith('h1', expect.objectContaining({ id: 'h1' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })));
     expect(api.getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'all' });
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-all.csv');

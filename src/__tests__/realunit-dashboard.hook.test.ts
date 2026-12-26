@@ -25,6 +25,7 @@ jest.mock('src/util/utils', () => ({
 }));
 
 import { ResponseType } from '@dfx.swiss/react';
+import { downloadFile } from 'src/util/utils';
 import { useRealunitCompliance } from '../hooks/realunit-compliance.hook';
 import { useRealunitSupport } from '../hooks/realunit-support.hook';
 
@@ -95,6 +96,36 @@ describe('useRealunitSupport', () => {
 
     expect(mockCall).toHaveBeenCalledWith({ url: 'realunit/support/7001/messages', method: 'GET' });
     expect(messages).toEqual([{ id: 1, author: 'Alice', created: 'now' }]);
+  });
+
+  it('reads the per-state counts and the clerk list from the scoped endpoints', async () => {
+    const { result } = renderHook(() => useRealunitSupport());
+
+    mockCall.mockResolvedValueOnce({ Created: 3, Completed: 1 });
+    await expect(result.current.getIssueCounts()).resolves.toEqual({ Created: 3, Completed: 1 });
+    expect(mockCall).toHaveBeenLastCalledWith({ url: 'realunit/support/counts', method: 'GET' });
+
+    mockCall.mockResolvedValueOnce(['Ada', 'Bob']);
+    await expect(result.current.getClerks()).resolves.toEqual(['Ada', 'Bob']);
+    expect(mockCall).toHaveBeenLastCalledWith({ url: 'realunit/support/clerks', method: 'GET' });
+  });
+
+  it('polls activity with an encoded since timestamp, and without one when none is given', async () => {
+    const { result } = renderHook(() => useRealunitSupport());
+
+    mockCall.mockResolvedValueOnce({ count: 2, latestAt: '2026-12-17T10:00:00.000Z' });
+    await expect(result.current.getIssueActivity(new Date('2026-12-17T09:30:00.000Z'))).resolves.toEqual({
+      count: 2,
+      latestAt: '2026-12-17T10:00:00.000Z',
+    });
+    expect(mockCall).toHaveBeenLastCalledWith({
+      url: 'realunit/support/activity?since=2026-12-17T09%3A30%3A00.000Z',
+      method: 'GET',
+    });
+
+    mockCall.mockResolvedValueOnce({ count: 0 });
+    await expect(result.current.getIssueActivity()).resolves.toEqual({ count: 0 });
+    expect(mockCall).toHaveBeenLastCalledWith({ url: 'realunit/support/activity', method: 'GET' });
   });
 
   it('getMyClerk GETs realunit/support/clerk and trims the clerk name', async () => {
@@ -175,6 +206,23 @@ describe('useRealunitCompliance', () => {
       method: 'GET',
       responseType: ResponseType.BLOB,
     });
+  });
+
+  it('requests the customer export of a period as a blob', async () => {
+    const data = new Blob(['csv']);
+    const headers = { 'content-type': 'text/csv; charset=utf-8' };
+    mockCall.mockResolvedValue({ data, headers });
+    const { result } = renderHook(() => useRealunitCompliance());
+
+    await result.current.exportCustomers('2026-12-01', '2026-12-31');
+
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'realunit/compliance/customers/export?from=2026-12-01&to=2026-12-31',
+      method: 'GET',
+      responseType: ResponseType.BLOB,
+    });
+    // the file goes to the download with the API's headers, and a fixed name when they carry none
+    expect(downloadFile).toHaveBeenCalledWith(data, headers, 'RealUnit_customers.csv');
   });
 
   it('posts a per-customer Dilisense name-check', async () => {
