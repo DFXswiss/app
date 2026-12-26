@@ -1,17 +1,23 @@
 import { useKycClient } from '@dfx.swiss/react';
-import type { JSX } from 'react';
+import { type JSX, useCallback, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useMetaMask } from 'src/hooks/wallets/metamask.hook';
 import { dashboardLanguage, PartnerDashboardController } from 'src/partner-wallets/partner-dashboard-controller';
 import { dashboardCopy } from 'src/partner-wallets/copy';
+import ErrorScreen from 'src/screens/error.screen';
 
+// The WalletPartner statistics follow the API's signal alone (src/util/partner-capability.util.ts): when the company
+// sign-in does not grant them, the page answers with the app's screen for an unknown path, sends no summary request
+// and shows no error of its own (CONTRIBUTING.md, "No app pull request waits for the backend").
 export default function PartnerDashboardScreen(): JSX.Element {
   const { availableLanguages, changeLanguage, language: appLanguage } = useSettingsContext();
   const language = dashboardLanguage(appLanguage?.symbol);
   const { getCompanyChallenge, getPaymentSummary, signInCompany } = useKycClient();
   const wallet = useMetaMask();
-  useLayoutOptions({ title: dashboardCopy(language).title, noMaxWidth: true });
+  const [unavailable, setUnavailable] = useState(false);
+  const onUnavailable = useCallback(() => setUnavailable(true), []);
+  useLayoutOptions({ title: dashboardCopy(language).title, noMaxWidth: true }, !unavailable);
 
   const onLanguageChange = (nextLanguage: typeof language) => {
     const selectedAppLanguage = availableLanguages.find(
@@ -20,6 +26,8 @@ export default function PartnerDashboardScreen(): JSX.Element {
     if (selectedAppLanguage) changeLanguage(selectedAppLanguage);
   };
 
+  if (unavailable) return <ErrorScreen />;
+
   return (
     <PartnerDashboardController
       language={language}
@@ -27,6 +35,7 @@ export default function PartnerDashboardScreen(): JSX.Element {
       getCompanyChallenge={getCompanyChallenge}
       getPaymentSummary={getPaymentSummary}
       signInCompany={signInCompany}
+      onUnavailable={onUnavailable}
       wallet={wallet}
     />
   );

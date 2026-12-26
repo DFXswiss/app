@@ -91,41 +91,18 @@ describe('Sitemap personal-iban navigation', () => {
     });
   });
 
-  describe('switch partnerDashboard', () => {
-    const original = FeatureFlags.partnerDashboard;
+  // the WalletPartner statistics follow the signal of a company sign-in, which a staff session never has, so no link
+  // of this app leads there (src/util/partner-capability.util.ts)
+  it('lists no link to the WalletPartner statistics', () => {
+    render(
+      <MemoryRouter>
+        <SitemapScreen />
+      </MemoryRouter>,
+    );
 
-    afterEach(() => {
-      FeatureFlags.partnerDashboard = original;
-    });
-
-    function renderSitemap(): void {
-      render(
-        <MemoryRouter>
-          <SitemapScreen />
-        </MemoryRouter>,
-      );
-    }
-
-    it('lists the Partner Wallets dashboard in the section Partner while the switch is on', () => {
-      FeatureFlags.partnerDashboard = true;
-      renderSitemap();
-
-      const link = screen.getByRole('link', { name: 'WalletPartner Dashboard (/partner-dashboard)' });
-      expect(link).toHaveAttribute('href', '/partner-dashboard');
-      expect(link.closest('div')).toHaveTextContent('Partner');
-    });
-
-    it('leaves the Partner Wallets dashboard out while the switch is off', () => {
-      FeatureFlags.partnerDashboard = false;
-      renderSitemap();
-
-      expect(
-        screen.queryByRole('link', { name: 'WalletPartner Dashboard (/partner-dashboard)' }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.getByRole('link', { name: 'Partner Onboarding Fee (/partner/onboarding-fee)' }),
-      ).toBeInTheDocument();
-    });
+    expect(
+      screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/partner-dashboard')),
+    ).toEqual([]);
   });
 
   it('carries only personal-iban into the Buy link', () => {

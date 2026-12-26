@@ -577,40 +577,14 @@ describe('App routes', () => {
     });
   });
 
-  describe('switch partnerDashboard', () => {
-    const original = FeatureFlags.partnerDashboard;
+  describe('/partner-dashboard', () => {
+    it('mounts its screen without an app switch: the API signal of the company sign-in decides inside it', async () => {
+      const route = findRoute(Routes as RouteObject[], 'partner-dashboard');
 
-    afterEach(() => {
-      FeatureFlags.partnerDashboard = original;
-    });
-
-    function loadPartnerDashboardRoute(): unknown {
-      const loader = findRoute(Routes as RouteObject[], 'partner-dashboard').loader as (
-        args: LoaderFunctionArgs,
-      ) => unknown;
-      return loader({ request: new Request('https://app.example/partner-dashboard'), params: {} });
-    }
-
-    it('opens /partner-dashboard with its screen while the switch is on', async () => {
-      FeatureFlags.partnerDashboard = true;
-
-      expect(loadPartnerDashboardRoute()).toBeNull();
-      const { unmount } = render(<>{findRoute(Routes as RouteObject[], 'partner-dashboard').element}</>);
+      expect(route.loader).toBeUndefined();
+      const { unmount } = render(<>{route.element}</>);
       expect(await screen.findByTestId('partner-dashboard-screen')).toBeInTheDocument();
       unmount();
-    });
-
-    it('answers /partner-dashboard like an unknown path while the switch is off', () => {
-      FeatureFlags.partnerDashboard = false;
-
-      let thrown: unknown;
-      try {
-        loadPartnerDashboardRoute();
-      } catch (error) {
-        thrown = error;
-      }
-      expect(thrown).toBeInstanceOf(Response);
-      expect((thrown as Response).status).toBe(404);
     });
   });
 

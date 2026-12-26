@@ -2,6 +2,7 @@ import type { PaymentSummary, PaymentSummaryQuery } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { type JSX, useCallback, useMemo, useRef, useState } from 'react';
 import logo from 'src/static/assets/logo-dark.svg';
+import { canViewPaymentSummary } from 'src/util/partner-capability.util';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { dashboardCopy } from './copy';
 import { PartnerDashboard } from './partner-dashboard';
@@ -15,6 +16,8 @@ export interface PartnerDashboardControllerProps {
   getCompanyChallenge: (address: string) => Promise<string>;
   getPaymentSummary: (token: string, query: PaymentSummaryQuery) => Promise<PaymentSummary>;
   signInCompany: (address: string, signature: string) => Promise<{ accessToken: string }>;
+  // the API did not grant the statistics to this company session (canViewPaymentSummary missing, false or malformed)
+  onUnavailable: () => void;
   wallet: {
     isInstalled: () => boolean;
     requestAccount: () => Promise<string | undefined>;
@@ -84,6 +87,7 @@ export function PartnerDashboardController({
   getCompanyChallenge,
   getPaymentSummary,
   signInCompany,
+  onUnavailable,
   wallet,
 }: PartnerDashboardControllerProps): JSX.Element {
   const copy = useMemo(() => dashboardCopy(language), [language]);
@@ -131,6 +135,11 @@ export function PartnerDashboardController({
       }
 
       const companySession = await signInCompany(address, signature);
+      // The statistics open only on the API's signal; without it the token is dropped and no summary is requested.
+      if (!canViewPaymentSummary(companySession)) {
+        onUnavailable();
+        return;
+      }
       setToken(companySession.accessToken);
     } catch {
       setError('failed');

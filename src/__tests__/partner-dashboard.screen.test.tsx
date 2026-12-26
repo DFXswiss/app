@@ -44,7 +44,13 @@ jest.mock('src/contexts/settings.context', () => ({
 }));
 
 jest.mock('src/hooks/layout-config.hook', () => ({
-  useLayoutOptions: (options: LayoutConfig) => mockUseLayoutOptions(options),
+  useLayoutOptions: (options: LayoutConfig, enabled?: boolean) => mockUseLayoutOptions(options, enabled),
+}));
+
+// the app's screen for an unknown path (the router's errorElement)
+jest.mock('src/screens/error.screen', () => ({
+  __esModule: true,
+  default: () => <p data-testid="unknown-path-screen">Oh, sorry, something went wrong</p>,
 }));
 
 jest.mock('src/hooks/wallets/metamask.hook', () => ({
@@ -119,6 +125,11 @@ function deferred<T>() {
   return { promise, reject, resolve };
 }
 
+// the company sign-in of an API that grants the statistics (DFXswiss/backend, payment-summary-access.ts)
+function grantedSignIn(accessToken: string): { accessToken: string; capabilities: { canViewPaymentSummary: true } } {
+  return { accessToken, capabilities: { canViewPaymentSummary: true } };
+}
+
 async function signIn(): Promise<void> {
   fireEvent.click(screen.getByRole('button', { name: /mit wallet anmelden|sign in with wallet/i }));
   await screen.findByRole('heading', { name: /Dashboard/ });
@@ -130,7 +141,7 @@ describe('PartnerDashboardScreen', () => {
   beforeEach(() => {
     mockSettings.language.symbol = 'DE';
     mockGetCompanyChallenge.mockReset().mockResolvedValue('synthetic challenge');
-    mockSignInCompany.mockReset().mockResolvedValue({ accessToken: jwt('ClientCompany') });
+    mockSignInCompany.mockReset().mockResolvedValue(grantedSignIn(jwt('ClientCompany')));
     mockGetPaymentSummary.mockReset().mockResolvedValue({});
     mockIsInstalled.mockReset().mockReturnValue(true);
     mockRequestAccount.mockReset().mockResolvedValue('0xSyntheticCompany');
@@ -148,7 +159,7 @@ describe('PartnerDashboardScreen', () => {
 
   it('uses the opaque company token returned by the API and keeps it in memory', async () => {
     const token = 'opaque-company-token';
-    mockSignInCompany.mockResolvedValue({ accessToken: token });
+    mockSignInCompany.mockResolvedValue(grantedSignIn(token));
     render(<PartnerDashboardScreen />);
 
     await signIn();
@@ -192,18 +203,43 @@ describe('PartnerDashboardScreen', () => {
 
   it('keeps the navigation title on the current settings language', () => {
     const { rerender } = render(<PartnerDashboardScreen />);
-    expect(mockUseLayoutOptions).toHaveBeenLastCalledWith({
-      title: 'Non-Custodial WalletPartner-Programm',
-      noMaxWidth: true,
-    });
+    expect(mockUseLayoutOptions).toHaveBeenLastCalledWith(
+      { title: 'Non-Custodial WalletPartner-Programm', noMaxWidth: true },
+      true,
+    );
 
     mockSettings.language.symbol = 'EN';
     rerender(<PartnerDashboardScreen />);
-    expect(mockUseLayoutOptions).toHaveBeenLastCalledWith({
-      title: 'Non-Custodial WalletPartner Program',
-      noMaxWidth: true,
-    });
+    expect(mockUseLayoutOptions).toHaveBeenLastCalledWith(
+      { title: 'Non-Custodial WalletPartner Program', noMaxWidth: true },
+      true,
+    );
   });
+
+  // The three states of the API's signal (CONTRIBUTING.md, "No app pull request waits for the backend"): granted (the
+  // cases above), off and absent (below). Off and absent answer like an unknown path and never request the summary.
+  it.each<[string, object]>([
+    ['off', { accessToken: 'company-token', capabilities: { canViewPaymentSummary: false } }],
+    ['absent (an API without the feature)', { accessToken: 'company-token' }],
+    ['absent from the capabilities', { accessToken: 'company-token', capabilities: {} }],
+    ['null capabilities', { accessToken: 'company-token', capabilities: null }],
+    ['malformed', { accessToken: 'company-token', capabilities: { canViewPaymentSummary: 'true' } }],
+  ])(
+    'answers like an unknown path and sends no summary request when the signal is %s',
+    async (_label: string, answer: object) => {
+      mockSignInCompany.mockResolvedValue(answer);
+      render(<PartnerDashboardScreen />);
+      fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
+
+      expect(await screen.findByTestId('unknown-path-screen')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /Dashboard/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Mit Wallet anmelden' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockGetPaymentSummary).not.toHaveBeenCalled();
+      expect(mockUseLayoutOptions).toHaveBeenLastCalledWith(expect.anything(), false);
+      expect(storageSet).not.toHaveBeenCalled();
+    },
+  );
 
   it('maps an unregistered company address to its dedicated message', async () => {
     mockGetCompanyChallenge.mockRejectedValue({ statusCode: 400 });
@@ -284,7 +320,7 @@ describe('PartnerDashboardScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'dashboard-sign-out' }));
     expect(staleSignal.aborted).toBe(true);
     mockPaymentAbortController = new AbortController();
-    mockSignInCompany.mockResolvedValueOnce({ accessToken: newerToken });
+    mockSignInCompany.mockResolvedValueOnce(grantedSignIn(newerToken));
     await signIn();
 
     await act(async () => {

@@ -1,7 +1,17 @@
 import { Buffer } from 'node:buffer';
 import { expect, Page, Route, test } from './visual/fixtures';
 
-type Scenario = 'data' | 'empty' | 'incomplete' | 'error' | 'loading' | 'session-expired' | 'not-registered' | 'failed';
+type Scenario =
+  | 'data'
+  | 'empty'
+  | 'incomplete'
+  | 'error'
+  | 'loading'
+  | 'session-expired'
+  | 'not-registered'
+  | 'failed'
+  | 'signal-off'
+  | 'signal-absent';
 type WalletMode = 'installed' | 'missing' | 'signature-pending' | 'signature-rejected';
 
 const COMPANY_ADDRESS = '0x1111111111111111111111111111111111111111';
@@ -134,10 +144,16 @@ async function installRoutes(page: Page, scenario: Scenario): Promise<() => void
         ? json(route, { statusCode: 400, message: 'Not registered' }, 400)
         : json(route, { challenge: 'visual challenge' });
     }
+    // The company sign-in carries the API's signal (DFXswiss/backend, payment-summary-access.ts): granted, off, or absent
+    // as an API without the feature answers.
     if (method === 'POST' && path === '/v1/auth/signIn') {
-      return scenario === 'failed'
-        ? json(route, { statusCode: 500, message: 'Visual sign-in error' }, 500)
-        : json(route, { accessToken: TOKEN }, 201);
+      if (scenario === 'failed') return json(route, { statusCode: 500, message: 'Visual sign-in error' }, 500);
+      if (scenario === 'signal-absent') return json(route, { accessToken: TOKEN }, 201);
+      return json(
+        route,
+        { accessToken: TOKEN, capabilities: { canViewPaymentSummary: scenario !== 'signal-off' } },
+        201,
+      );
     }
     if (method === 'GET' && path === '/v2/kyc/client/payments/summary') {
       if (scenario === 'loading') await loading;
@@ -356,5 +372,32 @@ for (const viewport of [
       await expect(signIn).toHaveAttribute('aria-busy', 'true');
       await screenshot(page, shot('21-sign-in-pending'));
     });
+  });
+}
+
+// Without the API's signal the page answers like an unknown path: no statistics, no summary request, no error of its
+// own (CONTRIBUTING.md, "No app pull request waits for the backend").
+for (const scenario of ['signal-off', 'signal-absent'] as const) {
+  test(`Partner Wallets dashboard answers like an unknown path when the signal is ${scenario.slice(7)}`, async ({
+    page,
+  }) => {
+    const summaryRequests: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/v2/kyc/client/payments/summary') summaryRequests.push(request.url());
+    });
+    await open(page, scenario, { signIn: false });
+    const signedIn = page.waitForResponse(
+      (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/auth/signIn',
+    );
+    await page.getByRole('button', { name: 'Sign in with wallet' }).click();
+    expect((await signedIn).status()).toBe(201);
+
+    await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible();
+    await expect(page).toHaveURL(/\/partner-dashboard\?lang=en$/u);
+    await expect(page.getByTestId('partner-dashboard-root')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await page.waitForTimeout(500);
+    expect(summaryRequests).toEqual([]);
   });
 }

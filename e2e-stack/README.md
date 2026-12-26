@@ -664,7 +664,6 @@ assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
   `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
-  `PartnerPaymentSummary` for the Partner Wallets dashboard (`partner-dashboard.spec.ts`),
   `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`) and `KycTaxResidence`
   for the request side of the tax self-certification, which `scripts/up.sh` switches off again at runtime (section
   above; the comment there names each with its reason). When you change it,

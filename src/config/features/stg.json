@@ -44,6 +44,5 @@
   "walletExpertMode": false,
   "walletReferral": false,
   "complianceBankDataReReview": true,
-  "walletSupport": false,
-  "partnerDashboard": false
+  "walletSupport": false
 }

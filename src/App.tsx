@@ -647,8 +647,8 @@ export const Routes = [
       },
       {
         path: 'partner-dashboard',
-        // switch partnerDashboard: while it is off, the path answers like an unknown one
-        loader: () => featureRoute('partnerDashboard'),
+        // no app switch: the statistics open only on the API's signal of the company sign-in, and without it the screen
+        // answers like an unknown path (src/screens/partner-dashboard.screen.tsx)
         element: withSuspense(<PartnerDashboardScreen />),
       },
       {

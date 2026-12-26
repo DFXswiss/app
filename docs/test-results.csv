@@ -14,7 +14,7 @@ e2e/kyc,2026-12-26T01:31:43Z,1402.425,16,pass,
 e2e/lightning,2026-12-24T21:24:13Z,1513.635,16,pass,
 e2e/navigation,2026-12-24T16:57:19Z,92.866,4,pass,
 e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass,
-e2e/partner dashboard,0,0,0,,2027-01-25T00:00:00Z
+e2e/partner dashboard,0,0,0,,
 e2e/passkey cancel,2026-12-25T19:43:20Z,1985.779,16,pass,
 e2e/passkey confirmation,2026-12-25T20:16:56Z,1260.547,16,pass,
 e2e/passkey contacts and invitation,2026-12-24T16:55:20Z,269.685,4,pass,
