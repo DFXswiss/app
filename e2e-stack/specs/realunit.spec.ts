@@ -1163,11 +1163,12 @@ test.describe('RealUnit area', () => {
     };
     const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
 
+    // the processes the setting lists already (scripts/up.sh) stay off
     await withDb((client) =>
       client.query(
         `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [JSON.stringify(['RealUnitCustomerExport'])],
+        [JSON.stringify([...((before ? JSON.parse(before.value) : []) as string[]), 'RealUnitCustomerExport'])],
       ),
     );
     try {

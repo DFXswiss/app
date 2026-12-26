@@ -123,6 +123,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch crypto balances (across source and target assets) ----
 
   useEffect(() => {
+    // a swap asks no balances
     const cryptoAssets = isBuy ? (targetAssets ?? []) : isSell ? (sourceAssets ?? []) : [];
 
     if (selectedAddress?.address) {
@@ -169,7 +170,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
 
   const addressItems: Address[] = useMemo(() => {
     const cryptoAssets = (isBuy ? (targetAssets ?? []) : (sourceAssets ?? [])) as Asset[];
-    const blockchains = availableBlockchains?.filter((b) => cryptoAssets?.some((a) => a.blockchain === b));
+    const blockchains = availableBlockchains?.filter((b) => cryptoAssets.some((a) => a.blockchain === b));
 
     return session?.address && blockchains?.length
       ? [
@@ -298,6 +299,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
         setKycError(order.error);
         return;
     }
