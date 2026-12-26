@@ -1279,9 +1279,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   returns those payloads, that a wallet deeplink opens, that the asset catalog matches production,
   or that the SPAR map draws the place list.
 - **The payment-link context unit test replaces the SDK, the network and the wallet.**
-  `src/__tests__/payment-link.context.test.tsx` replaces `getPaymentMerchantInfo` and
-  `assignPaymentLink` with mocks, answers `fetchJson` and `fetch` from in-memory routes, and fakes
-  the session store, polling, the countdown, navigation, the LNURL and EVM helpers and MetaMask. A
+  `src/__tests__/payment-link.context.test.tsx` replaces `getPaymentMerchantInfo`,
+  `getPaymentStandards` and `assignPaymentLink` with mocks, answers `fetchJson` from in-memory
+  routes, and fakes the session store, polling, the countdown, navigation, the LNURL and EVM helpers and MetaMask. A
   green run proves how the provider reacts to those answers: the merchant page reads merchant info
   and creates no payment, invoice and lightning links load and poll, identifiers and MetaMask
   payments are requested as built, and a MetaMask account request or payment the wallet rejects with
@@ -3436,8 +3436,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   prove what the API answers. `src/__tests__/payment-link-origin.test.ts` checks the address rule alone.
 - **The payment-link POS context unit test replaces the SDK and the network.**
   `src/__tests__/payment-link-pos.context.test.tsx` renders the real `PaymentLinkPosContext` against a stubbed
-  `useApi().call` and `fetchJson`. A green run proves which requests the context sends for a link, a key, a payment,
-  a cancellation and the history, and that a foreign link is never loaded. It does not prove what the API answers.
+  `useApi().call`, `fetchJson` and the SDK reads `getPaymentLinkHistory` and `waitForPaymentLinkPayment`. A green run
+  proves which requests the context sends for a link, a key, a payment and a cancellation, what it asks the two SDK
+  reads for, and that a foreign link is never loaded. It does not prove the paths of the two SDK reads, which the mock
+  names itself, or what the API answers.
+- **The payment-link POS screen unit test replaces the POS context, the SDK components and the form library.**
+  `src/__tests__/payment-link-pos.screen.test.tsx` renders the real `PaymentLinkPosScreen` against an in-memory context.
+  A green run proves what the checkout shows for each state of the payment, the history and the sign-in, and what it
+  hands to the context. It does not prove a request, the form validation of the browser or the layout.
 - **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
   `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
   in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run

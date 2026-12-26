@@ -130,6 +130,80 @@ describe('usePaymentLinkWallets', () => {
     expect(deeplink).toBe(`phoenix:lightning:${LNURL}`);
   });
 
+  it('adds no second lightning: to a wallet whose deeplink is the scheme itself', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{ ...realUnitWallet, deepLink: 'lightning:' }],
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => usePaymentLinkWallets());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await expect(result.current.getDeeplinkByWalletId(99)).resolves.toBe(`lightning:${LNURL}`);
+  });
+
+  it('has no deeplink for an unknown wallet or without a payment identifier', async () => {
+    const { result, rerender } = renderHook(() => usePaymentLinkWallets());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await expect(result.current.getDeeplinkByWalletId(1)).resolves.toBeUndefined();
+
+    mockUsePaymentLinkContext.mockReturnValue({ paymentIdentifier: undefined, paymentHasQuote: () => false });
+    rerender();
+
+    expect(result.current.getWalletById(99)).toBeDefined();
+    await expect(result.current.getDeeplinkByWalletId(99)).resolves.toBeUndefined();
+  });
+
+  it('sorts the wallets into recommended, other and semi-compatible ones', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { ...cakeWallet, id: 1, recommended: true },
+        { ...cakeWallet, id: 2 },
+        { ...cakeWallet, id: 3, semiCompatible: true },
+        { id: 4, name: 'No methods', active: true },
+      ],
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => usePaymentLinkWallets());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.recommendedWallets.map((w) => w.id)).toEqual([1]);
+    expect(result.current.otherWallets.map((w) => w.id)).toEqual([2, 4]);
+    expect(result.current.semiCompatibleWallets.map((w) => w.id)).toEqual([3]);
+  });
+
+  it('leaves out wallets without a deeplink for a public payment', async () => {
+    mockUsePaymentLinkContext.mockReturnValue({
+      paymentIdentifier: `https://pay.example.com/?lightning=${LNURL}`,
+      payRequest: { mode: 'Public' },
+      paymentHasQuote: () => false,
+    });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [cakeWallet, { ...cakeWallet, id: 43, deepLink: undefined }],
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => usePaymentLinkWallets());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.otherWallets.map((w) => w.id)).toEqual([42]);
+  });
+
+  it.each([
+    ['an HTTP error', () => Promise.resolve({ ok: false, status: 503 }), 'Failed to fetch wallet apps: HTTP 503'],
+    ['a failure without a message', () => Promise.reject({}), 'Failed to load wallet apps'],
+  ])('reports %s of the wallet list', async (_case, answer, message) => {
+    global.fetch = jest.fn().mockImplementation(answer) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => usePaymentLinkWallets());
+
+    await waitFor(() => expect(result.current.error).toBe(message));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.otherWallets).toEqual([]);
+  });
+
   describe('wallets that open the payment of one transfer method', () => {
     const supportedMethods = ['Lightning', 'BinancePay', 'KucoinPay'];
     const wallet = (name: string) => ({ id: 5, name, deepLink: 'app:', supportedMethods, active: true }) as WalletInfo;
@@ -179,7 +253,19 @@ describe('usePaymentLinkWallets', () => {
       expect(Object.fromEntries(requested.searchParams)).toEqual({ quote: 'quote-1', method, asset });
     });
 
-    it.each([['Binance'], ['KuCoin Pay']])('%s has no deeplink without a quote', async (name) => {
+    it('sends no asset when the quote does not name the method', async () => {
+      const payment = mockUsePaymentLinkContext();
+      mockUsePaymentLinkContext.mockReturnValue({
+        ...payment,
+        payRequest: { ...payment.payRequest, transferAmounts: [] },
+      });
+      answer('Binance', {});
+
+      await expect(deeplink()).resolves.toBeUndefined();
+      expect(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('asset')).toBe('');
+    });
+
+    it.each([['Muun'], ['Binance'], ['KuCoin Pay']])('%s has no deeplink without a quote', async (name) => {
       mockUsePaymentLinkContext.mockReturnValue({
         paymentIdentifier: `https://pay.example.com/?lightning=${LNURL}`,
         payRequest: { id: 'pl_1' },

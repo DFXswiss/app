@@ -43,9 +43,7 @@ export const usePaymentLinkWallets = (): PaymentLinkWalletsProps => {
       .finally(() => setIsLoading(false));
   }, []);
 
-  const getDeeplinkByCategory = async (wallet: WalletInfo) => {
-    if (!paymentIdentifier) return undefined;
-
+  const getDeeplinkByCategory = (wallet: WalletInfo, paymentIdentifier: string) => {
     if (wallet.hasActionDeepLink) {
       const lightning = new URL(paymentIdentifier).searchParams.get('lightning');
       const suffix = 'lightning:';
@@ -110,7 +108,7 @@ export const usePaymentLinkWallets = (): PaymentLinkWalletsProps => {
     switch (wallet.name) {
       case 'Muun':
         const { pr } = (await fetchCallbackUrlForTransferMethod<{ pr: string }>(Blockchain.LIGHTNING)) ?? {};
-        return `${wallet.deepLink}${pr}`;
+        return pr && `${wallet.deepLink}${pr}`;
 
       case 'Binance':
         const { uri } = (await fetchCallbackUrlForTransferMethod<{ uri: string }>(C2BPaymentMethod.BINANCE_PAY)) ?? {};
@@ -122,7 +120,7 @@ export const usePaymentLinkWallets = (): PaymentLinkWalletsProps => {
         return kucoinUri;
 
       default:
-        return getDeeplinkByCategory(wallet);
+        return getDeeplinkByCategory(wallet, paymentIdentifier);
     }
   };
 
