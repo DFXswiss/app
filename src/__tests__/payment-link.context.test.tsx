@@ -589,13 +589,25 @@ describe('PaymentLinkProvider', () => {
       expect(mockFetchJson).toHaveBeenCalledTimes(calls + 1);
     });
 
-    it('reloads the request at once for a response without a status', async () => {
-      const { onWait } = await waitCallback();
+    it.each([
+      ['the payment is still pending', { status: 'Pending' }],
+      ['the answer is an error', { statusCode: 503, message: 'Service Unavailable' }],
+    ])('waits for the same payment again after three seconds when %s', async (_, answer) => {
+      const { context, onWait } = await waitCallback();
+      jest.useFakeTimers();
       const calls = mockFetchJson.mock.calls.length;
 
-      await act(async () => onWait({}));
+      act(() => onWait(answer));
 
+      expect(mockWaitPolling.stop).toHaveBeenCalled();
+      expect(context.current().paymentStatus).toBe('Pending');
+      expect(mockFetchJson).toHaveBeenCalledTimes(calls);
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
       expect(mockFetchJson).toHaveBeenCalledTimes(calls + 1);
+      expect(mockWaitPolling.init).toHaveBeenCalledTimes(2);
+      expect(mockWaitPolling.init.mock.calls[1][0]).toBe(mockWaitPolling.init.mock.calls[0][0]);
     });
   });
 

@@ -40,7 +40,9 @@ export function usePolling({ timeInterval = 3 * 1000 }: { timeInterval?: number 
   };
 
   const stop = () => {
-    if (internalId.current) clearInterval(internalId.current);
+    clearInterval(internalId.current);
+    // init() skips the URL it already polls, so a kept URL would make a restart on it a silent no-op
+    url.current = undefined;
     setIsPolling(false);
   };
 

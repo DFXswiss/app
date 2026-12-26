@@ -143,10 +143,10 @@ async function recordForeignRequests(page: Page): Promise<string[]> {
 }
 
 /**
- * The long polls of a pending payment: the API holds each up to 60 s until the payment changes
- * (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
- * src/contexts/payment-link-pos.context.tsx), and the app asks again at once. While a payment is
- * pending one of them is always open, so `networkidle` never comes before the API ends it.
+ * The long polls of a pending payment: the API holds each for one to two minutes until the payment
+ * changes (`/lnurlp/wait/` of src/contexts/payment-link.context.tsx, `paymentLink/payment/wait` of
+ * src/contexts/payment-link-pos.context.tsx), and the app asks again after a short pause. So
+ * `networkidle` does not come before the API ends the first of them.
  */
 const LONG_POLLS = ['/lnurlp/wait/', '/paymentLink/payment/wait'];
 
@@ -478,6 +478,50 @@ test.describe('Payment links: EVM payment to the own address of the quote', () =
       [payTo],
     );
     expect(holders).toHaveLength(1);
+  });
+
+  // The payment expires after a day, so the API ends the first wait after about 110 s with `Pending`
+  // (PAYMENT_WAIT_MAX_SECONDS of the backend). Both pages wait at the same time, so the case takes that long once.
+  test('the pay page and the point of sale wait on for a payment the API still answers as pending, and show its end', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const link = await payableLink('pl-wait-on');
+    const key = `e2e-key-${link.uniqueId}`;
+    await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
+      JSON.stringify({ accessKeys: [key] }),
+      link.paymentLinkId,
+    ]);
+
+    const terminal = await context.newPage();
+    trackRequests(terminal);
+    const lightning = encodeURIComponent(link.lightning);
+    const pages = [
+      { shown: page, wait: '/v1/lnurlp/wait/', path: `/pl?lightning=${lightning}` },
+      { shown: terminal, wait: '/v1/paymentLink/payment/wait', path: `/pl/pos?lightning=${lightning}&key=${key}` },
+    ];
+
+    await Promise.all(
+      pages.map(async ({ shown, wait, path }) => {
+        const firstWait = shown.waitForResponse((response) => response.url().includes(wait), { timeout: 180_000 });
+        await shown.goto(path);
+        const first = await firstWait;
+        expect(first.status()).toBe(200);
+        const answer = (await first.json()) as { status?: string; payment?: { status: string } };
+        expect(answer.payment?.status ?? answer.status).toBe('Pending');
+
+        const next = await shown.waitForRequest((request) => request.url().includes(wait), { timeout: 30_000 });
+        expect(next.url()).toBe(first.url());
+      }),
+    );
+    await expect(terminal.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+
+    await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+    await expect(page.getByText('CANCELLED', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(terminal.getByRole('button', { name: 'Create Payment', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
   });
 
   // The API decides how the in-app wallet pays (the chain check, the asset and balance, the sent state); the page only

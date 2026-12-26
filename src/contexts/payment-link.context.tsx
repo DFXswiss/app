@@ -460,12 +460,14 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       if (response.status === PaymentLinkPaymentStatus.COMPLETED && redirectUri) {
         setPaymentStatus(PaymentLinkPaymentStatus.COMPLETED);
         closeServices({ type: CloseType.PAYMENT }, false);
-      } else if (response.status) {
-        setPaymentStatus(response.status);
-        setTimeout(() => fetchPayRequest(sessionApiUrl.current), 3 * 1000);
-      } else {
-        fetchPayRequest(sessionApiUrl.current);
+        return;
       }
+
+      // The API holds the wait for a limited time only and then answers with the state on hand, so `Pending` means "ask
+      // again": the reload brings a fresh quote and starts the next wait. An error answer has no status and waits as
+      // long, so one that comes back at once does not turn the reload and the wait into a tight loop.
+      if (response.status) setPaymentStatus(response.status);
+      setTimeout(() => fetchPayRequest(sessionApiUrl.current), 3 * 1000);
     });
   }
 
