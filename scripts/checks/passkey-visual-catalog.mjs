@@ -115,12 +115,12 @@ export async function main({
   const input = await readRepository(root);
   const problems = checkCatalog(input);
   if (problems.length > 0) {
-    error(`The passkey wallet catalog is incomplete (${problems.length}):`);
+    error(`The DFX Web Wallet catalog is incomplete (${problems.length}):`);
     for (const problem of problems) error(`  - ${problem}`);
     error('See "Visual regression tests (Playwright)" in CONTRIBUTING.md.');
     return 1;
   }
-  log(`Every passkey wallet state has its baseline (${input.catalog.states.length} states).`);
+  log(`Every DFX Web Wallet state has its baseline (${input.catalog.states.length} states).`);
   return 0;
 }
 

@@ -351,18 +351,18 @@ async function click(name: string): Promise<void> {
 // "Create a new wallet" opens the welcome step; its button starts the passkey ceremony.
 async function createWallet(): Promise<void> {
   await click('Create a new wallet');
-  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
   await click('Create wallet');
 }
 
 // "Create a new wallet" of the first-visit login card, then Back of the welcome step.
 async function createWalletBack(): Promise<void> {
   await click('Create a new wallet');
-  expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
   await click('Back');
 }
 
-const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+const DEFAULT_NAME = /^DFX Web Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
 // Expert mode (switch walletExpertMode) is off in every case of this file but the block of the transaction page in Expert
 // mode; passkey-desk.test.tsx and passkey-network-receive.test.tsx cover it.
@@ -414,7 +414,7 @@ describe('ConnectPasskey', () => {
       mockRegister.mockResolvedValueOnce(opened);
       await renderReady();
       await click('Create a new wallet');
-      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
+      expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveFocus();
       expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
       expect(mockRegister).not.toHaveBeenCalled();
       await click('Create wallet');
@@ -436,7 +436,7 @@ describe('ConnectPasskey', () => {
       mockRegister.mockRejectedValueOnce({ code: 'ceremony-cancelled' });
       await renderReady();
       await createWallet();
-      expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
       await click('Back');
       expect(buttonNames()).toEqual(['Log in', 'Create a new wallet']);
     });
@@ -446,7 +446,7 @@ describe('ConnectPasskey', () => {
       await renderReady();
       await click('Log in');
       expect(mockLogin).toHaveBeenCalledTimes(1);
-      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+      expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
       expect(buttonNames()).toEqual(['Log in with existing wallet', 'Create a new wallet']);
     });
 
@@ -478,11 +478,11 @@ describe('ConnectPasskey', () => {
       mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
       await renderReady();
       await click('Log in');
-      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+      expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
       expect(buttonNames()).toEqual(['Log in with existing wallet', 'Create a new wallet']);
       await click('Create a new wallet');
       await click('Back');
-      expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+      expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
     });
 
     it.each([
@@ -923,7 +923,7 @@ describe('ConnectPasskey', () => {
     await renderReady();
     expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-login-card')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByTestId('passkey-login-card')).not.toHaveTextContent('DFX Wallet');
+    expect(screen.getByTestId('passkey-login-card')).not.toHaveTextContent('DFX Web Wallet');
     expect(screen.getByRole('button', { name: 'Log in' }).querySelector('svg')).not.toBeNull();
     expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     await click('Log in');
@@ -1087,14 +1087,14 @@ describe('ConnectPasskey', () => {
       mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
       await renderReady();
       await click('Log in');
-      expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+      expect(screen.getByText('This passkey does not belong to a DFX Web Wallet')).toBeInTheDocument();
       pressBack();
       expectLoginCard();
       // the login card is a fresh one: a dismissed prompt now shows the choice, not the unknown-passkey card again
       mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
       await click('Log in');
       expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
-      expect(screen.queryByText('This passkey does not belong to a DFX wallet')).not.toBeInTheDocument();
+      expect(screen.queryByText('This passkey does not belong to a DFX Web Wallet')).not.toBeInTheDocument();
     });
 
     // The card after a login whose tab claim finds another tab; the card after a restore is tested with the restore
@@ -1474,7 +1474,7 @@ describe('ConnectPasskey', () => {
     setOpenPasskey(session());
     renderPasskey();
     await click('desk-revoked');
-    expect(screen.getByText('The passkey wallet was revoked.')).toBeInTheDocument();
+    expect(screen.getByText('The DFX Web Wallet was revoked.')).toBeInTheDocument();
   });
 
   it('keeps a session without keys on the login card', async () => {
@@ -1715,14 +1715,14 @@ describe('ConnectPasskey', () => {
     await act(async () => undefined);
     await click('Log in');
     expect(preparingStatus()).toBeUndefined();
-    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
   });
 
   it('offers the account choice after a dismissed login and registers without an e-mail', async () => {
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await renderReady();
     await click('Log in');
-    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
     const choiceCard = screen.getByTestId('passkey-choice-card');
     expect(choiceCard).toHaveAttribute('aria-hidden', 'true');
     expect(choiceCard).toHaveTextContent('Wallet');
@@ -1732,11 +1732,11 @@ describe('ConnectPasskey', () => {
 
     mockLogin.mockRejectedValueOnce(namedError('AbortError'));
     await click('Log in with existing wallet');
-    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
 
     await click('Create a new wallet');
     expect(mockRegister).not.toHaveBeenCalled();
-    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveFocus();
     const field = screen.getByLabelText('Wallet name') as HTMLInputElement;
     expect(field.value).toMatch(DEFAULT_NAME);
 
@@ -1747,7 +1747,7 @@ describe('ConnectPasskey', () => {
     await click('Create wallet');
     expect(mockRegister).toHaveBeenLastCalledWith('My savings');
     // A dismissed passkey prompt returns to the welcome step and keeps the name.
-    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
     expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toBe('  My savings  ');
 
     const opened = session();
@@ -1795,7 +1795,7 @@ describe('ConnectPasskey', () => {
     await click('Log in');
     await click('Create a new wallet');
     await click('Back');
-    expect(screen.getByText('Do you already have a DFX wallet?')).toBeInTheDocument();
+    expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
     expect(mockRegister).not.toHaveBeenCalled();
   });
 
@@ -1869,7 +1869,7 @@ describe('ConnectPasskey', () => {
     await click('Log in');
     await click('Create a new wallet');
     await click('Back');
-    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX Web Wallet')).toBeInTheDocument();
   });
 
   it('shows the unknown card and keeps it after a later dismissed login', async () => {
@@ -1877,13 +1877,13 @@ describe('ConnectPasskey', () => {
     await renderReady();
     await click('Log in');
     const notice = screen.getByTestId('passkey-login-notice');
-    expect(notice).toHaveTextContent('This passkey does not belong to a DFX wallet');
+    expect(notice).toHaveTextContent('This passkey does not belong to a DFX Web Wallet');
     expect(notice).toHaveClass('bg-[#eef2f8]');
     expect(notice.querySelector('svg')).not.toBeNull();
-    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX Web Wallet')).toBeInTheDocument();
     mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
     await click('Try again');
-    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX Web Wallet')).toBeInTheDocument();
     mockRegister.mockResolvedValueOnce(session());
     await createWallet();
     expect(mockRegister).toHaveBeenCalledWith(expect.stringMatching(DEFAULT_NAME));
@@ -1895,7 +1895,7 @@ describe('ConnectPasskey', () => {
     mockLogin.mockRejectedValueOnce(Object.assign(new Error('Request failed'), { cause: body }));
     await renderReady();
     await click('Log in');
-    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX Web Wallet')).toBeInTheDocument();
     expect(screen.queryByText(GENERIC)).not.toBeInTheDocument();
     const opened = session();
     mockRegister.mockResolvedValueOnce(opened);
@@ -1909,7 +1909,7 @@ describe('ConnectPasskey', () => {
     await renderReady();
     await click('Log in');
     await click('Log in with existing wallet');
-    expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+    expect(screen.getByText('This passkey does not belong to a DFX Web Wallet')).toBeInTheDocument();
   });
 
   it.each([
@@ -2048,7 +2048,7 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     expect(create).not.toHaveClass('bg-dfxBlue-800');
 
     await click('Create a new wallet');
-    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
     expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(DEFAULT_NAME);
     expect(mockRegister).not.toHaveBeenCalled();
 
@@ -2074,7 +2074,7 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     await click('Log in with existing wallet');
     expect(screen.getByRole('alert')).toHaveTextContent(PRF);
     await click('Create a new wallet');
-    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
   });
 
   it('returns from a dismissed registration to the error card it came from, whose Try again logs in again', async () => {
@@ -2086,7 +2086,7 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     mockRegister.mockRejectedValueOnce(namedError('NotAllowedError'));
     await createWallet();
     // The dismissed passkey prompt keeps the welcome step; Back leads to the error card with its own sentence.
-    expect(screen.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeInTheDocument();
     await click('Back');
     expect(screen.getByRole('alert')).toHaveTextContent(PRF);
     expect(screen.getByRole('button', { name: 'Create a new wallet' })).toBeInTheDocument();
