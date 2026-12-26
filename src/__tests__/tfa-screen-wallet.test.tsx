@@ -156,8 +156,14 @@ describe('TfaScreen in the wallet', () => {
   });
 
   it.each([
-    ['an authenticator app to set up', () => mockKycSetup2fa.mockResolvedValue({ type: 'App', secret: 'S', uri: 'otpauth://x' })],
-    ['an authenticator app already set up', () => mockKycSetup2fa.mockRejectedValue({ statusCode: 409, message: '2FA already set up' })],
+    [
+      'an authenticator app to set up',
+      () => mockKycSetup2fa.mockResolvedValue({ type: 'App', secret: 'S', uri: 'otpauth://x' }),
+    ],
+    [
+      'an authenticator app already set up',
+      () => mockKycSetup2fa.mockRejectedValue({ statusCode: 409, message: '2FA already set up' }),
+    ],
   ])('shows a hint without a way out for %s', async (_label, answer) => {
     answer();
     render(<TfaScreen wallet={wallet} />);
