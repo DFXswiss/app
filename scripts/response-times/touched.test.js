@@ -265,6 +265,31 @@ test('judges another head and ends with its exit code as a command', (t) => {
   assert.equal(spawnSync(process.execPath, [require.resolve('./touched')], { encoding: 'utf8' }).status, 2);
 });
 
+test('a time of the branch counts after it took a newer one of develop in, not without one or with an older row', (t) => {
+  const rows = (day) => ({
+    'docs/response-times.csv': FILES['docs/response-times.csv'].replace(
+      OLD_ROW,
+      `/buy,40.0,2026-01-${day}T00:00:00.000Z`,
+    ),
+  });
+  for (const [mine, kept, code] of [
+    ['10', '20', 0],
+    ['10', '05', 1],
+    [undefined, '20', 1],
+  ]) {
+    const { base, root } = run(t, { 'src/screens/buy.screen.tsx': '//', ...(mine ? rows(mine) : {}) });
+    const git = (...args) =>
+      execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+    git('checkout', '-q', '-b', 'topic');
+    git('checkout', '-q', '-b', 'develop', base);
+    const develop = commit(root, rows('20'));
+    git('checkout', '-q', 'topic');
+    git('merge', '-q', '--no-commit', '-s', 'ours', 'develop');
+    commit(root, { ...rows(kept), 'README.md': 'x' });
+    assert.equal(main(['--base-ref', develop], { root, log: () => undefined }), code, `${mine} ${kept}`);
+  }
+});
+
 // The step of the light checks, run by bash as GitHub runs it, in a branch that took develop in.
 test('the step of the light checks judges only what the branch changed, also after it merged develop', (t) => {
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/pr.yml'), 'utf8');

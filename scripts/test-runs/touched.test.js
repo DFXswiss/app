@@ -162,6 +162,103 @@ test('a base from before the list has no rows', (t) => {
   ]);
 });
 
+const at = (day, result = 'pass') => `2026-12-${day}T08:00:00Z,1.000,4,${result}`;
+const row = (values, more = {}) => ({
+  codeql: OLD,
+  'e2e/buy': OLD,
+  'jest/buy': values,
+  'jest/buy info': OLD,
+  'visual/buy': OLD,
+  ...more,
+});
+
+// develop enters `theirs`, and the branch takes develop in and keeps `kept`.
+function takeIn({ writeRows, commit, git }, theirs, kept = theirs) {
+  git('checkout', '-q', 'develop');
+  writeRows(theirs);
+  commit();
+  git('checkout', '-q', 'topic');
+  git('merge', '-q', '--no-commit', '-s', 'ours', 'develop');
+  git('checkout', '-q', 'develop', '--', 'src/__tests__/zip.test.ts');
+  writeRows(kept);
+  commit();
+}
+
+test('a result of the branch counts after it took a newer one of develop in, but a red one stays red', (t) => {
+  for (const [mine, kept, reason] of [
+    [at(10), at(20)],
+    [at(10, 'fail'), at(20), 'red'],
+    [at(10), at('05'), 'no newer result than on the base'],
+    [undefined, at(20), 'no newer result than on the base'],
+  ]) {
+    const repo = repository(t, { rows: row(OLD) });
+    repo.write('src/__tests__/buy.test.ts', '1');
+    if (mine) repo.writeRows(row(mine));
+    repo.commit();
+    takeIn(repo, row(at(20)), row(kept));
+    const { code, lines } = repo.run();
+    assert.equal(code, reason ? 1 : 0, lines.join('\n'));
+    if (reason) assert.ok(lines[1].startsWith(`- jest/buy: ${reason} (`), lines[1]);
+  }
+});
+
+test('the newest result of the branch counts for each run, whatever the order of the times', (t) => {
+  for (const [jest, visual] of [
+    [10, 12],
+    [12, 10],
+  ]) {
+    const repo = repository(t, { rows: row(OLD) });
+    const mine = (result) => row(at(jest), { 'e2e/buy': at(jest), 'visual/buy': result });
+    const theirs = row(at(20), { 'e2e/buy': at(20), 'visual/buy': at(20) });
+    repo.write('src/buy.ts', '2');
+    repo.writeRows(mine(at(visual)));
+    repo.commit();
+    takeIn(repo, theirs);
+    assert.equal(repo.run().code, 0);
+
+    // Green, then red, both before the take-in.
+    const second = repository(t, { rows: row(OLD) });
+    second.write('src/buy.ts', '2');
+    second.writeRows(mine(at(visual)));
+    second.commit();
+    second.writeRows(mine(at(14, 'fail')));
+    second.commit();
+    takeIn(second, theirs);
+    const { code, lines } = second.run();
+    assert.equal(code, 1);
+    assert.ok(lines[1].startsWith('- visual/buy: red ('), lines[1]);
+  }
+});
+
+test('a row of develop the branch copied is no result of its own', (t) => {
+  const repo = repository(t, { rows: row(OLD) });
+  repo.write('src/__tests__/buy.test.ts', '1');
+  repo.writeRows(row(at(20)));
+  repo.commit();
+  repo.git('checkout', '-q', 'develop');
+  repo.writeRows(row(at(20)));
+  repo.commit();
+  takeIn(repo, row(at(22)));
+  const { code, lines } = repo.run();
+  assert.equal(code, 1);
+  assert.ok(lines[1].startsWith('- jest/buy: no newer result than on the base ('), lines[1]);
+});
+
+test('the first commit of a shallow clone counts for nothing, because its parents are hidden', (t) => {
+  const repo = repository(t, { rows: row(OLD) });
+  repo.write('src/__tests__/buy.test.ts', '1');
+  repo.writeRows(row(at(10)));
+  repo.commit();
+  repo.write('src/other.ts', '1');
+  repo.commit();
+  takeIn(repo, row(at(20)));
+  assert.equal(repo.run().code, 0);
+
+  const root = path.join(repo.root, 'shallow');
+  execFileSync('git', ['clone', '-q', '--depth=2', '--no-single-branch', `file://${repo.root}`, root]);
+  assert.equal(main(['origin/develop'], { root, now: NOW, log: () => {} }), 1);
+});
+
 test('refuses a call without one base', () => {
   const { status, stdout } = spawnSync(process.execPath, [path.join(__dirname, 'touched.js')], { encoding: 'utf8' });
   assert.deepEqual([status, stdout], [2, 'usage: touched.js <base branch or commit>\n']);

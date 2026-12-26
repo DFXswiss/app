@@ -126,7 +126,7 @@ jobs:
       # The same commit as `resolve` names: the run's own commit (no other commit is ever checked out in
       # the dispatch's cache scope).
       - name: Checkout the resolved commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -134,7 +134,7 @@ jobs:
       # Restore only: this job runs the branch's code, and a dispatch from the default branch would save
       # its cache where the gate and later updates restore it (cache poisoning). Only visual.yml saves.
       - name: Restore the npm cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.npm
           key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
@@ -174,7 +174,7 @@ jobs:
           echo "Rendered $(wc -l < /tmp/visual/written.txt) screenshots."
 
       - name: Upload the rendered files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-baselines-${{ matrix.shard }}
           path: /tmp/visual/
@@ -193,14 +193,14 @@ jobs:
       contents: write
     steps:
       - name: Download the rendered files
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: visual-baselines-*
           path: artifacts
 
       # Read only: the baselines of the resolved commit. Nothing of it is executed.
       - name: Checkout the rendered baselines
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           path: branch
@@ -210,7 +210,7 @@ jobs:
       # The commit script of the run's own commit. Only
       # people with write access to this repository can change it; no npm package or app code runs here.
       - name: Checkout the commit script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           path: tools
