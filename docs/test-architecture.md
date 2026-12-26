@@ -1568,9 +1568,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   iOS or iPadOS, where the package passes no abort signal. The case of a Cancel before the prompt (PW-LG-023) holds
   wallet-api's challenge request (`authenticate/begin`) back in the browser (`page.route`) until Cancel is pressed,
   then lets the real answer through unchanged, and counts the prompts as calls of `navigator.credentials.get`. In the
-  unit tests
-  (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
-  with `loginReturn`, which the app never passes on `/wallet`.
+  unit tests of `/wallet` (`src/__tests__/connect-passkey.test.tsx`) the hand-off of `passkey-login-start.ts`, which
+  the app sends no more, reaches the screen as a replaced router state.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
   The wallet-api `authenticate/finish` route (matched by suffix under `/v1/wallet/**`) returns 400 with `Unknown credential`; a green run does not prove the real wallet-api returns that response.
 - **`e2e/passkey-login.spec.ts`: registration failure.**

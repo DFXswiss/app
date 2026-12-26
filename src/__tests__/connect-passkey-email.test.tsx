@@ -160,9 +160,9 @@ async function renderReady() {
 }
 
 // The passkey sign-in of /login/passkey (loginReturn of ConnectPasskey).
-async function renderAutoLogin() {
+async function renderAutoLogin(report: unknown = READY) {
   mockPathname = '/login/passkey';
-  mockCheckPasskeyPlatform.mockResolvedValue(READY);
+  mockCheckPasskeyPlatform.mockResolvedValue(report);
   const view = render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
@@ -227,9 +227,17 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
     Object.assign(FeatureFlags, flags);
   });
 
-  // /login/passkey (loginReturn): the passkey prompt opens at once only where the
-  // passkey login card itself would show, never over the e-mail step of an e-mail account of this tab.
+  // /login/passkey (loginReturn): the passkey prompt opens at once only where the passkey login card itself would show,
+  // never over the e-mail step of an e-mail account of this tab.
   describe('the passkey prompt of /login/passkey (loginReturn)', () => {
+    it('opens no prompt after "Use a passkey instead" where this browser has no passkeys', async () => {
+      rememberEmailAccount({ address: ADDRESS });
+      await renderAutoLogin({ available: false, prf: 'no' });
+      await click('Use a passkey instead');
+      await act(async () => undefined);
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
     it('opens the passkey prompt at once while the e-mail sign-in is offered but no e-mail account of this tab waits', async () => {
       mockLogin.mockReturnValue(new Promise(() => undefined));
       await renderAutoLogin();

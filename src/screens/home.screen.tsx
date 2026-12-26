@@ -313,7 +313,7 @@ function HomeScreenContent(): JSX.Element {
 
   function handleBack() {
     if (walletOnly) return restartWallet();
-    // The way back of /login/passkey, from each of its views, is the choice of the login.
+    // The way back of the passkey sign-in, from each of its views, is the choice of the login.
     if (passkeyLogin) return navigate('/login', { replace: true });
     const actualConnectTo = connectTo || connectToRef.current;
 
@@ -325,6 +325,8 @@ function HomeScreenContent(): JSX.Element {
         ? goBack()
         : setConnectTo({ type: WalletType.ADDRESS });
     } else if (specialMode && pages.size === 1) {
+      // Framed or with a redirect-uri too, the way back of /login/passkey is the choice of the login.
+      if (specialMode === SpecialMode.LOGIN_PASSKEY) return navigate('/login', { replace: true });
       // Leaving the sign-in cancels the return to the page that asked for it (LOGIN_RETURN_PATHS).
       if (loginReturnPath(redirectPath)) setRedirectPath(undefined);
       // The state keeps the home screen at / while a bare / otherwise redirects to the login.
@@ -334,8 +336,8 @@ function HomeScreenContent(): JSX.Element {
     }
   }
 
-  // The page of LOGIN_RETURN_PATHS the passkey sign-in returns to: the waiting target of this screen, while this tab still keeps it
-  // fresh (pendingLoginReturn: at most 30 minutes, not consumed or replaced).
+  // The page of LOGIN_RETURN_PATHS the passkey sign-in returns to: the waiting target of this screen, while this tab
+  // still keeps it fresh (pendingLoginReturn: at most 30 minutes, not consumed or replaced).
   function passkeyLoginReturn(): string | undefined {
     const target = loginReturnPath(redirectPath);
     return target !== undefined && target === pendingLoginReturn() ? target : undefined;
@@ -367,6 +369,7 @@ function HomeScreenContent(): JSX.Element {
     switch (specialMode) {
       case SpecialMode.LOGIN:
       case SpecialMode.LOGIN_MAIL:
+      case SpecialMode.LOGIN_PASSKEY:
       // @ts-expect-error fall through to default option
       case SpecialMode.LOGIN_WALLET:
         navigate('/');
@@ -502,7 +505,7 @@ function HomeScreenContent(): JSX.Element {
           ) : connectContent ? (
             connectContent
           ) : framedWallet ? (
-            <PasskeyFrameNote invite={appParams.invite} />
+            <PasskeyFrameNote invite={appParams.invite} login={specialMode === SpecialMode.LOGIN_PASSKEY} />
           ) : (
             <>
               <div className="flex self-start mb-6">

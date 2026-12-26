@@ -15,8 +15,8 @@ import { useNavigation } from './navigation.hook';
 import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
 
 // Where a pending session wanted to go when the app sends it to the staff sign-in: the page it is on, with its query; on
-// a sign-in page (/, /login, /login/mail, /login/wallet, /login/passkey, /connect) the page that sent the person to sign in, if any. Only
-// a path of this app that is no page of the staff sign-in is a target (isProofTarget). Undefined: the staff sign-in
+// a sign-in page (/, /login, /login/mail, /login/wallet, /login/passkey, /connect) the page that sent the person to sign
+// in, if any. Only a path of this app that is no page of the staff sign-in is a target (isProofTarget). Undefined: the staff sign-in
 // opens the staff home of the role.
 export function pendingProofTarget(pathname: string, search: string, redirectPath?: string): string | undefined {
   const target = carriesLogin(pathname) ? redirectPath : `${pathname}${search}`;

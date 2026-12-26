@@ -24,7 +24,8 @@ interface PasskeyLoginAccountProps {
 // The second half of /login/passkey: the passkey is open, and the DFX account signs in with its login address; then the
 // tab goes on to `loginReturn`. The page shows no wallet. Over the live DFX session of another account it asks first
 // (SEC-275), like every DFX sign-in of the wallet; Cancel there and a failure stay on this page with a button that tries
-// again, without another passkey prompt. Mounted per open passkey (key: its token), so another passkey starts afresh.
+// again, without another passkey prompt. Leaving the page while the sign-in runs only drops the way on: a sign-in the DFX
+// API already accepts still opens the session, as with every login. Mounted per open passkey (key: its token), so another passkey starts afresh.
 export default function PasskeyLoginAccount({
   session,
   invitation,

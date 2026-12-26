@@ -4184,6 +4184,29 @@ describe('ConnectPasskey offline after a reload', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/wallet');
   });
 
+  it('shows no wallet on /login/passkey, only that the service did not answer, and tries again', async () => {
+    mockPathname = '/login/passkey';
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    render(
+      <ConnectPasskey
+        rootRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        loginReturn="/buy"
+        onLogin={mockOnLogin}
+        onCancel={mockOnCancel}
+        onSwitch={mockOnSwitch}
+      />,
+    );
+    await act(async () => undefined);
+    expect(screen.queryByTestId('offline-desk')).not.toBeInTheDocument();
+    expect(screen.getByText(UNREACHABLE)).toBeInTheDocument();
+    expect(mockLogin).not.toHaveBeenCalled();
+    const restores = mockRestore.mock.calls.length;
+    await click('Try again');
+    expect(mockRestore.mock.calls.length).toBe(restores + 1);
+  });
+
   it('shows Log in when the restore failed for another reason', async () => {
     mockUnreachable = false;
     await renderReady();

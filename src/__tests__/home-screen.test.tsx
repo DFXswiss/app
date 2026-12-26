@@ -116,6 +116,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
   IconVariant: { WALLET: 'wallet' },
   SpinnerSize: { LG: 'lg' },
   StyledLoadingSpinner: () => <div>loading</div>,
+  StyledVerticalStack: ({ children }: { children?: unknown }) => <div>{children as JSX.Element}</div>,
 }));
 
 jest.mock('react-i18next', () => ({
@@ -1241,6 +1242,37 @@ describe('HomeScreen', () => {
       mockState.isSessionInitialized = true;
       setup('/login/passkey', true);
       expect(mockWrapperMounts).toBe(0);
+      expect(
+        screen.getByText(
+          'The passkey sign-in does not open inside another page. Open it in its own tab to log in to DFX.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Open in its own tab' }).getAttribute('href')).toMatch(
+        /\/login\/passkey$/,
+      );
+    });
+
+    it.each(['a frame', 'a redirect-uri'])('leads back to /login also in %s', (where) => {
+      realLoginPage();
+      mockState.appParams = {};
+      mockState.isEmbedded = where === 'a frame';
+      mockState.canClose = where === 'a redirect-uri';
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      pressBack();
+      expect(mockNavigate.mock.calls).toEqual([['/login', { replace: true }]]);
+    });
+
+    it('mounts the sign-in again on the same page after Cancel', () => {
+      realLoginPage();
+      mockState.appParams = {};
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      expect(mockWrapperMounts).toBe(1);
+      fireEvent.click(screen.getByRole('button', { name: 'cancel-connect' }));
+      expect(mockWrapperMounts).toBe(2);
+      expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
 
     // The wallet's own entries stay links to /wallet and carry no request.

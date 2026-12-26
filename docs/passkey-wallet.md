@@ -30,11 +30,10 @@ unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder
 Öffnen mit einer eigenen Abfrage.
 
 Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
-`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, meldet dich **Passkey**
-direkt in `/login` an und **DFX Web Wallet** an Ort und Stelle auf der Wallet-Auswahl, auf der die Kachel steht (etwa
-`/connect`, `/?mode=wallets`, Kaufen und Verkaufen → Bitcoin; die Wallet-Auswahl des Logins führt sie nicht): Die
-Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
-sich beide wie ohne Ziel.
+`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, führt die
+Anmeldung auf `/login/passkey` zu dieser Seite zurück statt nach `/buy`. Auch die Kachel **DFX Web Wallet** einer
+Wallet-Auswahl (etwa `/connect`, `/?mode=wallets`, Kaufen und Verkaufen → Bitcoin; die Wallet-Auswahl des Logins führt
+sie nicht) öffnet dann `/login/passkey` statt der Wallet. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in

@@ -399,8 +399,8 @@ export default function ConnectPasskey(
   // on a page that came with an invitation (`invited`), on /wallet/new and every other wallet page, and with an e-mail
   // account of this tab: its e-mail step shows when wallet-api offers the e-mail sign-in (owner decision of 2026-12-15),
   // otherwise the login card.
-  // The Passkey tile of /login can ask for the same start (passkey-login-start.ts, switch walletPasskeyTilePrompt): its
-  // click is the visitor's own choice, so it also starts after a lock or a sign-out and with an invitation. That request
+  // The hand-off of passkey-login-start.ts (switch walletPasskeyTilePrompt), which nothing sends any more, asks for the
+  // same start also after a lock or a sign-out and with an invitation. That request
   // is taken out of the history entry by the effect of the first render, as the payment hand-off above. That render still
   // waits for the platform check, so the request is gone before any prompt can start. This order rests on `report`
   // starting undefined (useState below) and being set only when the asynchronous checkPasskeyPlatform resolves (its
@@ -1296,11 +1296,9 @@ export default function ConnectPasskey(
     setEmailLockLeft(true);
     setEmailError(undefined);
     setView(restView());
-    // On /login/passkey the prompt waited for this step (its automatic start is over): this click asks for it.
-    if (loginTo !== undefined && !promptedRef.current && !busyRef.current) {
-      promptedRef.current = true;
-      startLogin(true);
-    }
+    // On /login/passkey the prompt waited for this step: this click asks for it. The start keeps its guards (loginStart):
+    // it waits for the platform check and opens nothing where this browser has no passkeys.
+    if (loginTo !== undefined && !promptedRef.current) setLoginStart(true);
   }
 
   function retryError(): void {
@@ -1504,9 +1502,8 @@ export default function ConnectPasskey(
     );
   }
 
-  // wallet-api could not be reached for the kept wallet: its last synced state, read-only. Sign out removes the entry it
-  // was read from and its display copy (lockOfflineView); a sign-out in another tab ends the view (passkey-reload.ts).
-  // /login/passkey shows no wallet, also not read-only: it says that the service did not answer and tries again.
+  // wallet-api could not be reached for the kept wallet. /login/passkey shows no wallet, also not read-only: it says that
+  // the service did not answer and tries again.
   if (offlineDisplay && !busy && loginTo !== undefined) {
     return (
       <PasskeyFlowFrame
@@ -1520,6 +1517,8 @@ export default function ConnectPasskey(
     );
   }
 
+  // wallet-api could not be reached for the kept wallet: its last synced state, read-only. Sign out removes the entry it
+  // was read from and its display copy (lockOfflineView); a sign-out in another tab ends the view (passkey-reload.ts).
   if (offlineDisplay && !busy) {
     return (
       <StyledVerticalStack gap={2} center full>

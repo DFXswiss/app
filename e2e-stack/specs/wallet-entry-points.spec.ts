@@ -312,9 +312,7 @@ test.describe('Passkey wallet entry points', () => {
         expect(await loginCardShown(page), 'the login card never showed').toBe(false);
       });
 
-      // The Passkey tile of /login leads to /wallet, whose prompt opens without the login card and Log in, in both
-      // positions of the switch walletPasskeyTilePrompt (its runtime override for the position off): off, the tile is a
-      // plain link to /wallet, which asks by itself. This device holds no passkey of the site yet: the virtual
+      // The Passkey tile of /login leads to /login/passkey, whose prompt opens without the login card and Log in. This device holds no passkey of the site yet: the virtual
       // authenticator refuses the prompt (NotAllowedError), so the choice shows, and the visitor creates a wallet from it.
       // Each login() asks wallet-api for its challenge (authenticate/begin) before the prompt, and the registration uses
       // register/begin, so the one prompt is the only sign-in.

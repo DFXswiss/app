@@ -923,6 +923,7 @@
     "Copied": "Kopiert",
     "Not copied": "Nicht kopiert",
     "The wallet does not open inside another page. Open it in its own tab to log in with your passkey.": "Die Wallet öffnet sich nicht innerhalb einer anderen Seite. Öffne sie in einem eigenen Tab, um Dich mit Deinem Passkey anzumelden.",
+    "The passkey sign-in does not open inside another page. Open it in its own tab to log in to DFX.": "Die Passkey-Anmeldung öffnet sich nicht innerhalb einer anderen Seite. Öffne sie in einem eigenen Tab, um Dich bei DFX anzumelden.",
     "Open in its own tab": "In eigenem Tab öffnen",
     "Swap is not available with the DFX Web Wallet.": "Tauschen ist mit der DFX Web Wallet nicht verfügbar.",
     "Open your DFX Web Wallet first.": "Öffne zuerst Deine DFX Web Wallet.",

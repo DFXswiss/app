@@ -50,8 +50,8 @@ declare global {
   }
 }
 
-// Whether the switch `walletPasskeyTilePrompt` is on. Off, the tile opens /wallet without the hand-off, as every other
-// link does: a plain opening. `window.__dfxWalletPasskeyTilePromptOff` switches it off at runtime, never on: it is read
+// Whether the switch `walletPasskeyTilePrompt` is on. Off, /wallet ignores the hand-off. Nothing sends it
+// any more, so the switch changes nothing a visitor sees. `window.__dfxWalletPasskeyTilePromptOff` switches it off at runtime, never on: it is read
 // only in a development build and in a build of the test switch set (test.json), which no deploy builds, so a
 // full-stack case can run the app as a build with the switch off has it.
 export function passkeyTilePromptOn(
