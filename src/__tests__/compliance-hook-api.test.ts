@@ -193,6 +193,11 @@ const REQUESTS: [string, (a: Api) => Promise<unknown>, { url: string; method: st
     { url: 'buyCrypto/3', method: 'PUT', data: { comment: 'c' } },
   ],
   [
+    'changeBuyCryptoRoute',
+    (a) => a.changeBuyCryptoRoute(3, 9),
+    { url: 'buyCrypto/3', method: 'PUT', data: { buyId: 9 } },
+  ],
+  [
     'updateBuyFiat',
     (a) => a.updateBuyFiat(3, { comment: 'c' }),
     { url: 'buyFiat/3', method: 'PUT', data: { comment: 'c' } },
