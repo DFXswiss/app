@@ -224,7 +224,8 @@ async function makeTradeReady(page: Page): Promise<string> {
 async function chooseTicket(page: Page): Promise<void> {
   await openInApp(page, '/wallet/support');
   await page.getByTestId('wallet-support-tickets').getByRole('button').click();
-  await page.getByText(TICKET_MESSAGE, { exact: true }).waitFor();
+  // Not exact: the element of a message also holds its time.
+  await page.getByText(TICKET_MESSAGE).waitFor();
 }
 
 /** The page a visit of the wallet page `name` starts on, with its `text` and `keeps` as in page-visits.json. */
