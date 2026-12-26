@@ -63,8 +63,14 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
   // user: every history key of the account with a delete per key, instead of the one key of keyCT. Off while the API
   // has not said it is on (no user yet, a failed load, an older API). `keys` is undefined until the first list arrived.
   const showKeyList = historyApiKeyListCapability(user);
+  // The list, its error and an open confirmation belong to the account they were loaded for while the API reports the
+  // switch on. Without the switch (off, withdrawn, an older API) there is no scope, and nothing of them shows or acts.
+  const keyListScope = showKeyList ? `account:${user?.accountId ?? ''}` : undefined;
+  const keyListScopeRef = useRef(keyListScope);
+  keyListScopeRef.current = keyListScope;
   const [keys, setKeys] = useState<ApiKeyInfo[]>();
-  const [keyToDelete, setKeyToDelete] = useState<ApiKeyInfo>();
+  const [keysError, setKeysError] = useState<string>();
+  const [keyToDelete, setKeyToDelete] = useState<{ key: ApiKeyInfo; scope: string }>();
   const keysRequest = useRef(0);
 
   const filterOptions = [
@@ -169,17 +175,37 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
 
   // Every change of the user (the first load, and the reload after a key was generated or deleted or the filter was
   // saved) loads the list again; only the answer of the newest request is shown.
+  // A new scope (the switch withdrawn or given, another account) drops the list, its error and the confirmation, and
+  // no answer or error of a request made before it is applied any more.
   useEffect(() => {
-    if (!showKeyList || !user) return;
+    keysRequest.current++;
+    setKeys(undefined);
+    setKeysError(undefined);
+    setKeyToDelete(undefined);
+  }, [keyListScope]);
+
+  useEffect(() => {
+    if (!keyListScope) return;
 
     const request = ++keysRequest.current;
     getKeysCT()
-      .then((list) => request === keysRequest.current && setKeys(list ?? []))
-      .catch((error: ApiError) => request === keysRequest.current && setError(error.message ?? 'Unknown error'));
-  }, [showKeyList, user]);
+      .then((list) => {
+        if (request !== keysRequest.current) return;
+        setKeys(list ?? []);
+        setKeysError(undefined);
+      })
+      .catch((error: ApiError) => request === keysRequest.current && setKeysError(error.message ?? 'Unknown error'));
+  }, [keyListScope, user]);
 
-  async function onDeleteChosenKey(key: ApiKeyInfo): Promise<void> {
+  async function onDeleteChosenKey({ key, scope }: { key: ApiKeyInfo; scope: string }): Promise<void> {
+    // No delete once the API withdrew the switch or another account signed in since the confirmation opened.
+    if (scope !== keyListScopeRef.current) {
+      setKeyToDelete(undefined);
+      return;
+    }
+
     await deleteChosenKeyCT(key);
+    if (scope !== keyListScopeRef.current) return;
 
     // The key is gone, also when the reload of the user fails; a reload that arrives refreshes the whole list.
     setKeys((list) => list?.filter((k) => !isSameKey(k, key)));
@@ -197,15 +223,18 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
       : translate('screens/payment', 'All');
   }
 
-  if (keyToDelete) {
+  // A confirmation shows only in the scope it was opened in.
+  const confirmation = keyToDelete && keyToDelete.scope === keyListScope ? keyToDelete : undefined;
+
+  if (confirmation) {
     return (
       <ConfirmationOverlay
         message={
-          keyToDelete.type === ApiKeyType.WALLET
+          confirmation.key.type === ApiKeyType.WALLET
             ? translate(
                 'screens/payment',
                 'Do you really want to delete the API key of the wallet {{wallet}}? A tax tool that uses this key can no longer download your transactions with it.',
-                { wallet: walletName(keyToDelete) },
+                { wallet: walletName(confirmation.key) },
               )
             : translate(
                 'screens/payment',
@@ -216,7 +245,7 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
         confirmLabel={translate('general/actions', 'Delete')}
         destructive
         onCancel={() => setKeyToDelete(undefined)}
-        onConfirm={() => onDeleteChosenKey(keyToDelete)}
+        onConfirm={() => onDeleteChosenKey(confirmation)}
       />
     );
   }
@@ -231,59 +260,66 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
     </StyledVerticalStack>
   );
 
-  const keyList =
-    keys === undefined ? (
-      <StyledLoadingSpinner size={SpinnerSize.LG} />
-    ) : (
-      <StyledVerticalStack gap={6} full>
-        {keys.some((k) => k.type === ApiKeyType.WALLET) && (
-          <p className="text-sm">
+  // A failed list shows its message in the place of the list; link, generate and the import filter stay usable.
+  const keyList = keysError ? (
+    <div>
+      <ErrorHint message={keysError} />
+    </div>
+  ) : keys === undefined ? (
+    <StyledLoadingSpinner size={SpinnerSize.LG} />
+  ) : (
+    <StyledVerticalStack gap={6} full>
+      {keys.some((k) => k.type === ApiKeyType.WALLET) && (
+        <p className="text-sm">
+          {translate(
+            'screens/payment',
+            'Keys of a wallet are old keys from before 2022. You can view and delete them, but not change them.',
+          )}
+        </p>
+      )}
+      {keys.map((key) => (
+        <StyledVerticalStack key={`${key.type}:${key.address ?? ''}`} gap={2} full>
+          <p className="font-semibold">
             {translate(
               'screens/payment',
-              'Keys of a wallet are old keys from before 2022. You can view and delete them, but not change them.',
+              key.type === ApiKeyType.WALLET ? 'API key of a wallet' : 'API key of your account',
             )}
           </p>
-        )}
-        {keys.map((key) => (
-          <StyledVerticalStack key={`${key.type}:${key.address ?? ''}`} gap={2} full>
-            <p className="font-semibold">
-              {translate(
-                'screens/payment',
-                key.type === ApiKeyType.WALLET ? 'API key of a wallet' : 'API key of your account',
-              )}
-            </p>
-            <StyledDataTable alignContent={AlignContent.RIGHT} minWidth={false}>
-              {key.type === ApiKeyType.WALLET && (
-                <StyledDataTableRow label={translate('screens/payment', 'Wallet')}>
-                  <p>{walletName(key)}</p>
-                </StyledDataTableRow>
-              )}
-              <StyledDataTableRow label={translate('screens/payment', 'API key')}>
-                <div className="flex flex-row gap-2">
-                  <p>{blankedAddress(key.key, { width })}</p>
-                  <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(key.key)} />
-                </div>
+          <StyledDataTable alignContent={AlignContent.RIGHT} minWidth={false}>
+            {key.type === ApiKeyType.WALLET && (
+              <StyledDataTableRow label={translate('screens/payment', 'Wallet')}>
+                <p>{walletName(key)}</p>
               </StyledDataTableRow>
-              {key.type === ApiKeyType.ACCOUNT && apiSecret && (
-                <StyledDataTableRow label={translate('screens/payment', 'API secret')}>
-                  <p>{blankedAddress(apiSecret, { width })}</p>
-                  <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(apiSecret)} />
-                </StyledDataTableRow>
-              )}
-              <StyledDataTableRow label={translate('screens/payment', 'Import filter')}>
-                <p>{filterName(key.filter)}</p>
+            )}
+            <StyledDataTableRow label={translate('screens/payment', 'API key')}>
+              <div className="flex flex-row gap-2">
+                <p>{blankedAddress(key.key, { width })}</p>
+                <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(key.key)} />
+              </div>
+            </StyledDataTableRow>
+            {key.type === ApiKeyType.ACCOUNT && apiSecret && (
+              <StyledDataTableRow label={translate('screens/payment', 'API secret')}>
+                <p>{blankedAddress(apiSecret, { width })}</p>
+                <StyledIconButton icon={IconVariant.COPY} onClick={() => copy(apiSecret)} />
               </StyledDataTableRow>
-              {key.lastUsed && (
-                <StyledDataTableRow label={translate('screens/payment', 'Last used')}>
-                  <p>{formatSwissDateTime(key.lastUsed)}</p>
-                </StyledDataTableRow>
-              )}
-            </StyledDataTable>
-            <StyledButton label={translate('screens/payment', 'Delete API key')} onClick={() => setKeyToDelete(key)} />
-          </StyledVerticalStack>
-        ))}
-      </StyledVerticalStack>
-    );
+            )}
+            <StyledDataTableRow label={translate('screens/payment', 'Import filter')}>
+              <p>{filterName(key.filter)}</p>
+            </StyledDataTableRow>
+            {key.lastUsed && (
+              <StyledDataTableRow label={translate('screens/payment', 'Last used')}>
+                <p>{formatSwissDateTime(key.lastUsed)}</p>
+              </StyledDataTableRow>
+            )}
+          </StyledDataTable>
+          <StyledButton
+            label={translate('screens/payment', 'Delete API key')}
+            onClick={() => keyListScope && setKeyToDelete({ key, scope: keyListScope })}
+          />
+        </StyledVerticalStack>
+      ))}
+    </StyledVerticalStack>
+  );
 
   return (
     <StyledVerticalStack gap={4} full className="text-dfxBlue-700">

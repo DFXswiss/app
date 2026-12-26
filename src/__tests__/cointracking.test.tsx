@@ -797,7 +797,7 @@ describe('CoinTracking', () => {
     it.each([
       ['its message', { statusCode: 500, message: 'List failed' }, 'List failed'],
       ['"Unknown error" without a message', { statusCode: 500 }, 'Unknown error'],
-    ])('shows %s when the list cannot be loaded', async (_name, reason, message) => {
+    ])('shows %s in the place of the list when it cannot be loaded', async (_name, reason, message) => {
       const loaded = holdNext<never>(mockGetKeysCT);
       renderCoinTracking();
 
@@ -805,6 +805,127 @@ describe('CoinTracking', () => {
 
       expect(screen.getByTestId('error-hint')).toHaveTextContent(message);
       expect(deleteButtons()).toHaveLength(0);
+      expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+      // the rest of the screen stays usable
+      expect(screen.getByRole('button', { name: 'Cointracking homepage' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
+      expect(screen.getByText('Import filter')).toBeInTheDocument();
+    });
+
+    it('shows the list again when a reload of the user loads it after a failure', async () => {
+      const failed = holdNext<never>(mockGetKeysCT);
+      const view = renderCoinTracking();
+      await settle(() => failed.reject({ statusCode: 500, message: 'List failed' }));
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('List failed');
+
+      mockUser = userWithKeyList();
+      const loaded = holdNext<unknown[]>(mockGetKeysCT);
+      view.rerender(<CoinTracking rootRef={{ current: null }} />);
+      await settle(() => loaded.resolve([walletKey]));
+
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(deleteButtons()).toHaveLength(1);
+    });
+
+    describe('when the API withdraws the switch or another account signs in', () => {
+      const userWithoutKeyList = () => ({ id: 1, capabilities: { canManageHistoryApiKeys: false } });
+
+      function rerenderWith(view: ReturnType<typeof renderCoinTracking>, user: object | undefined): void {
+        mockUser = user;
+        view.rerender(<CoinTracking rootRef={{ current: null }} />);
+      }
+
+      function expectLegacyView(): void {
+        expect(screen.getByText('blanked:key-1')).toBeInTheDocument();
+        expect(deleteButtons()).toHaveLength(1);
+        expect(screen.queryByText('API key of your account')).not.toBeInTheDocument();
+        expect(screen.queryByText('API key of a wallet')).not.toBeInTheDocument();
+        expect(screen.queryByText(walletHint)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      }
+
+      it.each([
+        ['reports it off', userWithoutKeyList()],
+        ['sends no capability any more', { id: 1 }],
+        ['has no user any more', undefined],
+      ])('closes an open confirmation and sends no delete when the API %s', async (_label, user) => {
+        mockKeyCT = 'key-1';
+        const view = await renderWithKeys([accountKey, walletKey]);
+        fireEvent.click(deleteButtons()[1]);
+        expect(screen.getByText(deleteMessageOfWallet)).toBeInTheDocument();
+
+        await settle(() => rerenderWith(view, user));
+
+        expect(screen.queryByText(deleteMessageOfWallet)).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+        expectLegacyView();
+
+        // the switch on again: a new list, and no confirmation of before comes back
+        const reloaded = holdNext<unknown[]>(mockGetKeysCT);
+        await settle(() => rerenderWith(view, userWithKeyList()));
+        expect(screen.queryByText(deleteMessageOfWallet)).not.toBeInTheDocument();
+        await settle(() => reloaded.resolve([accountKey, walletKey]));
+        expect(deleteButtons()).toHaveLength(2);
+        expect(mockDeleteChosenKeyCT).not.toHaveBeenCalled();
+      });
+
+      it('closes an open confirmation and drops the list when another account signs in', async () => {
+        mockUser = { accountId: 1, capabilities: { canManageHistoryApiKeys: true } };
+        const view = await renderWithKeys([accountKey, walletKey]);
+        fireEvent.click(deleteButtons()[1]);
+        expect(screen.getByText(deleteMessageOfWallet)).toBeInTheDocument();
+
+        const otherList = holdNext<unknown[]>(mockGetKeysCT);
+        await settle(() => rerenderWith(view, { accountId: 2, capabilities: { canManageHistoryApiKeys: true } }));
+
+        expect(screen.queryByText(deleteMessageOfWallet)).not.toBeInTheDocument();
+        // the keys of the first account are gone while the list of the other account loads
+        expect(screen.getByTestId('spinner')).toBeInTheDocument();
+        expect(deleteButtons()).toHaveLength(0);
+
+        await settle(() => otherList.resolve([labelledWalletKey]));
+        expect(screen.getByText('My wallet')).toBeInTheDocument();
+        expect(deleteButtons()).toHaveLength(1);
+        expect(mockDeleteChosenKeyCT).not.toHaveBeenCalled();
+      });
+
+      it('applies nothing of a delete that answers after the API withdrew the switch', async () => {
+        mockKeyCT = 'key-1';
+        const view = await renderWithKeys([walletKey]);
+        fireEvent.click(deleteButtons()[0]);
+        const deleted = holdNext<void>(mockDeleteChosenKeyCT);
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        expect(mockDeleteChosenKeyCT).toHaveBeenCalledTimes(1);
+
+        await settle(() => rerenderWith(view, userWithoutKeyList()));
+        await settle(() => deleted.resolve());
+
+        expectLegacyView();
+        expect(mockDeleteChosenKeyCT).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['fails', (request: Deferred<unknown[]>) => request.reject({ statusCode: 404, message: 'Not found' })],
+        ['answers', (request: Deferred<unknown[]>) => request.resolve([accountKey, walletKey])],
+      ])(
+        'shows the one key of keyCT when a list request made while on %s after the API withdrew the switch',
+        async (_label, answer) => {
+          mockKeyCT = 'key-1';
+          const pending = holdNext<unknown[]>(mockGetKeysCT);
+          const view = renderCoinTracking();
+          expect(screen.getByTestId('spinner')).toBeInTheDocument();
+
+          await settle(() => rerenderWith(view, userWithoutKeyList()));
+          expectLegacyView();
+
+          await settle(() => answer(pending));
+
+          expectLegacyView();
+          expect(mockGetKeysCT).toHaveBeenCalledTimes(1);
+          expect(screen.getByText('Import filter')).toBeInTheDocument();
+        },
+      );
     });
 
     it('shows only the answer of the newest list request', async () => {

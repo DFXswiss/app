@@ -1196,13 +1196,13 @@ test('a failing guest refund link reports the error without the action secret', 
 
 // The app keeps no switch of its own for the key list: it follows the DFX API's switch historyApiKeyList, which
 // GET /v2/user reports as the capability canManageHistoryApiKeys (src/util/cointracking-key-list-capability.util.ts).
-// The harness's API runs its loc configuration, where the switch is on; an API without the switch (older than
-// DFXswiss/backend#7225) sends no capability, and the app then shows the single key as before. Each case reads the
-// state for its own session, records it on the case and runs only while the API reports it on.
+// Each case reads that capability of its own session from the harness's API at run time, records it on the case and
+// runs only while the API reports it on; an API without the switch sends no capability, and the app then shows the
+// single key as before.
 async function skipUnlessKeyListOn(jwt: string): Promise<void> {
   const user = await apiGet<{ capabilities?: { canManageHistoryApiKeys?: unknown } }>('user', { jwt, version: 'v2' });
   const on = user.capabilities?.canManageHistoryApiKeys === true;
-  test.info().annotations.push({ type: 'dfx-api', description: `historyApiKeyList=${on ? 'on' : 'off'}` });
+  test.info().annotations.push({ type: 'switch', description: `dfx-api:historyApiKeyList=${on ? 'on' : 'off'}` });
   test.skip(!on, 'the DFX API reports its switch historyApiKeyList off (capability canManageHistoryApiKeys)');
 }
 
