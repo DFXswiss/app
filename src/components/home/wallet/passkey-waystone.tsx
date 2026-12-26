@@ -62,7 +62,10 @@ import { createWalletClient } from './wallet-client';
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-export const WAYSTONE_TITLE = 'Waystone';
+// What the common history of Testnet names before the date of each Waystone row: the asset, Bitcoin, with Waystone as
+// its network in brackets, as the Mutinynet rows say Bitcoin Testnet (Mutinynet). Waystone alone would name the network
+// as if it were the asset.
+export const WAYSTONE_HISTORY_NETWORK = 'Bitcoin (Waystone)';
 
 /**
  * How long Waystone waits after one read of the account ends before it reads again, while the page is visible.
@@ -644,7 +647,7 @@ export function waystoneHistory(
   t: Translate,
   locale?: string,
 ): PasskeyTx[] {
-  const network = t(WAYSTONE_TITLE);
+  const network = t(WAYSTONE_HISTORY_NETWORK);
   const sats = (value: number, sign: '+' | '-' | '') => `${sign}${t('{{sats}} sats', { sats: String(value) })}`;
   const rows: PasskeyTx[] = [];
   const incoming = waystoneIncoming(account);
