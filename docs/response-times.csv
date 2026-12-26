@@ -64,6 +64,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /login/wallet,25.6,2026-12-24T20:40:23.097Z,
 /mail-login,1125.1,2026-12-24T20:18:48.227Z,2027-01-24T00:00:00Z
 /notes,58.7,2026-12-26T09:44:18.837Z,
+/partner-dashboard,0,0,
 /partner/onboarding-fee,43.3,2026-12-26T09:45:23.517Z,
 /pl,162.8,2026-12-24T20:07:26.043Z,2027-01-24T00:00:00Z
 /pl/assign,93.8,2026-12-24T20:43:05.458Z,
