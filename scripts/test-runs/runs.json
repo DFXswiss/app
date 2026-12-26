@@ -27,6 +27,7 @@
     "navigation and layout": ["error.screen"],
     "notes": ["notes."],
     "partner": ["src/components/partner/"],
+    "partner dashboard": ["src/partner-wallets/", "partner-dashboard", "partner-capability"],
     "passkey cancel": ["passkey-cancel"],
     "passkey email": ["passkey-email"],
     "passkey exit": ["passkey-exit"],
@@ -249,7 +250,11 @@
       ]
     },
     { "name": "jest/financial dashboard", "tests": ["dashboard"] },
-    { "name": "jest/kyc", "topics": ["kyc capability"], "tests": ["customer-kyc", "kyc-", "tax-residence"] },
+    {
+      "name": "jest/kyc",
+      "topics": ["kyc capability"],
+      "tests": ["customer-kyc", "kyc-", "tax-residence", "wallet-kyc"]
+    },
     {
       "name": "jest/navigation and layout",
       "topics": ["widget", "home", "link"],
@@ -268,6 +273,11 @@
       ]
     },
     { "name": "jest/partner", "tests": ["partner"] },
+    {
+      "name": "jest/partner dashboard",
+      "topics": ["partner dashboard"],
+      "tests": ["partner-capability", "partner-chart", "partner-dashboard", "partner-wallets"]
+    },
     { "name": "jest/passkey business", "tests": ["passkey-business", "passkey-dfx", "passkey-sale"] },
     { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
     {
@@ -366,7 +376,8 @@
         "passkey-offline",
         "passkey-pull-refresh",
         "passkey-tx-detail",
-        "passkey-wallet"
+        "passkey-wallet",
+        "wallet-buy"
       ]
     },
     {
@@ -546,6 +557,7 @@
       ]
     },
     { "name": "e2e/partner", "topics": ["partner"], "files": ["partner.spec.ts"] },
+    { "name": "e2e/partner dashboard", "topics": ["partner dashboard"], "files": ["partner-dashboard.spec.ts"] },
     { "name": "e2e/payment chain", "files": ["buy-payment-chain.spec.ts", "sell-payment-chain.spec.ts"] },
     {
       "name": "e2e/payment links",
@@ -663,6 +675,7 @@
       "topics": ["passkey imports"],
       "files": ["passkey-imports-password.spec.ts", "passkey-imports.spec.ts"]
     },
+    { "name": "e2e/passkey kyc", "topics": ["kyc"], "files": ["passkey-kyc.spec.ts"] },
     {
       "name": "e2e/passkey networks",
       "topics": ["passkey networks"],
@@ -736,7 +749,11 @@
         "passkey-unconfirmed-forward.spec.ts"
       ]
     },
-    { "name": "e2e/passkey wallet", "topics": ["passkey wallet"], "files": ["passkey-wallet.spec.ts"] },
+    {
+      "name": "e2e/passkey wallet",
+      "topics": ["passkey wallet"],
+      "files": ["passkey-wallet-buy-paused.spec.ts", "passkey-wallet.spec.ts"]
+    },
 
     {
       "name": "visual/account",
@@ -819,6 +836,7 @@
         "partner-wallet-selection.spec.ts"
       ]
     },
+    { "name": "visual/partner dashboard", "topics": ["partner dashboard"], "files": ["partner-dashboard.spec.ts"] },
     {
       "name": "visual/passkey settings",
       "topics": ["passkey settings", "passkey imports"],
@@ -836,6 +854,7 @@
         "passkey-offline.spec.ts",
         "passkey-pull-refresh.spec.ts",
         "passkey-wallet.spec.ts",
+        "wallet-buy-flow.spec.ts",
         "wallet-cancel.spec.ts"
       ]
     },
