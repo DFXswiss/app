@@ -252,6 +252,25 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
         found.push(`${describe(node)} overlaps the way back`);
       }
     }
+    // The title beside the way back: its first line (the first client rect of a Range over its text, also when the title
+    // wraps) meets the button vertically and starts to its right, so a title moved entirely below the arrow fails.
+    const title = card.querySelector('#dfx-wallet-auth-title');
+    if (!(title instanceof HTMLElement) || !title.textContent?.trim()) found.push('card title missing');
+    else {
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const line = Array.from(range.getClientRects()).find((rect) => rect.width > 0 && rect.height > 0);
+      range.detach();
+      if (line === undefined) found.push('title has no rendered line');
+      else {
+        if (!(line.top < box.bottom - 0.5 && line.bottom > box.top + 0.5))
+          found.push(
+            `title's first line (${line.top}-${line.bottom}) not beside the way back (${box.top}-${box.bottom})`,
+          );
+        if (line.left < box.right - 0.5)
+          found.push(`title's first line starts at ${line.left}, way back ends at ${box.right}`);
+      }
+    }
     const arrow = back.querySelector('svg')?.getBoundingClientRect();
     const content = card.querySelector('.dfx-wallet-auth-content')?.getBoundingClientRect();
     if (arrow === undefined || content === undefined) found.push('arrow or card content missing');
@@ -326,7 +345,7 @@ test.describe('/wallet sign-in: the way back at the very top left of the card', 
       await expectWayBackAtTopLeft(page, `choice after a dismissed prompt at ${width}px`);
 
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
       await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
       await expectWayBackAtTopLeft(page, `welcome step at ${width}px`);
     });

@@ -539,7 +539,9 @@ export default function PasskeyPassword({
   remember: boolean;
   onRememberChange: (remember: boolean) => void;
   onSubmit: (password: string) => void;
-  onCancel: () => void;
+  // The way back at the top left; without it the step draws none (on /login the arrow of the app header is the way
+  // back, and its removal of the screen gives the step up).
+  onCancel?: () => void;
   accountId?: string;
   // The unlock step of an e-mail account a reload reopened (wallet-api feature emailPasswordLogin): no passkey in its sentences.
   email?: boolean;
@@ -554,7 +556,7 @@ export default function PasskeyPassword({
       variant={mode === 'set' ? 'signup' : 'start'}
       actions={null}
       // Back gives the running password step up (also while busy), as Cancel did at the bottom before.
-      back={{ label: t('Back'), onClick: onCancel }}
+      back={onCancel ? { label: t('Back'), onClick: onCancel } : undefined}
     >
       <PasskeyMiniCard testId="passkey-password-card" idPrefix="dfxpassword" walletLabel={t('Wallet')} name="" />
       <h2 className="text-center text-lg font-bold leading-[1.3] text-dfxBlue-800">

@@ -1448,6 +1448,8 @@ export default function ConnectPasskey(
         onCreate={startEmailCreate}
         onSwitch={(address) => openEmail(emailView === 'email-login' ? 'email-create' : 'email-login', address)}
         onBack={leaveEmail}
+        // On /login the arrow of the app header is the way back (signInBack()); the passkey stays one of the actions.
+        backAtTopLeft={onWalletPage}
       />
     );
   }
@@ -1472,7 +1474,9 @@ export default function ConnectPasskey(
         remember={rememberDevice}
         onRememberChange={setRememberDevice}
         onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
-        onCancel={cancelPassword}
+        // Only on a wallet page, as signInBack(): on /login the arrow of the app header is the way back, and the removal
+        // of this screen gives the password step up (the layout clean-up above).
+        onCancel={onWalletPage ? cancelPassword : undefined}
         accountId={lockedSessionRef.current?.accountId}
         email={lockedSessionRef.current?.email !== undefined}
       />
@@ -1620,8 +1624,9 @@ export default function ConnectPasskey(
           setWalletNameError(undefined);
         }}
         onCreate={startRegister}
-        // On /wallet/new the welcome step is the start: its way back is the login of an existing wallet.
-        onBack={newEntry ? toExistingLogin : backFromWelcome}
+        // On /wallet/new the welcome step is the start: its way back is the login of an existing wallet. Only on a wallet
+        // page, as signInBack(): on /login the arrow of the app header is the way back, one control at the top left.
+        onBack={newEntry ? toExistingLogin : onWalletPage ? backFromWelcome : undefined}
         onEmail={emailOffered ? () => openEmail('email-create') : undefined}
         onExisting={newEntry ? toExistingLogin : undefined}
       />

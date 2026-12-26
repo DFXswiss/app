@@ -4143,7 +4143,9 @@ content:
   the platform screens (system too old, wrong host, blocked, in-app browser)
   lead "Back to DFX" (see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
-  On `/login` the arrow of the app header is their way back.
+  On `/login` the arrow of the app header is their way back, and no step draws
+  a second one: also the welcome, password and e-mail steps take no `back`
+  there (the e-mail step keeps "Use a passkey instead" among its actions).
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
@@ -4185,15 +4187,22 @@ Enforced by tests:
 - `src/__tests__/home-screen.test.tsx`, "the way back of a sign-in step in the
   auth card": the step's way back is the first element of the card's header,
   before its title, exactly once, with no row of its own below the title, and
-  it follows the step's label and handler.
+  it follows the step's label and handler (a new handler under the same label
+  keeps the same button and only the newest handler runs).
 - `e2e/wallet-entry.spec.ts`, "/wallet sign-in: the way back at the very top
   left of the card" (visual gate): measured in the browser at 390 px and
   1280 px on the login card (also with the longest title, the French one), the
   error card, a blocked platform (also with the German title), the choice after
   a dismissed prompt and the welcome step, nothing of the card lies above the
-  way back or to its left, the title does not touch it, its touch target is
+  way back or to its left, the title does not touch it and its first line
+  (also of a wrapped title) stands beside it on the right, its touch target is
   44 px, its 2 px focus ring lies inside the card's border, and its arrow stands
   at the card's left content edge.
+- `src/__tests__/connect-passkey.test.tsx`, "outside a wallet page", and the
+  unit tests of the welcome, password and e-mail steps: on `/login` the choice,
+  welcome, password and e-mail steps draw no way back of their own, neither in
+  the card's header nor inline; the e-mail step keeps "Use a passkey instead"
+  among its actions.
 
 ## Colours come from the Tailwind theme
 

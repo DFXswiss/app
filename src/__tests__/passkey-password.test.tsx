@@ -42,7 +42,7 @@ function Screen({
   notice?: string;
   rememberDays: number;
   onSubmit: (password: string, remember: boolean) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   accountId?: string;
 }): JSX.Element {
   const [remember, setRemember] = useState(true);
@@ -191,6 +191,15 @@ describe('PasskeyPassword', () => {
     expect(screen.getByTestId('passkey-flow-back')).toContainElement(screen.getByRole('button', { name: 'Back' }));
     press('Back');
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  // Outside a wallet page (/login) the arrow of the app header is the way back: without onCancel the step draws none,
+  // neither at the top left nor inline.
+  it('draws no way back without onCancel', () => {
+    render(<Screen mode="unlock" busy={false} rememberDays={7} onSubmit={jest.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
   });
 
   it('shows the work in progress, ignores a second submit and clears a wrong password', () => {
