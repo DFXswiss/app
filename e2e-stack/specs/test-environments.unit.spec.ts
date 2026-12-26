@@ -36,6 +36,7 @@ import {
   entryLine,
   environmentCheckedSpecs,
   fulfilOrAborted,
+  GuardTimeout,
   loadAllowedRequests,
   loadRunTestEnvironments,
   loadTestEnvironments,
@@ -51,6 +52,9 @@ import {
   selectedSpecs,
   specFilesIn,
   SPECS_DIR,
+  unansweredRecord,
+  uncheckedRecord,
+  withLimit,
   writeNotices,
   type AllowedRequest,
   type SpecPlaces,
@@ -786,6 +790,139 @@ test.describe('the run and its log', () => {
     }
   });
 
+  test('settleLimitMs and requestLimitMs of a test-only configuration are whole milliseconds; dev, stg and prd set neither', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-config-'));
+    try {
+      const write = (limits: Record<string, unknown>): string => {
+        const config = path.join(dir, 'c.json');
+        fs.writeFileSync(
+          config,
+          JSON.stringify({
+            name: 'stand-in',
+            appUrl: 'http://127.0.0.1:1/',
+            apiUrl: 'http://127.0.0.1:1/',
+            switchSet: 'test',
+            specsDir: dir,
+            specs: {},
+            allowedRequests: [{ method: 'GET', host: '127.0.0.1:1', path: '/', why: 'x' }],
+            outputDir: dir,
+            ...limits,
+          }),
+        );
+        return config;
+      };
+      const env = (config: string) => ({ E2E_RUN_ENVIRONMENT: 'stand-in', E2E_ENVIRONMENT_TEST_CONFIG: config });
+      expect(resolveEnvironmentRun(env(write({ settleLimitMs: 100, requestLimitMs: 1000 }))).requestLimitMs).toBe(1000);
+      expect(resolveEnvironmentRun(env(write({ settleLimitMs: 100 }))).settleLimitMs).toBe(100);
+      const neither = resolveEnvironmentRun(env(write({})));
+      expect('settleLimitMs' in neither || 'requestLimitMs' in neither).toBe(false);
+      for (const name of ['settleLimitMs', 'requestLimitMs']) {
+        for (const value of [0, -1, 1.5, 60_001, '1000', null]) {
+          expect(() => resolveEnvironmentRun(env(write({ [name]: value }))), `${name} ${String(value)}`).toThrow(
+            `${name} must be a whole number of milliseconds from 1 to 60000`,
+          );
+        }
+      }
+      for (const environment of REAL_ENVIRONMENTS) {
+        const run = resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: environment });
+        expect(run.settleLimitMs).toBeUndefined();
+        expect(run.requestLimitMs).toBeUndefined();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('withLimit gives the work its result before the limit and a GuardTimeout with its message after it', async () => {
+    expect(await withLimit(Promise.resolve('headers'), 1000, 'no headers')).toBe('headers');
+    // A failure of the work itself stays that failure, no GuardTimeout.
+    const failed = await withLimit(Promise.reject(new Error('closed')), 1000, 'no headers').catch((error) => error);
+    expect(failed).not.toBeInstanceOf(GuardTimeout);
+    expect((failed as Error).message).toBe('closed');
+    // Work that never ends is ended at the limit, not later.
+    const start = Date.now();
+    const timedOut = await withLimit(new Promise<never>(() => undefined), 200, 'no headers within 200 ms').catch(
+      (error) => error,
+    );
+    const waited = Date.now() - start;
+    expect(timedOut).toBeInstanceOf(GuardTimeout);
+    expect((timedOut as Error).message).toBe('no headers within 200 ms');
+    expect(waited).toBeGreaterThanOrEqual(190);
+    expect(waited).toBeLessThan(1000);
+  });
+
+  test('a routed request the guard could not answer: timed_out for a limit of the guard, failed otherwise', () => {
+    const url = 'https://app.example.test/images/picture.svg?token=secret-value';
+    expect(unansweredRecord('GET', url, new GuardTimeout('no complete answer within 30000 ms'))).toEqual({
+      record: requestRecord({
+        source: 'browser',
+        method: 'GET',
+        url,
+        timing: 'none',
+        outcome: 'timed_out',
+        reason: 'no complete answer within 30000 ms',
+      }),
+      abort: 'timedout',
+    });
+    const failed = unansweredRecord('GET', url, new Error('connect ECONNREFUSED'));
+    expect(failed.abort).toBe('failed');
+    expect(failed.record).toMatchObject({
+      outcome: 'failed',
+      reason: 'connect ECONNREFUSED',
+      url: 'https://app.example.test/images/picture.svg?token=%5Bremoved%5D',
+      status: null,
+      timing: 'none',
+    });
+    expect(Object.keys(failed.record)).toEqual(REQUEST_KEYS);
+    expect(unansweredRecord('GET', url, 'not an error').record.reason).toBe('not an error');
+  });
+
+  test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {
+    const run = {
+      name: 'stand-in',
+      allowed: [{ method: 'GET', host: '127.0.0.1:1', path: '/images/*', why: 'pictures' }],
+      requireHttps: false,
+    };
+    const sent = (method: string, url: string, startTime: number) => ({
+      method: () => method,
+      url: () => url,
+      timing: () => ({ startTime }),
+    });
+    const start = Date.parse('2026-12-26T10:00:00.000Z');
+    const listed = uncheckedRecord(sent('GET', 'http://127.0.0.1:1/images/a.svg', start), run, start + 1234);
+    expect(listed.violation).toBeNull();
+    expect(listed.record).toMatchObject({
+      source: 'browser',
+      method: 'GET',
+      url: 'http://127.0.0.1:1/images/a.svg',
+      status: null,
+      start: '2026-12-26T10:00:00.000Z',
+      wait_ms: 1234,
+      total_ms: null,
+      timing: 'none',
+      outcome: 'unchecked',
+      reason: "the browser sent it without the guard's route",
+    });
+    expect(Object.keys(listed.record)).toEqual(REQUEST_KEYS);
+    // Playwright gives no start time (0 or -1): no start and no wait, never an estimate.
+    for (const none of [0, -1]) {
+      expect(uncheckedRecord(sent('GET', 'http://127.0.0.1:1/images/a.svg', none), run, start).record).toMatchObject({
+        start: null,
+        wait_ms: null,
+      });
+    }
+    const outside = uncheckedRecord(
+      sent('POST', 'http://127.0.0.1:1/images/a.svg?token=secret-value', start),
+      run,
+      start,
+    );
+    expect(outside.violation).toBe('unchecked POST http://127.0.0.1:1/images/a.svg?token=%5Bremoved%5D');
+    expect(outside.record.reason).toBe(
+      "the browser sent it without the guard's route, to an address not in the allowed requests of stand-in " +
+        '(e2e-stack/allowed-requests.json)',
+    );
+  });
+
   test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {
     const answers: unknown[] = [];
     const answered = await fulfilOrAborted(
@@ -1385,6 +1522,36 @@ test.describe('the run mode against a local stand-in', () => {
         `unfinished GET ${standIn.url.replace(/[.]/g, '\\.')}/v1/delayed: still running 100 ms after the test ended, no answer after \\d+ ms`,
       ),
     );
+  });
+
+  test('an answer that keeps trickling is ended at the limit for the whole request and logged timed_out', async () => {
+    // /v1/trickle sends a byte every 100 ms, so the idle limit of the connection never comes; the guard's client waits
+    // 1000 ms here instead of its own 30 s.
+    standIn.hits.length = 0;
+    const start = Date.now();
+    const result = await runStandIn({ standIn, specs: { 'trickle.check.ts': true }, requestLimitMs: 1000 });
+    // The check's own assertion (the fetch failed with the guard's reason) passed, and the run with it.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.lines.filter((line) => line.type === 'request' && String(line.url).includes('/v1/trickle'))).toEqual([
+      expect.objectContaining({
+        source: 'fetch',
+        method: 'GET',
+        url: `${standIn.url}/v1/trickle`,
+        status: null,
+        timing: 'none',
+        outcome: 'timed_out',
+        reason: 'no complete answer within 1000 ms',
+      }),
+    ]);
+    // Sent once, and the guard closed the connection: the stand-in saw it end.
+    await expect
+      .poll(() => standIn.hits.filter((hit) => hit.endsWith(' /v1/trickle')))
+      .toEqual(['GET /v1/trickle', 'CLOSED /v1/trickle']);
+    expect(Date.now() - start, "the run did not wait for the guard's own 30 s").toBeLessThan(30_000);
   });
 
   test('a request refused in the final afterAll is logged and fails the run, also when the hook catches it', async () => {

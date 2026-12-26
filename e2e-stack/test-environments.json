@@ -15,6 +15,7 @@
   "kyc-continue-race.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "kyc.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "live-topics.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "network-quiet.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "offline-start.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "partner.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-btc-amount.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
