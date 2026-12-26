@@ -632,15 +632,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // read-back and status. A step the account does not have under that name is said so, and no other attempt is shown
   // in its place.
   const namesStep = !!activeConfig.stepFromUrl && !!stepParam;
+  const linkedStep = namesStep
+    ? account.kycSteps.find((s) => s.name === activeConfig.stepName && String(s.id) === stepParam)
+    : undefined;
 
-  // The step of a step tab: the open tab that takes its step from the URL (stepFromUrl) reviews the step named there;
-  // every other tab reviews the step findLatestStep picks. The tab's dot and colour and its panel all read this step,
-  // so they always speak about the same step.
+  // The step of a step tab: the open tab whose link names one of its steps (stepFromUrl) reviews that step; every
+  // other tab reviews the step findLatestStep picks. The tab's dot and colour and its panel all read this step, so
+  // they always speak about the same step. A link that names no step of the tab changes nothing on the tab: its panel
+  // says so instead of reviewing a step.
   function stepOfTab(tab: ReviewTabConfig): KycStepInfo | undefined {
     if (!tab.stepName) return undefined;
-    if (namesStep && tab.key === effectiveTab) {
-      return account.kycSteps.find((s) => s.name === tab.stepName && String(s.id) === stepParam);
-    }
+    if (linkedStep && tab.key === effectiveTab) return linkedStep;
     return findLatestStep(account.kycSteps, tab.stepName);
   }
 
@@ -719,7 +721,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
     return gray;
   }
 
-  const reviewStep = stepOfTab(activeConfig);
+  const reviewStep = namesStep ? linkedStep : stepOfTab(activeConfig);
 
   return (
     <div className="w-full flex flex-col gap-4">

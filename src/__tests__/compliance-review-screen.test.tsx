@@ -2119,6 +2119,16 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
       expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'Failed' }));
     });
 
+    it('keeps the dot of the tab on its newest attempt when the link names a step the account does not have', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '99';
+      await renderLoaded(mockData({ kycSteps: [older('Failed'), newer('Completed')] }));
+
+      expect(tab('Steuerlicher Wohnsitz').querySelector('span')).toHaveClass('bg-dfxGreen-100');
+      expect(screen.getByRole('alert')).toHaveTextContent('Der Step 99 ist kein TaxResidence-Step dieses Kontos.');
+      expect(mockReviewProps).toBeUndefined();
+    });
+
     it('still opens the older attempt in review after the newer one was decided', async () => {
       mockTabParam = 'taxResidence';
       mockStepParam = '21';
