@@ -142,7 +142,7 @@ const READY = { available: true, prf: 'yes' };
 const WELCOME = 'Welcome to your DFX wallet';
 const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 const INVITE = 'Synthetic Referrer 01';
-const DISPLAY = { v: 3, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
 
 function session(): OpenPasskey {
   return {

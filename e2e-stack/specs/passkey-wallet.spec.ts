@@ -10,7 +10,7 @@
  *
  * Covered: registration and login with the passkey (the login card of the switch walletLoginCreate creates the wallet
  * without a passkey prompt before Create wallet, the same way for a PRF and a password account, with the single Log in
- * after Sign out of the tab), Scan and the display choice across logins, the desk actions and the history preview
+ * after Sign out of the tab), Scan and the display choice across tabs and logins, the desk actions and history preview
  * with three payments for PRF and password wallets, no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload while the app switch walletLiveUpdates and
  * wallet-api's feature liveUpdates are on (no stream while one is off), Receive (unconfirmed and confirmed in the
@@ -84,6 +84,7 @@ import type { BrowserContext, Page, Request } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { testSwitch } from './fixtures/feature-switches';
+import { allowHostedNames } from './fixtures/hosted-wallet';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
@@ -635,7 +636,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       return true;
     };
 
-    test(`Scan returns focus and the display choice reaches the next login (${session})`, async ({ page }) => {
+    test(`Scan returns focus and the display choice applies across tabs and logins (${session})`, async ({ page }) => {
       if (!(await createDeskWallet(page, 'Display wallet'))) return;
       const glass = switchOn('walletGlassDesign');
       const scan = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Scan' });
@@ -655,10 +656,31 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(scan).toBeFocused();
       await settings.click();
       await expect(effect).toBeChecked();
+      const tab = await page.context().newPage();
+      await isolateFromExternalHosts(tab);
+      await allowHostedNames(tab);
+      await tab.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+      const message = switchOn('walletReload') ? 'Your wallet is open in another tab.' : 'Log in with your passkey';
+      await expect(tab.getByText(message, { exact: true })).toBeVisible({ timeout: 30_000 });
+      const otherRoot = tab.locator('#app-root');
+      await expect(otherRoot).not.toHaveClass(/dfx-wallet-opaque/);
+      const openedAt = await tab.evaluate(() => performance.timeOrigin);
+
       await effect.click();
       await expect(effect).not.toBeChecked();
       const root = page.locator('#app-root');
       await expect(root).toHaveClass(/dfx-wallet-opaque/);
+      await expect(otherRoot).toHaveClass(/dfx-wallet-opaque/);
+      await effect.click();
+      await expect(effect).toBeChecked();
+      await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
+      await expect(otherRoot).not.toHaveClass(/dfx-wallet-opaque/);
+      await effect.click();
+      await expect(effect).not.toBeChecked();
+      await expect(root).toHaveClass(/dfx-wallet-opaque/);
+      await expect(otherRoot).toHaveClass(/dfx-wallet-opaque/);
+      expect(await tab.evaluate(() => performance.timeOrigin)).toBe(openedAt);
+      await tab.close();
       await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).click();
       await signOutWallet(page);
       await page.reload();

@@ -117,6 +117,7 @@ import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
 import { clearChartCache } from '../components/home/wallet/passkey-chart';
 import PasskeyDesk, { ACCOUNT_RETRY_MS, PasskeyOfflineDesk } from '../components/home/wallet/passkey-desk';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   DISPLAY_VERSION,
@@ -188,9 +189,7 @@ describe('passkey-offline', () => {
     expect(isWalletDisplay(display({ assets: [], history: { list: 'bitcoin', rows: [], truncated: false } }))).toBe(
       true,
     );
-    const merged = display({ history: { list: 'merged', rows: [], truncated: false } });
-    expect(isWalletDisplay(merged)).toBe(true);
-    expect(isWalletDisplay({ ...merged, v: 2 })).toBe(false);
+    expect(isWalletDisplay(display({ history: { list: 'merged', rows: [], truncated: false } }))).toBe(true);
     expect(isWalletDisplay(undefined)).toBe(false);
     // Version 1 kept the Bitcoin rows without the name of the list.
     expect(isWalletDisplay({ ...display(), v: 1, history: { rows: [], truncated: false } })).toBe(false);
@@ -250,16 +249,16 @@ describe('passkey-offline', () => {
       ]),
     ).toStrictEqual([
       // The list shows the pending label only under a pending row.
-      { ...shown, pending: false },
-      { ...shown, pending: false, statusLabel: 'Failed' },
-      shown,
-      { ...shown, pending: true, pendingLabel: 'Payout pending' },
-      { ...shown, pending: true },
-      shown,
+      { ...shown, ownTitle: false, pending: false },
+      { ...shown, ownTitle: false, pending: false, statusLabel: 'Failed' },
+      { ...shown, ownTitle: false },
+      { ...shown, ownTitle: false, pending: true, pendingLabel: 'Payout pending' },
+      { ...shown, ownTitle: false, pending: true },
+      { ...shown, ownTitle: false },
     ]);
   });
 
-  it('keeps the on-chain marks and the self-transfer title flag, and gives a buy row neither', () => {
+  it('keeps the on-chain marks and records whether to use the title for each row', () => {
     const row = { title: 'Row', date: '12/1/2026', amount: '+1 BTC', direction: 'in' as const, fiatValue: '' };
     const kept = displayBusinessRows([
       { ...row, txid: 'h1', type: 'send', onchain: true },
@@ -270,9 +269,9 @@ describe('passkey-offline', () => {
     ]);
     expect(kept.slice(0, 3).map((shown) => shown.onchain)).toStrictEqual([true, true, true]);
     expect(kept[3]).not.toHaveProperty('onchain');
-    expect(kept[3]).not.toHaveProperty('ownTitle');
+    expect(kept[3].ownTitle).toBe(false);
     expect(kept[4]).not.toHaveProperty('onchain');
-    expect(kept[0]).toStrictEqual({ ...row, type: 'send', onchain: true });
+    expect(kept[0]).toStrictEqual({ ...row, type: 'send', ownTitle: false, onchain: true });
     expect(kept[2]).toStrictEqual({ ...row, type: 'send', title: 'Sent to yourself', ownTitle: true, onchain: true });
   });
 
@@ -1585,6 +1584,7 @@ describe('PasskeyDesk offline', () => {
       {
         type: 'swap',
         title: 'Swapped',
+        ownTitle: false,
         date: entryDate,
         amount: '−1 BTC / +22 ETH',
         direction: 'out',
@@ -1594,6 +1594,7 @@ describe('PasskeyDesk offline', () => {
       {
         type: 'receive',
         title: 'Received',
+        ownTitle: false,
         date: entryDate,
         amount: '+0.5 BTC',
         direction: 'in',
@@ -1771,6 +1772,49 @@ describe('PasskeyDesk offline', () => {
 });
 
 describe('PasskeyOfflineDesk', () => {
+  const row = { date: '12/1/2026', fiatValue: '' };
+  const payout = { ...row, type: 'send', title: 'Bank payout', amount: '−10 CHF', direction: 'out' } as const;
+  const deposit = { ...row, type: 'receive', title: 'Bank deposit', amount: '+10 CHF', direction: 'in' } as const;
+  const legacy: WalletDisplay = {
+    v: 2,
+    accountId: 'account-1',
+    syncedAt: SYNCED,
+    currency: 'CHF',
+    network: 'regtest',
+    history: { list: 'merged', rows: [payout, deposit], truncated: false },
+  };
+
+  function renderHistory(copy: WalletDisplay, glass: boolean) {
+    render(
+      <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+        <PasskeyOfflineDesk display={copy} onHome={jest.fn()} onRetry={jest.fn()} onSignOut={jest.fn()} />
+      </GlassDesignContext.Provider>,
+    );
+    return within(screen.getByRole('region', { name: 'History' }));
+  }
+
+  it.each([false, true])('accepts version 2 without title flags and shows the saved titles with glass %s', (glass) => {
+    expect(isWalletDisplay(legacy)).toBe(true);
+    const history = renderHistory(legacy, glass);
+    expect(history.getByText('Bank payout')).not.toHaveClass('sr-only');
+    expect(history.getByText('Bank deposit')).not.toHaveClass('sr-only');
+    expect(history.queryByText('Send')).toBeNull();
+    expect(history.queryByText('Receive')).toBeNull();
+  });
+
+  it('uses the saved title or the kind in glass history according to the flag written at sync', () => {
+    const rows = displayBusinessRows([
+      { ...payout, ownTitle: true },
+      { ...deposit, title: 'Received', ownTitle: false },
+    ]);
+    const copy = display({ history: { list: 'merged', rows, truncated: false } });
+    const history = renderHistory(copy, true);
+    expect(history.getByText('Bank payout')).toHaveClass('text-dfxGray-800');
+    expect(history.queryByText('Send')).toBeNull();
+    expect(history.getByText('Receive')).toHaveClass('text-dfxGray-800');
+    expect(history.getByText('Received')).toHaveClass('sr-only');
+  });
+
   it('disables Try again while a load runs', () => {
     const onRetry = jest.fn();
     render(

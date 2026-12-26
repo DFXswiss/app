@@ -659,8 +659,9 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
   never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
   load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
-  history list the home page shows: the merged history's rows as its list shows them (including the optional `ownTitle`
-  flag, without their entry ids) while that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin
+  history list the home page shows: the merged history's rows without their entry ids while that list shows
+  (`walletBusinessHistory`), with `ownTitle` set to true if the title names the kind and false otherwise (version 2
+  rows saved without the flag show their stored title in both designs), the Bitcoin rows while the Bitcoin
   history shows, and no history while the merged history loads its first page or failed; and while the browser is
   offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The

@@ -813,6 +813,7 @@ describe('PasskeyBusinessHistory', () => {
           {
             type: 'swap',
             title: 'Swapped',
+            ownTitle: false,
             date: DATE,
             amount: '−1 BTC / +22 ETH',
             direction: 'out',

@@ -13,7 +13,7 @@ export interface PasskeyTx {
   type: 'buy' | 'sell' | 'swap' | 'send' | 'receive' | 'pay';
   title: string;
   // In glass history the title names the kind when the icon alone would mislabel the row.
-  ownTitle?: true;
+  ownTitle?: boolean;
   date: string;
   amount: string;
   direction: 'in' | 'out';

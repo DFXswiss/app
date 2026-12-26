@@ -2968,7 +2968,10 @@ export function PasskeyOfflineDesk({
   const showNotice = () => (notice.current as HTMLDivElement).focus();
   // The list the desk showed: the merged rows as they were shown, or the Bitcoin rows; no row opens a page.
   const history: PasskeyHistory | undefined = display.history && {
-    items: display.history.list === 'merged' ? display.history.rows : historyItems(display.history.rows, t, locale),
+    items:
+      display.history.list === 'merged'
+        ? display.history.rows.map((row) => ({ ...row, ownTitle: row.ownTitle !== false }))
+        : historyItems(display.history.rows, t, locale),
     hasMore: false,
     truncated: display.history.truncated,
   };
