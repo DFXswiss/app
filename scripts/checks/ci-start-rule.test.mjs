@@ -268,7 +268,7 @@ export const LIGHT_JOB_ENV = {};
 // The actions a light job may use, exactly with their refs. Any other action could run a `pre:` hook (JS `runs.pre`,
 // container `pre-entrypoint`) before the fail-closed first step and write BASH_ENV or PATH through $GITHUB_ENV or
 // $GITHUB_PATH, or start a container (`runs.using: docker`); local actions and `docker://` images included.
-export const LIGHT_ACTIONS = { 'pr.yml': ['actions/checkout@v4', 'actions/setup-node@v4'] };
+export const LIGHT_ACTIONS = { 'pr.yml': ['actions/checkout@v7', 'actions/setup-node@v7'] };
 // The runner of every light job, exactly: another runner (a self-hosted one with its own environment) could change how
 // the fail-closed first step runs. That step's whole `run` text is pinned by STALE_STEP (exact equality after trimming),
 // so an early `exit 0` on GITHUB_ACTIONS or RUNNER_OS, or a conditional `exit 1`, fails the test.
@@ -419,7 +419,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual-update.yml': '8bd5e68e84db457934493e3ae6488a6a2d66d8faf4c6e5076ab94fc282c9f933',
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
-  'release-source-branch.yml': 'f2023da2b9c1784c652a5daef6271d10b396ebb25cf2cd8c8fed06e76bb37572',
+  'release-source-branch.yml': '432bdd0895dd52ef1ff7b992aa8da40c393d2951d7ce93cc70d7ac6b9bf2da0c',
   'release-gate-main.yml': '02943af6b0afb2086b7d90c00e8916ce1c1b29a358a5a850641bdb582c47a209',
 };
 export const normaliseFile = (text) =>
@@ -3123,7 +3123,7 @@ export const MUTATIONS = [
     '      - name: Image\n        uses: docker://alpine:3\n      - name: Run linter\n        run: npm run lint',
     ['b'],
   ],
-  ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v4', 'uses: actions/checkout@main', ['b']],
+  ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v7', 'uses: actions/checkout@main', ['b']],
   // The whole run text of the fail-closed first step and the runner.
   [
     'Y01 first step exits early on GITHUB_ACTIONS',
@@ -3331,8 +3331,8 @@ export const MUTATIONS = [
   [
     'F01 lint without the stale step',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    '      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
+    '      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run',
     ['c'],
   ],
   [
@@ -3359,8 +3359,8 @@ export const MUTATIONS = [
   [
     'F05 the stale step after the checkout',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      # The mode of this run`,
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
+    `      - name: Checkout\n        uses: actions/checkout@v7\n\n${STALE_YAML}      # The mode of this run`,
     ['c'],
   ],
   [
@@ -3755,7 +3755,7 @@ test('(b) a light job with services, a container or Docker fails', () => {
     /\(b\) light job lint has a container/,
   );
   assert.match(
-    light(lightGood.replace('      - run: npm test', '      - uses: docker/build-push-action@v6')).join('\n'),
+    light(lightGood.replace('      - run: npm test', '      - uses: docker/build-push-action@v7')).join('\n'),
     /\(b\) .*Docker action/,
   );
   assert.match(
@@ -3965,8 +3965,8 @@ test('(h) control jobs run no build or test tool and only their pinned actions',
     /\(h\) control job release-source runs a build or test tool/,
   );
   assert.match(
-    problems('release-source-branch.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'),
-    /\(h\) control job release-source uses actions\/setup-node@v4/,
+    problems('release-source-branch.yml', signal('      - uses: actions/setup-node@v7\n')).join('\n'),
+    /\(h\) control job release-source uses actions\/setup-node@v7/,
   );
   assert.match(
     problems(
