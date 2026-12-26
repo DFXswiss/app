@@ -37,7 +37,7 @@ test('every check runs as GitHub starts it, also after a red one', (t) => {
   process.env.BASE = 'left over';
   t.after(() => delete process.env.BASE);
   const { root, code, lines } = run(t, [
-    { uses: 'actions/checkout@v4' },
+    { uses: 'actions/checkout@v7' },
     { name: 'Red', run: 'false\ntouch gone' },
     {
       name: 'Inner',
