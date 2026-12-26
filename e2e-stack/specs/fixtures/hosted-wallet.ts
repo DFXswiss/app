@@ -44,17 +44,6 @@ export const HOSTED: Readonly<Record<HostedEnv, HostedSite>> = Object.freeze({
   },
 });
 
-/**
- * The build and wallet-api pair of the cases that need a wallet-api feature beyond the loc app's wallet-api: the DEV
- * pair with the switch set `test`, the STG pair with the switch set `prd`, so a run of the set `prd` meets the wallet-api
- * environment that equals Production's. Which wallet-api features that pair has on is never assumed here: each case
- * reads the position of the feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The STG and DEV
- * builds use the switch set of the run either way.
- */
-export function featurePair(): HostedEnv {
-  return runSwitchSet() === 'prd' ? 'stg' : 'dev';
-}
-
 const TLS_EDGE = 'tls-edge';
 
 /**
@@ -73,9 +62,8 @@ export type LocPair = 'locdev' | 'locstg';
 /**
  * The isolated loc build and wallet-api pair of the onchain cases that need a wallet-api feature beyond the loc app's
  * wallet-api: the one on DEV's profile with the switch set `test`, the one on STG's profile with `prd`, so a run of the
- * set `prd` meets the wallet-api switches that equal Production's, on the regtest chain of the sandbox. As for
- * featurePair(), which wallet-api features that pair has on is never assumed: each case reads the position of the
- * feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The builds use the switch set of the run.
+ * set `prd` meets the wallet-api switches that equal Production's, on the regtest chain of the sandbox.
+ * Which wallet-api features that pair has on is never assumed: each case reads the position of the feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The builds use the switch set of the run.
  */
 export function featureLocPair(): LocPair {
   return runSwitchSet() === 'prd' ? 'locstg' : 'locdev';

@@ -52,7 +52,7 @@ services:
       wallet-sync:
         condition: service_healthy
       # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts, the PRF cases of
-      # specs/passkey-spark-identity-proof.spec.ts on the build and wallet-api pair featurePair() picks, and
+      # specs/passkey-spark-identity-proof.spec.ts on the STG and the DEV pair, and
       # specs/passkey-waystone-registration.spec.ts on the DEV build) and the isolated loc builds (the pair
       # featureLocPair() in specs/fixtures/hosted-wallet.ts picks from the switch set of the run, for
       # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-open.spec.ts, specs/passkey-open-bfcache.spec.ts,
@@ -103,9 +103,8 @@ services:
       E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
       E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
       E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
-      # The same for wallet-api in DEV (passkey-wallet-hosted.spec.ts, passkey-waystone-registration.spec.ts and, with
-      # the switch set `test`, the PRF cases of passkey-spark-identity-proof.spec.ts; fixtures/hosted-wallet.ts
-      # featurePair; fixtures/wallet-api.ts, env `dev`).
+      # The same for wallet-api in DEV (passkey-wallet-hosted.spec.ts, passkey-waystone-registration.spec.ts and
+      # the PRF cases of passkey-spark-identity-proof.spec.ts; fixtures/wallet-api.ts, env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       # The wallet-api process of DEV's profile behind the isolated loc build (compose.yml, wallet-api-locdev) and its
@@ -116,16 +115,16 @@ services:
       E2E_WALLET_LINK_LOCDEV_CONTROL_URL: ${E2E_WALLET_LINK_LOCDEV_CONTROL_URL:-http://wallet-link-locdev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
-      # The same for wallet-api in STG (the STG build: passkey-wallet-hosted.spec.ts and, with the switch set `prd`, the
-      # PRF cases of passkey-spark-identity-proof.spec.ts; fixtures/hosted-wallet.ts featurePair; fixtures/wallet-api.ts,
-      # env `stg`); its sync service and database are also
+      # The same for wallet-api in STG (the STG build: passkey-wallet-hosted.spec.ts and a PRF case of
+      # passkey-spark-identity-proof.spec.ts; fixtures/wallet-api.ts, env `stg`); its sync service and database are also
       # those of env `locstg`.
       E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
       E2E_WALLET_LINK_STG_CONTROL_URL: ${E2E_WALLET_LINK_STG_CONTROL_URL:-http://wallet-link-stg:3999}
       E2E_WALLET_SYNC_STG_URL: ${E2E_WALLET_SYNC_STG_URL:-http://wallet-sync-stg:3001}
       E2E_WALLET_PG_STG_URL: ${E2E_WALLET_PG_STG_URL:-postgres://wallet:wallet@wallet-db-stg:5432/wallet}
       # The wallet-api process of STG's profile behind the isolated loc build (compose.yml, wallet-api-locstg) and its
-      # link, for the onchain cases with the switch set `prd` (fixtures/hosted-wallet.ts featureLocPair; env `locstg`).
+      # link: the onchain cases with the switch set `prd` (fixtures/hosted-wallet.ts featureLocPair) and the cases that
+      # follow a wallet-api feature on STG's profile in both sets (env `locstg`).
       E2E_WALLET_API_LOCSTG_URL: ${E2E_WALLET_API_LOCSTG_URL:-http://wallet-api-locstg:3000}
       E2E_WALLET_LINK_LOCSTG_CONTROL_URL: ${E2E_WALLET_LINK_LOCSTG_CONTROL_URL:-http://wallet-link-locstg:3999}
       # The switch set every app build of this run used (scripts/up.sh): `test` or `prd`. The cases read the set

@@ -164,7 +164,7 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   profile (`WALLET_LOC_PROFILE=stg`, DFXswiss/wallet-api#232), whose switches its own tests keep equal to `prd`;
   `localhost:3001` is its second relying party (`PASSKEY_LOCAL_ORIGIN`), since only the `stg` and `dev` profiles accept
   one. The cases that need wallet-api features the loc app's wallet-api lacks run on the isolated loc build of STG's
-  profile (`featureLocPair`), the cases on a hosted build on the STG build against STG's wallet-api (`featurePair`). A green run proves that every case, in the position its switch has
+  profile (`featureLocPair`); the hosted STG and DEV builds run their cases in both sets. A green run proves that every case, in the position its switch has
   in that file, holds against those services; for a switch that is off, each case proves the off position its switch
   defines and nothing more (for one switch the screen and the page's requests, for another only wallet-api's 403
   `WalletFeatureDisabled`, for a switch without a route the absence of its option, for a switch whose off position is
@@ -1992,7 +1992,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   wallet, `walletBitcoinCancel` with `bitcoinCancel`, and `walletTradePages` where a case needs them
   (`confirmationOn`); they never skip: while one is off a case proves that position (with the confirmation off, a
   payment goes out with no begin, no ceremony and no confirmation) and ends, so a run proves only the position the pair
-  holds. What they replace or plant: the
+  holds. The case that follows wallet-api's feature runs in both sets on the pair of STG's profile as well, so a run of
+  the set `test` covers its position too. What they replace or plant: the
   authenticator's answers (`setUserVerified(false)`, `WebAuthn.setUserVerified`: the browser refuses the ceremony, as
   when a person closes the prompt; `setBadUserVerification(true)`, `WebAuthn.setResponseOverrideBits` with `isBadUV`:
   the assertion comes without the user-verified flag, which wallet-api refuses); the page's own signed submit,
@@ -4123,7 +4124,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build.** The spec opens only the `loc` build (`frontend`) and
   follows `pwaAppShell` as the switch set of the run holds it. The harness also builds the app for STG
   (`frontend-stg`) and DEV (`frontend-dev`), both with the switch set of the run, for `passkey-wallet-hosted.spec.ts`,
-  the PRF cases of `passkey-spark-identity-proof.spec.ts` (`featurePair()`) and, on the DEV build in both sets,
+  the PRF cases of `passkey-spark-identity-proof.spec.ts` (both builds in both sets) and, on the DEV build in both sets,
   `passkey-waystone-registration.spec.ts` (with the set `prd` the DEV build is built with `prd`, from which the app
   offers no Waystone; the case then proves that, below), and the isolated loc builds on DEV's and STG's wallet-api
   profile (`frontend-locdev`, `frontend-locstg`), both with the switch set of the run, for the one `featureLocPair()`

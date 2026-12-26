@@ -1068,7 +1068,8 @@ cover API data with and without the feature.
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, `src/__tests__/passkey-speed-up.test.tsx` the
     speed-up ("the passkey confirmation of every transaction"), and
     `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it on the isolated loc build and wallet-api pair of
-    the switch set of the run (`featureLocPair()`) in the position that wallet-api reports, and proves the other
+    the switch set of the run (`featureLocPair()`) in the position that wallet-api reports (the case that follows wallet-api's feature in both
+    sets on the pair of STG's profile too), and proves the other
     switches it passes through in their positions, without a skip, as the speed-up specs
     (`e2e-stack/specs/passkey-speed-up*.spec.ts`) do for the speed-up against wallet-api of DEV's profile.
 - backend `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF,
@@ -4377,8 +4378,8 @@ the passkey wallet):
   loc app runs its `loc` environment with STG's test profile (`WALLET_LOC_PROFILE=stg`, DFXswiss/wallet-api#232), whose
   switches equal Production's (wallet-api's own tests keep `stg.ts` equal to `prd.ts`) and which answers
   `BitcoinRegtest`; the cases that need a wallet-api feature the loc app's wallet-api does not have run on the isolated
-  loc build of STG's profile instead of the one of DEV's profile (`featureLocPair`), and the cases on a hosted build on
-  the STG build instead of the DEV build (`featurePair`; both in `e2e-stack/specs/fixtures/hosted-wallet.ts`). The run name and the summary job end in
+  loc build of STG's profile instead of the one of DEV's profile (`featureLocPair` of `e2e-stack/specs/fixtures/hosted-wallet.ts`). The
+  hosted STG and DEV builds run their cases in both sets. The run name and the summary job end in
   ` switch set prd`, so a run of one set never counts as a run of the other.
 
 Every case that depends on a switch follows the set the build used: while the switch is on it runs its function,
@@ -4462,9 +4463,9 @@ the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built with the API and public URL of STG and DEV and the switch set of the run on
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the build of the
-pair of the switch set of the run, `featurePair()`, DEV with the set `test` and STG with `prd`, also for the PRF cases
-of `passkey-spark-identity-proof.spec.ts`; the DEV build in both sets for `passkey-waystone-registration.spec.ts`,
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`;
+both builds in both sets, also for the PRF case of `passkey-spark-identity-proof.spec.ts` that registers a new wallet;
+the DEV build in both sets for `passkey-waystone-registration.spec.ts`,
 which runs its registration only where the build environment of the run
 (`dev` or `test`) and wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no
 Waystone section and asks its live routes for nothing (with the set `prd` the DEV build is built with `prd`). The

@@ -245,9 +245,8 @@ so:
 
 - the hosted builds keep their non-onchain cases and show the network honestly: `specs/passkey-wallet-hosted.spec.ts`
   (a mainnet receive address, no Regtest anywhere, and Send's "Fee estimates are not available." without a mainnet
-  chain), `specs/passkey-spark-identity-proof.spec.ts` (the PRF cases on the build and wallet-api pair of the switch
-  set of the run, `featurePair()` in `specs/fixtures/hosted-wallet.ts`: DEV with the set `test`, STG with `prd`; a
-  mainnet Bitcoin address) and `specs/passkey-waystone-registration.spec.ts` (the DEV build in both sets; it runs its
+  chain), `specs/passkey-spark-identity-proof.spec.ts` (the PRF case on the DEV and the STG pair in both
+  sets; a mainnet Bitcoin address) and `specs/passkey-waystone-registration.spec.ts` (the DEV build in both sets; it runs its
   registration only where the build environment of the run (`dev` or `test`), the switch `walletExpertMode` and
   wallet-api's `waystoneRegtest` offer Waystone, and otherwise proves that the DEV host shows no ready Waystone row and
   asks its live routes for nothing; with the set `prd` the DEV build is built with `prd`);
@@ -328,9 +327,9 @@ that container it resolves, through its host entry, to the private address in `S
 ledger and asks no LNURL server, so nothing of Spark leaves the container. A wallet-api without the `e2e` target and
 `sync-hermetic` (DFXswiss/wallet-api#227) does not build or start in this harness.
 `scripts/checks/e2e-stack-front-api-feature-env.test.mjs` checks this configuration.
-`specs/passkey-spark-identity-proof.spec.ts` runs its PRF cases on the pair `featurePair()` picks from the switch set
-of the run (the DEV build with `test`, the STG build with `prd`) and its password case on the isolated loc pair of the
-same profile (`featureLocPair()`), and follows wallet-api's spark family as that pair's `GET /v1/wallet/config` reports it (recorded as `wallet-api:sparkFamily=on|off`).
+`specs/passkey-spark-identity-proof.spec.ts` registers a new PRF wallet on the DEV and the STG build in both switch sets, runs the
+refused proof of a PRF wallet on the DEV build and its password cases on the isolated loc pair of the switch set of the
+run (`featureLocPair()`), and follows wallet-api's spark family as that pair's `GET /v1/wallet/config` reports it (recorded as `wallet-api:sparkFamily=on|off`).
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the isolated
@@ -712,10 +711,10 @@ assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec
 `E2E_SWITCH_SET` (the input `switch_set` of the workflow; default `test`) chooses the feature switches of every app
 build of the run (`scripts/up.sh` records it in `.env.generated`; CONTRIBUTING.md, "The switch set of a run"):
 
-| Set    | App builds (`frontend`, `frontend-widget`, `frontend-stg`, `frontend-dev`, `frontend-locdev`, `frontend-locstg`) | `wallet-api` / `wallet-sync` of the loc app                                                                                                                      | Cases that need wallet-api features                                                                      |
-| ------ | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `test` | `src/config/features/test.json`, every switch on                                                                 | `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                                                                                          | isolated loc build of DEV's profile (`featureLocPair`); DEV build and DEV's wallet-api for `featurePair` |
-| `prd`  | `src/config/features/prd.json` of this checkout                                                                  | `ENVIRONMENT=loc` with the test profile `stg` (`WALLET_LOC_PROFILE`, switches of Production), relying party `stg-app.dfx.swiss`, `localhost:3001` its second one | isolated loc build of STG's profile (`featureLocPair`); STG build and STG's wallet-api for `featurePair` |
+| Set    | App builds (`frontend`, `frontend-widget`, `frontend-stg`, `frontend-dev`, `frontend-locdev`, `frontend-locstg`) | `wallet-api` / `wallet-sync` of the loc app                                                                                                                      | Cases that need wallet-api features                    |
+| ------ | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `test` | `src/config/features/test.json`, every switch on                                                                 | `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                                                                                          | isolated loc build of DEV's profile (`featureLocPair`) |
+| `prd`  | `src/config/features/prd.json` of this checkout                                                                  | `ENVIRONMENT=loc` with the test profile `stg` (`WALLET_LOC_PROFILE`, switches of Production), relying party `stg-app.dfx.swiss`, `localhost:3001` its second one | isolated loc build of STG's profile (`featureLocPair`) |
 
 Each app image serves the name of its set as `/e2e-switch-set.txt`: the six builds above and every build of
 `frontend-pages` (`images/frontend-pages/build-all.sh`, which builds with the same set). The setup project reads it

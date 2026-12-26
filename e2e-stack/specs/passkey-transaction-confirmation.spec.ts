@@ -8,7 +8,8 @@
  * asked for its password while it is open.
  *
  * The cases run on the isolated loc build and wallet-api pair featureLocPair() picks from the switch set of the run (fixtures/hosted-
- * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app. Every case follows the switches it
+ * wallet.ts; compose.yml, "The isolated loc build on DEV's wallet-api profile"), not on the loc app; the case that
+ * follows wallet-api's feature runs in both switch sets on the pair of STG's profile as well. Every case follows the switches it
  * depends on and never skips (confirmationOn): wallet-api's `transactionPasskeyConfirmation` of the pair, read from its
  * GET /v1/wallet/config; for a password wallet the password wallet of the app and of wallet-api; for a cancellation the
  * app switch `walletBitcoinCancel` and wallet-api's `bitcoinCancel`; for a sale the app switch `walletTradePages`. Each
@@ -56,6 +57,7 @@ import {
   ensureLocalBuildPage,
   featureLocPair,
   HOSTED_RESOLVER_ARGS,
+  type LocPair,
   pageApiFetch,
   openWalletAt,
 } from './fixtures/hosted-wallet';
@@ -97,6 +99,12 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
  * switches of Production.
  */
 const ENV = featureLocPair();
+
+/**
+ * The pairs of the case that follows wallet-api's feature: the pair of the run and, in both switch sets, the one on
+ * STG's profile, so a run with the set `test` also covers a wallet-api whose position differs from DEV's.
+ */
+const POSITION_ENVS: LocPair[] = ENV === 'locstg' ? [ENV] : [ENV, 'locstg'];
 const PASSWORD = 'correct horse battery staple 42';
 
 const CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
@@ -115,8 +123,8 @@ const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still wai
 type Kind = 'prf' | 'password';
 const KINDS: Kind[] = ['prf', 'password'];
 
-/** A funded wallet on the build of the pair (ENV), whose wallet-api decides the label of Send's recipient field. */
-type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string };
+/** A funded wallet on the build of the pair `env`, whose wallet-api decides the label of Send's recipient field. */
+type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string; env: LocPair };
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; destination: string };
 
@@ -160,11 +168,11 @@ async function expectNoPasswordPrompt(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
 }
 
-/** A new wallet of `kind` on the build of the pair, funded with 300 000 sats and synced. */
-async function fundedWallet(page: Page, kind: Kind, name: string): Promise<Wallet> {
+/** A new wallet of `kind` on the build of the pair `env`, funded with 300 000 sats and synced. */
+async function fundedWallet(page: Page, kind: Kind, name: string, env: LocPair = ENV): Promise<Wallet> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
-  await openWalletAt(page, await ensureLocalBuildPage(ENV));
+  await openWalletAt(page, await ensureLocalBuildPage(env));
   if (kind === 'prf') await registerWallet(page, name);
   // Kept unlocked on this device, so a reload (the sale) opens it with the passkey alone, as before this feature.
   else await registerPasswordWallet(page, name, PASSWORD, true);
@@ -172,21 +180,21 @@ async function fundedWallet(page: Page, kind: Kind, name: string): Promise<Walle
   await backToDesk(page, 'Receive');
   await payTo(address, 300_000);
   await mineBlocks(1);
-  await waitForChainTip(await blockCount(), 60_000, ENV);
+  await waitForChainTip(await blockCount(), 60_000, env);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    `the wallet-api of the pair (${ENV}) to store the passkey`,
-    () => walletAccountOfCredential(credentialId, ENV),
+    `the wallet-api of the pair (${env}) to store the passkey`,
+    () => walletAccountOfCredential(credentialId, env),
     (row) => row !== undefined,
   );
-  await waitForAccountSynced(account!.wallet_account_id, 90_000, ENV);
-  return { page, device, accountId: account!.wallet_account_id, address };
+  await waitForAccountSynced(account!.wallet_account_id, 90_000, env);
+  return { page, device, accountId: account!.wallet_account_id, address, env };
 }
 
 /** Send, a destination and 15 000 sats, up to "Check the payment" with Confirm and send. */
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
-  const { page } = wallet;
-  const amount = await openSendAmount(page, destination, ENV);
+  const { page, env } = wallet;
+  const amount = await openSendAmount(page, destination, env);
   // In the unit of the switch walletBtcAmount (followed in the switch set of the run).
   await fillSendAmount(amount, 15_000);
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -198,7 +206,7 @@ async function reviewPayment(wallet: Wallet, destination: string): Promise<void>
     if (await confirm.isVisible()) return;
     await expect(prepareError).toContainText('still being synchronised');
     expect(attempt, 'prepare still refused after the account was synced').toBeLessThan(5);
-    await waitForAccountSynced(wallet.accountId, 90_000, ENV);
+    await waitForAccountSynced(wallet.accountId, 90_000, env);
     await page.getByRole('button', { name: 'Try again' }).click();
   }
 }
@@ -666,29 +674,33 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
     });
   }
 
-  for (const kind of KINDS) {
-    test(`${kind}: a payment follows wallet-api’s feature: one confirmation while on; while off nothing changes, no begin, no ceremony, no confirmation`, async ({
-      page,
-    }) => {
-      test.setTimeout(420_000);
-      // The position the pair's wallet-api has, either one (no skip): confirmationOn proves the position off, the
-      // rest of the case the position on.
-      if (!(await confirmationOn(page, kind))) return;
-      const wallet = await fundedWallet(page, kind, `E2E confirm position ${kind}`);
-      const confirmations = countPaymentConfirmations(page);
-      await reviewPayment(wallet, await receiverAddress());
-      const submitted = await changeNextSubmit(page, (body) => body);
-      await confirmButton(page).click();
-      await expectSent(page);
-      expect(confirmations()).toBe(1);
-      expect(submitted.sent()).toMatchObject({ confirmation: { challengeId: expect.any(String) } });
-      await expectNoPasswordPrompt(page);
-    });
+  for (const env of POSITION_ENVS) {
+    const pair = env === ENV ? '' : ' (STG’s profile)';
+    for (const kind of KINDS) {
+      test(`${kind}: a payment follows wallet-api’s feature: one confirmation while on; while off nothing changes, no begin, no ceremony, no confirmation${pair}`, async ({
+        page,
+      }) => {
+        test.setTimeout(420_000);
+        await setWalletApiReachable(true, env);
+        // The position the pair's wallet-api has, either one (no skip): confirmationOn proves the position off, the
+        // rest of the case the position on.
+        if (!(await confirmationOn(page, kind, undefined, env))) return;
+        const wallet = await fundedWallet(page, kind, `E2E confirm position ${kind}`, env);
+        const confirmations = countPaymentConfirmations(page);
+        await reviewPayment(wallet, await receiverAddress());
+        const submitted = await changeNextSubmit(page, (body) => body);
+        await confirmButton(page).click();
+        await expectSent(page);
+        expect(confirmations()).toBe(1);
+        expect(submitted.sent()).toMatchObject({ confirmation: { challengeId: expect.any(String) } });
+        await expectNoPasswordPrompt(page);
+      });
+    }
   }
 });
 
 /**
- * The switches a case depends on, followed and recorded on the case (no skip). Returns true while all are on, and the
+ * The switches a case depends on, on the pair `env`, followed and recorded on the case (no skip). Returns true while all are on, and the
  * case runs its function. Otherwise it proves on `page` the position it found and returns false, and the case ends:
  * - a password wallet with the password wallet off in the app or in wallet-api: passwordWalletOn proves that a passkey
  *   without PRF holds no wallet;
@@ -700,23 +712,23 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
  *   page shows no form.
  * Every position is recorded before the first proof (no short circuit), so the switch report sees each one.
  */
-async function confirmationOn(page: Page, kind: Kind, needs?: 'cancel' | 'sale'): Promise<boolean> {
-  const features = await walletApiFeatures(ENV);
+async function confirmationOn(page: Page, kind: Kind, needs?: 'cancel' | 'sale', env: LocPair = ENV): Promise<boolean> {
+  const features = await walletApiFeatures(env);
   const confirmation = followWalletApiFeature(features, 'transactionPasskeyConfirmation');
   const cancelApp = needs === 'cancel' ? followSwitch('walletBitcoinCancel') : true;
   const cancelApi = needs === 'cancel' ? followWalletApiFeature(features, 'bitcoinCancel') : true;
   const tradePages = needs === 'sale' ? followSwitch('walletTradePages') : true;
-  if (kind === 'password' && !(await passwordWalletOn(page))) return false;
+  if (kind === 'password' && !(await passwordWalletOn(page, undefined, env))) return false;
   if (!confirmation) {
-    await expectUnconfirmedPayment(page, kind);
+    await expectUnconfirmedPayment(page, kind, env);
     return false;
   }
   if (!cancelApi) {
-    await expectWalletFeatureDisabled(WALLET_API_FEATURES_OF.walletBitcoinCancel.bitcoinCancel, ENV);
+    await expectWalletFeatureDisabled(WALLET_API_FEATURES_OF.walletBitcoinCancel.bitcoinCancel, env);
     return false;
   }
   if (!cancelApp) {
-    const wallet = await fundedWallet(page, kind, `E2E confirm cancel off ${kind}`);
+    const wallet = await fundedWallet(page, kind, `E2E confirm cancel off ${kind}`, env);
     await sentPayment(wallet);
     // The payment's history row opens its Bitcoin page (as passkey-cancel.spec.ts does), which offers no Cancel payment.
     const row = paymentRow(page, 'Sent, waiting for confirmation');
@@ -729,7 +741,7 @@ async function confirmationOn(page: Page, kind: Kind, needs?: 'cancel' | 'sale')
     return false;
   }
   if (!tradePages) {
-    await fundedWallet(page, kind, `E2E confirm sale off ${kind}`);
+    await fundedWallet(page, kind, `E2E confirm sale off ${kind}`, env);
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/sell');
@@ -744,8 +756,8 @@ async function confirmationOn(page: Page, kind: Kind, needs?: 'cancel' | 'sale')
  * authenticator would refuse a ceremony now; the payment goes out all the same, because none runs: no begin, no
  * confirmation in the submit, and no password prompt.
  */
-async function expectUnconfirmedPayment(page: Page, kind: Kind): Promise<void> {
-  const wallet = await fundedWallet(page, kind, `E2E confirm off ${kind}`);
+async function expectUnconfirmedPayment(page: Page, kind: Kind, env: LocPair): Promise<void> {
+  const wallet = await fundedWallet(page, kind, `E2E confirm off ${kind}`, env);
   const confirmations = countPaymentConfirmations(page);
   await reviewPayment(wallet, await receiverAddress());
   await wallet.device.setUserVerified(false);

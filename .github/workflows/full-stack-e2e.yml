@@ -607,13 +607,22 @@ jobs:
 
       # Per switch of the set, which cases ran in which position (into the job summary); fails when a switch of the set
       # was followed by no case, when a case was skipped (only test.fixme stays, listed), or when a case failed
-      # (scripts/switch-report.mjs).
+      # (scripts/switch-report.mjs). An app commit from before that script builds the set test only: its run with `test`
+      # ends as it did, one with `prd` fails, because no build of it had that set.
       - name: Check the switches and the skips over all shards
         working-directory: e2e-stack
         env:
           SWITCH_SET: ${{ inputs.switch_set }}
         run: |
           set -euo pipefail
+          if [ ! -f scripts/switch-report.mjs ]; then
+            if [ "$SWITCH_SET" != test ]; then
+              echo "::error::This app commit has no scripts/switch-report.mjs and builds the switch set test only, not ${SWITCH_SET}."
+              exit 1
+            fi
+            echo '::notice::This app commit has no scripts/switch-report.mjs: the switches and the skips are not checked.'
+            exit 0
+          fi
           mkdir -p ../merged-results
           npx playwright merge-reports --reporter=json ../all-blobs > ../merged-results/report.json
           node scripts/switch-report.mjs ../merged-results/report.json "$SWITCH_SET"

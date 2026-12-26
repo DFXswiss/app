@@ -573,8 +573,7 @@ services:
   # loc, the STG and DEV ones with wallet-api's loc-only test profile of that environment (WALLET_LOC_PROFILE). The
   # cases that fund or pay on the regtest chain with DEV's or STG's switches run on the isolated loc builds below
   # (frontend-locdev, frontend-locstg). Which pair a case uses follows the switch set of the run
-  # (specs/fixtures/hosted-wallet.ts): featurePair() picks the DEV pair with the set `test` and the STG pair with `prd`
-  # for the cases on a hosted build, featureLocPair() the isolated loc build on DEV's profile (`locdev`) with `test`
+  # (specs/fixtures/hosted-wallet.ts): the hosted builds run their cases in both sets; featureLocPair() picks the isolated loc build on DEV's profile (`locdev`) with `test`
   # and on STG's profile (`locstg`) with `prd` for the onchain cases; the cases of the DFX link (the business history,
   # the link case of the fiat balances) stay on DEV's profile in both sets, the one profile that holds the link key pair
   # of the run. Per environment: wallet-api with its own database, its own front-api, and the
