@@ -3556,6 +3556,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/payment-link-pos.screen.test.tsx` renders the real `PaymentLinkPosScreen` against an in-memory context.
   A green run proves what the checkout shows for each state of the payment, the history and the sign-in, and what it
   hands to the context. It does not prove a request, the form validation of the browser or the layout.
+- **The payment-link wallets hook unit test replaces the payment-link context and the network.**
+  `src/__tests__/payment-link-wallets.hook.test.ts` renders the real `usePaymentLinkWallets` against an in-memory pay
+  request and answers `fetch` with a wallet list and a payment callback. A green run proves how the wallets are sorted
+  and which deeplink each kind of wallet gets. It does not prove what the API answers or that a deeplink opens a wallet.
 - **The payment-link MetaMask asset-order unit test replaces the SDK, MetaMask and the network.**
   `src/__tests__/payment-link-metamask-asset-order.context.test.tsx` renders the real `PaymentLinkProvider` in the
   in-app browser state with stubbed `@dfx.swiss/react` assets, a stubbed `useMetaMask` and `fetchJson`. A green run
