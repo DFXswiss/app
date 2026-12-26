@@ -1,5 +1,5 @@
 {
-  "description": "Every user-visible state of the passkey wallet UI and the baseline that shows it. A state names a baseline (`<spec file>-<screenshot name>` without the `-chromium-linux.png` suffix) or, when no visitor can reach it, `unreachable` with the reason. scripts/checks/passkey-visual-catalog.mjs checks the catalog in the lint job.",
+  "description": "Every user-visible state of the DFX Web Wallet UI and the baseline that shows it. A state names a baseline (`<spec file>-<screenshot name>` without the `-chromium-linux.png` suffix) or, when no visitor can reach it, `unreachable` with the reason. scripts/checks/passkey-visual-catalog.mjs checks the catalog in the lint job.",
   "specs": [
     "passkey-login.spec.ts",
     "passkey-wallet.spec.ts",
@@ -28,7 +28,8 @@
     "/wallet/referral": "referral-page",
     "/wallet/support": "support-list",
     "/wallet/support/new": "support-new",
-    "/wallet/support/ticket": "support-chat"
+    "/wallet/support/ticket": "support-chat",
+    "/wallet/kyc": "kyc-overview"
   },
   "states": [
     {
@@ -317,7 +318,7 @@
       "id": "entry-signed-in-passkey",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-signed-in-passkey",
-      "description": "/wallet with an open passkey wallet, without the header"
+      "description": "/wallet with an open DFX Web Wallet, without the header"
     },
     {
       "id": "entry-sign-in-card-back",
@@ -3545,7 +3546,7 @@
       "id": "wallets-detail-passkey",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-passkey",
-      "description": "The passkey wallet's own entry: its balance is on the wallet home, and it has no Remove wallet"
+      "description": "The DFX Web Wallet's own entry: its balance is on the wallet home, and it has no Remove wallet"
     },
     {
       "id": "wallets-removing",
@@ -5256,6 +5257,72 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-referral-invite-busy-desktop",
       "description": "The sheet Create Invitation while the DFX API creates the invitation: the button keeps its label, held with the X (desktop)"
+    },
+    {
+      "id": "kyc-connecting",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-connecting",
+      "description": "Verify identity (switch walletKyc): the page while the wallet signs in to DFX"
+    },
+    {
+      "id": "kyc-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-dfx-error",
+      "description": "Verify identity: the DFX sign-in failed, with Try again"
+    },
+    {
+      "id": "kyc-overview",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-overview",
+      "description": "Verify identity: the KYC status of the wallet's DFX account with Start"
+    },
+    {
+      "id": "kyc-contact",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-contact",
+      "description": "Verify identity: the contact step with its mail field"
+    },
+    {
+      "id": "kyc-contact-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-contact-small",
+      "description": "Verify identity: the contact step on a 320 x 568 phone, the header below the top inset"
+    },
+    {
+      "id": "kyc-contact-confirm",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-contact-confirm",
+      "description": "Verify identity: the question whether the mail address is correct"
+    },
+    {
+      "id": "kyc-mail-sent",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-mail-sent",
+      "description": "Verify identity: the mail of an existing account, the confirmation mail is sent and leads back to this page"
+    },
+    {
+      "id": "kyc-tfa",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-tfa",
+      "description": "Verify identity: the two-factor step with the mail code inside the wallet (the app's 2FA screen)"
+    },
+    {
+      "id": "kyc-tfa-small",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-tfa-small",
+      "description": "Verify identity: the two-factor step with the mail code on a 320 x 568 phone, the header below the top inset"
+    },
+    {
+      "id": "kyc-tfa-app",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-tfa-app",
+      "description": "Verify identity: a two-factor step that needs an authenticator app (staff only), a hint without a way out of the wallet"
+    },
+    {
+      "id": "kyc-complete",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-kyc-complete",
+      "description": "Verify identity: the completed status with Continue back to the page that opened it"
     }
   ]
 }

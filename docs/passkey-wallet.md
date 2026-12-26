@@ -23,12 +23,13 @@ unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder
 **Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
 nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
 Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
-Anmeldekarte mit **Log in**, ebenso über **DFX Web Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
-(siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
-`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey**
-und **DFX Web Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
-öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
-sich beide wie ohne Ziel.
+Anmeldekarte mit **Log in**, ebenso über **DFX Web Wallet** einer Wallet-Auswahl, die diese Kachel führt (etwa
+`/connect`, `/?mode=wallets`, Kaufen und Verkaufen → Bitcoin; die Wallet-Auswahl des Logins führt sie nicht), solange
+kein frisches Ziel wartet (siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung
+geschickt (heute nur `/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt,
+meldet dich **Passkey** direkt in `/login` an und **DFX Web Wallet** an Ort und Stelle auf der Wallet-Auswahl, auf
+der die Kachel steht, mit oder ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung
+kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
@@ -1575,8 +1576,7 @@ Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
   erscheinen in dieser Zeit nicht; einen neuen Kauf beginnt erst, wer die Seite mit dem Pfeil oben links verlässt.
   Kommt die Antwort auf eine Bestätigung erst nach der Frist, zählt sie trotzdem: eine Bestätigung führt zu **Purchase
   confirmed** bzw. **Purchase confirmed before**, auf Schritt 2 wie auf Schritt 1 nach Zurück; ein nicht mehr gültiges
-  Angebot zeigt auf Schritt 2 seinen Hinweis mit **New offer** und auf Schritt 1 nach Zurück denselben Hinweis mit
-  **New offer**; erst ein neues Angebot öffnet wieder eine Überweisung.
+  Angebot zeigt auf Schritt 2 seinen Hinweis mit **New offer** und gibt auf Schritt 1 den gewöhnlichen Schritt 1 frei.
   Läuft gerade **Check again**, wartet die Seite dessen Ende ab und zeigt dann die zuerst eingegangene eindeutige
   Antwort; **To the wallet** erscheint nie, solange eine Bestätigung läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
   nie wieder eine Überweisung.
@@ -1746,7 +1746,7 @@ Nachricht auf dem Weg, die Eingabezeile, solange die Datei einer Nachricht geles
 message is still here, please try again.** nach einer Datei, die sich nicht lesen ließ; die Eingabezeile des Chats mit
 getipptem Text (**Send** aktiv); ein geschlossenes Ticket, das eine Nachricht des Kunden wieder geöffnet hat (das
 Abzeichen wird **Open**, der Hinweis des geschlossenen Tickets geht); jede Support-Seite ab 640 px Breite (die
-zentrierte Spalte von 560 px von `main.passkey-support-main`); **Open your passkey wallet first.** auf einer
+zentrierte Spalte von 560 px von `main.passkey-support-main`); **Open your DFX Web Wallet first.** auf einer
 Support-Seite; und die Einstellungen ohne `walletSettingsGroups` mit der Zeile **Contact support**. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
 ihr **Back** hält, statt der Offline-Ansicht stehen und zeigt ihr Ergebnis, bis sie verlassen wird; eine Support-Seite,
 die nichts hält, macht der Offline-Ansicht Platz.

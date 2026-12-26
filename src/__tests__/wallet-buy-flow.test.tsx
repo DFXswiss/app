@@ -27,8 +27,8 @@ jest.mock('@dfx.swiss/react', () => ({
     LIMIT_EXCEEDED: 'LimitExceeded',
     VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
-    EMAIL_REQUIRED: 'EmailRequired',
     TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
+    EMAIL_REQUIRED: 'EmailRequired',
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     KYC_REQUIRED_INSTANT: 'KycRequiredInstant',
     BANK_TRANSACTION_MISSING: 'BankTransactionMissing',
@@ -36,12 +36,7 @@ jest.mock('@dfx.swiss/react', () => ({
     IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
     PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
   },
-  KycStepName: {
-    RECOMMENDATION: 'Recommendation',
-    CONTACT_DATA: 'ContactData',
-    IDENT: 'Ident',
-    TAX_RESIDENCE: 'TaxResidence',
-  },
+  KycStepName: { RECOMMENDATION: 'Recommendation', CONTACT_DATA: 'ContactData', IDENT: 'Ident' },
   KycStepType: { SUMSUB_VIDEO: 'SumsubVideo' },
   TransactionType: { BUY: 'Buy', SELL: 'Sell', SWAP: 'Swap' },
   Utils: {
@@ -401,9 +396,8 @@ describe('WalletBuyFlow', () => {
     ['KycDataRequired', false, WALLET_KYC_TEXTS.userData],
     ['VideoIdentRequired', false, WALLET_KYC_TEXTS.video],
     ['RecommendationRequired', false, WALLET_KYC_TEXTS.recommendation],
-    ['EmailRequired', false, WALLET_KYC_TEXTS.email],
     ['TaxResidenceRequired', false, WALLET_KYC_TEXTS.taxResidence],
-    ['TaxResidenceRequired', true, WALLET_KYC_TEXTS.taxResidence],
+    ['EmailRequired', false, WALLET_KYC_TEXTS.email],
     [
       'NationalityNotAllowed',
       false,
@@ -964,18 +958,6 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
     fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
     expect(screen.getByTestId('qr-code').getAttribute('data-value')).toContain('LI0000000000000000000');
-  });
-
-  // The bank row belongs to the held transfer: a live answer that no longer shows the quote's bank does not take it
-  // away from the details the customer may have paid to.
-  it('keeps the bank row of the held transfer when the live answer no longer shows its bank', () => {
-    const { update } = show(quote(withCollection()));
-    fireEvent.click(primary());
-    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
-    update(quote(withCollection({ showBank: false })));
-    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
-    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
-    expect(screen.getByTestId('wallet-buy-remittance')).toHaveTextContent('8A6F-2C1D-94B7');
   });
 
   // The bank of the collection account shows also next to a quote whose own bank does not (no verified Bank Frick

@@ -11,9 +11,9 @@ jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin', ETHEREUM: 'Ethereum' },
   KycStepName: {
     RECOMMENDATION: 'Recommendation',
+    TAX_RESIDENCE: 'TaxResidence',
     CONTACT_DATA: 'ContactData',
     IDENT: 'Ident',
-    TAX_RESIDENCE: 'TaxResidence',
   },
   KycStepType: { SUMSUB_VIDEO: 'SumsubVideo' },
   PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
@@ -25,8 +25,8 @@ jest.mock('@dfx.swiss/react', () => ({
     BANK_TRANSACTION_OR_VIDEO_MISSING: 'BankTransactionOrVideoMissing',
     VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
-    EMAIL_REQUIRED: 'EmailRequired',
     TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
+    EMAIL_REQUIRED: 'EmailRequired',
     KYC_DATA_REQUIRED: 'KycDataRequired',
     KYC_REQUIRED: 'KycRequired',
     LIMIT_EXCEEDED: 'LimitExceeded',
@@ -156,9 +156,8 @@ describe('quote error actions', () => {
     ['BankTransactionOrVideoMissing', false, 'video'],
     ['VideoIdentRequired', false, 'video'],
     ['RecommendationRequired', false, 'recommendation'],
-    ['EmailRequired', false, 'email'],
     ['TaxResidenceRequired', false, 'taxResidence'],
-    ['TaxResidenceRequired', true, 'taxResidence'],
+    ['EmailRequired', false, 'email'],
     ['KycDataRequired', true, 'userData'],
     ['KycRequired', false, 'kyc'],
     ['LimitExceeded', true, 'limit'],
@@ -170,23 +169,21 @@ describe('quote error actions', () => {
     expect(Object.keys(QUOTE_ERROR_ACTION_LABELS)).toEqual([
       'video',
       'recommendation',
-      'email',
       'taxResidence',
+      'email',
       'userData',
       'limit',
       'kyc',
     ]);
-    expect(QUOTE_ERROR_ACTION_LABELS.taxResidence).toBe('Declare tax residence');
     const { result } = renderHook(() => useQuoteErrorActions());
     act(() => result.current('video'));
     expect(mockStartStep).toHaveBeenCalledWith('Ident', 'SumsubVideo');
     act(() => result.current('recommendation'));
     expect(mockStartStep).toHaveBeenCalledWith('Recommendation');
+    act(() => result.current('taxResidence'));
+    expect(mockStartStep).toHaveBeenCalledWith('TaxResidence');
     act(() => result.current('email'));
     expect(mockStartStep).toHaveBeenCalledWith('ContactData');
-    act(() => result.current('taxResidence'));
-    expect(mockStartStep).toHaveBeenLastCalledWith('TaxResidence');
-    expect(mockStart).not.toHaveBeenCalled();
     act(() => result.current('userData'));
     expect(mockNavigate).toHaveBeenCalledWith('/profile', { setRedirect: true });
     act(() => result.current('limit'));

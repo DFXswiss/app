@@ -302,6 +302,10 @@
     "as": "Support",
     "text": "+ Neue Notiz"
   },
+  "/partner-dashboard": {
+    "as": "guest",
+    "text": "Sign in with the company address in your browser wallet to open the WalletPartner statistics."
+  },
   "/partner/onboarding-fee": {
     "as": "Admin",
     "text": "You have no customers yet."
@@ -568,6 +572,10 @@
     "as": "wallet",
     "text": "Choose your hardware wallet"
   },
+  "/wallet/kyc": {
+    "as": "wallet",
+    "text": "KYC level"
+  },
   "/wallet/new": {
     "as": "wallet",
     "text": "Create a new wallet"
@@ -601,6 +609,19 @@
   "/wallet/tx/{txid}": {
     "as": "wallet",
     "text": "Chain transactions"
+  },
+  "/wallet/support": {
+    "as": "wallet",
+    "text": "Generic issue"
+  },
+  "/wallet/support/new": {
+    "as": "wallet",
+    "text": "You already have a ticket about this. Your message will be added to it.",
+    "keeps": "You already have a ticket about this."
+  },
+  "/wallet/support/ticket": {
+    "as": "wallet",
+    "text": "Where is my payment?"
   },
   "/wallet/ultra": {
     "as": "wallet",
