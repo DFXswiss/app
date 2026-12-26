@@ -277,7 +277,9 @@ test.describe('Financial dashboard', () => {
     const below = () =>
       lastChart.evaluate((heading) => {
         const box = heading.closest('.dfx-wallet-scroll')?.getBoundingClientRect();
-        const place = heading.querySelector('[data-testid="lazy-chart-placeholder"], [data-drawing], .apexcharts-canvas');
+        const place = heading.querySelector(
+          '[data-testid="lazy-chart-placeholder"], [data-drawing], .apexcharts-canvas',
+        );
         return (place?.getBoundingClientRect().top ?? 0) - (box?.bottom ?? 0);
       });
     const scrollBy = (pixels: number) => scroller.evaluate((element, by) => element.scrollBy(0, by), pixels);
