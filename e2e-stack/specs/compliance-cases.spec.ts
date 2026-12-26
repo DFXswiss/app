@@ -767,9 +767,7 @@ test.describe('Compliance area (cases)', () => {
     await expect(identTab.locator('span.bg-dfxYellow-500')).toHaveCount(1);
     await identTab.click();
 
-    const decision = page
-      .getByText('Identifikation wird:', { exact: true })
-      .locator('xpath=following-sibling::select');
+    const decision = page.getByText('Identifikation wird:', { exact: true }).locator('xpath=following-sibling::select');
     await expect(decision).toBeVisible({ timeout: 15000 });
     await decision.selectOption('Akzeptiert');
 
@@ -778,9 +776,7 @@ test.describe('Compliance area (cases)', () => {
     await saveBtn.click();
 
     await waitForRow(`SELECT id FROM kyc_step WHERE id = $1 AND status = 'Completed'`, [video.kycStepId], 20000);
-    const untouched = await queryOne<{ status: string }>(`SELECT status FROM kyc_step WHERE id = $1`, [
-      auto.kycStepId,
-    ]);
+    const untouched = await queryOne<{ status: string }>(`SELECT status FROM kyc_step WHERE id = $1`, [auto.kycStepId]);
     expect(untouched?.status).toBe('Completed');
   });
 
