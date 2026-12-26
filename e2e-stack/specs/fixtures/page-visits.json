@@ -278,6 +278,10 @@
     "as": "guest",
     "text": "Choose how to continue"
   },
+  "/login/key-pair": {
+    "as": "guest",
+    "text": "Log in to DFX"
+  },
   "/login/mail": {
     "as": "guest",
     "text": "Email address"

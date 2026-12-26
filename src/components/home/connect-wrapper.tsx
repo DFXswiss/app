@@ -15,7 +15,6 @@ import './passkey-fonts.css';
 import './wallet-transfer.css';
 
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
-const ConnectAgent = lazy(() => import('./connect-agent'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));
 const ConnectLedger = lazy(() => import('./wallet/connect-ledger'));
 const ConnectMetaMask = lazy(() => import('./wallet/connect-metamask'));
@@ -92,8 +91,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
       return <ConnectTrezor {...props} wallet={props.wallet} />;
 
     case WalletType.CLI_ETH:
-      return props.agentLogin ? <ConnectAgent {...props} /> : <ConnectCli {...props} />;
-
     case WalletType.CLI_BTC:
     case WalletType.CLI_SPARK:
     case WalletType.CLI_ARK:
