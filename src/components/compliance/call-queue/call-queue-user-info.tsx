@@ -1,11 +1,8 @@
 import { KycStepInfo, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
-import { formatBirthday, formatDateTime } from 'src/util/compliance-helpers';
+import { findLatestStep, formatBirthday, formatDateTime } from 'src/util/compliance-helpers';
 
 type CheckDateField =
-  | 'phoneCallCheckDate'
-  | 'phoneCallIpCheckDate'
-  | 'phoneCallIpCountryCheckDate'
-  | 'phoneCallExternalAccountCheckDate';
+  'phoneCallCheckDate' | 'phoneCallIpCheckDate' | 'phoneCallIpCountryCheckDate' | 'phoneCallExternalAccountCheckDate';
 
 interface Props {
   userData: UserDataDetail;
@@ -27,9 +24,14 @@ function pickPrimaryUser(users: UserInfo[] | undefined): UserInfo | undefined {
   return active ?? users[0];
 }
 
+// The recommender of the newest Recommendation step that names one (the shared order of findLatestStep among the
+// steps with a recommender), so an attempt without a recommender does not hide the name of an earlier one.
 function pickRecommenderName(kycSteps: KycStepInfo[] | undefined): string | undefined {
   if (!kycSteps) return undefined;
-  const step = kycSteps.find((s) => s.name === 'Recommendation' && s.recommender);
+  const step = findLatestStep(
+    kycSteps.filter((s) => s.recommender),
+    'Recommendation',
+  );
   if (!step?.recommender) return undefined;
   const { firstname, surname } = step.recommender;
   return [firstname, surname].filter(Boolean).join(' ') || undefined;
@@ -52,7 +54,7 @@ function renderRow({ label, value, highlight }: Row): JSX.Element {
 export function CallQueueUserInfo({ userData, users, kycSteps, highlightCheckDateField, title }: Props): JSX.Element {
   const primaryUser = pickPrimaryUser(users);
   const recommenderName = pickRecommenderName(kycSteps);
-  const recommendationStepResult = kycSteps?.find((s) => s.name === 'Recommendation')?.result;
+  const recommendationStepResult = kycSteps ? findLatestStep(kycSteps, 'Recommendation')?.result : undefined;
   const refUserName = primaryUser?.refUserName ?? recommenderName;
 
   const fullName = [userData.firstname, userData.surname, userData.organization?.name].filter(Boolean).join(' ');
