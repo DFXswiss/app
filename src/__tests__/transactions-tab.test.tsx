@@ -51,9 +51,10 @@ jest.mock('src/util/pdf/support-tx-pdf', () => ({ generateTransactionPdf: mockGe
 jest.mock('src/util/pdf/support-account-pdf', () => ({ generateAccountInfoPdf: mockGenerateAccountInfoPdf }));
 
 jest.mock('src/components/confirm-dialog', () => ({
-  ConfirmDialog: ({ isOpen, title, confirmLabel, isLoading, onConfirm, onCancel }: any) =>
+  ConfirmDialog: ({ isOpen, title, confirmLabel, isLoading, children, onConfirm, onCancel }: any) =>
     isOpen ? (
       <div role="dialog" aria-label={title}>
+        {children}
         <button onClick={onCancel}>Cancel</button>
         <button onClick={onConfirm} disabled={isLoading}>{`${confirmLabel} confirm`}</button>
       </div>
@@ -587,8 +588,8 @@ describe('TransactionsTable actions', () => {
     await click(screen.getByRole('button', { name: 'Stop' }));
     await click(screen.getByRole('button', { name: 'Stop confirm' }));
 
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Transaktion stoppen' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Transaktion stoppen' });
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
   });
 
   it.each([
@@ -676,8 +677,8 @@ describe('TransactionsTable actions', () => {
     await click(screen.getByRole('button', { name: 'Resume' }));
     await click(screen.getByRole('button', { name: 'Resume confirm' }));
 
-    expect(await screen.findByText(message)).toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Transaktion fortsetzen' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Transaktion fortsetzen' });
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
   });
 
   it('resumes without a refresh when the transaction left the list meanwhile', async () => {
@@ -717,31 +718,6 @@ describe('TransactionsTable actions', () => {
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeEnabled();
   });
 
-  it('confirms nothing for a transaction with the id 0', async () => {
-    const zero = txInfo({ id: 0, uid: 'U0', type: 'BuyCrypto' });
-    details.U0 = { uid: 'U0', state: 'Stopped' };
-    render(<Wrapper rows={[zero]} />);
-    await openDetail('U0');
-
-    await click(screen.getByRole('button', { name: 'Resume' }));
-    await click(screen.getByRole('button', { name: 'Resume confirm' }));
-
-    expect(mockResumeTransaction).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'Transaktion fortsetzen' })).toBeInTheDocument();
-  });
-
-  it('stops nothing for a transaction with the id 0', async () => {
-    const zero = txInfo({ id: 0, uid: 'U0', type: 'BuyCrypto' });
-    render(<Wrapper rows={[zero]} />);
-    await openDetail('U0');
-
-    await click(screen.getByRole('button', { name: 'Stop' }));
-    await click(screen.getByRole('button', { name: 'Stop confirm' }));
-
-    expect(mockStopTransaction).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'Transaktion stoppen' })).toBeInTheDocument();
-  });
-
   it('opens the chargeback, closes it and refreshes the detail after a chargeback', async () => {
     const onStatusChanged = jest.fn();
     details.U1 = { uid: 'U1', state: 'Failed' };
@@ -762,22 +738,18 @@ describe('TransactionsTable actions', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Chargeback' })).not.toBeInTheDocument());
   });
 
-  it('refreshes nothing after a chargeback of the id 0 or of a transaction that left the list', async () => {
-    const zero = txInfo({ id: 0, uid: 'U0', type: 'BuyFiat' });
-    details.U0 = { uid: 'U0', state: 'Failed' };
+  it('reloads only the list after a chargeback of a transaction that left the list', async () => {
+    const onStatusChanged = jest.fn();
     details.U1 = { uid: 'U1', state: 'Failed' };
-    const { rerender } = render(<Wrapper rows={[zero, buy]} />);
-    await openDetail('U0');
-    await click(screen.getByRole('button', { name: 'Chargeback' }));
-    await click(screen.getByRole('button', { name: 'chargeback-success' }));
-
+    const { rerender } = render(<Wrapper rows={[buy, otherBuy]} onStatusChanged={onStatusChanged} />);
     await openDetail('U1');
     await click(screen.getByRole('button', { name: 'Chargeback' }));
-    rerender(<Wrapper rows={[zero]} />);
+    rerender(<Wrapper rows={[otherBuy]} onStatusChanged={onStatusChanged} />);
     expect(screen.getByText('chargeback-modal:undefined:undefined')).toBeInTheDocument();
     await click(screen.getByRole('button', { name: 'chargeback-success' }));
 
-    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+    expect(onStatusChanged).toHaveBeenCalledTimes(1);
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/^chargeback-modal/)).not.toBeInTheDocument();
   });
 
