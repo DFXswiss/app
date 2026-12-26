@@ -177,7 +177,6 @@
         "call-queue",
         "chargeback",
         "compliance",
-        "name-check",
         "pending-review-navigation",
         "pending-reviews",
         "quick-links",
@@ -191,6 +190,7 @@
         "staff-action",
         "staff-identity",
         "staff-verified",
+        "transactions-tab",
         "used-ref",
         "user-data",
         "vip-partner"
