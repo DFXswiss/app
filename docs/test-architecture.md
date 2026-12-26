@@ -3095,14 +3095,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   old one. The challenge path is proven by `src/__tests__/wallet-context.test.tsx`,
   `src/__tests__/connect-cli.test.tsx` and `src/__tests__/sign-in-challenge.hook.test.ts` against a replaced API;
   they do not prove that the backend accepts what the app sends.
-  The pairing with DFXswiss/backend#6214 through `e2e-companion.json`, which would run the challenge shape in the
-  shared stack, cannot work today, so this pull request does not change `e2e-companion.json`: backend#6214 is a
-  draft that conflicts with `develop` (GitHub `mergeable_state` dirty at head `c747388de91e2575a178d52fccb686559ac3766a`),
-  its own `e2e-companion.json` names app#1670 instead of app#1774, and that head carries no A38 review state, which
-  the coordinator requires on every open side before paired code runs. An app file naming backend#6214 would only
-  make the coordinator post a failing `Full-stack E2E (paired)` status. The pair becomes possible once backend#6214
-  is rebased onto `develop`, names app#1774 in its companion file and is reviewed under A38; then this pull request
-  adds `{ "repository": "DFXswiss/backend", "pull_request": 6214, "app_pull_request": 1774 }`.
+  No pull request of this app is paired with DFXswiss/backend#6214 or waits for it (see
+  [No app pull request waits for the backend](../CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)); this
+  repository has no `e2e-companion.json`. Because the cases accept both shapes, the same cases prove the challenge
+  shape in the stack once the backend's `develop` issues it. Until then that shape is not proven full-stack.
 - **A widget ignoring a stale redirect URI in the session store is proven by the unit test only.**
   `src/__tests__/app-handling-context.test.tsx` ("does not take the redirect URI an earlier widget left in the
   session store") puts a value in `sessionStorage['dfx.srv.redirectUri']`, mounts the real app-handling context in
