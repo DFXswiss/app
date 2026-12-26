@@ -8,6 +8,7 @@ import { ConnectProps } from '../connect-shared';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk, {
   PasskeyOfflineDesk,
+  type WalletKycSlot,
   type WalletReferralSlot,
   type WalletSupportSlot,
   type WalletTradeSlot,
@@ -289,6 +290,8 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
 // `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
+// `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
+// (see PasskeyDeskProps).
 export default function ConnectPasskey(
   props: ConnectProps & {
     invitation?: boolean;
@@ -298,10 +301,24 @@ export default function ConnectPasskey(
     referral?: WalletReferralSlot;
     support?: WalletSupportSlot;
     supportCode?: () => void;
+    kyc?: WalletKycSlot;
+    kycCode?: () => void;
   },
 ): JSX.Element {
-  const { onCancel, scrollRef, invitation, invite, invited, trade, referral, support, supportCode, loginReturn } =
-    props;
+  const {
+    onCancel,
+    scrollRef,
+    invitation,
+    invite,
+    invited,
+    trade,
+    referral,
+    support,
+    supportCode,
+    kyc,
+    kycCode,
+    loginReturn,
+  } = props;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { txid } = useParams();
@@ -528,12 +545,17 @@ export default function ConnectPasskey(
       // The browser's Back during a prompt removes the screen without Cancel; give the prompt up all the same.
       giveUpCeremony();
       leavePasswordStep(step);
-      // A later mount on this history entry (Cancel, Back) opens no second prompt by itself.
-      if (loginStartOverRef.current) {
-        rememberLoginStart(startEntryRef.current, promptedRef.current ? 'prompted' : 'quiet');
-      }
+      keepLoginStart();
     };
   }, []);
+
+  // A later mount on this history entry (Cancel, Back) opens no second prompt by itself. It reads only refs, so the
+  // removal of the screen can call the one of the first render.
+  function keepLoginStart(): void {
+    if (loginStartOverRef.current) {
+      rememberLoginStart(startEntryRef.current, promptedRef.current ? 'prompted' : 'quiet');
+    }
+  }
 
   // A wallet opened: from now on a lock or a sign-out shows the login card, never the choice of an earlier prompt.
   function endPrompted(): void {
@@ -1293,6 +1315,9 @@ export default function ConnectPasskey(
   function cancel(): void {
     abandonedRef.current = true;
     giveUpCeremony();
+    // On a wallet page onCancel puts a new screen in the place of this one in one commit (home.screen.tsx): the new one
+    // reads how this start ended while it renders, before the cleanup of this one runs, so it is kept here already.
+    keepLoginStart();
     onCancel();
   }
 
@@ -1452,6 +1477,8 @@ export default function ConnectPasskey(
           referral={referral}
           support={support}
           supportCode={supportCode}
+          kyc={kyc}
+          kycCode={kycCode}
           onCancel={onCancel}
           onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
         />

@@ -5302,6 +5302,40 @@ describe('ConnectPasskey: the passkey prompt /wallet opens by itself', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
+  // The wallet pages put a new screen in the place of the cancelled one in one commit (a new key, home.screen.tsx).
+  // React renders the new screen before the cleanup of the old one runs, so the new one must find the end of the start.
+  function StartsOver(): JSX.Element {
+    const [run, setRun] = useState(0);
+    return (
+      <ConnectPasskey
+        key={run}
+        rootRef={createRef<HTMLDivElement>()}
+        scrollRef={createRef<HTMLDivElement>()}
+        wallet={'Passkey' as never}
+        isConnect={false}
+        onLogin={mockOnLogin}
+        onCancel={() => setRun((current) => current + 1)}
+        onSwitch={mockOnSwitch}
+      />
+    );
+  }
+
+  it('Cancel of the prompt opens no second one on the screen that takes its place in the same commit', async () => {
+    mockKey = 'cancelled-in-place';
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    const answer = deferred<OpenPasskey>();
+    mockLogin.mockReturnValue(answer.promise);
+    mockCancelCeremony.mockImplementationOnce(() => answer.reject(superseded()));
+    render(<StartsOver />);
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+
+    await click('Cancel');
+    await act(async () => undefined);
+    expectRestingChoice();
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
   // Cancel while the tab claim of the automatic sign-in is still pending: no login starts once the claim is granted, and
   // the claim goes back.
   it('starts no login after Cancel during its tab claim, and releases the claim', async () => {

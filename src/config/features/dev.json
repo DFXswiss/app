@@ -43,5 +43,6 @@
   "walletExpertMode": true,
   "walletReferral": true,
   "complianceBankDataReReview": true,
-  "walletSupport": true
+  "walletSupport": true,
+  "walletKyc": true
 }
