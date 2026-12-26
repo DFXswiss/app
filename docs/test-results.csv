@@ -68,9 +68,9 @@ jest/passkey networks,2026-12-25T11:31:28Z,5.239,4,pass,
 jest/passkey password,2026-12-24T20:52:45Z,9.979,4,pass,
 jest/passkey send,2026-12-26T12:45:14Z,13.797,4,pass,
 jest/passkey settings,2026-12-26T12:45:58Z,10.495,4,pass,
-jest/passkey sign-in,2026-12-26T12:46:38Z,119.907,4,pass,
+jest/passkey sign-in,2026-12-26T21:38:23Z,118.196,4,pass,
 jest/passkey values,2026-12-25T11:28:20Z,5.685,4,pass,
-jest/passkey wallet,2026-12-26T12:53:58Z,14.074,4,pass,
+jest/passkey wallet,2026-12-26T21:42:41Z,9.792,4,pass,
 jest/payment links,2026-12-26T14:57:33Z,22.118,2,pass,
 jest/quotes and orders,2026-12-25T11:36:15Z,6.008,1,pass,
 jest/realunit,2026-12-25T13:29:36Z,11.331,2,pass,
@@ -98,7 +98,7 @@ visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/partner dashboard,0,0,0,,
 visual/passkey settings,2026-12-26T04:52:16Z,162.972,16,fail,2027-01-24T00:00:00Z
 visual/passkey sign-in,2026-12-24T21:23:22Z,108.757,4,fail,2027-01-24T00:00:00Z
-visual/passkey wallet,2026-12-26T16:28:24Z,221.894,8,pass,
+visual/passkey wallet,2026-12-26T21:43:59Z,267.482,8,pass,
 visual/passkey wallet states,2026-12-26T16:37:35Z,324.730,8,fail,2027-01-24T00:00:00Z
 visual/payment links,2026-12-26T18:25:18Z,120.224,8,pass,
 visual/realunit,2026-12-25T14:21:35Z,138.975,16,pass,
