@@ -9,7 +9,8 @@
  * Touched is a page that is new, whose route in src/App.tsx shows another screen than before, whose own file (that of
  * the screen of its route) changed or whose own file directly imports a changed file. A central file (CENTRAL, one more
  * than MAX_SCREENS screens import, or a frame src/App.tsx imports) touches no page; every changed one is only named.
- * Renewed is a row whose time is newer than that of the base and not in the future. An ignored row
+ * Renewed is a row whose time is newer than that of the base and not in the future, or one the branch renewed itself
+ * before it took a newer one of develop in. An ignored row
  * (scripts/test-runs/list.js) is named and holds nothing back; a wrong `ignored_until` is red.
  *
  * Exit code: 0 every touched page is renewed (or none is touched), 1 at least one is not, 2 not judged.
@@ -17,7 +18,7 @@
 
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { IGNORE_PROBLEMS, ignoreState } = require('../test-runs/list');
+const { IGNORE_PROBLEMS, ignoreState, ownRows } = require('../test-runs/list');
 const { importsOfSource, screensOfSource } = require('./routes');
 const { ROOT, ROW, byPath } = require('./update');
 
@@ -114,7 +115,10 @@ function judge(root, baseRef, headRef, now = Date.now()) {
   const [before, after] = [rowsOf(base), rowsOf(head)];
   const today = new Date(now).toISOString();
   const timeIn = (rows, page) => rows.get(page)?.time ?? '';
-  const isRenewed = (page) => timeIn(after, page) > timeIn(before, page) && timeIn(after, page) <= today;
+  const own = ownRows((...args) => git(root, ...args), { base: base.commit, head: head.commit, file: LIST, timeAt: 2 });
+  const isOwn = (page) => own.has(page) && timeIn(after, page) >= own.get(page).split(',')[2];
+  const isRenewed = (page) =>
+    (timeIn(after, page) > timeIn(before, page) || isOwn(page)) && timeIn(after, page) <= today;
   const stateOf = (page) => ignoreState(after.get(page)?.until, now);
   const pages = [...touched.keys()].sort(byPath);
   // Each due page with what is wrong with its `ignored_until`, if anything.

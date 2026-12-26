@@ -2,6 +2,14 @@ const mockCall = jest.fn();
 const mockFetchJson = jest.fn();
 let mockSearchParams = new URLSearchParams();
 
+// the reads of the SDK, sent through the same mock as the calls of the page, with the query the SDK builds
+const mockRead = (path: string) => (query: object) =>
+  mockCall({ method: 'GET', url: `${path}${jest.requireActual('@dfx.swiss/react').Utils.buildQuery(query)}` });
+const mockPaymentRoutes = {
+  getPaymentLinkHistory: mockRead('paymentLink/history'),
+  waitForPaymentLinkPayment: mockRead('paymentLink/payment/wait'),
+};
+
 jest.mock('@dfx.swiss/react', () => ({
   PaymentLinkPaymentStatus: {
     PENDING: 'Pending',
@@ -10,6 +18,7 @@ jest.mock('@dfx.swiss/react', () => ({
     EXPIRED: 'Expired',
   },
   useApi: () => ({ call: mockCall }),
+  usePaymentRoutes: () => mockPaymentRoutes,
 }));
 
 jest.mock('react-router-dom', () => ({
@@ -314,7 +323,7 @@ describe('PaymentLinkPosContext', () => {
 
       expect(history?.payments.map((payment) => payment.id)).toEqual(['p2', 'p1']);
       expect(callsTo('GET', 'paymentLink/history').pop()?.url).toBe(
-        'paymentLink/history?externalLinkId=ext-1&status=Pending%2CCompleted%2CCancelled%2CExpired&key=secret',
+        'paymentLink/history?externalLinkId=ext-1&status=Pending,Completed,Cancelled,Expired&key=secret',
       );
     });
 
