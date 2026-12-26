@@ -314,7 +314,8 @@ export function fileMatchers(dir: string, files: readonly string[]): RegExp[] {
  * - feature-switches.ts: reads the switch files of src/config/features;
  * - routes.ts: path helpers, reads the app's route list, and appends visited paths to the run's own local
  *   navigation log (no request, nothing on the environment);
- * - url-path.ts: a path comparison.
+ * - url-path.ts: a path comparison;
+ * - network-quiet.ts: listens to the events of a page and waits until it is quiet (no request, types only).
  * Exported for the unit test, which proves the list itself passes.
  */
 export const ALLOWED_LOCAL_MODULES = [
@@ -324,6 +325,7 @@ export const ALLOWED_LOCAL_MODULES = [
   'specs/fixtures/feature-switches.ts',
   'specs/fixtures/routes.ts',
   'specs/fixtures/url-path.ts',
+  'specs/fixtures/network-quiet.ts',
 ];
 
 /**
@@ -979,6 +981,91 @@ export function requestRecord(fields: RequestFields): LogRecord {
   };
 }
 
+/** A limit of the guard (fixtures/environment.ts) that ran out: its request is logged `timed_out`, not `failed`. */
+export class GuardTimeout extends Error {}
+
+/** The work's result, or a GuardTimeout with `message` after `limitMs`. */
+export async function withLimit<T>(work: Promise<T>, limitMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new GuardTimeout(message)), limitMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The line of a routed browser request the guard could not answer (no headers from the browser, or no complete answer
+ * from the server within its limits), and the error the browser's request is aborted with: `timed_out` and `timedout`
+ * for a limit of the guard (GuardTimeout), `failed` for every other error. The reason is the error's message.
+ */
+export function unansweredRecord(
+  method: string,
+  url: string,
+  error: unknown,
+): { record: LogRecord; abort: 'timedout' | 'failed' } {
+  const timedOut = error instanceof GuardTimeout;
+  return {
+    record: requestRecord({
+      source: 'browser',
+      method,
+      url,
+      timing: 'none',
+      outcome: timedOut ? 'timed_out' : 'failed',
+      reason: error instanceof Error ? error.message : String(error),
+    }),
+    abort: timedOut ? 'timedout' : 'failed',
+  };
+}
+
+/** Why a request outside the allowed list of the run is refused. */
+export function blockedReason(run: Pick<EnvironmentRun, 'name'>): string {
+  return `not in the allowed requests of ${run.name} (e2e-stack/allowed-requests.json)`;
+}
+
+/** The parts of a Playwright request the line of an unchecked request reads. */
+export interface UncheckedRequest {
+  method(): string;
+  url(): string;
+  timing(): { startTime: number };
+}
+
+/**
+ * The line of a request the browser sent without the guard's route (outcome `unchecked`), and the violation that fails
+ * the run when its address is outside the allowed list (null when it is on the list). `start` is when the browser
+ * announced it (Playwright's start time, epoch ms; null when it gave none) and `wait` how long it has waited since,
+ * at `now`; the guard never answered it, so no first byte came from the guard.
+ */
+export function uncheckedRecord(
+  request: UncheckedRequest,
+  run: Pick<EnvironmentRun, 'name' | 'allowed' | 'requireHttps'>,
+  now: number,
+): { record: LogRecord; violation: string | null } {
+  const method = request.method();
+  const url = request.url();
+  const allowed = allowedEntry(run.allowed, method, url, run.requireHttps) !== undefined;
+  const announced = request.timing().startTime;
+  const start = announced > 0 ? announced : null;
+  return {
+    record: requestRecord({
+      source: 'browser',
+      method,
+      url,
+      start,
+      wait: start === null ? null : now - start,
+      timing: 'none',
+      outcome: 'unchecked',
+      reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,
+    }),
+    violation: allowed ? null : `unchecked ${method} ${redactUrl(url)}`,
+  };
+}
+
 /**
  * Checks the log of one test as fixtures/environment.ts writes it: a `guard` line first, a `complete` line last that
  * counts the lines between, and every request line with all its keys. Returns what is wrong (empty when complete).
@@ -1073,6 +1160,12 @@ export interface EnvironmentRun {
    */
   settleLimitMs?: number;
   /**
+   * How long the guard's own client waits for a complete answer of a request it sends (fixtures/environment.ts, passOn:
+   * both its idle limit and its limit for the whole request); only a test-only configuration sets it, to prove the
+   * `timed_out` line of an answer that keeps trickling without waiting the full time.
+   */
+  requestLimitMs?: number;
+  /**
    * Reads the guard answers itself with an empty 200 and never sends (fixtures/environment.ts). Only a test-only
    * configuration names any: the run of a shared spec file in the test stack (shared-run-mode.spec.ts), whose network
    * has no route to the hosts outside it, as fixtures/external-hosts.ts answers them in `ci`. Empty for dev, stg, prd.
@@ -1093,6 +1186,7 @@ interface TestOnlyConfiguration {
   allowedRequests: unknown;
   outputDir: string;
   settleLimitMs?: unknown;
+  requestLimitMs?: unknown;
   answeredByGuard?: unknown;
 }
 
@@ -1135,9 +1229,12 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
   }
   if (typeof config.outputDir !== 'string' || !path.isAbsolute(config.outputDir))
     errors.push('outputDir must be an absolute directory');
+  const isLimit = (value: unknown): boolean =>
+    value === undefined || (Number.isInteger(value) && (value as number) > 0 && (value as number) <= 60_000);
   const settle = config.settleLimitMs;
-  if (settle !== undefined && !(Number.isInteger(settle) && (settle as number) > 0 && (settle as number) <= 60_000))
-    errors.push('settleLimitMs must be a whole number of milliseconds from 1 to 60000');
+  if (!isLimit(settle)) errors.push('settleLimitMs must be a whole number of milliseconds from 1 to 60000');
+  const requestLimit = config.requestLimitMs;
+  if (!isLimit(requestLimit)) errors.push('requestLimitMs must be a whole number of milliseconds from 1 to 60000');
   const allowed = checkAllowedList(config.allowedRequests, 'allowedRequests');
   errors.push(...allowed.errors);
   for (const entry of allowed.list) {
@@ -1165,6 +1262,7 @@ function loadTestOnlyConfiguration(file: string, name: string): EnvironmentRun {
     requireHttps: false,
     outputDir: config.outputDir as string,
     ...(settle === undefined ? {} : { settleLimitMs: settle as number }),
+    ...(requestLimit === undefined ? {} : { requestLimitMs: requestLimit as number }),
     answered: answered.list,
   };
 }
