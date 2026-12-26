@@ -128,5 +128,8 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/sell,3792.2,2026-12-24T21:02:43.564Z,2027-01-24T00:00:00Z
 /wallet/send,256.7,2026-12-24T21:03:47.892Z,2027-01-24T00:00:00Z
 /wallet/send/address,1394.1,2026-12-24T21:09:00.283Z,2027-01-24T00:00:00Z
+/wallet/support,0,0,
+/wallet/support/new,0,0,
+/wallet/support/ticket,0,0,
 /wallet/tx/{txid},298.7,2026-12-24T20:10:44.622Z,2027-01-24T00:00:00Z
 /wallet/ultra,160.8,2026-12-24T21:11:00.205Z,2027-01-24T00:00:00Z
