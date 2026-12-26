@@ -150,6 +150,7 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
+const PartnerDashboardScreen = lazyScreen(() => import('./screens/partner-dashboard.screen'));
 
 setupLanguages();
 
@@ -650,6 +651,12 @@ export const Routes = [
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
+      },
+      {
+        path: 'partner-dashboard',
+        // no app switch: the statistics open only on the API's signal of the company sign-in, and without it the screen
+        // answers like an unknown path (src/screens/partner-dashboard.screen.tsx)
+        element: withSuspense(<PartnerDashboardScreen />),
       },
       {
         path: 'sitemap',
