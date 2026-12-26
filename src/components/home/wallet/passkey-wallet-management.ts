@@ -7,7 +7,7 @@ import type {
 } from '@dfx.swiss/wallet';
 
 // The types of the further wallets (switch walletManagement) as the pinned @dfx.swiss/wallet 2.0.0-beta.5 and
-// @dfx.swiss/core 2.0.0-beta.7 export them. Every wallet file takes them from here, so these imports are the only places that need
+// @dfx.swiss/core 2.0.0-beta.9 export them. Every wallet file takes them from here, so these imports are the only places that need
 // those package versions for their types.
 
 // The wallet management of a session: list, add, remove; it encrypts private keys on this device.
