@@ -35,6 +35,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { BUY: 'Buy' },
   Utils: { formatAmount: (value: number) => String(value) },
@@ -263,6 +264,27 @@ describe('BuyInfoScreen remaining coverage', () => {
 
     await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('EmailRequired'));
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+  });
+
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it('keeps it on the quote-error path when the API sends it', async () => {
+      mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'TaxResidenceRequired' }));
+
+      render(<BuyInfoScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('TaxResidenceRequired'));
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+    });
+
+    it('shows the payment and no hint when the API does not send it', async () => {
+      mockReceiveFor.mockResolvedValue(offer());
+
+      render(<BuyInfoScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+      expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps a limit-exceeded quote on the action-capable error path', async () => {
