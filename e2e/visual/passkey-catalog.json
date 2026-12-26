@@ -2313,6 +2313,162 @@
       "description": "A payment wallet-api can cancel, as its history row on the home page without Cancel payment: the row opens the transaction page that offers it (walletBitcoinCancel)"
     },
     {
+      "id": "tx-speed-up-offer",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer",
+      "description": "An unconfirmed payment wallet-api can speed up: Speed up next to Cancel payment on its transaction page (wallet-api's bitcoinSpeedUp)"
+    },
+    {
+      "id": "tx-speed-up-review",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-review",
+      "description": "The review of a speed-up: the rate paid now, the new rate and fee, recipient and amount unchanged, what stays"
+    },
+    {
+      "id": "tx-speed-up-preparing",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-preparing",
+      "description": "Preparing the speed-up… while wallet-api prepares it"
+    },
+    {
+      "id": "tx-speed-up-sending",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sending",
+      "description": "Sending the speed-up… after the customer confirmed it"
+    },
+    {
+      "id": "tx-speed-up-high-fee",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee",
+      "description": "A high fee rate in the review: Speed up only after the high-fee confirmation is ticked"
+    },
+    {
+      "id": "tx-speed-up-may-be-sent",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-may-be-sent",
+      "description": "The submit of the speed-up got no clear answer: it may have been sent, Try again submits the same one"
+    },
+    {
+      "id": "tx-speed-up-submit-refused",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-submit-refused",
+      "description": "wallet-api refused the signed speed-up with a final refusal (the node's BroadcastRejected): the review ends, the page says it was not sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-expired",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-expired",
+      "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent, and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt, with the line that Speed up prepares a new one below it, shown only while the button is"
+    },
+    {
+      "id": "tx-speed-up-not-confirmed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-not-confirmed",
+      "description": "The passkey confirmation of the speed-up was cancelled: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmation-failed",
+      "description": "The passkey could not confirm the speed-up: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike), and as Speed up is offered again the sentence stands below the line that names it the answer to the last attempt"
+    },
+    {
+      "id": "tx-speed-up-error",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-error",
+      "description": "wallet-api refused the speed-up at the rate asked (InsufficientFunds): the review keeps the rate field with the refusal for that rate"
+    },
+    {
+      "id": "tx-speed-up-incoming-review",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review",
+      "description": "The review of a child that speeds up an incoming payment, with the hint that the amount does not have to be sped up to be used and that Send shows whether it can be sent on"
+    },
+    {
+      "id": "tx-speed-up-incoming-rate",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate",
+      "description": "The review of an incoming payment whose current rate the suggested rate is not above (ParentFeeSufficient): the rate field without figures and without the hint, which shows only once a child is prepared"
+    },
+    {
+      "id": "tx-speed-up-sent",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent",
+      "description": "The transaction page after the speed-up was submitted: the speed-up's sentence, both transactions and the note that it was sent"
+    },
+    {
+      "id": "tx-speed-up-reason",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-reason",
+      "description": "wallet-api says the payment cannot be sped up: the reason instead of the button"
+    },
+    {
+      "id": "tx-sped-up",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up",
+      "description": "A payment whose faster version is in a block: confirmed with the higher network fee"
+    },
+    {
+      "id": "tx-sped-up-sale",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sped-up-sale",
+      "description": "A sale whose faster version is in a block: its proceeds and payout account, the sale's sentence and both cards in the words of a sale, confirmed and processed by DFX"
+    },
+    {
+      "id": "tx-speed-up-confirmed-first",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmed-first",
+      "description": "A payment confirmed before its faster version: confirmed, without the speed-up"
+    },
+    {
+      "id": "tx-speed-up-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-failed",
+      "description": "The network refused the faster transaction: the payment still waits"
+    },
+    {
+      "id": "tx-speed-up-child-pending",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-pending",
+      "description": "An incoming payment whose child is on its way, with both transactions"
+    },
+    {
+      "id": "tx-speed-up-child-confirmed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-confirmed",
+      "description": "An incoming payment confirmed in the same block as the child that sped it up"
+    },
+    {
+      "id": "tx-speed-up-child-failed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-failed",
+      "description": "The network refused the child: the incoming payment still waits and can be sped up anew"
+    },
+    {
+      "id": "tx-speed-up-child-own",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own",
+      "description": "The child's own page: a transfer to the wallet itself made to speed up an incoming payment, with both transactions, Speed up and Cancel payment"
+    },
+    {
+      "id": "tx-speed-up-child-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-before",
+      "description": "An incoming payment confirmed in a block before its child, which still waits: confirmed without the speed-up"
+    },
+    {
+      "id": "tx-speed-up-child-own-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own-before",
+      "description": "The child's own page after its incoming payment was confirmed without it: it only moves the amount within the wallet; Speed up and Cancel payment as wallet-api offers them"
+    },
+    {
+      "id": "home-outgoing-speeding-up",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-speeding-up",
+      "description": "A payment being sped up (Speeding up…), once as a row of the history on the home page"
+    },
+    {
       "id": "tx-cancel-review",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-review",

@@ -1833,7 +1833,101 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   whose submit got no answer (wallet-api cut off behind front-api at the moment of the signed submit,
   `whileSubmitUnreachable`) is submitted again with Try again and queued once,
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
-  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. Speed up (wallet-api's switch
+  `bitcoinSpeedUp` of DFXswiss/wallet-api#172, on in its `dev` environment; the app has no switch of its own and
+  follows `features.bitcoinSpeedUp` of `GET /v1/wallet/config`) runs in
+  `e2e-stack/specs/passkey-speed-up.spec.ts`, `passkey-speed-up-races.spec.ts`, `passkey-speed-up-incoming.spec.ts`,
+  `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` on the isolated loc build of DEV's profile
+  (`frontend-locdev`, BitcoinRegtest) against wallet-api of DEV's profile (`wallet-api-locdev`; the DEV build itself runs
+  Bitcoin mainnet, `e2e-stack/README.md`, "No hosted Regtest"),
+  each case for a PRF and a password wallet, with the helpers of `e2e-stack/specs/fixtures/mempool.ts` (a slow payment
+  at a chosen rate, the mempool entry and the rate paid, `prioritisetransaction` to make the node refuse a replacement
+  or keep a payment out of a block, the sender's `bumpfee`, a long unconfirmed chain) and the shared steps of
+  `fixtures/speed-up.ts`. Bitcoin Core 31.3 of the harness has a cluster limit (64 transactions, 101 000 vB) and no
+  25-ancestor limit, and full replace-by-fee is on; wallet-api and the device bound a spend by 24 unconfirmed
+  ancestors, so the chain case meets their bound, not the node's. wallet-api's code decides the chain case: its chain
+  sync stores only transactions of watched addresses, so every link of the chain pays the wallet a little (`each` of
+  `buildUnconfirmedChain`) and wallet-api knows the incoming transaction and its 24 ancestors (`mempoolAncestors`);
+  `packageFeeDeficit` then refuses 25 + 1 > `MAX_ANCESTOR_COUNT` (25) with TooManyUnconfirmedAncestors. A chain whose
+  earlier links do not pay the wallet is answered 422 AncestryUnknown before any plan (its own case and sentence).
+  The node answers `getrawtransaction` only for a transaction in its mempool (no `-txindex`, no wallet named), so the
+  cases read the inputs of a payment before it is replaced (`spentOutpoints`). Limits: the race of a payment mined while its
+  speed-up is still queued in wallet-api's outbox needs a stopped sync service, which the harness cannot do per test
+  (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
+  replacement reaches the same state); the off position of wallet-api's switch runs on STG's profile
+  (`passkey-speed-up-switch.spec.ts`: the isolated loc build of STG's profile, `frontend-locstg`, against
+  `wallet-api-locstg` with the switches of `wallet-api-stg`, where wallet-api `develop` has it off, with BitcoinRegtest
+  and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; the build
+  uses test.json, merged history on: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
+  and a link that name a speed-up, and a real unconfirmed incoming one's two pages, the merged history's own entry page
+  its pending entry opens («Received», with the switch off nothing is handed to the Bitcoin page) and the Bitcoin page
+  its txid route falls back to («Received Bitcoin»), show no Speed up, no reason and nothing of a speed-up, nothing is
+  stored, and no request goes to the speed-up routes; this case has not run yet), while an absent switch, a config not read yet and a failed read are Jest
+  only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`, `passkey-outgoing.test.tsx`,
+  `passkey-desk.test.tsx`); the visual states
+  answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both
+  CoinTracking exports of a sped-up payment (one entry, one `Withdrawal` under the txid of the version in the block whose
+  `sellAmount` is the amount plus the fee really paid, as wallet-api's `outflow()` books a `send`, and whose `fee` is that
+  fee) and of a child (one `Other Fee` whose `sellAmount` is its fee, without a fee column, next to the `Deposit` of the
+  incoming amount without a fee), compared in satoshis, with each receipt read (`fixtures/pdf-text.ts`: the txid of the
+  version in the block and none of the replaced ones, the amount, the fee really paid and the net change; for a child a
+  transfer between own addresses that costs its fee), run in
+  `passkey-speed-up-history.spec.ts` against wallet-api of DEV's profile, whose `dfxHistory`, `businessReceipts` and
+  `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
+  run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
+  (the versions `package.json` of `develop` pins). `e2e-stack/specs/passkey-unconfirmed-forward.spec.ts` sends an unconfirmed incoming amount
+  on without a speed-up (the payment's own package fee, `includeUnconfirmed`) on the same build against the same
+  wallet-api. The history, the receipt and both exports are also checked after a payment sped up twice in a row (one
+  entry and one `Withdrawal` under the second version, no row of the payment or the first one) and after a speed-up
+  that added a further input (`passkey-speed-up-history.spec.ts`); a payment cancelled first offers no speed-up while the
+  cancellation waits and after it is in a block, when the payment reads cancelled; and a payment whose change a second
+  payment of the same wallet spends (the app prepares with `includeUnconfirmed`) shows wallet-api's
+  `PaymentSpentOnward` sentence instead of Speed up (`passkey-speed-up.spec.ts`). A sale sped up reads as the sale on
+  its page, in its review and in the history while the faster version waits and once it is in a block, and wallet-api
+  carries the sale over to the faster version (`passkey-speed-up.spec.ts`, "speed up a sale"); the sale itself is
+  planted in wallet-api's outbox (`btc_outgoing_transaction.sale`, as the Sell page names it at prepare), because the
+  Sell page needs the DFX API's sell flow (`passkey-wallet.spec.ts`), which the speed-up specs do not drive; every state of a sale's speed-up is in Jest (`passkey-speed-up.test.tsx`) and one in the visual gate
+  (`tx-sped-up-sale`). Desk lookups expand the history
+  («Show more», then the next pages) before they look for a row, since the desk shows five entries. Jest only, with
+  the reason: `PaymentSpentOnward` for a payment on the change that is only prepared (one tab holds the wallet, and
+  leaving Send releases its prepare, so no page can show the payment while the prepare lives); `ParentIsOutgoingPayment`
+  (it needs a transfer of the wallet to itself older than the account answer's window, which a test cannot age);
+  `OutputNotSpendable` (it needs wallet-api to store the transaction before its unspent outputs, a moment of its sync
+  service that a test cannot hold); `PsbtTooLarge` (it needs more coins than the input budget of a PSBT, hundreds of
+  funding payments); `PaymentNotReplaceable` (the app never sets `rbf` on a prepare, so wallet-api's default signals BIP
+  125 on every payment it sends); and the limit of 25 versions of a payment (`MAX_PAYMENT_VERSIONS`: 26 signed speed-ups
+  exceed the time of a case). A reorganisation of the chain is covered nowhere: the page has no state of its own for it
+  (it shows what wallet-api answers after it), and `invalidateblock` on the shared regtest node would undo the blocks of
+  every other spec. Further limits of these specs: a reload and going offline are covered only while the review is open; no
+  rate below wallet-api's bound of 0.1 sat/vB is typed (the field refuses it like any rate outside the bounds); no
+  full-stack case has a faster version or a child that wallet-api could not send (`failed`, «could not be sent»; Jest
+  covers it). The speed-up specs and `passkey-unconfirmed-forward.spec.ts` ran outside CI during DFXswiss/app#2030
+  (the last run on an earlier state of that pull request), in a work VM with every service of the harness they use (wallet-api `develop` in DEV with its sync service,
+  bitcoind, electrs, front-api, the DEV build, tls-edge) and a stand-in for the DFX API that answered only what
+  front-api's health and the app's start need (`/version`, the public lists, the languages and currencies); they have
+  not run in the harness with the DFX API. Those runs showed what the cases hold for: the suggested fast rate in the
+  harness follows the node's estimate, which moves between the 1 sat/vB of the cases' own payments and the 20 sat/vB of
+  the funding wallet's payments (`-fallbackfee=0.0002`), so a send that must leave little change keeps room for 20
+  sat/vB, and an incoming review may open without figures when the suggested rate is not above the parent's (the cases
+  then apply their own rate); the first prepare of a speed-up after
+  the page opened can answer 409 AccountSyncPending (wallet-api starts watching the addresses the app sends on that
+  request); the review asks nothing again by itself (retries belong in wallet-api), it shows wallet-api's sentence
+  above the kept rate field, and `clickSpeedUp` applies again only on a wait sentence, after the sync service read the
+  requested addresses and the chain tip, at most 5 times as Send's `preparedReview`, fails with the review's text on any
+  other sentence, and asserts that no wait sentence ends a review; wallet-api allows 10 prepares per account and minute
+  (`PREPARE_REQUESTS_PER_WINDOW`, shared by send, cancel and both speed-up routes), so the steps wait for room in that
+  window (`paceForPrepares`); and the send review's fee carries its value in CHF next to the sats. It also confirmed
+  `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed
+  `submit-unknown` (Try again submits the same speed-up once), the cancellation after a speed-up by `currentTxid`, and
+  the merged-history entries and CoinTracking export rows as the specs asserted them then. Never run, because
+  they came after that run (on `e6c610d`): the move of every case to the isolated loc builds (DFXswiss/app#2315: the
+  DEV and STG builds now run Bitcoin mainnet), the reads of the receipts' contents, the off
+  position of the switch on STG's profile and the pages its build opens, later corrections of the specs, the row
+  reasons, the `ParentFeeSufficient` case and its fixture, the sentence locators derived from the texts, the ancestry
+  case and the chain case that hold under both wallet-api contracts, the `ParentReplaced` sentence the sender case
+  asserts, what `clickSpeedUp` waits for when the review opens (the rate field alone), the removal of unused fixture code,
+  the sender case's second outcome (a live read that no longer lists the parent closes the review), and any case against
+  wallet-api develop since DFXswiss/wallet-api#204 (merged on 2026-12-23). A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV. Each reload case of a PRF wallet
   there follows the app switch `walletReload` and wallet-api's feature `sessionReloadSecret` as that wallet-api's
