@@ -240,6 +240,121 @@ services:
       start_period: 60s
     restart: "no"
 
+  # ---------------------------------------------------------------------------------------------------------
+  # The payment chain (specs/buy-payment-chain.spec.ts, specs/sell-payment-chain.spec.ts): one complete buy and one
+  # complete sell moved by the API's
+  # own jobs. Every other API process of this harness shares `db`, runs with every job off but the request gates, and
+  # the other specs insert transaction states into that database with SQL; a job that ran there would pick those rows
+  # up. So the payment cases get an API of their own on a database of their own: api-payments is the only process on
+  # db-payments, its jobs read and write nothing else, and no other spec writes to db-payments. It shares the image and
+  # env/api.env (the loc environment) with the rest of the stack; its regtest chain is a node of its own
+  # (bitcoind-payments, below). front-api-payments is its public entry; the payment specs send their page's API
+  # requests there (specs/fixtures/payments.ts, usePaymentsApi). Started by scripts/up.sh after the regtest wallets of
+  # the API exist.
+  # ---------------------------------------------------------------------------------------------------------
+
+  # The database of api-payments alone. The alias starts with sql-dfx-api-loc, which the API's loc seed requires of
+  # its host (see db above).
+  db-payments:
+    image: postgres:16
+    networks:
+      sandbox:
+        aliases:
+          - sql-dfx-api-loc-payments
+    environment:
+      POSTGRES_USER: sa
+      POSTGRES_PASSWORD: LocalDev2026
+      POSTGRES_DB: dfx
+    volumes:
+      - e2e-db-payments:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sa -d dfx']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # The regtest node of the payment chain alone: Bitcoin Core on regtest (the image and digest of bitcoind below), used
+  # by api-payments (env/api-payments.env, wallets dfx-payments-in and dfx-payments-out) and the two payment specs
+  # (specs/fixtures/payments.ts, wallets e2e-payments-funding and e2e-payments-watch), by nothing else. Play money only.
+  # A node of its own because the API prices the network fee with the node's fee estimate (`estimatesmartfee 1`,
+  # backend bitcoin-based-fee.service.ts) and only without one with its regtest fallback of 1 sat/vB: Bitcoin Core
+  # gives an estimate once it has seen enough payments confirm, and on the shared bitcoind the wallet specs pay and
+  # mine as many as they like. Here scripts/up.sh starts the node on a fresh volume at every start of the stack and
+  # funds its wallets with coinbase outputs only (mined, no mempool payment), so the estimator sees just the payments of
+  # the payment cases, far fewer than it needs; the cases check that it has no estimate (specs/fixtures/payment-chain.ts,
+  # expectNoNodeFeeEstimate).
+  # -txindex=1: the pay-in job of api-payments reads the sender addresses of a confirmed deposit with
+  # `getrawtransaction <txid> 2` without a block hash (backend PayInBitcoinRegtestService, setSenderAddresses), which
+  # Bitcoin Core answers for a confirmed transaction only with the transaction index; without it the sell's pay-in never
+  # registers. -fallbackfee: the specs' funding wallet pays the sell's deposit with sendtoaddress, which needs a fee rate
+  # while the node has no estimate. The API's sends name their fee rate themselves. Wallets are created and loaded by
+  # scripts/up.sh with load_on_startup. Same test-only login as bitcoind (rpcauth, user e2e, password e2e-regtest).
+  bitcoind-payments:
+    image: bitcoin/bitcoin:31.3@sha256:bb5098778c3cb2fb27fc53669db68157877df5cbe9a04b210b0b702c5fc422fc
+    networks:
+      - sandbox
+    command:
+      - -regtest=1
+      - -server=1
+      - -fallbackfee=0.0002
+      - -txindex=1
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=0.0.0.0/0
+      - -rpcauth=e2e:5f0e2e0b1d5a7c3e9f4a6b8c0d2e4f60$$2ec54463274dcbe968187c44d1f1924d8ebd638f28e949191d03a2723055a508
+      - -printtoconsole=1
+    volumes:
+      - e2e-bitcoind-payments:/home/bitcoin/.bitcoin
+    healthcheck:
+      test: ['CMD', 'bitcoin-cli', '-regtest', '-rpcuser=e2e', '-rpcpassword=e2e-regtest', 'getblockchaininfo']
+      interval: 3s
+      timeout: 5s
+      retries: 40
+      start_period: 5s
+
+  # The DFX API of the payment chain: the same image and loc environment as the api service (env/api.env), with the
+  # overrides of env/api-payments.env: its own database, the processes the buy and the sell need
+  # (DISABLED_PROCESSES there, which says why each one is on) and the two wallets on bitcoind-payments it pays from and
+  # receives on. CRON_ROLE=all (env/api.env): it serves HTTP and runs its jobs, as the only process on db-payments.
+  # SQL_SYNCHRONIZE=true (env/api.env) builds its schema, and the loc seed fills it at its first boot.
+  api-payments:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+      - env/api-payments.env
+    environment:
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: '64'
+      # The address of the regtest wallet dfx-payments-out on bitcoind-payments (scripts/up.sh creates the wallet, funds
+      # it with a mined coinbase and records the address in .env.generated): the liquidity of the regtest DEX and the
+      # payout.
+      BTC_REGTEST_OUT_WALLET_ADDRESS: ${E2E_PAYMENTS_BTC_OUT_ADDRESS:-}
+      # The signing key of its Bank Frick client (env/api-payments.env): a throwaway RSA key of this run, made by
+      # scripts/up.sh and never committed. The client talks to the API's loc stand-in only.
+      FRICK_PRIVATE_KEY: ${E2E_PAYMENTS_FRICK_PRIVATE_KEY:-}
+    networks:
+      - sandbox
+    depends_on:
+      db-payments:
+        condition: service_healthy
+      bitcoind-payments:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: 'no'
+
   frontend:
     # Mirrors the E2E_API_IMAGE pattern on the api service above. Unset, `compose build` tags
     # the local build with the default name below, so `compose up` runs exactly what was just
@@ -921,6 +1036,25 @@ services:
     healthcheck: *front-api-hosted-health
     restart: "no"
 
+  # front-api in front of api-payments (the payment chain, see api-payments above), as front-api is in front of the api
+  # service: the page of the payment cases reaches that API through it (specs/fixtures/payments.ts, usePaymentsApi). No
+  # database routes (FRONT_API_DB_ROUTES unset): country and language come from its cache; its read-only login exists on
+  # db-payments as on db (scripts/up.sh). Declared here, after front-api-stg, because it reuses that service's anchors.
+  front-api-payments:
+    image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      <<: *front-api-hosted-env
+      BACKEND_URL: http://api-payments:3000
+      WALLET_API_URL: http://wallet-link:3000
+      SQL_HOST: sql-dfx-api-loc-payments
+    depends_on:
+      api-payments:
+        condition: service_healthy
+    healthcheck: *front-api-hosted-health
+    restart: 'no'
+
   # ---------------------------------------------------------------------------------------------------------
   # The isolated loc build on DEV's wallet-api profile (owner decision of 2026-12-20: no hosted Regtest). The STG and
   # DEV builds run Bitcoin mainnet (@dfx.swiss/wallet of DFXswiss/packages#393), which no chain of this sandbox
@@ -1174,6 +1308,8 @@ services:
 
 volumes:
   e2e-db:
+  e2e-db-payments:
+  e2e-bitcoind-payments:
   e2e-wallet-db:
   e2e-wallet-db-stg:
   e2e-wallet-db-dev:

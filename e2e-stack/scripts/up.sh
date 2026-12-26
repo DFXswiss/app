@@ -176,6 +176,15 @@ const { publicKey, privateKey } = generateKeyPairSync('x25519');
 process.stdout.write('E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY=' + publicKey.export({ format: 'jwk' }).x + '\n');
 process.stdout.write('E2E_SYNC_DFX_CREDENTIAL_KEY=' + privateKey.export({ format: 'jwk' }).d + '\n');
 " >> "$generated_env"
+# A fresh RSA key for the Bank Frick client of api-payments (compose.yml; env/api-payments.env), made in memory and never
+# committed: the client signs its requests with it, and in loc they reach the API's own Bank Frick stand-in only
+# (DFXswiss/backend#7162). PKCS#8 PEM on one line, newlines as <br> as the API reads them.
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>');
+process.stdout.write('E2E_PAYMENTS_FRICK_PRIVATE_KEY=' + pem + '\n');
+" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
@@ -255,6 +264,62 @@ if [[ "$(bitcoin_cli getblockcount)" -lt 101 ]]; then
   bitcoin_cli generatetoaddress 101 "$funding_address" > /dev/null
 fi
 
+# The payment chain's own regtest node and database (compose.yml: bitcoind-payments, db-payments; api-payments and
+# front-api-payments use them), fresh at every start: their containers and volumes of an earlier start are removed
+# first. A fresh node keeps the API's network fee deterministic: the API prices it with the node's fee estimate
+# (`estimatesmartfee 1`) and only without one with its regtest fallback of 1 sat/vB, and a node that never saw more
+# than the payments of the payment cases has no estimate (compose.yml, bitcoind-payments). db-payments goes with it,
+# since its deposit addresses belong to the wallets of the removed node.
+log_info "Starting the payment chain's regtest node (bitcoind-payments) on a fresh volume..."
+compose rm -fsv front-api-payments api-payments db-payments bitcoind-payments > /dev/null 2>&1 || true
+docker volume rm -f "${E2E_PROJECT}_e2e-bitcoind-payments" "${E2E_PROJECT}_e2e-db-payments" > /dev/null
+compose up -d --no-deps bitcoind-payments
+# Same healthcheck budget as bitcoind (compose.yml): 325s.
+if ! wait_for_healthy bitcoind-payments 340; then
+  log_error "bitcoind-payments failed to become healthy. Recent logs:"
+  service_logs --tail=100 bitcoind-payments || true
+  exit 1
+fi
+payments_cli() {
+  compose exec -T bitcoind-payments bitcoin-cli -regtest -rpcuser=e2e -rpcpassword=e2e-regtest "$@"
+}
+# The wallets on bitcoind-payments: dfx-payments-in (api-payments: deposit addresses of the sell, its pay-in) and
+# dfx-payments-out (api-payments: liquidity of the regtest DEX, the buy's payout), both unencrypted (no wallet password
+# in env/api-payments.env), and e2e-payments-funding, the wallet the sell spec pays its deposit from
+# (specs/fixtures/payments.ts). They are funded with coinbase outputs only - one block to dfx-payments-out (its 50 BTC
+# of starting liquidity, a chain state and not a database row; docs/test-architecture.md, reality declaration of the
+# payment chain), then 101 blocks to e2e-payments-funding, which mature both - so the setup puts no payment through the
+# mempool and the node's fee estimator starts without data. dfx-payments-out's receive address is recorded in
+# .env.generated for compose.yml (BTC_REGTEST_OUT_WALLET_ADDRESS of api-payments). Regtest play money only.
+for wallet in dfx-payments-in dfx-payments-out e2e-payments-funding; do
+  payments_cli -named createwallet wallet_name="$wallet" load_on_startup=true > /dev/null
+done
+payments_out_address="$(payments_cli -rpcwallet=dfx-payments-out getnewaddress dfx-payments-out bech32)"
+printf 'E2E_PAYMENTS_BTC_OUT_ADDRESS=%s\n' "$payments_out_address" >> "$generated_env"
+payments_cli generatetoaddress 1 "$payments_out_address" > /dev/null
+payments_cli generatetoaddress 101 "$(payments_cli -rpcwallet=e2e-payments-funding getnewaddress '' bech32)" > /dev/null
+
+# The transaction index of bitcoind-payments (-txindex=1, compose.yml), which the pay-in job of api-payments reads
+# through getrawtransaction: it is built in the background, so wait until getindexinfo reports it synced (a few seconds
+# on a regtest chain; at most 120 s, then fail with the node's answer).
+txindex_synced=''
+for _ in $(seq 1 120); do
+  if payments_cli getindexinfo txindex | grep -q '"synced": true'; then
+    txindex_synced=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$txindex_synced" ]]; then
+  log_error "The transaction index of bitcoind-payments is not synced: $(payments_cli getindexinfo txindex 2>&1 || true)"
+  exit 1
+fi
+# The starting state the network fee rests on (scripts/up.sh seeds the fee of the fallback rate below): no estimate.
+if payments_cli estimatesmartfee 1 | grep -q '"feerate"'; then
+  log_error "bitcoind-payments gives a fee estimate on a fresh chain: $(payments_cli estimatesmartfee 1 2>&1 || true)"
+  exit 1
+fi
+
 # wallet-api before its sync service: the sync service waits for a healthy wallet-api (compose.yml), and a
 # `compose up` that waits on a dependency which never gets healthy fails with one line and no logs. Starting
 # wallet-api on its own lets the wait below print what went wrong (migrations, roles, configuration).
@@ -308,9 +373,11 @@ done
 # wallet-api-locstg (STG's profile behind the isolated loc build) starts here too: front-api-locstg starts below with
 # --no-deps, which skips its dependency on it, and nothing else starts it (full-stack run 50653127556, Shard 23:
 # front-api-locstg answered 503 to every wallet route). wallet-api-locdev comes with wallet-link-locdev.
-log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev, wallet-api-locstg)..."
+# api-payments (the payment chain, see below) starts its first boot here as well, on db-payments: it builds its schema
+# and seed while the api service builds its own, so its boot adds no time of its own to the start.
+log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev, wallet-link-locdev, wallet-api-locstg, db-payments, api-payments)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev \
-  wallet-link-locdev wallet-api-locstg; then
+  wallet-link-locdev wallet-api-locstg db-payments api-payments; then
   log_error "The stack did not start. Recent logs:"
   service_logs --tail=200 api wallet-api wallet-sync wallet-sync-stg wallet-sync-dev electrs price-mock wallet-link \
     wallet-link-dev wallet-api-locdev wallet-link-locdev wallet-api-locstg || true
@@ -468,6 +535,109 @@ if ! compose up -d --no-deps "${extra_apis[@]}"; then
   service_logs --tail=200 "${extra_apis[@]}" || true
   exit 1
 fi
+
+# The payment chain (compose.yml, db-payments, api-payments, front-api-payments; specs/buy-payment-chain.spec.ts,
+# specs/sell-payment-chain.spec.ts): an API of its own on a database of its own, so its jobs never see the rows the
+# other specs insert into db. It started its first boot with the stack above (schema and seed, in parallel with the api
+# service); here it gets the boot-cached rows and starts again while the further API processes boot, so neither of its
+# two boots runs alone. The regtest wallets it pays from and receives on exist since bitcoind-payments started above;
+# db-payments is fresh like that node (see there), so the first boot always builds the schema and the seed.
+# db's budget (210s, see above).
+if ! wait_for_healthy db-payments 240; then
+  log_error "db-payments failed to become healthy."
+  exit 1
+fi
+# The api service's budget (510s, see above).
+if ! wait_for_healthy api-payments 540; then
+  log_error "api-payments failed to become healthy. Recent logs:"
+  service_logs --tail=200 api-payments || true
+  exit 1
+fi
+# The rows the API reads into memory at boot (see the seed of the api service above), on db-payments, followed by a
+# restart so the API reads them. Each is a starting state the reality declaration of the payment chain lists
+# (docs/test-architecture.md):
+# - the minimum of a CHF bank deposit (buy) and of a BitcoinRegtest BTC deposit (sell), well below the amounts the
+#   payment cases quote (100 CHF, 0.002 BTC);
+# - country CH open for the payout bank (country.yapealEnable; backend docs/staging.md, "Payout bank"): the customer's
+#   IBAN of the sell is a Swiss one, and without the flag no payout bank account is assigned;
+# - the seed bank 9002 (Bank Frick CHF, LI4200000FRICKCHF0001 / BFRILI22, the collection and payout account of both
+#   cases) linked to its own bank asset 412 (the seed's Frick/CHF asset; the BitcoinRegtest BTC asset is 424), with a
+#   liquidity_balance of 100000 CHF on that asset owned by DFX, so the payout of the sell finds a funded account (no
+#   bank balance is read in this stack);
+# - constant prices for every price rule, because the sources of the seed rules (Kraken, Binance, CoinGecko and others)
+#   are outside the sandbox. The seed imports no rule reference (backend migration/seed/seed.js), so the price of an
+#   asset or a currency is its one rule. A constant is the amount of the rule's asset per one unit of its reference.
+#   The rules the two cases price with: rule 11 (BitcoinRegtest BTC, asset 424) at 0.00001 BTC per USDT, i.e. 100000
+#   USDT per BTC; rule 2 (fiat CHF) and rule 37 (Frick/CHF, asset 412) at 0.8 CHF per USDT; rule 39 (fiat EUR, which
+#   the jobs' AML checks and stored EUR amounts read) at 0.85 EUR per USDT; rule 1 (fiat USD) and rule 40 (USDT, asset
+#   123) at 1 USD per USDT. Every other rule becomes a constant at its seed price (1 where the seed has none), so no
+#   lookup of another asset asks a source either. Check and sell sources are cleared on every rule, and the stored
+#   prices are dropped so the first lookup reads the constant. The DO block fails the setup when a rule still names
+#   another source or a currency or asset above is not linked to the rule named here;
+# - the stored network fee of BitcoinRegtest/BTC (blockchain_fee of asset 424, in CHF, updated now): the quote reads
+#   only this row (0 when it is missing or older than 30 minutes), while the jobs compute the fee live. The value is
+#   what the API computes on bitcoind-payments: the regtest payout strategy's 140 vB at the send rate
+#   max(round(1 * 1.5, 3), 1) = 1.5 sat/vB (the node has no fee estimate - checked above and in the cases - so the base
+#   rate is the regtest fallback of 1 sat/vB, times the regtest fee multiplier 1.5) = 210 sats = 0.0000021 BTC, at 80000
+#   CHF per BTC (the constants above) = 0.168 CHF. The job BlockchainFeeUpdate (env/api-payments.env) recomputes it
+#   every 10 minutes with the jobs' own calculation, so it stays fresh and equal.
+log_info "Seeding boot-cached rows of the payment chain and restarting api-payments..."
+compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+UPDATE bank SET "assetId" = 412 WHERE id = 9002;
+INSERT INTO liquidity_balance ("assetId", amount, "availableAmount", "isDfxOwned")
+SELECT 412, 100000, 100000, true
+WHERE NOT EXISTS (SELECT 1 FROM liquidity_balance WHERE "assetId" = 412);
+UPDATE price_rule SET "priceSource" = 'Constant:0.00001' WHERE id = 11;
+UPDATE price_rule SET "priceSource" = 'Constant:0.8' WHERE id IN (2, 37);
+UPDATE price_rule SET "priceSource" = 'Constant:0.85' WHERE id = 39;
+UPDATE price_rule SET "priceSource" = 'Constant:1' WHERE id IN (1, 40);
+UPDATE price_rule SET "priceSource" = 'Constant:' || COALESCE("currentPrice"::numeric::text, '1')
+WHERE "priceSource" NOT LIKE 'Constant:%';
+UPDATE price_rule
+SET "check1Source" = NULL, "check1Asset" = NULL, "check1Reference" = NULL, "check1Limit" = NULL,
+    "check2Source" = NULL, "check2Asset" = NULL, "check2Reference" = NULL, "check2Limit" = NULL,
+    "sellPriceSource" = NULL, "currentSellPrice" = NULL, "sellPriceTimestamp" = NULL,
+    "currentPrice" = NULL, "priceTimestamp" = NULL;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM price_rule
+    WHERE "priceSource" NOT LIKE 'Constant:%' OR "check1Source" IS NOT NULL OR "check2Source" IS NOT NULL
+       OR "sellPriceSource" IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'db-payments: a price rule still asks a price source outside the stack';
+  END IF;
+  IF (SELECT "priceRuleId" FROM fiat WHERE name = 'CHF') IS DISTINCT FROM 2
+     OR (SELECT "priceRuleId" FROM fiat WHERE name = 'EUR') IS DISTINCT FROM 39
+     OR (SELECT "priceRuleId" FROM fiat WHERE name = 'USD') IS DISTINCT FROM 1
+     OR (SELECT "priceRuleId" FROM asset WHERE id = 424) IS DISTINCT FROM 11
+     OR (SELECT "priceRuleId" FROM asset WHERE id = 412) IS DISTINCT FROM 37
+     OR (SELECT "priceRuleId" FROM asset WHERE id = 123) IS DISTINCT FROM 40 THEN
+    RAISE EXCEPTION 'db-payments: the price rules of CHF, EUR, USD and assets 424, 412, 123 are not the seed''s';
+  END IF;
+END
+$$;
+INSERT INTO blockchain_fee ("assetId", amount)
+SELECT 424, 0.168
+WHERE NOT EXISTS (SELECT 1 FROM blockchain_fee WHERE "assetId" = 424);
+UPDATE blockchain_fee SET amount = 0.168, updated = now() WHERE "assetId" = 424;
+SQL
+compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
+SELECT 'Fiat', 'CHF', 'In', 1, 0
+WHERE NOT EXISTS (
+  SELECT 1 FROM transaction_specification WHERE system = 'Fiat' AND asset = 'CHF' AND direction = 'In'
+);
+INSERT INTO transaction_specification (system, asset, direction, "minVolume", "minFee")
+SELECT 'BitcoinRegtest', 'BTC', 'In', 0.0001, 0
+WHERE NOT EXISTS (
+  SELECT 1 FROM transaction_specification WHERE system = 'BitcoinRegtest' AND asset = 'BTC' AND direction = 'In'
+);
+UPDATE country SET "yapealEnable" = true WHERE symbol = 'CH';
+SQL
+compose restart api-payments
+
+# The further API processes started above boot meanwhile, as api-payments boots again.
 for service in "${extra_apis[@]}"; do
   if ! wait_for_healthy "$service" 540; then
     log_error "${service} failed to become healthy. Recent logs:"
@@ -475,6 +645,37 @@ for service in "${extra_apis[@]}"; do
     exit 1
   fi
 done
+
+if ! wait_for_healthy api-payments 540; then
+  log_error "api-payments failed to become healthy after the seed restart. Recent logs:"
+  service_logs --tail=200 api-payments || true
+  exit 1
+fi
+# front-api-payments reads db-payments with the same read-only login as front-api reads db (see above).
+compose exec -T db-payments psql -v ON_ERROR_STOP=1 -U sa -d dfx <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'front_api_e2e') THEN
+    CREATE ROLE front_api_e2e LOGIN PASSWORD 'front_api_e2e';
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE dfx TO front_api_e2e;
+GRANT USAGE ON SCHEMA public TO front_api_e2e;
+GRANT SELECT ON country, language TO front_api_e2e;
+SQL
+log_info "Starting front-api-payments..."
+if ! compose up -d --no-deps front-api-payments; then
+  log_error "front-api-payments did not start. Recent logs:"
+  service_logs --tail=200 front-api-payments || true
+  exit 1
+fi
+# front-api's budget (245s, see below).
+if ! wait_for_healthy front-api-payments 260; then
+  log_error "front-api-payments failed to become healthy. Recent logs:"
+  service_logs --tail=200 front-api-payments || true
+  exit 1
+fi
 
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.
