@@ -115,8 +115,10 @@ It applies to every new feature and to the autonomous work of AI agents. Its bin
 binds in this repository; a change of the rule comes into this section through a pull request of its own:
 
 - Development, deployment and switching a feature on are separate steps.
-- A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
-  Staging and Production. A missing configuration is not allowed. Staging and Production have identical feature
+- A feature that depends on the backend has no switch in this app (see [A feature switch exists only
+  once](#a-feature-switch-exists-only-once)). Where a new feature that lives entirely in the app has a switch, the switch
+  is defined explicitly in the versioned feature configuration files below: on for Develop, off for
+  Staging and Production. A switch missing in one of the files is not allowed. Staging and Production have identical feature
   switches; a difference is a bug (see [Staging and Production have identical feature
   switches](#staging-and-production-have-identical-feature-switches), which also gives the interpretation: at every
   commit of every branch).
@@ -186,8 +188,9 @@ The other sections of this file stay in force where they do not differ from this
 ### Feature configuration
 
 The feature switches of this app are in `src/config/features/`, one file per environment: `dev.json` (Develop),
-`stg.json` (Staging), `prd.json` (Production) and `loc.json` (local development and Jest). A new feature is on in
-`loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the switches and reads the file of the environment
+`stg.json` (Staging), `prd.json` (Production) and `loc.json` (local development and Jest). Never add a switch here for a
+feature that depends on the backend: see [A feature switch exists only once](#a-feature-switch-exists-only-once). A new
+switch is on in `loc.json`, like in `dev.json`. `src/config/feature-flags.ts` names the switches and reads the file of the environment
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
@@ -326,6 +329,9 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 6. Runtime overrides may only switch further off, never on.
 7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
    and a test checks it.
+
+In this app the model covers the switches in the files; a feature that depends on the backend gets none there (see [A
+feature switch exists only once](#a-feature-switch-exists-only-once)).
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
 seven runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
@@ -822,8 +828,8 @@ build with the switch off has them; the routes of the support pages follow the s
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`). With
   `walletSupport` on, the Support row is "Contact support" to the wallet's own support pages in both positions (so with
   this switch off there is then a Support row as well), and the FAQ moves onto those pages.
-- `walletSupport` (support tickets in the passkey wallet, owner decision of 2026-12-17; the app has the only switch,
-  since the feature has no part in an API): when it is on, the group Support of the wallet settings shows "Contact
+- `walletSupport` (support tickets in the passkey wallet, owner decision of 2026-12-17; its only switch is in
+  this app): when it is on, the group Support of the wallet settings shows "Contact
   support" / "Write us a ticket" in both positions of `walletSettingsGroups`, which opens the wallet's support pages
   `/wallet/support` (a new ticket, the FAQ on docs.dfx.swiss, the account's tickets), `/wallet/support/new` and
   `/wallet/support/ticket` (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)). They sign in
@@ -950,10 +956,24 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
 
 #### A feature switch exists only once
 
-Owner rule of 2026-12-15, binding: a feature switch never exists twice across repositories. When a feature spans the
-backend and this app, its switch lives only in the backend (wallet-api for a feature of the passkey wallet), and the app
-has no switch of its own for it in `src/config/features/`: it reads the backend's state and follows it. For wallet-api
-that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
+Owner rule of 2026-12-15, sharpened by the owner's order of 2026-12-26, binding: a feature switch never exists twice
+across repositories, and a feature that depends on the backend (the DFX API or wallet-api) has no switch in this app.
+
+- **Forbidden:** a switch in `src/config/features/` for a feature that depends on the backend.
+- Where such a feature has a switch, the switch is defined in the backend (wallet-api for a feature of the passkey
+  wallet), and the API reports its state live, at runtime. The app reads that state and follows it, without a value of
+  its own, a copy made at build time or a guess. A missing or unknown state means off.
+- The rule demands no switch: a feature may have none at all.
+- Only a feature that lives entirely in the app may have a switch in the app.
+- Review: a new app switch for a feature that depends on the backend blocks the merge.
+- Existing app switches that break this rule are debt; each is removed only by an order of its own.
+
+Interpretation, by the session that wrote this down (the owner may correct it): a feature depends on the backend when it
+needs something of the backend to work, for example a route, a field of an answer, a stored setting or a backend switch,
+also when the backend offered it before the feature. A feature that only changes how the app shows or handles what it
+has anyway, for example an icon, lives entirely in the app.
+
+For wallet-api the state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
 `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
 the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
 full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
@@ -1848,12 +1868,14 @@ The feature switches of `src/config/features/` (see [Feature configuration](#fea
 one line per environment, Staging equal to Production, on only after a person's order. They are **release switches of
 UI code**: a switch decides whether the app ships a screen, an entry or a flow, nothing more.
 
-- A switch may take away: with the switch off, the app does not show the function even when the API offers it. It never
-  adds: with the switch on, the app shows the function only where the API's capability says it is available.
+- A switch may take away, never add. An existing app switch of a function that depends on the backend (no new one is
+  added, see [A feature switch exists only once](#a-feature-switch-exists-only-once)) hides it when off, even when the
+  API offers it; when on, the app shows the function only where the API's capability says it is available.
 - A switch never grants or widens a role, access, a permission, an entitlement, eligibility, a fee or a limit, and no
   role list, guard or menu entry depends on a switch.
 - A switch never mirrors a server switch to decide what the server decides. Where the server has a switch, the app reads
-  its effect from the capability; an app switch of the same function may exist only as the release switch of its UI.
+  its effect from the capability and has no switch of its own for that function, also not as a release switch of its UI
+  (see [A feature switch exists only once](#a-feature-switch-exists-only-once)).
 
 **Example, DFXswiss/app#2184:** the API admits the RealUnit role on its RealUnit staff routes through its service
 switch `realUnitStaffRoleAccess`. The app had a switch of the same name that added `UserRole.REALUNIT` to a role list
