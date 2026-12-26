@@ -11,7 +11,7 @@ const { MAX_AGE_HOURS, main } = require('./check');
 const NOW = Date.parse('2026-01-31T12:00:00.000Z');
 const HOUR_MS = 60 * 60 * 1000;
 const hoursAgo = (hours) => new Date(NOW - hours * HOUR_MS).toISOString();
-const HEADER = 'endpoint,duration_ms,measured_at';
+const HEADER = 'endpoint,duration_ms,measured_at,ignored_until';
 const csv = (...rows) => `${[HEADER, ...rows].join('\n')}\n`;
 const ROUTER = "export const Routes = [{ path: '/a', element: <A /> }, { path: '/b/:id', element: <B /> }];\n";
 const A = `/a,12.3,${hoursAgo(1)}`;
@@ -37,7 +37,10 @@ describe('the verdict on the file', () => {
     const { code, verdict } = run({ text: csv(A, `/b/{id},45.0,${hoursAgo(2)}`) });
 
     assert.equal(code, 0);
-    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over 100 ms; valid until 2026-02-03T10:00:00.000Z');
+    assert.equal(
+      verdict,
+      'All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored; valid until 2026-02-03T10:00:00.000Z',
+    );
   });
 
   test('the limit is 72 hours without a margin: exactly 72 hours pass, a millisecond more does not', () => {
@@ -47,7 +50,7 @@ describe('the verdict on the file', () => {
     assert.equal(run({ text: csv(A, `/b/{id},45.0,${new Date(atLimit).toISOString()}`) }).code, 0);
     const { code, verdict, report } = run({ text: csv(A, `/b/{id},45.0,${new Date(atLimit - 1).toISOString()}`) });
     assert.equal(code, 1);
-    assert.equal(verdict, '2 pages: 1 older than 72 h; 0 over 100 ms');
+    assert.equal(verdict, '2 pages: 1 older than 72 h; 0 over 100 ms, 0 ignored');
     assert.match(report, /## Pages older than 72 h\n\n- \/b\/\{id\}\n/);
   });
 
@@ -72,7 +75,7 @@ describe('the verdict on the file', () => {
     ['a time without a value', [A, `/b/{id},,${hoursAgo(1)}`], 'unreadable'],
     ['a value without a time', [A, '/b/{id},12.0,'], 'unreadable'],
     ['a value that is no number', [A, `/b/{id},fast,${hoursAgo(1)}`], 'unreadable'],
-    ['a further column', [A, `/b/{id},12.0,${hoursAgo(1)},200`], 'unreadable'],
+    ['a further column', [A, `/b/{id},12.0,${hoursAgo(1)},,200`], 'unreadable'],
     ['a day that does not exist', [A, '/b/{id},12.0,2025-02-30T00:00:00.000Z'], 'unreadable'],
     ['two rows of one page', [A, `/b/{id},12.0,${hoursAgo(1)}`, `/b/{id},12.0,${hoursAgo(1)}`], 'unreadable'],
     ['a time in the future', [A, `/b/{id},12.0,${new Date(NOW + 1).toISOString()}`], 'in the future'],
@@ -81,7 +84,7 @@ describe('the verdict on the file', () => {
       const { code, verdict, report } = run({ text: csv(...rows) });
 
       assert.equal(code, 1);
-      assert.equal(verdict, `2 pages: 1 ${reason}; 0 over 100 ms`);
+      assert.equal(verdict, `2 pages: 1 ${reason}; 0 over 100 ms, 0 ignored`);
       assert.match(report, new RegExp(`## Pages ${reason}\\n\\n- /b/\\{id\\}\\n`));
     });
   }
@@ -98,7 +101,7 @@ describe('the verdict on the file', () => {
     const { code, verdict, report } = run({ text });
 
     assert.equal(code, 1);
-    assert.equal(verdict, '2 pages: 1 without a row, 3 unreadable lines; 0 over 100 ms');
+    assert.equal(verdict, '2 pages: 1 without a row, 3 unreadable lines; 0 over 100 ms, 0 ignored');
     assert.match(report, /- line 1\n- line 3\n- line 4\n/);
     assert.doesNotMatch(report, /forged/);
   });
@@ -113,20 +116,84 @@ describe('the verdict on the file', () => {
   test('the verdict fits a commit status whatever the counts are', () => {
     const names = Array.from({ length: 999 }, (_, index) => `/p${index}`);
     const router = `export const Routes = [${names.map((name) => `{ path: '${name}', element: <P /> }`).join(', ')}];`;
-    const rows = names.map((name, index) => {
-      if (index < 100) return undefined;
-      if (index < 200) return `${name},0,0`;
-      if (index < 300) return `${name},x,x`;
-      return `${name},120.0,${index < 600 ? hoursAgo(-1) : hoursAgo(80)}`;
-    });
-    const { verdict } = run({ router, text: csv(...rows.filter(Boolean)) });
+    const verdictWith = (wrong) => {
+      const rows = names.map((name, index) => {
+        if (index < 100) return undefined;
+        if (index < 200) return `${name},0,0`;
+        if (index < 300) return `${name},x,x`;
+        if (index < 300 + wrong) return `${name},120.0,${hoursAgo(1)},soon`;
+        return `${name},120.0,${index < 600 ? hoursAgo(-1) : hoursAgo(80)}`;
+      });
+      return run({ router, text: csv(...rows.filter(Boolean)) }).verdict;
+    };
 
+    const verdict = verdictWith(0);
     assert.equal(
       verdict,
       '999 pages: 100 without a row, 100 not measured, 100 unreadable, 300 in the future, 399 older than 72 h; ' +
-        '699 over 100 ms',
+        '699 over 100 ms, 0 ignored',
     );
     assert.ok(verdict.length <= 140, String(verdict.length));
+    // With one reason more it would be too long, so the counts by reason are in the report alone.
+    assert.equal(verdictWith(100), '999 pages: 999 not counted; 699 over 100 ms, 0 ignored');
+  });
+});
+
+describe('an ignored page', () => {
+  const UNTIL = '2026-02-20T00:00:00Z';
+
+  test('holds nothing back whatever its measurement, and is named with it', () => {
+    for (const [row, result] of [
+      ['0,0', 'not measured'],
+      [`250.0,${hoursAgo(100)}`, `250.0 ms on ${hoursAgo(100)}`],
+    ]) {
+      const { code, verdict, report } = run({ text: csv(`${A},`, `/b/{id},${row},${UNTIL}`) });
+
+      assert.equal(code, 0);
+      assert.match(
+        verdict,
+        /^1 of 2 pages measured within 72 h, \d over 100 ms, 1 ignored; valid until 2026-02-03T11:/,
+      );
+      assert.ok(report.includes(`## Pages ignored\n\n- /b/{id}: ignored until ${UNTIL}, ${result}`), report);
+    }
+  });
+
+  test('ends the green verdict with the first of them', () => {
+    const { verdict } = run({ text: csv(`/a,0,0,${UNTIL}`, '/b/{id},0,0,2026-01-31T13:00:00Z') });
+
+    assert.equal(
+      verdict,
+      '0 of 2 pages measured within 72 h, 0 over 100 ms, 2 ignored; valid until 2026-01-31T13:00:00.000Z',
+    );
+  });
+
+  test('is red beyond 30 days or without a time, and counts again once it expired', () => {
+    const until = (time, row = `1.0,${hoursAgo(1)}`) => run({ text: csv(`${A},`, `/b/{id},${row},${time}`) });
+
+    assert.equal(until('2026-03-02T12:00:00Z', '0,0').code, 0);
+    for (const [time, reason] of [
+      ['2026-03-02T12:00:01Z', 'ignored_until is more than 30 days ahead'],
+      ['200', 'ignored_until is no UTC time like 2027-01-10T00:00:00Z'],
+    ]) {
+      const { code, verdict, report } = until(time);
+      assert.equal(code, 1);
+      assert.equal(verdict, '2 pages: 1 wrongly ignored; 0 over 100 ms, 0 ignored');
+      assert.ok(report.includes(`## Pages wrongly ignored\n\n- /b/{id}: ${reason}\n`), report);
+    }
+    assert.match(until('2026-01-31T12:00:00Z').verdict, /^All 2 pages/);
+    assert.equal(until('2026-01-31T12:00:00Z', '0,0').verdict, '2 pages: 1 not measured; 0 over 100 ms, 0 ignored');
+  });
+
+  test('stays red when its row is broken', () => {
+    const { verdict } = run({ text: csv(`${A},`, `/b/{id},1.0,${hoursAgo(-1)},${UNTIL}`) });
+
+    assert.equal(verdict, '2 pages: 1 in the future; 0 over 100 ms, 0 ignored');
+  });
+
+  test('is none in a file from before the column', () => {
+    const { verdict } = run({ text: csv(A, `/b/{id},1.0,${hoursAgo(1)}`).replace(',ignored_until', '') });
+
+    assert.match(verdict, /^All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored;/);
   });
 });
 
@@ -147,7 +214,7 @@ describe('what cannot be judged', () => {
   test('without an argument it judges this repository and ends with its own exit code', () => {
     const result = spawnSync(process.execPath, [path.join(__dirname, 'check.js')], { encoding: 'utf8' });
 
-    assert.match(result.stdout, /^(All \d+ pages measured|\d+ pages: )/);
-    assert.equal(result.status, result.stdout.startsWith('All') ? 0 : 1);
+    assert.match(result.stdout, /^((All|\d+ of) \d+ pages measured|\d+ pages: )/);
+    assert.equal(result.status, result.stdout.includes('valid until') ? 0 : 1);
   });
 });
