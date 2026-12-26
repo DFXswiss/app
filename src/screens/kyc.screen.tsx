@@ -88,6 +88,7 @@ import { isWebComponent } from 'src/util/web-component-mode';
 import { ErrorHint } from '../components/error-hint';
 import { KycIdentNewTab } from '../components/kyc-ident-new-tab';
 import { KycStatusTable } from '../components/kyc-status';
+import { KycTaxResidence } from '../components/kyc-tax-residence';
 import { SubmitReason } from '../components/submit-reason';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
@@ -842,6 +843,10 @@ function KycEdit(props: EditProps): JSX.Element {
 
     case KycStepName.OPERATIONAL_ACTIVITY:
       return <OperationalActivity {...props} />;
+
+    case KycStepName.TAX_RESIDENCE:
+      // the API hands the step out only while its switch kycTaxResidence is on
+      return <KycTaxResidence {...props} />;
 
     case KycStepName.IDENT:
       if (props.step.type === KycStepType.MANUAL) {

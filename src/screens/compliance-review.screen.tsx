@@ -1,6 +1,6 @@
 import { AmlReason, CheckStatus, KycStatus } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ComplianceReviewHeader } from 'src/components/compliance/compliance-review-header';
 import {
@@ -14,14 +14,19 @@ import { StammdatenPanel } from 'src/components/compliance/stammdaten-panel';
 import { BankDataReviewPanel } from 'src/components/compliance/bank-data-panel';
 import { AmlCheckPendingPanel, AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
 import { IdentPanel } from 'src/components/compliance/ident-panel';
+import { TaxResidenceResult } from 'src/components/compliance/tax-residence-result';
 import { ErrorHint } from 'src/components/error-hint';
 import { ComplianceUserData, KycFile, KycStepInfo, TransactionInfo, useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
+import { formatReviewLogRecord, ReviewLogRecord } from 'src/util/review-log';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
+
+// Shown and recorded as the status of a step whose update the API took while the stored status could not be read back.
+const UNCONFIRMED_STATUS = 'Unconfirmed';
 
 function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
   return kycSteps.filter((s) => s.name === stepName).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
@@ -42,6 +47,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
   const navigateTo = useNavigate();
   const [searchParams] = useSearchParams();
   const initialTabParam = searchParams.get('tab') as ReviewCheckTab | null;
+  // the id of the step an item of the Pending Reviews overview opened, for a tab that reviews one (stepFromUrl)
+  const stepParam = searchParams.get('step');
   const onBack = useCallback(() => navigateTo('/compliance'), [navigateTo]);
 
   useLayoutOptions({ title: 'KYC Management', backButton: true, noMaxWidth: true, textStart: true, onBack });
@@ -67,7 +74,11 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // row still shows on the new route and can reload the old account over the new one.
   const [shownId, setShownId] = useState(userDataId);
   const [activeTab, setActiveTab] = useState<ReviewCheckTab | undefined>(initialTabParam ?? undefined);
-  const [isSaving, setIsSaving] = useState(false);
+  // The actions in flight, counted: an action that started on an account the clerk has left can end while an action of
+  // the account now open is still in flight, and its end must not offer that one's buttons again.
+  const [actionsInFlight, setActionsInFlight] = useState(0);
+  const isSaving = actionsInFlight > 0;
+  const setIsSaving = (saving: boolean): void => setActionsInFlight((count) => count + (saving ? 1 : -1));
   const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   // Only the clerk's latest file request (view or download) may apply its answer. An account change
   // invalidates every request still in flight.
@@ -75,42 +86,75 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // Raised on every account switch. A bank data decision whose answer arrives after a switch (also A → B → A) must
   // not show its error on the account now open.
   const accountSwitchRef = useRef(0);
+  // Raised on every load. A load applies its answer only when it is newer than the data shown (appliedLoadRef), so an
+  // older answer never replaces a newer one; the error and the end of loading belong to the newest load alone. Two
+  // events raise appliedLoadRef to the newest load started so far, so no load started before them applies afterwards:
+  // a step update the API took while its account is open (handleSave), as such a load may have read the step before
+  // the update, and every account switch (below), as a save of the account left can finish while another account is open,
+  // where it guards nothing. Both count across accounts and are never reset: an answer of another account is dropped by
+  // its route, and a load started before a switch stays at or below the floor the switch set.
+  const loadRequestRef = useRef(0);
+  const appliedLoadRef = useRef(0);
   if (userDataId !== shownId) {
     setShownId(userDataId);
     setData(undefined);
     setError(undefined);
     setIsLoading(true);
     accountSwitchRef.current += 1;
+    // No load started before the switch applies afterwards, also after A → B → A. The switch's own load starts later, in
+    // the effect below, and takes a number above this floor.
+    appliedLoadRef.current = loadRequestRef.current;
     // A customer's file must never stay open next to another customer's account
     setPreview(undefined);
     fileRequestRef.current += 1;
   }
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
-  const loadData = useCallback(
-    async (options?: { throwOnError?: boolean }): Promise<void> => {
+  // Returns what the API answered for the account of the route, also when the answer is not shown (dropped), and nothing
+  // when no account is open or the load failed without throwing.
+  const loadFresh = useCallback(
+    async (options?: { throwOnError?: boolean }): Promise<ComplianceUserData | undefined> => {
       const id = routeIdRef.current;
+      const request = ++loadRequestRef.current;
+      const isNewest = (): boolean => routeIdRef.current === id && loadRequestRef.current === request;
       if (!id) {
         setError('No ID provided');
         setIsLoading(false);
-        return;
+        return undefined;
       }
 
       setIsLoading(true);
       setError(undefined);
+      // A newest load whose answer a saved decision dropped (appliedLoadRef) leaves loading on: the save's own reload,
+      // or the load of the route the clerk opened instead, always follows and ends it, so the screen never shows
+      // "No data" in between. A load an account switch dropped is never the newest: every switch starts its own load.
+      let dropped = false;
       try {
         const fresh = await getUserData(+id);
-        if (routeIdRef.current !== id) return;
-        setData(fresh);
+        if (routeIdRef.current === id && request > appliedLoadRef.current) {
+          appliedLoadRef.current = request;
+          setData(fresh);
+        } else {
+          dropped = true;
+        }
+        return fresh;
       } catch (e: unknown) {
-        if (routeIdRef.current !== id) return;
+        if (!isNewest()) return undefined;
         setError(e instanceof Error ? e.message : 'Unknown error');
         if (options?.throwOnError) throw e;
+        return undefined;
       } finally {
-        if (routeIdRef.current === id) setIsLoading(false);
+        if (isNewest() && !dropped) setIsLoading(false);
       }
     },
     [getUserData],
+  );
+
+  const loadData = useCallback(
+    async (options?: { throwOnError?: boolean }): Promise<void> => {
+      await loadFresh(options);
+    },
+    [loadFresh],
   );
 
   useEffect(() => {
@@ -176,7 +220,24 @@ export default function ComplianceReviewScreen(): JSX.Element {
     return undefined;
   }
 
+  // Where an action was started. Its answer may arrive after the clerk opened another account: a reload belongs only to
+  // the account the action was made on while that account is open (isOnAccount, also after A → B → A), so it never
+  // reloads another account, which would reset a review in progress there; a message of the action shows only when no
+  // switch happened since (isSameAccount).
+  function actionScope(): { isOnAccount: () => boolean; isSameAccount: () => boolean } {
+    const attempt = accountSwitchRef.current;
+    const startedOn = routeIdRef.current;
+    return {
+      isOnAccount: () => routeIdRef.current === startedOn,
+      isSameAccount: () => accountSwitchRef.current === attempt,
+    };
+  }
+
+  // The reload a clear row of the AML tab asks for once its waiver is written: only while its account is open.
+  const reloadOpenAccount = (): Promise<void> => (routeIdRef.current === userDataId ? loadData() : Promise.resolve());
+
   async function handleFreigabeSave(params: ComplianceReviewFreigabeSaveParams): Promise<void> {
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
@@ -219,10 +280,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
         }
       }
 
-      // 5. Reload data (now includes the new PDF)
-      await loadData();
+      // 5. Reload data (now includes the new PDF), only of the account the step was saved on
+      if (isOnAccount()) await loadData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error saving');
+      if (isSameAccount()) setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
       setIsSaving(false);
     }
@@ -235,31 +296,111 @@ export default function ComplianceReviewScreen(): JSX.Element {
     description: string,
     comment?: string,
     result?: string,
+    review?: ReviewLogRecord,
   ): Promise<void> {
+    // As in decideBankData: an answer that arrives after an account switch (also A → B → A) shows no error; it reloads
+    // only while the account the decision was made on is open, also when the clerk came back to it (A → B → A). The
+    // writes for that account still complete.
+    const attempt = accountSwitchRef.current;
+    const startedOn = routeIdRef.current;
+    const isSameAccount = (): boolean => accountSwitchRef.current === attempt;
+    const isOnSavedAccount = (): boolean => routeIdRef.current === startedOn;
+    // the message loadData shows for the same failure
+    const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'Unknown error');
+    // the message of a write that failed
+    const writeMessage = (e: unknown): string => (e instanceof Error ? e.message : 'Error saving');
     setIsSaving(true);
     setError(undefined);
     try {
-      await updateKycStep(stepId, { status, comment, result });
+      // the step update was refused: nothing is saved, and the error shows only on the account it was made on
+      try {
+        await updateKycStep(stepId, { status, comment, result });
+      } catch (e: unknown) {
+        if (isSameAccount()) setError(writeMessage(e));
+        return;
+      }
 
-      const results: KycLogResult[] = [{ table: 'kycStep', column: 'status', value: status }];
+      // The step update answers without a body, and the API can store another status than the one sent (an accepted
+      // entity declaration without an organization stays in ManualReview with OrganizationMissing). So the screen reads
+      // the step back and records and shows what the API stored. No load started before the update applies afterwards
+      // (appliedLoadRef), as it may have read the step before the update. When the update resolves while another
+      // account is open, the switch away already set that floor.
+      const floor = loadRequestRef.current;
+      if (isOnSavedAccount()) appliedLoadRef.current = floor;
+
+      // What failed after the step update. The API took the update, so nothing is sent a second time.
+      let failure: string | undefined;
 
       // The tab can also show on a non-organization account that has the step; never write a company AML type there
+      let amlResult: KycLogResult | undefined;
       if (effectiveTab === 'operationalActivity' && userDataId && account.userData.accountType === 'Organization') {
-        const step = findLatestStep(account.kycSteps, 'OperationalActivity');
-        const amlAccountType = deriveAmlAccountType(step);
+        const amlAccountType = deriveAmlAccountType(findLatestStep(account.kycSteps, 'OperationalActivity'));
         if (amlAccountType) {
-          await updateUserData(+userDataId, { amlAccountType });
-          results.push({ table: 'userData', column: 'amlAccountType', value: amlAccountType });
+          try {
+            await updateUserData(+userDataId, { amlAccountType });
+            amlResult = { table: 'userData', column: 'amlAccountType', value: amlAccountType };
+          } catch (e: unknown) {
+            failure = `the AML account type could not be set and no KYC log entry was written: ${writeMessage(e)}`;
+          }
         }
       }
 
-      if (userDataId) {
-        await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results }));
+      // The read-back: the load of the screen while the account of the decision is open (also after A → B → A), so the
+      // panel shows the stored step, and a plain read of that account, shown nowhere, after the clerk left it.
+      let stored: string | undefined;
+      let readBackFailure: string | undefined;
+      try {
+        const fresh = isOnSavedAccount()
+          ? await loadFresh({ throwOnError: true })
+          : startedOn
+            ? await getUserData(+startedOn)
+            : undefined;
+        stored = fresh?.kycSteps.find((s) => s.id === stepId)?.status;
+      } catch (e: unknown) {
+        readBackFailure = errorMessage(e);
       }
 
-      await loadData();
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error saving');
+      // The KYC log entry names the stored status, or that it is unconfirmed, and the status the clerk asked for where
+      // that is another one. A review the step cannot store (readOnlyResult) is recorded here as well.
+      if (userDataId && !failure) {
+        const outcome = stored ?? UNCONFIRMED_STATUS;
+        const results: KycLogResult[] = [{ table: 'kycStep', column: 'status', value: outcome }];
+        if (outcome !== status) results.push({ table: 'kycStep', column: 'requestedStatus', value: status });
+        if (amlResult) results.push(amlResult);
+        const record = review && (outcome === status ? review : { ...review, storedStatus: outcome });
+        const logComment = record ? formatReviewLogRecord(record) : undefined;
+        try {
+          await createKycLog(+userDataId, buildKycLogMessage({ description, clerk, results, comment: logComment }));
+        } catch (e: unknown) {
+          failure = `the KYC log entry failed: ${writeMessage(e)}`;
+        }
+      }
+
+      // Without a read-back the step shows as unconfirmed, never as decided and never open for a second decision (which
+      // the API would accept and, for a rejection, mail the customer again), until a load shows the stored step. A load
+      // started after the update that already applied shows the stored step, so nothing is marked then.
+      if (stored === undefined && isOnSavedAccount() && appliedLoadRef.current === floor) {
+        setData(
+          (current) =>
+            current && {
+              ...current,
+              kycSteps: current.kycSteps.map((s) => (s.id === stepId ? { ...s, status: UNCONFIRMED_STATUS } : s)),
+            },
+        );
+      }
+
+      // the messages show only without a switch; another error shown meanwhile (a file request) stays when there is none
+      if (!isSameAccount()) return;
+      const outcomeNote =
+        stored === undefined
+          ? `The decision ${status} was sent, but the stored status could not be read back${
+              readBackFailure ? `: ${readBackFailure}` : ''
+            }`
+          : stored !== status
+            ? `The decision ${status} was sent, but the API stored the step as ${stored}`
+            : undefined;
+      if (outcomeNote) setError(failure ? `${outcomeNote}. In addition, ${failure}` : outcomeNote);
+      else if (failure) setError(`The decision was saved, but ${failure}`);
     } finally {
       setIsSaving(false);
     }
@@ -281,6 +422,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
       // reload only the account the decision was made on, also when the clerk came back to it (A → B → A)
       if (routeIdRef.current === startedOn) await loadData();
     } catch (e: unknown) {
+      // no error after an account switch (also A → B → A)
       if (accountSwitchRef.current === attempt) setError(e instanceof Error ? e.message : fallbackError);
     } finally {
       setIsSaving(false);
@@ -295,6 +437,19 @@ export default function ComplianceReviewScreen(): JSX.Element {
     await decideBankData(bankDataId, { manualApproved: false, approved: false, status: 'Failed' }, 'Error rejecting');
   }
 
+  // The reload after a failed action goes through loadData like every other load: it shows only the account open when
+  // it answers and never replaces newer data, so the data of an account the clerk has left never appears under another
+  // account's route. The handlers call it only while the account of the action is open. Returns the reload's own
+  // failure; a load another load or a switch overtook throws nothing.
+  async function reloadAfterFailure(): Promise<string | undefined> {
+    try {
+      await loadData({ throwOnError: true });
+      return undefined;
+    } catch (reloadError: unknown) {
+      return reloadError instanceof Error ? reloadError.message : 'Unknown error';
+    }
+  }
+
   // Sends a rejected row back to the review list. approved and manualApproved stay as they are: with ManualReview the
   // API's AML check stops before it reads them, and the next approve or reject overwrites them.
   async function handleBankDataReReview(bankDataId: number): Promise<void> {
@@ -305,28 +460,29 @@ export default function ComplianceReviewScreen(): JSX.Element {
     const currentKycStatus = account.userData.kycStatus;
     if (!userDataId || !currentKycStatus || currentKycStatus === KycStatus.CHECK) return;
 
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
+    // its reload, after a failure or a success, starts only while that account is open
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
       try {
         await setKycStatusCheck(+userDataId, currentKycStatus as KycStatus);
       } catch (e: unknown) {
+        if (!isOnAccount()) return;
         const message = e instanceof Error ? e.message : typeof e === 'string' ? e : 'Unknown error';
-        setError(`KYC status could not be changed to Check: ${message}`);
-        try {
-          setData(await getUserData(+userDataId));
-        } catch (reloadError: unknown) {
-          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          setError(`KYC status could not be changed to Check: ${message}. Reload failed: ${reloadMessage}`);
-        }
+        const failure = `KYC status could not be changed to Check: ${message}`;
+        const reloadFailure = await reloadAfterFailure();
+        if (isSameAccount()) setError(reloadFailure ? `${failure}. Reload failed: ${reloadFailure}` : failure);
         return;
       }
 
+      if (!isOnAccount()) return;
       try {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        setError(`KYC status was changed to Check, but the data refresh failed: ${message}`);
+        if (isSameAccount()) setError(`KYC status was changed to Check, but the data refresh failed: ${message}`);
       }
     } finally {
       setIsSaving(false);
@@ -334,6 +490,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
 
   async function handleAmlUpdate(tx: TransactionInfo, update: AmlCheckUpdate, clerk: string): Promise<void> {
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
@@ -349,15 +506,19 @@ export default function ComplianceReviewScreen(): JSX.Element {
           results.push({ table, column: 'priceDefinitionAllowedDate', value: update.priceDefinitionAllowedDate });
         await createKycLog(+userDataId, buildKycLogMessage({ description: 'AmlCheck', clerk, results }));
       }
-      await loadData();
+      // only the account the update was made on is reloaded
+      if (isOnAccount()) await loadData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Error saving');
+      if (isSameAccount()) setError(e instanceof Error ? e.message : 'Error saving');
     } finally {
       setIsSaving(false);
     }
   }
 
   async function handleAmlReset(tx: TransactionInfo, clerk: string): Promise<void> {
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
+    // its reload, after a failure or a success, starts only while that account is open
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     const isBc = tx.buyCryptoId != null;
@@ -372,14 +533,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
           });
         } else if (tx.buyFiatId != null) await resetBuyFiatAml(tx.buyFiatId);
       } catch (e: unknown) {
+        if (!isOnAccount()) return;
         const message = e instanceof Error ? e.message : 'Error resetting';
-        try {
-          if (userDataId) setData(await getUserData(+userDataId));
-          setError(message);
-        } catch (reloadError: unknown) {
-          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          setError(`${message}. Reload failed: ${reloadMessage}`);
-        }
+        const reloadFailure = await reloadAfterFailure();
+        if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
         return;
       }
 
@@ -400,12 +557,17 @@ export default function ComplianceReviewScreen(): JSX.Element {
         }
       }
 
+      // the log of the reset is written for its account either way; the reload belongs to that account alone
+      if (!isOnAccount()) return;
       try {
         await loadData({ throwOnError: true });
-        if (logWarning) setError(logWarning);
+        // a reload a switch overtook ends without an error, and the warning belongs to the account left
+        if (logWarning && isSameAccount()) setError(logWarning);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
+        if (isSameAccount()) {
+          setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
+        }
       }
     } finally {
       setIsSaving(false);
@@ -415,6 +577,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
   async function handleAmlReviewReset(tx: TransactionInfo): Promise<void> {
     if (tx.buyCryptoId == null || !tx.amlCheck) return;
 
+    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
+    // its reload, after a failure or a success, starts only while that account is open
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
     try {
@@ -424,22 +589,19 @@ export default function ComplianceReviewScreen(): JSX.Element {
           expectedAmlReason: (tx.amlReason as AmlReason | undefined) ?? null,
         });
       } catch (e: unknown) {
+        if (!isOnAccount()) return;
         const message = e instanceof Error ? e.message : 'Error resetting';
-        try {
-          if (userDataId) setData(await getUserData(+userDataId));
-          setError(message);
-        } catch (reloadError: unknown) {
-          const reloadMessage = reloadError instanceof Error ? reloadError.message : 'Unknown error';
-          setError(`${message}. Reload failed: ${reloadMessage}`);
-        }
+        const reloadFailure = await reloadAfterFailure();
+        if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
         return;
       }
 
+      if (!isOnAccount()) return;
       try {
         await loadData({ throwOnError: true });
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        setError(`AML check was reset, but the data refresh failed: ${message}`);
+        if (isSameAccount()) setError(`AML check was reset, but the data refresh failed: ${message}`);
       }
     } finally {
       setIsSaving(false);
@@ -527,15 +689,27 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   // An account-type tab also shows when the account has its step, so a step opened on another
   // account type (e.g. Statutes on a personal account) can still be reviewed and rejected
+  // A tab of a step the API switches itself (onlyWithStep) shows only when the account has that step
   const accountType = String(data.userData.accountType ?? '');
-  const visibleTabs = reviewTabs.filter(
-    (t) => !t.accountTypes || t.accountTypes.includes(accountType) || data.kycSteps.some((s) => s.name === t.stepName),
-  );
+  const visibleTabs = reviewTabs.filter((t) => {
+    const hasStep = data.kycSteps.some((s) => s.name === t.stepName);
+    if (t.onlyWithStep) return hasStep;
+    return !t.accountTypes || t.accountTypes.includes(accountType) || hasStep;
+  });
 
   const effectiveTab = activeTab && visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0].key;
   if (effectiveTab && effectiveTab !== activeTab) setActiveTab(effectiveTab);
 
   const activeConfig = visibleTabs.find((t) => t.key === effectiveTab) as ReviewTabConfig;
+
+  // The step the generic panel reviews. An account can have several attempts of a step in review at once, and the
+  // Pending Reviews overview lists each: a link that names a step opens exactly that step of this account and of the
+  // tab, for its result, checks, decision, read-back and status. A step the account does not have under that name is
+  // said so, and no other attempt is shown in its place. Without the parameter the tab reviews the newest attempt.
+  const namesStep = !!activeConfig.stepFromUrl && !!stepParam;
+  const reviewStep = namesStep
+    ? data.kycSteps.find((s) => s.name === activeConfig.stepName && String(s.id) === stepParam)
+    : findLatestStep(data.kycSteps, activeConfig.stepName);
 
   return (
     <div className="w-full flex flex-col gap-4">
@@ -608,24 +782,36 @@ export default function ComplianceReviewScreen(): JSX.Element {
               onUpdate={handleAmlUpdate}
               onReset={handleAmlReset}
               onReviewReset={handleAmlReviewReset}
-              onRefUserKycCleared={loadData}
-              onScorechainCleared={loadData}
+              onRefUserKycCleared={reloadOpenAccount}
+              onScorechainCleared={reloadOpenAccount}
             />
+          ) : namesStep && !reviewStep ? (
+            <div role="alert" className="bg-white rounded-lg shadow-sm p-6 text-center text-dfxRed-100">
+              Der Step {stepParam} ist kein {activeConfig.stepName}-Step dieses Kontos.
+            </div>
           ) : (
-            <ComplianceReviewPanel
-              step={findLatestStep(data.kycSteps, activeConfig.stepName)}
-              files={findFiles(data.kycFiles ?? [], activeConfig.fileTypes)}
-              allFiles={data.kycFiles ?? []}
-              checkItems={activeConfig.checkItems}
-              showResult={activeConfig.showResult}
-              decisionLabel={activeConfig.decisionLabel}
-              rejectionReasons={activeConfig.rejectionReasons}
-              userData={data.userData}
-              kycSteps={data.kycSteps}
-              onOpenFile={openFile}
-              onSave={handleSave}
-              isSaving={isSaving}
-            />
+            <div className="flex flex-col gap-4">
+              {effectiveTab === 'taxResidence' && (
+                <TaxResidenceResult step={reviewStep} currentAccountType={data.userData.accountType} />
+              )}
+              <ComplianceReviewPanel
+                step={reviewStep}
+                files={findFiles(data.kycFiles ?? [], activeConfig.fileTypes)}
+                allFiles={data.kycFiles ?? []}
+                checkItems={activeConfig.checkItems}
+                showResult={activeConfig.showResult}
+                readOnlyResult={activeConfig.readOnlyResult}
+                decisionLabel={activeConfig.decisionLabel}
+                rejectionReasons={activeConfig.rejectionReasons}
+                reasonRequired={activeConfig.reasonRequired}
+                declaredAccountType={activeConfig.declaredAccountType?.(reviewStep)}
+                userData={data.userData}
+                kycSteps={data.kycSteps}
+                onOpenFile={openFile}
+                onSave={handleSave}
+                isSaving={isSaving}
+              />
+            </div>
           )}
         </div>
 
