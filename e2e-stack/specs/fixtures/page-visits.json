@@ -567,6 +567,10 @@
     "as": "wallet",
     "text": "Choose your hardware wallet"
   },
+  "/wallet/kyc": {
+    "as": "wallet",
+    "text": "KYC level"
+  },
   "/wallet/new": {
     "as": "wallet",
     "text": "Create a new wallet"
