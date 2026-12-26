@@ -75,7 +75,6 @@ export const SendInterface = () => {
 
   useEffect(() => {
     if (!debouncedData?.sendAsset || !debouncedData.sendAmount || !debouncedData.address?.address) return;
-    if (!debouncedData.address.blockchains?.length) return;
 
     setIsFetchingQuote(true);
     setError(undefined);
@@ -137,7 +136,7 @@ export const SendInterface = () => {
 
         {error && <div className="text-sm text-center text-dfxRed-100">{error}</div>}
 
-        {quote?.paymentInfo && (
+        {quote?.paymentInfo && debouncedData?.address && (
           <StyledVerticalStack gap={3} full>
             <StyledInfoText>
               {translate('screens/safe', 'Please verify the address and confirm to withdraw your assets.')}
@@ -148,7 +147,7 @@ export const SendInterface = () => {
                 {quote.paymentInfo.amount} {quote.paymentInfo.sourceAsset}
               </StyledDataTableRow>
               <StyledDataTableRow label={translate('screens/safe', 'Destination address')}>
-                <p className="break-all">{blankedAddress(debouncedData?.address?.address ?? '', { width })}</p>
+                <p className="break-all">{blankedAddress(debouncedData.address.address, { width })}</p>
               </StyledDataTableRow>
               <StyledDataTableRow label={translate('screens/safe', 'Blockchain')}>
                 <p>{data.sendAsset?.blockchain}</p>

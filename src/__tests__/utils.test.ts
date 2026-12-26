@@ -231,6 +231,7 @@ describe('utils', () => {
   describe('formatUnits', () => {
     it('should format units with decimals', () => {
       expect(formatUnits('1000000000000000000', 18)).toBe('1');
+      expect(formatUnits('1000000000000000000')).toBe('1');
       expect(formatUnits('1500000000000000000', 18)).toBe('1.5');
     });
 
@@ -643,7 +644,10 @@ describe('utils', () => {
       expect(blankedAddress('short')).toBe('short');
       expect(formatBytes(2048, -1)).toBe('2 KB');
       expect(formatAmountForDisplay(undefined)).toBe('');
+      (Utils.formatAmount as jest.Mock).mockReturnValue('5.00');
+      expect(formatAmountForDisplay(5)).toBe('5.-');
       expect(deepEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
+      expect(deepEqual({ a: 1 }, { b: 1 })).toBe(false);
       expect(isAsset({ chainId: '1' } as unknown as Asset)).toBe(true);
       expect(isAsset({ name: 'CHF' } as unknown as Fiat)).toBe(false);
     });
