@@ -88,10 +88,31 @@
     color: #65728a;
   }
 
+  /* The second line of a row of the review ("from this wallet", the bank fee, "paid by your wallet"), under its value:
+     the rule the kit's former wtk-list-sub had, which the buy no longer uses. */
+  .wsf-list-sub {
+    display: block;
+    font-size: 13px;
+    font-weight: 400;
+    color: #124370;
+  }
+
+  .wtk-fit[data-density='3'] .wsf-list-sub,
+  .wtk-fit[data-density='4'] .wsf-list-sub {
+    font-size: 12px;
+  }
+
   .wsf-hint-line {
     margin: 0;
     font-size: 13px;
     color: #65728a;
+  }
+
+  /* The line under the amount to sell is the last line of its card, where the kit's round arrow reaches 12px into the
+     card's foot (.wtk-arrow) across the card's own padding (--wtk-pad): on the steps whose padding is smaller than
+     that, the line keeps the rest free below it, so the arrow never covers its end. */
+  .wtk-card > .wsf-amount-line {
+    margin-bottom: max(0px, calc(12px - var(--wtk-pad)));
   }
 
   /* The sale's confirmation says more than the purchase's (where the coins go, the payout account, the e-mail): on the

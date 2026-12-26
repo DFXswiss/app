@@ -25,9 +25,11 @@ export interface Fit {
 }
 
 // Whether the screen fits the window: the page and every scroll container scroll by nothing, every shown element lies
-// inside the window, and every amount shows whole.
-export async function measure(page: Page): Promise<Fit> {
-  return page.evaluate(() => {
+// inside the window, and every amount shows whole. `menuScrolls`: an open menu of the kit (.wtk-menu) may scroll
+// itself, as the kit limits it to the room of its side (menuPlacement of trade-parts.tsx); only for a state with an open
+// menu, whose options the spec then proves reachable.
+export async function measure(page: Page, menuScrolls = false): Promise<Fit> {
+  return page.evaluate((menuScrolls) => {
     const problems: string[] = [];
     const page = document.scrollingElement as Element;
     const { innerHeight: height, innerWidth: width } = window;
@@ -39,6 +41,7 @@ export async function measure(page: Page): Promise<Fit> {
       }`;
     // No element of the page scrolls (the app's own scroll containers included).
     document.querySelectorAll('*').forEach((element) => {
+      if (menuScrolls && element.matches('.wtk-menu')) return;
       const style = window.getComputedStyle(element);
       const scrolls = /(auto|scroll)/.test(style.overflowY) || /(auto|scroll)/.test(style.overflowX);
       if (
@@ -87,7 +90,7 @@ export async function measure(page: Page): Promise<Fit> {
       if (box.height < Math.min(60, Math.max(44, 0.065 * height)) - 1) problems.push(`title bar ${box.height}px high`);
     }
     return { fits: problems.length === 0, problems: problems.slice(0, 5), density };
-  });
+  }, menuScrolls);
 }
 
 // Waits until the screen fitted itself to the new size (FitScreen refits on every change of its size).
@@ -204,16 +207,21 @@ export async function counterChecks(page: Page, options: TradeFitOptions): Promi
 
 // Runs the fit check of the current screen on every size and fails, softly, with every size that does not fit, so a
 // case goes on to its further states and a run names every state and size that does not fit. Ends at 390x844.
-export async function fitsEverywhere(page: Page, state: string, options: TradeFitOptions): Promise<void> {
+export async function fitsEverywhere(
+  page: Page,
+  state: string,
+  options: TradeFitOptions,
+  menuScrolls = false,
+): Promise<void> {
   const failures: string[] = [];
   for (const size of options.sizes) {
     await page.setViewportSize(size);
     await settle(page);
     // The screen refits in the frame after the change of size; a busy runner may need a few frames for it.
-    let fit = await measure(page);
+    let fit = await measure(page, menuScrolls);
     for (let attempt = 0; !fit.fits && attempt < 20; attempt++) {
       await page.waitForTimeout(100);
-      fit = await measure(page);
+      fit = await measure(page, menuScrolls);
     }
     if (!fit.fits)
       failures.push(`${state} ${size.width}x${size.height} (density ${fit.density}): ${fit.problems.join('; ')}`);

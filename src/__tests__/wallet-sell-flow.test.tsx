@@ -349,6 +349,20 @@ describe('WalletSellFlow', () => {
     expect(primary()).toBeDisabled();
   });
 
+  // No offer is asked for in the state idle: the rate line says what is missing, never that an offer loads; only a
+  // running request (loading) says so.
+  it.each([
+    ['an amount above the balance', { overBalance: true, state: { kind: 'idle' } }, 'Enter another amount'],
+    ['an empty amount', { amount: '', state: { kind: 'idle' } }, 'Enter an amount'],
+    ['no account chosen', { account: undefined, state: { kind: 'idle' } }, 'Choose an account'],
+    ['a running request', { state: { kind: 'loading' } }, 'Loading offer'],
+  ])('names in the rate line, for %s, %p', (_name, overrides, title) => {
+    show(quote(overrides));
+    const rate = screen.getByTestId('wallet-trade-rate');
+    expect(rate).toHaveTextContent(title);
+    if (title !== 'Loading offer') expect(rate).not.toHaveTextContent('Loading offer');
+  });
+
   it.each([
     [{ kind: 'kyc', error: 'KycRequired' }, 'For a payout to your bank account we first need a few details about you.'],
     [{ kind: 'kyc', error: 'KycDataRequired' }, 'Your personal data with DFX is incomplete.'],

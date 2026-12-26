@@ -89,6 +89,77 @@ async function menuInside(page: Page): Promise<void> {
   await settle(page);
 }
 
+// The text of the line under the amount to sell ("Available 0.0015 BTC") and the round arrow between the two cards do
+// not overlap on any size of the fit check: the boxes of the text itself (a range over the line's content), not of the
+// paragraph, against the box of the arrow.
+async function amountLineClear(page: Page, state: string): Promise<void> {
+  for (const size of FIT.sizes) {
+    await page.setViewportSize(size);
+    await settle(page);
+    const overlap = await page.evaluate(() => {
+      const line = document.querySelector('[data-testid="wallet-sell-limit"]');
+      const arrow = document.querySelector('[data-testid="wallet-sell-form"] .wtk-arrow');
+      if (!line || !arrow) return 'line or arrow missing';
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const a = arrow.getBoundingClientRect();
+      for (const r of Array.from(range.getClientRects())) {
+        const x = Math.min(r.right, a.right) - Math.max(r.left, a.left);
+        const y = Math.min(r.bottom, a.bottom) - Math.max(r.top, a.top);
+        if (x > 0.5 && y > 0.5) return `text ${Math.round(x)}x${Math.round(y)}px under the arrow`;
+      }
+      return null;
+    });
+    expect.soft(overlap, `${state}: amount line and arrow at ${size.width}x${size.height}`).toBeNull();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page);
+}
+
+// In a window 320px high the open account menu takes only the room of its side and scrolls inside itself (the kit's
+// menuPlacement): every option, "Add bank account" included, can be scrolled to, lies then inside the menu and the
+// window, and takes a press.
+const MENU_SCROLL_SIZES = [
+  { width: 568, height: 320 },
+  { width: 640, height: 320 },
+  { width: 740, height: 320 },
+];
+
+async function menuOptionsReachable(page: Page): Promise<void> {
+  for (const size of MENU_SCROLL_SIZES) {
+    await page.setViewportSize(size);
+    await settle(page);
+    const menu = page.getByRole('listbox', { name: 'Payout account' });
+    const options = menu.getByRole('option');
+    const count = await options.count();
+    const names: string[] = [];
+    for (let index = 0; index < count; index++) {
+      const option = options.nth(index);
+      const name = (await option.innerText()).replace(/\s+/g, ' ').trim();
+      names.push(name);
+      await option.scrollIntoViewIfNeeded();
+      const box = await option.boundingBox();
+      const frame = await menu.boundingBox();
+      const where = `option "${name}" at ${size.width}x${size.height}`;
+      expect.soft(box && frame, where).not.toBeNull();
+      if (!box || !frame) continue;
+      expect.soft(box.y, `${where}: top in the menu`).toBeGreaterThanOrEqual(frame.y - 1);
+      expect.soft(box.y + box.height, `${where}: bottom in the menu`).toBeLessThanOrEqual(frame.y + frame.height + 1);
+      expect.soft(box.y, `${where}: top in the window`).toBeGreaterThanOrEqual(-1);
+      expect.soft(box.y + box.height, `${where}: bottom in the window`).toBeLessThanOrEqual(size.height + 1);
+      await option.click({ trial: true, timeout: 5_000 });
+    }
+    expect
+      .soft(
+        names.some((name) => name.includes('Add bank account')),
+        `options at ${size.width}x${size.height}`,
+      )
+      .toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page);
+}
+
 test.describe('wallet sell flow: every step fits the screen without scrolling', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
   // Every state is measured on fourteen sizes, some cases several states: more than the default minute.
@@ -101,6 +172,7 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Available 0.0015 BTC');
     await shot(page, 'wallet-sell-form-390.png');
     await fits(page, 'form');
+    await amountLineClear(page, 'form');
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
     await shot(page, 'wallet-sell-form-320.png');
@@ -110,6 +182,7 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await expect(page.getByTestId('wallet-trade-fees')).toBeVisible();
     await shot(page, 'wallet-sell-form-fees-390.png');
     await fits(page, 'form with fees');
+    await amountLineClear(page, 'form with fees');
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
     await shot(page, 'wallet-sell-form-fees-320.png');
@@ -125,8 +198,11 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await page.getByRole('button', { name: /Payout to/ }).click();
     await expect(page.getByRole('listbox', { name: 'Payout account' })).toBeVisible();
     await shot(page, 'wallet-sell-account-menu-390.png');
-    await fits(page, 'form with the account menu');
+    // Only the open menu itself may scroll (in a window 320px high it is limited to the room of its side); that each of
+    // its options can be reached and pressed there is proven right after.
+    await fitsEverywhere(page, 'form with the account menu', FIT, true);
     await menuInside(page);
+    await menuOptionsReachable(page);
   });
 
   test('step 1 while the offer loads', async ({ page }) => {

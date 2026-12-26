@@ -262,12 +262,22 @@ function SellForm({
     );
     primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
   } else {
+    // Nothing says an offer is loading while none is asked for (state idle, as the buy's pending title): above the
+    // balance the line above names the reason, without an account or an amount the step names what is missing.
+    const pendingTitle =
+      state.kind !== 'idle'
+        ? b('Loading offer')
+        : quote.overBalance
+          ? translate('screens/home', 'Enter another amount')
+          : account === undefined
+            ? s('Choose an account')
+            : b('Enter an amount');
     side = (
       <RateDisclosure
         texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
         quote={order ? sellRateQuote(order, translate) : undefined}
         pending={{
-          title: b('Loading offer'),
+          title: pendingTitle,
           details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
         }}
         testId="wallet-sell-rate"
@@ -335,7 +345,7 @@ function SellForm({
               </div>
               {amountLine ? (
                 <p
-                  className={amountLine.tone === 'danger' ? 'wtk-danger-line' : 'wsf-hint-line'}
+                  className={`${amountLine.tone === 'danger' ? 'wtk-danger-line' : 'wsf-hint-line'} wsf-amount-line`}
                   role={amountLine.tone === 'danger' ? 'alert' : undefined}
                   data-testid="wallet-sell-limit"
                 >
@@ -631,7 +641,7 @@ function SellReview({
         <dt>{label}</dt>
         <dd className={mono ? 'wtk-mono' : undefined}>
           {value}
-          {sub ? <span className="wtk-list-sub">{sub}</span> : null}
+          {sub ? <span className="wsf-list-sub">{sub}</span> : null}
         </dd>
       </div>
     </div>
