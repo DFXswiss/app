@@ -47,7 +47,7 @@ export default function ActionableList({
   return (
     <>
       {items.length || noItemsHint ? (
-        <StyledVerticalStack full gap={2}>
+        <StyledVerticalStack full gap={2} className="dfx-wallet-list-section">
           <h1 className="relative text-dfxGray-800 font-semibold text-base flex justify-center items-center">
             {label}
             <button
@@ -140,16 +140,14 @@ function OverflowMenu({ menuItems, onClose }: OverflowMenuProps): JSX.Element {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (document) {
-      function closeMenu(event: Event) {
-        if (!menuRef.current?.contains(event.target as Node)) {
-          onClose();
-        }
+    function closeMenu(event: Event) {
+      if (!menuRef.current?.contains(event.target as Node)) {
+        onClose();
       }
-
-      document.addEventListener('mousedown', closeMenu);
-      return () => document.removeEventListener('mousedown', closeMenu);
     }
+
+    document.addEventListener('mousedown', closeMenu);
+    return () => document.removeEventListener('mousedown', closeMenu);
   }, []);
 
   return (

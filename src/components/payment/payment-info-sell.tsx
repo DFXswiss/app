@@ -26,9 +26,16 @@ interface PaymentInformationContentProps {
   info: Sell | Swap;
   infoText?: string;
   showAmount?: boolean;
+  // The kind of order, when the wallet's answer depends on it (the passkey wallet pays no swap).
+  order?: 'swap';
 }
 
-export function PaymentInformationContent({ info, infoText, showAmount }: PaymentInformationContentProps): JSX.Element {
+export function PaymentInformationContent({
+  info,
+  infoText,
+  showAmount,
+  order,
+}: PaymentInformationContentProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { canSendTransaction } = useTxHelper();
 
@@ -36,7 +43,7 @@ export function PaymentInformationContent({ info, infoText, showAmount }: Paymen
     <StyledVerticalStack gap={3} full>
       <h2 className="text-dfxBlue-800 text-center">{translate('screens/payment', 'Payment Information')}</h2>
 
-      {info.paymentRequest && !canSendTransaction() ? (
+      {info.paymentRequest && !canSendTransaction(order) ? (
         <StyledTabContainer
           tabs={[
             {

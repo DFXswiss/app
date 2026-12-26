@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 // ============================================================
 
 const OTP_CODE = '720e4e8f-6f2e-4027-ac8d-86b0d4ca61d9';
-const DEV_URL = 'https://dev.app.dfx.swiss';
+const DEV_URL = 'https://dev-app.dfx.swiss';
 
 test.describe('Mail-Only: /account und /buy Tests', () => {
   

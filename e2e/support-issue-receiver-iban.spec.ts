@@ -17,25 +17,24 @@ import { getCachedAuth } from './helpers/auth-cache';
  * Two endpoints are MOCKED with synthetic or rewritten responses via page.route(...):
  * PUT bank/receiveIban (full URL /v1/bank/receiveIban after useApi) is intercepted with synthetic
  * status responses so each of the tested check states is reproducible on demand; GET /v2/user is
- * intercepted as a second, side-effect-free exception that pins kyc.level in the response body
- * to a fixed value so the screen-level KYC guard passes (see KYC note below). Everything else
- * (auth/user/settings/…) is passed through via route.continue() to the local running stack.
+ * intercepted as a second, side-effect-free exception that pins the two capabilities the screen
+ * reads (see the capability note below). Everything else (auth/user/settings/…) is passed through
+ * via route.continue() to the local running stack.
  *
  * Intercepted endpoints:
  *   - PUT bank/receiveIban (base `/v1/` is prepended by useApi)   body { iban }; success body { status: ReceiveIbanStatus }
- *   - GET /v2/user   response rewritten to pin kyc.level to a fixed value so the screen's KYC guard passes
+ *   - GET /v2/user   response rewritten to pin capabilities.createSupportTicket and capabilities.requestLimitIncrease
  *
  * Synthetic fixtures: fixed example IBAN string.
  *
- * KYC precondition: the support-issue screen is behind useKycLevelGuard(KycLevel.Link, '/contact')
- * in src/screens/support-issue.screen.tsx. A freshly registered account is level 0 and would be
- * redirected to contact data, so the Receiver IBAN field never appears. Instead of mutating the
- * account server-side, installReceiveIbanRoutes also intercepts GET /v2/user as a second exception
- * next to PUT bank/receiveIban and pins kyc.level in that HTTP response to a fixed value that lets the
- * guard pass. No account is changed — the pinned level applies only to the response seen by these
- * tests, not to server-side state. Because the level is pinned to a fixed value rather than merely
- * raised, the screenshot is reproducible regardless of whatever KYC level the local account
- * currently has.
+ * Capability precondition: the screen sends an account the API asks a mail of
+ * (capabilities.createSupportTicket missing `Email`) to /account/mail, and offers the limit request
+ * type only when capabilities.requestLimitIncrease is available. A freshly registered wallet account
+ * has no mail, so the form would never appear. Instead of mutating the account server-side,
+ * installReceiveIbanRoutes pins both capabilities in that HTTP response: the ticket is available and
+ * the limit request is not, so the "Issue type" list is the same for every account. No account is
+ * changed — the pinned values apply only to the response seen by these tests, not to server-side
+ * state, and the screenshot is reproducible whatever the local account's KYC state.
  */
 
 // Example Swiss IBAN (21 alphanumerics once normalized); length is above ReceiverIbanCheckMinLength (15).
@@ -45,10 +44,12 @@ const RECEIVE_IBAN_RE = /\/v1\/bank\/receiveIban(?:\?|$)/;
 
 const USER_V2_RE = /\/v2\/user(?:\?|$)/;
 
-/** Level the api reports for an account that has completed ContactData KYC. Kept at this value on
- *  purpose — a higher level (KycLevel.Completed and above) would add an extra entry to the
- *  "Issue type" dropdown and skew the screenshots. */
-const GUARD_KYC_LEVEL = 10;
+/** The capabilities pinned on GET /v2/user: the ticket form opens, and the limit request type stays out of the
+ *  "Issue type" dropdown so the screenshots do not depend on the account's KYC state. */
+const PINNED_CAPABILITIES = {
+  createSupportTicket: { available: true },
+  requestLimitIncrease: { available: false, missingPrerequisite: 'Kyc' },
+};
 
 type ReceiveIbanStatus = 'DfxIban' | 'NotMatched' | 'InvalidIban' | 'LoginRequired';
 
@@ -103,15 +104,15 @@ async function installReceiveIbanRoutes(
     const response = await route.fetch();
     const user = await response.json();
 
-    if (typeof user?.kyc?.level !== 'number') {
+    if (typeof user?.capabilities !== 'object' || user.capabilities === null) {
       throw new Error(
-        `GET /v2/user response missing expected structure { kyc: { level: number } }; got: ${JSON.stringify(user)}`,
+        `GET /v2/user response missing expected structure { capabilities: object }; got: ${JSON.stringify(user)}`,
       );
     }
 
     await route.fulfill({
       response,
-      json: { ...user, kyc: { ...user.kyc, level: GUARD_KYC_LEVEL } },
+      json: { ...user, capabilities: { ...user.capabilities, ...PINNED_CAPABILITIES } },
     });
   });
 }

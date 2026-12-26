@@ -1,4 +1,4 @@
-import { PropsWithChildren, createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { PropsWithChildren, createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import {
   AccountHistory,
   AccountSummary,
@@ -6,7 +6,10 @@ import {
   PageInfo,
   PaginationDirection,
   PriceHistoryEntry,
+  RealUnitBuyVolumePoint,
+  RealUnitHolderCountPoint,
   RealUnitQuote,
+  RealUnitRegistrationStats,
   RealUnitTransaction,
   RealunitContextInterface,
   TokenInfo,
@@ -44,6 +47,25 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
   const [quotesError, setQuotesError] = useState(false);
   const [transactionsError, setTransactionsError] = useState(false);
   const [priceHistoryError, setPriceHistoryError] = useState(false);
+  // The public holder list and token info are served only while the API has its `realUnit` switch on; without it they
+  // answer 404 and the overview shows them as not available.
+  const [holdersError, setHoldersError] = useState(false);
+  const [tokenInfoError, setTokenInfoError] = useState(false);
+  const [buyVolume, setBuyVolume] = useState<RealUnitBuyVolumePoint[]>([]);
+  const [buyVolumeLoading, setBuyVolumeLoading] = useState(false);
+  const [buyVolumeError, setBuyVolumeError] = useState(false);
+  const [holderCount, setHolderCount] = useState<RealUnitHolderCountPoint[]>([]);
+  const [holderCountLoading, setHolderCountLoading] = useState(false);
+  const [holderCountError, setHolderCountError] = useState(false);
+  const [registrationStats, setRegistrationStats] = useState<RealUnitRegistrationStats | undefined>();
+  const [registrationLoading, setRegistrationLoading] = useState(false);
+  const [registrationError, setRegistrationError] = useState(false);
+  const [buyVolumeTimeframe, setBuyVolumeTimeframe] = useState(Timeframe.ALL);
+  const [holderCountTimeframe, setHolderCountTimeframe] = useState(Timeframe.ALL);
+  const [registrationTimeframe, setRegistrationTimeframe] = useState(Timeframe.ALL);
+  const buyVolumeRequest = useRef(0);
+  const holderCountRequest = useRef(0);
+  const registrationRequest = useRef(0);
 
   const {
     getAccountSummary,
@@ -55,6 +77,10 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
     getAdminQuotes,
     getAdminTransactions,
     confirmPayment,
+    deactivateQuote,
+    getBuyVolume,
+    getRegistrationStats,
+    getHolderCount,
   } = useRealunitApi();
 
   const fetchAccountSummary = useCallback(
@@ -74,9 +100,15 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
 
   const fetchAccountHistory = useCallback(
     (address: string, cursor?: string, direction?: PaginationDirection) => {
-      getAccountHistory(address, cursor, direction).then((accountHistory) => {
-        setHistory(accountHistory);
-      });
+      // A failed request (an unknown address answers 404) clears the history like fetchAccountSummary does,
+      // instead of an unhandled rejection.
+      getAccountHistory(address, cursor, direction)
+        .then((accountHistory) => {
+          setHistory(accountHistory);
+        })
+        .catch(() => {
+          setHistory(undefined);
+        });
     },
     [setHistory],
   );
@@ -86,13 +118,16 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
       if (!cursor && holders.length > 0) {
         return;
       }
-      getHolders(cursor, direction).then((holdersData) => {
-        setHolders(holdersData.holders);
-        setPageInfo(holdersData.pageInfo);
-        if (!cursor) {
-          setTotalCount(holdersData.totalCount);
-        }
-      });
+      setHoldersError(false);
+      getHolders(cursor, direction)
+        .then((holdersData) => {
+          setHolders(holdersData.holders);
+          setPageInfo(holdersData.pageInfo);
+          if (!cursor) {
+            setTotalCount(holdersData.totalCount);
+          }
+        })
+        .catch(() => setHoldersError(true));
     },
     [holders.length, setHolders, setPageInfo, setTotalCount],
   );
@@ -111,9 +146,12 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
   );
 
   const fetchTokenInfo = useCallback(() => {
-    getTokenInfo().then((tokenData) => {
-      setTokenInfo(tokenData);
-    });
+    setTokenInfoError(false);
+    getTokenInfo()
+      .then((tokenData) => {
+        setTokenInfo(tokenData);
+      })
+      .catch(() => setTokenInfoError(true));
   }, [setTokenInfo]);
 
   const fetchTokenPrice = useCallback(() => {
@@ -148,6 +186,75 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
       .finally(() => setTransactionsLoading(false));
   }, [transactions.length]);
 
+  const fetchBuyVolume = useCallback(
+    (nextTimeframe = Timeframe.ALL) => {
+      const requestId = ++buyVolumeRequest.current;
+      setBuyVolumeLoading(true);
+      setBuyVolumeError(false);
+      getBuyVolume(nextTimeframe)
+        .then((data) => {
+          if (requestId !== buyVolumeRequest.current) return;
+          setBuyVolume(data);
+          setBuyVolumeTimeframe(nextTimeframe);
+        })
+        .catch(() => {
+          if (requestId !== buyVolumeRequest.current) return;
+          setBuyVolumeError(true);
+        })
+        .finally(() => {
+          if (requestId !== buyVolumeRequest.current) return;
+          setBuyVolumeLoading(false);
+        });
+    },
+    [getBuyVolume],
+  );
+
+  const fetchHolderCount = useCallback(
+    (nextTimeframe = Timeframe.ALL) => {
+      const requestId = ++holderCountRequest.current;
+      setHolderCountLoading(true);
+      setHolderCountError(false);
+      getHolderCount(nextTimeframe)
+        .then((data) => {
+          if (requestId !== holderCountRequest.current) return;
+          setHolderCount(data);
+          setHolderCountTimeframe(nextTimeframe);
+        })
+        .catch(() => {
+          if (requestId !== holderCountRequest.current) return;
+          setHolderCountError(true);
+        })
+        .finally(() => {
+          if (requestId !== holderCountRequest.current) return;
+          setHolderCountLoading(false);
+        });
+    },
+    [getHolderCount],
+  );
+
+  const fetchRegistrationStats = useCallback(
+    (nextTimeframe = Timeframe.ALL) => {
+      const requestId = ++registrationRequest.current;
+      setRegistrationLoading(true);
+      setRegistrationError(false);
+      getRegistrationStats(nextTimeframe)
+        .then((data) => {
+          if (requestId !== registrationRequest.current) return;
+          setRegistrationStats(data);
+          setRegistrationTimeframe(nextTimeframe);
+        })
+        .catch(() => {
+          if (requestId !== registrationRequest.current) return;
+          setRegistrationError(true);
+        })
+        .finally(() => {
+          if (requestId !== registrationRequest.current) return;
+          setRegistrationLoading(false);
+        });
+    },
+    [getRegistrationStats],
+  );
+
   const context = useMemo(
     () => ({
       accountSummary,
@@ -167,6 +274,17 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
       quotesError,
       transactionsError,
       priceHistoryError,
+      holdersError,
+      tokenInfoError,
+      buyVolume,
+      buyVolumeLoading,
+      buyVolumeError,
+      holderCount,
+      holderCountLoading,
+      holderCountError,
+      registrationStats,
+      registrationLoading,
+      registrationError,
       fetchAccountSummary,
       fetchAccountHistory,
       fetchHolders,
@@ -177,6 +295,13 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
       resetQuotes,
       fetchTransactions,
       confirmPayment,
+      deactivateQuote,
+      buyVolumeTimeframe,
+      holderCountTimeframe,
+      registrationTimeframe,
+      fetchBuyVolume,
+      fetchHolderCount,
+      fetchRegistrationStats,
     }),
     [
       accountSummary,
@@ -196,6 +321,20 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
       quotesError,
       transactionsError,
       priceHistoryError,
+      holdersError,
+      tokenInfoError,
+      buyVolume,
+      buyVolumeLoading,
+      buyVolumeError,
+      holderCount,
+      holderCountLoading,
+      holderCountError,
+      registrationStats,
+      registrationLoading,
+      registrationError,
+      buyVolumeTimeframe,
+      holderCountTimeframe,
+      registrationTimeframe,
       fetchAccountSummary,
       fetchAccountHistory,
       fetchHolders,
@@ -206,6 +345,10 @@ export function RealunitContextProvider({ children }: PropsWithChildren): JSX.El
       resetQuotes,
       fetchTransactions,
       confirmPayment,
+      deactivateQuote,
+      fetchBuyVolume,
+      fetchHolderCount,
+      fetchRegistrationStats,
     ],
   );
 

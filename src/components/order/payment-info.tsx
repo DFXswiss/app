@@ -1,4 +1,15 @@
-import { Asset, AssetCategory, CustodyOrderPaymentInfo, Fiat, FiatPaymentMethod, Sell, Swap, TransactionError, TransactionType, useBankAccountContext } from '@dfx.swiss/react';
+import {
+  Asset,
+  AssetCategory,
+  CustodyOrderPaymentInfo,
+  Fiat,
+  FiatPaymentMethod,
+  Sell,
+  Swap,
+  TransactionError,
+  TransactionType,
+  useBankAccountContext,
+} from '@dfx.swiss/react';
 import {
   SpinnerSize,
   StyledButton,

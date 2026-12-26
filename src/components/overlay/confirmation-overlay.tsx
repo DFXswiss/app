@@ -14,6 +14,7 @@ interface ConfirmationOverlayProps {
   messageContent?: JSX.Element;
   cancelLabel: string;
   confirmLabel: string;
+  destructive?: boolean;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 }
@@ -23,6 +24,7 @@ export function ConfirmationOverlay({
   messageContent,
   cancelLabel,
   confirmLabel,
+  destructive = false,
   onCancel,
   onConfirm,
 }: ConfirmationOverlayProps): JSX.Element {
@@ -48,7 +50,13 @@ export function ConfirmationOverlay({
           label={cancelLabel}
           onClick={onCancel}
         />
-        <StyledButton width={StyledButtonWidth.FULL} label={confirmLabel} onClick={onSubmit} isLoading={isUpdating} />
+        <StyledButton
+          className={destructive ? 'dfx-wallet-danger' : undefined}
+          width={StyledButtonWidth.FULL}
+          label={confirmLabel}
+          onClick={onSubmit}
+          isLoading={isUpdating}
+        />
       </StyledHorizontalStack>
 
       {error && (

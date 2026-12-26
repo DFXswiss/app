@@ -1,8 +1,36 @@
-import { ApiError, Asset, Blockchain, CustodyAddressType, CustodyPdfQuery, CustodyValueCurrency, toCustodyAccountId, useCustody, CustodyAccount, CustodyAsset, CustodyBalance, CustodyHistory, CustodyHistoryEntry, CustodyOrder, CustodyOrderHistory, CustodyOrderType, Fiat, SignIn, useAssetContext, useAuthContext, useBuy, useSessionContext, useUser, useUserContext } from '@dfx.swiss/react';
+import {
+  ApiError,
+  Asset,
+  Blockchain,
+  CreateCustodyOrder,
+  CustodyAccount,
+  CustodyAddressType,
+  CustodyAsset,
+  CustodyBalance,
+  CustodyHistory,
+  CustodyHistoryEntry,
+  CustodyOrder,
+  CustodyOrderHistory,
+  CustodyOrderType,
+  CustodyPdfQuery,
+  CustodyValueCurrency,
+  Fiat,
+  LegacyCustodyAccountId,
+  SignIn,
+  toCustodyAccountId,
+  useAssetContext,
+  useAuthContext,
+  useBuy,
+  useCustody,
+  useSessionContext,
+  useUser,
+  useUserContext,
+} from '@dfx.swiss/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canActOn, isOwnAccount } from 'src/util/safe-account';
 import { downloadPdfFromString } from 'src/util/utils';
 import { OrderFormData } from './order.hook';
+import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
 
 const DEPOSIT_PAIRS: Record<string, string> = {
   EUR: 'dEURO',
@@ -77,13 +105,17 @@ export interface UseSafeResult {
 export function useSafe(): UseSafeResult {
   const custody = useCustody();
   const { currencies } = useBuy();
-  const { session } = useAuthContext();
+  const { session, getAuthToken } = useAuthContext();
   const { changeUserAddress } = useUser();
   const { getAssets } = useAssetContext();
   const { user, isUserLoading, reloadUser, custodyAddresses } = useUserContext();
   const { isLoggedIn, tokenStore } = useSessionContext();
+  // A pending staff session gets neither a custody address nor a switch to it before its hardware-key proof: both mint
+  // a token from the pending one (POST custody, POST /v1/user/change). It goes to the staff sign-in instead
+  // (usePendingHardwareKeyRedirect); until then the Safe stays uninitialised.
+  const pendingProof = usePendingHardwareKeySession();
 
-  const currentOrderId = useRef<number>();
+  const currentOrderId = useRef<number | undefined>(undefined);
 
   const [error, setError] = useState<string>();
   const [isInitialized, setIsInitialized] = useState(false);
@@ -111,6 +143,8 @@ export function useSafe(): UseSafeResult {
   /** Same predicate the picker labels by, so the list cannot promise what the screen refuses. */
   const canTransact = isAccountsLoaded && selectedAccount !== undefined && canActOn(selectedAccount);
 
+  const isCustodySession = custodyAddress !== undefined && session?.address === custodyAddress;
+
   // ---- Safe Screen Initialization ----
 
   useEffect(() => {
@@ -130,12 +164,12 @@ export function useSafe(): UseSafeResult {
       }
     }
 
-    if (!isUserLoading && session && user && isLoggedIn) {
+    if (!pendingProof && !isUserLoading && session && user && isLoggedIn) {
       createCustodyOrSwitch()
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
         .finally(() => setIsInitialized(true));
     }
-  }, [isUserLoading, user, isLoggedIn, session, reloadUser, changeUserAddress, tokenStore]);
+  }, [isUserLoading, user, isLoggedIn, session, reloadUser, changeUserAddress, tokenStore, pendingProof]);
 
   useEffect(() => {
     if (!isInitialized || !user || !isLoggedIn) return;
@@ -278,7 +312,7 @@ export function useSafe(): UseSafeResult {
   const swappableTargetAssets = useMemo(() => {
     const targetAssets =
       custodyBlockchains.length > 0 ? getAssets(custodyBlockchains, { buyable: true, comingSoon: false }) : [];
-    return targetAssets?.filter((a) => a.name !== selectedSourceAsset);
+    return targetAssets.filter((a) => a.name !== selectedSourceAsset);
   }, [getAssets, custodyBlockchains, selectedSourceAsset]);
 
   const sendableAssets = useMemo(() => {
@@ -289,7 +323,7 @@ export function useSafe(): UseSafeResult {
 
   const pairMap = useCallback(
     (asset: string) =>
-      availableAssets?.find((a) => a.name === DEPOSIT_PAIRS[asset]) ||
+      availableAssets.find((a) => a.name === DEPOSIT_PAIRS[asset]) ||
       availableCurrencies?.find((c) => c.name === WITHDRAW_PAIRS[asset]),
     [availableAssets, availableCurrencies],
   );
@@ -300,11 +334,6 @@ export function useSafe(): UseSafeResult {
 
   // ---- API Calls ----
 
-  /**
-   * Orders are placed against the custody address, not the address the caller signed in with.
-   * Without that token the request would go out as the session and be refused by the API, so
-   * fail here rather than there.
-   */
   /**
    * The API prices from one side or the other, never from both and never from neither. Deciding
    * that here keeps a request that cannot be answered from going out at all.
@@ -321,8 +350,13 @@ export function useSafe(): UseSafeResult {
     return iban;
   }
 
+  /**
+   * Orders are placed against the custody address, not the address the caller signed in with. A
+   * session that is on the custody address already gets no token of its own: its token is the custody
+   * token. Any other session token would be refused by the API, so fail here rather than there.
+   */
   function custodyToken(): string {
-    const token = tokenStore.get('custody');
+    const token = tokenStore.get('custody') ?? (isCustodySession ? getAuthToken() : undefined);
     if (!token) throw new Error('Custody session is not available');
     return token;
   }
@@ -352,68 +386,69 @@ export function useSafe(): UseSafeResult {
     return account ? custody.getAccountOrders(toCustodyAccountId(account)) : custody.getOrders();
   }
 
-  async function fetchPaymentInfo(data: OrderFormData): Promise<CustodyOrder> {
-    const order = await custody.createOrder({
-        type: CustodyOrderType.DEPOSIT,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: DEPOSIT_PAIRS[data.sourceAsset.name],
-        sourceAmount: Number(data.sourceAmount),
-        paymentMethod: data.paymentMethod,
-      }, custodyToken());
+  /**
+   * Places the order on the selected Safe, so a write mandate books against that Safe and not against
+   * the caller's own. The legacy Safe has no account row to order on; its orders take the plain endpoint.
+   */
+  async function placeOrder(data: CreateCustodyOrder): Promise<CustodyOrder> {
+    const token = custodyToken();
+    const accountId = selectedAccount ? toCustodyAccountId(selectedAccount) : LegacyCustodyAccountId;
+    const order =
+      accountId === LegacyCustodyAccountId
+        ? await custody.createOrder(data, token)
+        : await custody.createAccountOrder(accountId, data, token);
 
     currentOrderId.current = order.orderId;
     return order;
+  }
+
+  async function fetchPaymentInfo(data: OrderFormData): Promise<CustodyOrder> {
+    return placeOrder({
+      type: CustodyOrderType.DEPOSIT,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: DEPOSIT_PAIRS[data.sourceAsset.name],
+      sourceAmount: Number(data.sourceAmount),
+      paymentMethod: data.paymentMethod,
+    });
   }
 
   async function fetchReceiveInfo(data: OrderFormData): Promise<CustodyOrder> {
-    const order = await custody.createOrder({
-        type: CustodyOrderType.RECEIVE,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: data.sourceAsset.name,
-        sourceAmount: Number(data.sourceAmount),
-      }, custodyToken());
-
-    currentOrderId.current = order.orderId;
-    return order;
+    return placeOrder({
+      type: CustodyOrderType.RECEIVE,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: data.sourceAsset.name,
+      sourceAmount: Number(data.sourceAmount),
+    });
   }
 
   async function fetchSwapInfo(data: OrderFormData): Promise<CustodyOrder> {
-    const order = await custody.createOrder({
-        type: CustodyOrderType.SWAP,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: data.targetAsset.name,
-        ...orderAmount(data.sourceAmount, data.targetAmount),
-      }, custodyToken());
-
-    currentOrderId.current = order.orderId;
-    return order;
+    return placeOrder({
+      type: CustodyOrderType.SWAP,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: data.targetAsset.name,
+      ...orderAmount(data.sourceAmount, data.targetAmount),
+    });
   }
 
   async function fetchWithdrawInfo(data: OrderFormData): Promise<CustodyOrder> {
-    const order = await custody.createOrder({
-        type: CustodyOrderType.WITHDRAWAL,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: WITHDRAW_PAIRS[data.sourceAsset.name],
-        ...orderAmount(data.sourceAmount, data.targetAmount),
-        targetIban: withdrawalIban(data.bankAccount?.iban),
-      }, custodyToken());
-
-    currentOrderId.current = order.orderId;
-    return order;
+    return placeOrder({
+      type: CustodyOrderType.WITHDRAWAL,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: WITHDRAW_PAIRS[data.sourceAsset.name],
+      ...orderAmount(data.sourceAmount, data.targetAmount),
+      targetIban: withdrawalIban(data.bankAccount?.iban),
+    });
   }
 
   async function fetchSendInfo(data: SendOrderFormData): Promise<CustodyOrder> {
-    const order = await custody.createOrder({
-        type: CustodyOrderType.SEND,
-        sourceAsset: data.asset.name,
-        targetAsset: data.asset.name,
-        ...orderAmount(data.amount, data.targetAmount),
-        targetAddress: data.address,
-        targetBlockchain: data.asset.blockchain,
-      }, custodyToken());
-
-    currentOrderId.current = order.orderId;
-    return order;
+    return placeOrder({
+      type: CustodyOrderType.SEND,
+      sourceAsset: data.asset.name,
+      targetAsset: data.asset.name,
+      ...orderAmount(data.amount, data.targetAmount),
+      targetAddress: data.address,
+      targetBlockchain: data.asset.blockchain,
+    });
   }
 
   async function confirmPayment(): Promise<void> {
@@ -517,6 +552,7 @@ export function useSafe(): UseSafeResult {
       custodyAccounts,
       selectedAccount,
       isAccountsLoaded,
+      isCustodySession,
       selectedSourceAsset,
       pairMap,
     ],

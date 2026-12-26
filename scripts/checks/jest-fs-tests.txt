@@ -1,0 +1,32 @@
+# The Jest tests that read files through fs (node:fs, fs/promises, require or requireActual of fs). Jest's module
+# graph does not see such reads, so --findRelatedTests cannot find these tests for a change of a file they read; the
+# step "Determine test scope" of .github/workflows/pr.yml runs all of them with every reduced run.
+# scripts/checks/jest-scope.test.mjs fails when a file under src/ or functions/ uses fs and is not listed here, when a
+# file that is no test uses fs, and when a listed file does not exist. A change of this file runs the whole suite.
+src/__tests__/address-switch.test.tsx
+src/__tests__/app-routes.test.tsx
+src/__tests__/config-overrides.test.ts
+src/__tests__/connect-wrapper.test.tsx
+src/__tests__/css-layer-order.test.ts
+src/__tests__/custody-assets.test.ts
+src/__tests__/feature-flags.test.ts
+src/__tests__/link-preview.test.ts
+src/__tests__/maplibre-url.test.ts
+src/__tests__/navigation-rule.test.ts
+src/__tests__/overlay-contract.test.ts
+src/__tests__/passkey-confirm-host.test.tsx
+src/__tests__/passkey-error-text.test.ts
+src/__tests__/passkey-exit-translations.test.ts
+src/__tests__/passkey-reload-marker.test.ts
+src/__tests__/passkey-spark-address-source.test.ts
+src/__tests__/passkey-spark-device-store.test.ts
+src/__tests__/passkey-spark-open.test.tsx
+src/__tests__/passkey-wallet-api-only.test.ts
+src/__tests__/personal-iban.test.ts
+src/__tests__/response-times.test.ts
+src/__tests__/security-headers.test.ts
+src/__tests__/security-txt.test.ts
+src/__tests__/wallet-html.test.ts
+src/__tests__/wallet-no-main-app-links.test.ts
+src/__tests__/waystone-hard-cut.test.ts
+src/__tests__/waystone-package-pins.test.ts

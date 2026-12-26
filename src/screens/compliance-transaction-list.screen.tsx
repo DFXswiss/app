@@ -1,5 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { todayAsString } from 'src/util/compliance-helpers';
+import { COMMA_QUOTED_CSV, downloadCsv, toCsv } from 'src/util/semicolon-csv';
 import {
   DfxIcon,
   IconColor,
@@ -83,17 +84,7 @@ export default function ComplianceTransactionListScreen(): JSX.Element {
       entry.highRisk ? 'Ja' : 'Nein',
     ]);
 
-    const csvContent = [headers, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `transaction-list-${todayAsString()}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(`transaction-list-${todayAsString()}.csv`, toCsv(headers, rows, COMMA_QUOTED_CSV), { bom: false });
   }
 
   const loadData = useCallback(() => {
