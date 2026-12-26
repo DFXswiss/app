@@ -2,12 +2,18 @@ import { walletSellFlowOn } from '../components/home/wallet/passkey-sell-switch'
 import { FeatureFlags } from '../config/feature-flags';
 
 // The switch walletSellFlow and its runtime switch-off, which can only switch off and is read only in a development
-// build or a build of the test switch set. Each case sets the switch itself and never relies on the value of a file.
+// build or a build of the test switch set. Each case sets both switches it reads itself (walletTradePages and
+// walletSellFlow) and never relies on the value of a file.
 describe('walletSellFlowOn', () => {
-  const original = FeatureFlags.walletSellFlow;
+  const original = { pages: FeatureFlags.walletTradePages, flow: FeatureFlags.walletSellFlow };
+
+  beforeEach(() => {
+    FeatureFlags.walletTradePages = true;
+  });
 
   afterEach(() => {
-    FeatureFlags.walletSellFlow = original;
+    FeatureFlags.walletTradePages = original.pages;
+    FeatureFlags.walletSellFlow = original.flow;
     delete window.__dfxWalletSellFlowOff;
   });
 
@@ -17,6 +23,13 @@ describe('walletSellFlowOn', () => {
     expect(walletSellFlowOn('development', 'loc')).toBe(true);
 
     FeatureFlags.walletSellFlow = false;
+    expect(walletSellFlowOn('production', 'prd')).toBe(false);
+    expect(walletSellFlowOn('development', 'loc')).toBe(false);
+  });
+
+  it('counts only with walletTradePages, without which /wallet/sell shows no form', () => {
+    FeatureFlags.walletSellFlow = true;
+    FeatureFlags.walletTradePages = false;
     expect(walletSellFlowOn('production', 'prd')).toBe(false);
     expect(walletSellFlowOn('development', 'loc')).toBe(false);
   });
