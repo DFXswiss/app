@@ -302,6 +302,10 @@
     "as": "Support",
     "text": "+ Neue Notiz"
   },
+  "/partner-dashboard": {
+    "as": "guest",
+    "text": "Sign in with the company address in your browser wallet to open the WalletPartner statistics."
+  },
   "/partner/onboarding-fee": {
     "as": "Admin",
     "text": "You have no customers yet."

@@ -107,7 +107,7 @@ Harness facts the E2E column depends on:
 - Builds: the harness serves the local build against its local wallet-api, the STG and DEV builds against its
   wallet-api in `stg` and `dev` (on their hosted names and on `localhost`), and the builds of `frontend-pages` for
   `pwa-update.spec.ts` and `pwa-main-app.spec.ts`. A spec file may run its cases on different builds. A case runs on
-  the build its spec header or `CONTRIBUTING.md`, "The passkey wallet in the harness", names for it, and on the local
+  the build its spec header or `CONTRIBUTING.md`, "The DFX Web Wallet in the harness", names for it, and on the local
   build where neither names one.
 - The password wallet cases (`walletApiFeatureOn` of `fixtures/password-wallet.ts`) and the business history cases
   (`fixtures/business-history.ts`) read the wallet-api features they depend on from `GET /v1/wallet/config` and follow

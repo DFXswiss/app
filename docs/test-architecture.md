@@ -170,6 +170,20 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
   answer for a switched-off endpoint, not how an operator switches it off in a deployed environment.
+- **The Partner Wallets visuals supply the wallet and the API answers themselves.** `e2e/partner-dashboard.spec.ts`
+  injects an EIP-1193 provider and fulfils `GET /v1/auth/challenge`, `POST /v1/auth/signIn` and
+  `GET /v2/kyc/client/payments/summary` with fixtures derived from the requested days, currency and granularity. Its
+  sign-in answer carries the API's signal `capabilities.canViewPaymentSummary` as true for every captured state, as
+  false, and leaves it out, so a green run proves that the screen renders those answers and answers like an unknown
+  path without the signal, not wallet-extension behaviour, company authentication, the API's signal or its summary
+  calculation.
+- **The full-stack Partner Wallets case runs without the API's signal.** `e2e-stack/specs/partner-dashboard.spec.ts`
+  inserts one company `wallet` row by SQL as the starting state of the company challenge, signs that challenge with the
+  injected EIP-1193 wallet fixture (an ethers key in place of the extension) and proves that the page answers like an
+  unknown path, sends no `GET /v2/kyc/client/payments/summary` and shows no error, whether the API leaves the signal out
+  (an API that does not know the feature) or sends it false (the process `PartnerPaymentSummary` stays off in this
+  stack). A green run does not prove the statistics against a real API, a real extension or WalletPartner onboarding
+  ([No app pull request waits for the backend](../CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)).
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
@@ -458,7 +472,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   read (disabled), and **That did not work. Your message is still here, please try again.** with text and file kept
   after a file that could not be read; the chat's input line with typed text (Send enabled); a closed ticket that a
   message of the customer opened again (the badge turns Open, the note of the closed ticket goes); every support page
-  from 640 px wide (the centred column of 560 px of `main.passkey-support-main`); **Open your passkey wallet first.** on
+  from 640 px wide (the centred column of 560 px of `main.passkey-support-main`); **Open your DFX Web Wallet first.** on
   a support page; and the settings with `walletSettingsGroups` off and the row Contact support. For the settings of a
   build with the switch off and `walletSettingsGroups` on (the FAQ row; with both off there is no Support group)
   (`passkey-support-off-settings`) it sets `window.__dfxWalletSupportOff`, the runtime switch-off that only a
@@ -512,7 +526,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   Expert mode (the loc wallet-api refuses it with 403 `WalletFeatureDisabled`); its DFX API is `api-dev-login` behind
   `front-api-dev`, on the database of the api service.
   After the merge mail was confirmed, Back and Confirm send the
-  address over the session the DFX API now refuses (HTTP 401): the SDK drops that DFX session and the passkey wallet
+  address over the session the DFX API now refuses (HTTP 401): the SDK drops that DFX session and the DFX Web Wallet
   locks, as develop's rule says; the case unlocks it with the passkey and sees the form. A green run does not prove
   that the FAQ on docs.dfx.swiss exists or what it says, nor how the question behaves when the other tab signs in only
   after it was answered, nor that the DFX API refuses a merge for any other reason than
@@ -1004,7 +1018,7 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the swap routes; while it is off, the process `Swap` stays off whatever `DISABLED_PROCESSES` says) and `!Swap` in
   `DISABLED_PROCESSES` of the api service; the flags are in `src/config/feature-flags.ts` and
   `src/config/environments/` of DFXswiss/backend. A skipped case checks nothing, so `/swap` has no executed case of
-  the hint until a run with such an API. Two further cases do the same on the passkey wallet's own
+  the hint until a run with such an API. Two further cases do the same on the DFX Web Wallet's own
   pages `/wallet/buy` and `/wallet/sell`: each registers a wallet with a virtual passkey, lets its tile sign in to the
   API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
   mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
