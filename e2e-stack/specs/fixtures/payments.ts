@@ -176,7 +176,9 @@ export async function paymentsLogin(key: RegtestCustomerKey): Promise<string> {
 
 /**
  * A call at api-payments with the given token: the customer's own token for the customer's calls, the Admin token of
- * paymentsAdminJwt only for the bank stand-in's routes.
+ * paymentsAdminJwt only for the bank stand-in's routes. The status is checked first; the body is parsed as JSON only
+ * when the content type says so, else it is returned as text (undefined when empty): some routes answer plain text,
+ * e.g. PUT /v2/user/mail with "Mail updated successfully" (backend user.controller.ts, updateUserMail).
  */
 export async function paymentsApi<T>(
   method: 'GET' | 'POST' | 'PUT',
@@ -192,7 +194,9 @@ export async function paymentsApi<T>(
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`${method} /${version}/${path} at api-payments failed: ${res.status} ${text}`);
-  return (text ? JSON.parse(text) : undefined) as T;
+  if (!text) return undefined as T;
+  if (!(res.headers.get('content-type') ?? '').includes('json')) return text as T;
+  return JSON.parse(text) as T;
 }
 
 export interface PaymentsCustomer extends RegtestCustomerKey {
