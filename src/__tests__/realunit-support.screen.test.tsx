@@ -177,7 +177,7 @@ describe('RealunitSupportScreen', () => {
     expect(screen.getByRole('button', { name: /Answered \(1\)/ })).toBeInTheDocument();
     expect(screen.getAllByText('2')).not.toHaveLength(0); // Open Issues stat + Open tab count
 
-    // Every ticket here comes from the RealUnit app, so the App column of the DFX list is left out.
+    // The RealUnit support screen does not show the App column of the DFX list, whatever source a ticket has.
     expect(screen.queryByRole('columnheader', { name: 'App' })).not.toBeInTheDocument();
     expect(screen.getByText('Customer waiting').closest('tr')).not.toHaveTextContent('RealUnit');
 

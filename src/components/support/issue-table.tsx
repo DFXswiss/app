@@ -15,7 +15,7 @@ import {
 // DFX support dashboard and the RealUnit-scoped support screen can share them. All are pure/prop-driven; only
 // IssueRow reads `translate` from context. `onRowClick`, `showDepartment` and `showSource` are props, so each screen
 // controls routing target and column visibility itself (RealUnit passes showDepartment={false} + a /realunit/... route
-// and leaves out the App column, since every ticket there comes from its own app).
+// and does not show the App column).
 
 export function TabButton({
   label,

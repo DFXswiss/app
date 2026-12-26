@@ -167,7 +167,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `POST /v1/support/issue` with the X-Client `realunit-app`, as the RealUnit app does, and read its source on the
   screen. The API attributes such a ticket to the wallet named `RealUnit`, which production has and the database of
   the stack has no seed of: `createSupportIssue` (`e2e-stack/specs/fixtures/factories.ts`) writes it once by SQL and
-  keeps it for the run. The RealUnit list case also sets the `RealUnit` service provider on the customer's account by
+  keeps it for the run, so every spec that runs later in the same run sees that `RealUnit` wallet row as well. The
+  RealUnit list case also sets the `RealUnit` service provider on the customer's account by
   SQL, the scope of `GET /v1/realunit/support/list`. A green run does not prove that the RealUnit app sends that
   header, how the account of a real RealUnit customer gets its service provider, or that production's wallet carries
   the name the API looks for.

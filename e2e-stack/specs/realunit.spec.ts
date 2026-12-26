@@ -1004,8 +1004,8 @@ test.describe('RealUnit area', () => {
   });
 
   // A RealUnit customer (the `RealUnit` service provider on the account, the API's scope of the RealUnit support list)
-  // opens a ticket as the RealUnit app does (X-Client `realunit-app`). The non-empty list shows it, and leaves out the
-  // App column of the DFX dashboard: every ticket here comes from the RealUnit app.
+  // opens a ticket as the RealUnit app does (X-Client `realunit-app`). The non-empty list shows it without the App
+  // column of the DFX dashboard: the RealUnit support screen does not show that column, whatever source a ticket has.
   test('/realunit/support lists a RealUnit ticket without the App column', async ({ page }) => {
     const customer = await createUser({ tag: 'ru-support-source' });
     await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
