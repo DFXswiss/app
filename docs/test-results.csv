@@ -10,7 +10,7 @@ e2e/compliance cases,2026-12-26T02:30:44Z,529.185,16,pass,2027-01-24T00:00:00Z
 e2e/financial dashboard,2026-12-24T17:20:36Z,42.497,4,pass,
 e2e/harness,2026-12-24T17:21:25Z,98.233,4,fail,2027-01-24T00:00:00Z
 e2e/invoices and sepa,2026-12-24T17:00:31Z,35.503,4,pass,
-e2e/kyc,2026-12-26T01:31:43Z,1402.425,16,pass,
+e2e/kyc,2026-12-26T01:31:43Z,1402.425,16,pass,2027-01-24T00:00:00Z
 e2e/lightning,2026-12-24T21:24:13Z,1513.635,16,pass,
 e2e/navigation,2026-12-24T16:57:19Z,92.866,4,pass,
 e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass,
@@ -88,7 +88,7 @@ visual/account,2026-12-25T12:59:26Z,93.518,16,pass,
 visual/buy and sell,2026-12-26T04:49:38Z,86.845,16,pass,
 visual/compliance,2026-12-26T04:51:05Z,70.660,16,pass,2027-01-24T00:00:00Z
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
-visual/kyc,2026-12-26T04:47:31Z,127.196,16,pass,
+visual/kyc,2026-12-26T04:47:31Z,127.196,16,pass,2027-01-24T00:00:00Z
 visual/layout,2026-12-24T21:13:06Z,140.813,4,fail,2027-01-24T00:00:00Z
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/passkey settings,2026-12-26T04:52:16Z,162.972,16,fail,2027-01-24T00:00:00Z
