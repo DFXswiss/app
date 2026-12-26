@@ -96,10 +96,10 @@ visual/kyc,2026-12-26T04:47:31Z,127.196,16,pass,
 visual/layout,2026-12-24T21:13:06Z,140.813,4,fail,2027-01-24T00:00:00Z
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/partner dashboard,0,0,0,,
-visual/passkey settings,2026-12-25T16:06:16Z,230.058,8,fail,
+visual/passkey settings,2026-12-26T22:33:24Z,283.318,8,pass,
 visual/passkey sign-in,2026-12-24T21:23:22Z,108.757,4,fail,2027-01-24T00:00:00Z
 visual/passkey wallet,2026-12-26T16:28:24Z,221.894,8,pass,
-visual/passkey wallet states,2026-12-25T16:11:00Z,275.945,8,fail,
+visual/passkey wallet states,2026-12-26T22:25:59Z,405.891,8,pass,
 visual/payment links,2026-12-26T18:25:18Z,120.224,8,pass,
 visual/realunit,2026-12-26T19:42:08Z,173.109,16,pass,
 visual/sign-in,2026-12-26T16:21:31Z,134.939,8,pass,
