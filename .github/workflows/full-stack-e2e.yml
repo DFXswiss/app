@@ -247,7 +247,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out the API
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: DFXswiss/backend
           ref: ${{ needs.heads.outputs.api }}
@@ -280,7 +280,7 @@ jobs:
           ls -l out
 
       - name: Upload the encrypted API image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-api-image
           path: out/api-image.enc
@@ -333,7 +333,7 @@ jobs:
             tag: dfx-front-api:e2e
     steps:
       - name: Check out ${{ matrix.repository }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: DFXswiss/${{ matrix.repository }}
           ref: ${{ matrix.repository == 'app' && needs.heads.outputs.app || matrix.repository == 'wallet-api' && needs.heads.outputs.wallet_api || needs.heads.outputs.front_api }}
@@ -341,13 +341,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       # Public sources only, so their layers may live in the GitHub Actions cache of this repository. Only a branch
       # head writes the cache: a run with an override for this image's repository reads it but never writes it, so
       # the layers a run of develop, staging or main reuses come from a branch head only.
       - name: Build ${{ matrix.image }}
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
@@ -369,7 +369,7 @@ jobs:
           ls -l out
 
       - name: Upload the image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-image-${{ matrix.image }}
           path: out/${{ matrix.image }}.tar.zst
@@ -405,14 +405,14 @@ jobs:
       E2E_PUBLIC_LOGS: '1'
     steps:
       - name: Check out the app (harness)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: DFXswiss/app
           ref: ${{ needs.heads.outputs.app }}
           persist-credentials: false
 
       - name: Download the images
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: e2e-*image*
           path: ${{ runner.temp }}/images
@@ -431,12 +431,12 @@ jobs:
           rm -rf "$RUNNER_TEMP/images"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       # The Playwright image with the harness's packages and specs of this checkout, with the GitHub Actions cache;
       # up.sh takes it as prebuilt (E2E_TESTS_IMAGE).
       - name: Build the tests image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: e2e-stack/images/playwright/Dockerfile
@@ -500,7 +500,7 @@ jobs:
 
       - name: Upload the shard results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-shard-${{ matrix.shard }}
           path: shard-out
@@ -529,14 +529,14 @@ jobs:
           exit 1
 
       - name: Check out the app (harness)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: DFXswiss/app
           ref: ${{ needs.heads.outputs.app }}
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # No npm cache: a run with an app override would write it for later runs of the branch heads.
           node-version: '24'
@@ -546,7 +546,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Download the shard results
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: e2e-shard-*
           path: shards
@@ -573,7 +573,7 @@ jobs:
 
       - name: Upload the report
         if: always() && needs.heads.result == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: full-stack-e2e-report
           path: e2e-stack/playwright-report
