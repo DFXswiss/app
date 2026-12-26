@@ -392,13 +392,13 @@ describe('useSellPayment', () => {
   it("names wallet-api's sentence, the code's text or the general failure of a payment that sent nothing", async () => {
     mockSend
       .mockRejectedValueOnce({ refusal: { userMessage: 'Your balance is not enough.' } })
-      .mockRejectedValueOnce({ known: 'Open your passkey wallet first.' })
+      .mockRejectedValueOnce({ known: 'Open your DFX Web Wallet first.' })
       .mockRejectedValueOnce(new Error('x'));
     const { result, setErrorMessage } = pay();
     await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
     expect(result.current.walletError).toBe('screens/home:Your balance is not enough.');
     await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
-    expect(result.current.walletError).toBe('screens/home:Open your passkey wallet first.');
+    expect(result.current.walletError).toBe('screens/home:Open your DFX Web Wallet first.');
     await act(async () => void (await result.current.pay(ORDER, ACCOUNT as never, CHF as never)));
     expect(setErrorMessage).toHaveBeenLastCalledWith(`screens/sell:${WALLET_SELL_FAILED}`);
     act(() => result.current.setWalletError(undefined));

@@ -1414,7 +1414,7 @@ export default function ConnectPasskey(
           support={support}
           supportCode={supportCode}
           onCancel={onCancel}
-          onRevoked={() => setNotice('The passkey wallet was revoked.')}
+          onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
         />
       </StyledVerticalStack>
     );

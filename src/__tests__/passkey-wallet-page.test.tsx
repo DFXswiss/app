@@ -63,7 +63,7 @@ describe('PasskeyWalletPage', () => {
     // The title takes the wallet font whatever the page's content is (here a plain note, as on the no-network page).
     expect(heading).toHaveClass('text-[20px]', 'font-bold', '[font-family:var(--passkey-font)]');
     expect(screen.getByRole('region', { name: 'Send' })).toContainElement(screen.getByText('content'));
-    expect(document.title).toBe('Send · DFX t:Wallet');
+    expect(document.title).toBe('Send · DFX Web Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 't:Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -73,7 +73,7 @@ describe('PasskeyWalletPage', () => {
         <p>content</p>
       </PasskeyWalletPage>,
     );
-    expect(document.title).toBe('Buy · DFX t:Wallet');
+    expect(document.title).toBe('Buy · DFX Web Wallet');
 
     view.unmount();
     expect(document.title).toBe('DFX Services');
@@ -167,7 +167,7 @@ describe('PasskeyWalletPage', () => {
     expect(region).toContainElement(screen.getByText('address'));
     expect(region).not.toHaveAttribute('aria-labelledby');
     expect(region).toHaveClass('overflow-x-hidden');
-    expect(document.title).toBe('Receive Bitcoin to my address · DFX t:Wallet');
+    expect(document.title).toBe('Receive Bitcoin to my address · DFX Web Wallet');
   });
 
   it('lets a send step replace the heading, the inset and Back', () => {
@@ -182,7 +182,7 @@ describe('PasskeyWalletPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'scan' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('t:Send');
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
-    expect(document.title).toBe('t:Send · DFX t:Wallet');
+    expect(document.title).toBe('t:Send · DFX Web Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 'scan-flat' }));
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
@@ -207,12 +207,12 @@ describe('PasskeyWalletPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'done' }));
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     expect(screen.getByRole('region')).toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
-    expect(document.title).toBe('t:Payment sent · DFX t:Wallet');
+    expect(document.title).toBe('t:Payment sent · DFX Web Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 'restore' }));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Send Bitcoin to an address');
     expect(screen.getByRole('region')).not.toHaveClass('sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]');
-    expect(document.title).toBe('Send Bitcoin to an address · DFX t:Wallet');
+    expect(document.title).toBe('Send Bitcoin to an address · DFX Web Wallet');
   });
 
   it('opens at the top of the app scroll container, which a scrolled desk left lower', () => {
