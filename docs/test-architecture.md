@@ -24,7 +24,7 @@ built yet; nothing here may describe a capability as existing when it does not.
 The full stack runs on demand, with the current heads of one branch in all four repositories or a
 pull request as override (see "Tests on demand" in `CONTRIBUTING.md`).
 
-Every scenario of the passkey wallet, with the full-stack case that drives it or the note that none does, is listed in
+Every scenario of the DFX Web Wallet, with the full-stack case that drives it or the note that none does, is listed in
 `docs/passkey-wallet-scenarios.md`.
 
 The processing chain behind the API — incoming transfers, AML, purchase calculation, liquidity,
@@ -79,8 +79,8 @@ failed, 13 were skipped and 9 did not run, in 23.8 minutes. The six hosted relyi
 unchanged by #1816, pass. The failed cases are nine in `specs/realunit.spec.ts`, `specs/support-debug.spec.ts:82` for
 the Debug role, and `specs/passkey-wallet.spec.ts:106`, which waits for the total balance in euros after a payment.
 
-The harness runs the following for real: Postgres, the API, this frontend, a browser, and the passkey
-wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
+The harness runs the following for real: Postgres, the API, this frontend, a browser, and the DFX Web
+Wallet's backend DFXswiss/wallet-api with its own Postgres and its sync service against a local Bitcoin
 regtest chain (see the reality-declaration entry "wallet-api in the harness"). It fakes every
 external provider through two independent mechanisms: the API mocks its own outbound calls, and the
 Docker network it sits on has no route to the internet at all. The second is what carries the guarantee,
@@ -1458,7 +1458,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `src/__tests__/connect-mail-redirect.test.tsx` stubs `useAuth`, session and wallet contexts, app-handling
   and `useNavigation`, and asserts the `redirectUri` passed into `signInWithMail`. A green run does not
   prove a real mail login, that the API accepts that `redirectUri`, or a real SDK session change.
-- **Passkey wallet balance and history props are not backed by a data source here.**
+- **DFX Web Wallet balance and history props are not backed by a data source here.**
   The balance, empty, populated, failed and loading history screenshots, and the expanded wallet whose Bitcoin row cannot be derived, pass fixtures through non-production window hooks (`__dfxHandbookPasskeyBalance`, `__dfxHandbookPasskeyHistory`, `__dfxHandbookPasskeyReceiveError`) to the desk props; the failed page rejects `loadMore` and the loading page never settles it. The receive-error shot sets that hook to `bitcoin`, the only family the wallet-api fixture enables. The fixtures override the wallet-api balance and history where they are set. The several-assets shot (`passkey-wallet-assets`) no longer uses a hook: it answers the portfolio routes with the `assets` fixture of `e2e/helpers/passkey-portfolio.ts` (declared below). The hook `__dfxHandbookPasskeyAssets` is still passed to the desk, but no spec sets it, and with wallet-api's feature `portfolioHistory` on the desk shows the asset list instead of those rows.
   A green visual run does not prove a production balance, asset value, rate or transaction-history integration, nor how a real source fails or how long it takes.
 - **The layout configuration hook unit test replaces its context setter.**
@@ -1467,11 +1467,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `src/__tests__/passkey-sheet.test.tsx` stubs `document.activeElement`; a green run does not prove browser focus behaviour for that case.
 - **The passkey sheet unit test replaces the settings context.**
   `src/__tests__/passkey-sheet.test.tsx` stubs `useSettingsContext` so `translate` returns the key. A green run does not prove a real translation of the Close label.
-- **The passkey wallet card unit test replaces the settings context.**
+- **The DFX Web Wallet card unit test replaces the settings context.**
   `src/__tests__/passkey-wallet-card.test.tsx` stubs `useSettingsContext` so `translate` returns the key and `locale` is fixed to `en-US`. A green run does not prove a real translation, the real context wiring, or the number format of another locale.
-- **The passkey wallet dialog unit test replaces scrolling.**
+- **The DFX Web Wallet dialog unit test replaces scrolling.**
   `src/__tests__/passkey-wallet-dialogs.test.tsx` stubs `scrollIntoView`; a green run does not prove that a real browser scrolls the note clear of the sticky title.
-- **The passkey wallet dialog unit test replaces the settings context.**
+- **The DFX Web Wallet dialog unit test replaces the settings context.**
   In `src/__tests__/passkey-wallet-dialogs.test.tsx`, `translate` returns the key with its placeholders filled, `availableLanguages` is a fixed list of four languages and `changeLanguage` is a stub. A green run does not prove a real translation, the real language list from the DFX API, or that a chosen language is applied and saved.
 - **The passkey currency unit test replaces storage.**
   `src/__tests__/passkey-price.test.ts` makes `localStorage` throw in one case; a green run does not prove a real browser storage failure.
@@ -1649,14 +1649,14 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   components replaced by stubs that record their arguments; the quote carries a synthetic deposit address. A green run
   proves that the forms set no address, show no address choice, receiving address, deposit address or payment QR code,
   ask only for the assets of the wallet chain, switch the guard and the layout off, never end in a manual transfer and
-  close into the wallet. It does not prove the real DFX API answers, a real payment from the passkey wallet, the real
+  close into the wallet. It does not prove the real DFX API answers, a real payment from the DFX Web Wallet, the real
   pages `/wallet/buy` and `/wallet/sell` in a browser, or the buy order on the wallet's own account; the full-stack
   cases below drive those.
-- **The full-stack buy and sell cases of the passkey wallet plant the account state and a deposit address.** The
+- **The full-stack buy and sell cases of the DFX Web Wallet plant the account state and a deposit address.** The
   block "Passkey wallet: own buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real
   sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
   public endpoint sets them), for the sell cases also a mail address by SQL (`addSellMail`: a sell quote needs every
-  KYC data field, the mail among them, and a passkey wallet signs in by its address without one; the cases that need a
+  KYC data field, the mail among them, and a DFX Web Wallet signs in by its address without one; the cases that need a
   sell quote are the tiles case, its password twin, the paid sell, the sell above the wallet balance and the kept
   sell; the password twin of the tiles case, PW-TR-006, is a password account on the loc build against the wallet-api
   of the loc build that follows the password wallet on both sides and `walletTradePages`), adds the IBANs
@@ -1676,7 +1676,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   reach level 50, a buy payout (the processing chain is off, see Known gaps), that the DFX API books the received
   sell, the deposit pool of a deployed environment, a lost answer after wallet-api took the payment (the cut is
   before it), or that the kept payment survives a reload (it lives in tab memory only, by design). Nor does it
-  prove that a passkey wallet without a mail can sell (the sell quote's `KycDataRequired` and the page's "Enter user
+  prove that a DFX Web Wallet without a mail can sell (the sell quote's `KycDataRequired` and the page's "Enter user
   data" path), because the case sets the mail by SQL instead of the visitor entering it. The sell cases
   need an API whose loc environment sells BitcoinRegtest (`sellBlockchains.BitcoinRegtest`, DFXswiss/backend#6889).
   One more case plants a closed chain: an Admin session of the harness sets regtest BTC not buyable and not sellable
@@ -1725,10 +1725,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   wallet" with code -32603 and `Already processing eth_sendTransaction. Please wait.`; it proves that the page shows the
   hint to confirm or close the pending request instead of that text and that `POST /v1/log/clientError` carries
   exactly the hint's key. A green run does not prove the wallet's balance section (see the next entry), a buy or payout
-  the API accepts, the payment of a sale from the passkey wallet, that a real wallet rejects with that text, or the
+  the API accepts, the payment of a sale from the DFX Web Wallet, that a real wallet rejects with that text, or the
   paused answer of the fiat balance routes.
 - **`e2e-stack/specs/passkey-referral.spec.ts`: the verified account, the recommender and the request are starting rows.**
-  A new passkey wallet is registered through the screen and opens the referral page from its settings, which signs in to
+  A new DFX Web Wallet is registered through the screen and opens the referral page from its settings, which signs in to
   the DFX API with the wallet's own login; the hint of an unverified account is read on the screen. Then the case writes
   into the DFX account the wallet signed in to first `kycLevel` 50, `tradeApprovalDate`, no trade volume and a ref code
   generated for the run (the page shows the ref code, and the commission, the user count and the active user count of
@@ -1745,7 +1745,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   position).
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: the link case accepts notSynced or the balances; skipped while
   wallet-api does not offer them.**
-  The cases register a new passkey wallet through the screen and plant nothing. The first two run on the local build:
+  The cases register a new DFX Web Wallet through the screen and plant nothing. The first two run on the local build:
   the section before the link (`notLinked`) and the hand-off of an action, which ends at the DFX API's verification
   request for the new, unverified account (`KYC_REQUIRED` on the order page; the deposit details of a verified customer
   are covered in `fiat-balance.spec.ts`). The link case (#2149) runs on the DEV pair for a PRF and a password wallet
@@ -1807,7 +1807,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `0.00015` BTC, switches to sats and back with the unit button, and finds exactly 15000 sats in wallet-api's outbox
   and in the mempool output to the destination), or the switch's value in any environment.
 - **`src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-copy.test.tsx`: browser clipboard substitute.**
-  `navigator.clipboard.writeText` is a `jest.fn` that resolves or rejects as the test sets, and in `passkey-copy.test.tsx` `document.execCommand` (the copy by selection, which jsdom lacks) is a `jest.fn` too. A green run proves what the copy controls of the passkey wallet write and what they show and announce after a confirmed or refused copy (`passkey-copy.ts`, the Receive tile, Payment sent); it does not prove that a real browser grants the clipboard inside the tap, which the full-stack case in `e2e-stack/specs/passkey-wallet.spec.ts` covers only with a recording clipboard of the page.
+  `navigator.clipboard.writeText` is a `jest.fn` that resolves or rejects as the test sets, and in `passkey-copy.test.tsx` `document.execCommand` (the copy by selection, which jsdom lacks) is a `jest.fn` too. A green run proves what the copy controls of the DFX Web Wallet write and what they show and announce after a confirmed or refused copy (`passkey-copy.ts`, the Receive tile, Payment sent); it does not prove that a real browser grants the clipboard inside the tap, which the full-stack case in `e2e-stack/specs/passkey-wallet.spec.ts` covers only with a recording clipboard of the page.
 - **`src/__tests__/passkey-payment.test.ts` and `src/__tests__/tx-helper-passkey.test.ts`: BitcoinSend substitute.**
   `createWalletClient().bitcoinSend` returns a stub whose `send` resolves a fixed txid and whose `submit` resolves or rejects as the test sets, and `tx-helper` gets every wallet hook as a stub. A green run proves the request the app builds (blockchain, own addresses, change address, destination, sats, fee choice) and that a resubmit passes the kept `prepared` and `signed` with `outcomeUnknown` for `submit-unknown` and never calls `send`; it does not prove the SDK checks, the signature, the broadcast or that wallet-api answers a repeated submit idempotently.
 - **`src/__tests__/tx-helper-passkey.test.ts`: DFX session and key-ring substitutes.**
@@ -1931,7 +1931,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
-- **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a passkey wallet, the
+- **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a DFX Web Wallet, the
   Lightning wallet of the device a stand-in.** The cases open `/pl?lightning=` on the DEV and the STG build of the
   harness, served on http://localhost (`ensureLocalBuildPage`), with the LNURL of
   `https://dev.dfx.swiss/.well-known/lnurlp/0123456789abcdef` and of variants of it; the address is one a wallet could
@@ -1999,7 +1999,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   such a send (it filters its list by the send's stored network), so a fresh read never reaches that gate; Jest proves
   it (`src/__tests__/passkey-spark-open.test.tsx`, `src/__tests__/passkey-spark-send.test.tsx`).
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
-  `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
+  `e2e-stack/specs/passkey-wallet.spec.ts` runs the DFX Web Wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
   What is replaced: the Bitcoin network is a local regtest chain (bitcoind and electrs; the tests pay the wallet
   from a funding wallet and mine blocks), the price source is `e2e-stack/images/price-mock` with fixed BTC
@@ -2029,7 +2029,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   queued: the sync service's broadcaster runs every 5 seconds and the harness has no switch for its node access, so
   a check would race the job. It does not prove **Could not be sent** (`failed`), which wallet-api reaches only after
   24 hours of tries, or a `submit-refused` that offers **Try again** (a retryable refusal of the submit). The bank sale
-  from the passkey wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
+  from the DFX Web Wallet is not exercised at all (see above): the stack's API offers no Bitcoin sale on regtest, so
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
   documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
@@ -2290,7 +2290,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   whose values wallet-api always marks `testValue`), the loc app (the harness runs no loc app against these
   features), the bounds of a custom rate from real fee estimates (the regtest node never gives those of a busy chain), or the
   sell's fee choice (its payment needs a DFX sell route with KYC that the harness's sell cases do not reach with a funded
-  passkey wallet at a chosen fee); each of these needs a harness change, DFXswiss/app#2107.
+  DFX Web Wallet at a chosen fee); each of these needs a harness change, DFXswiss/app#2107.
   `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the DEV build, for the same
   reason, once with a PRF passkey and once with a password account. A green run proves that the values of the amount
   and the fee on «Check the payment», as the real wallet-api sends them, pass the device's bound to the verified sats
@@ -2426,7 +2426,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
 - **The hardware wallet full-stack cases replace Trezor Suite and have no device.**
-  `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real passkey wallet in the
+  `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real DFX Web Wallet in the
   same harness. It plants nothing and answers no request to the API or wallet-api. Its Trezor cases replace Trezor
   Suite with the stand-in of `e2e-stack/specs/fixtures/trezor-suite.ts` (see "The Trezor full-stack cases replace
   Trezor Suite"), which also answers `getPublicKey` with the public node of the test seed (`m/84'/1'/0'` as a `tpub`
@@ -2711,7 +2711,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (`app.dfx.swiss` for PRD, `stg-app.dfx.swiss` for a test network host). A green run proves that every
   route in `WALLET_ROUTES` (the transaction page with a sample txid) opens the passkey stub on the PRD
   host without `?feature=Passkey`, with an unrelated query and with the flag; that on the PRD host with
-  `walletEntryPoints` off (set by the test) and without the flag the home Wallet tile, the DFX Wallet tile of the
+  `walletEntryPoints` off (set by the test) and without the flag the home Wallet tile, the DFX Web Wallet tile of the
   wallet selection (checked on `/connect`, since the login's selection never shows it) and the passkey login tile stay
   hidden; that the home Wallet tile stays hidden on the STG host without the flag; and that the home tile
   and the selection tile navigate to `/wallet` with the query kept (`?feature=Passkey…`) or with no query
@@ -2856,10 +2856,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
   replaces `window.PublicKeyCredential` with a class that reports passkeys as available. The suite
   runs on `localhost`, which `src/util/test-network.ts` counts as a test network host. The login's selection
-  (`/login` → Crypto wallet and `/login/wallet`) offers no `DFX Bitcoin Wallet`; both entries are photographed on the
+  (`/login` → Crypto wallet and `/login/wallet`) offers no `DFX Web Wallet`; both entries are photographed on the
   desktop and at 390×844, in the wallet card and in the tile grid of `?borderless=1` and `?headless=true`. The
   image-backed wallet
-  choices use the app's own files under `public/images/wallets/`; the passkey-backed `DFX Bitcoin Wallet`, which the
+  choices use the app's own files under `public/images/wallets/`; the passkey-backed `DFX Web Wallet`, which the
   spec opens on `/connect`, keeps develop's `DfxIcon` wallet fallback: its feature-tree tile is not a wallet tile (it
   has no `wallet` field), so the choice does not render the tile image,
   the hardware-wallet choice shows the same fallback, and the command-line choice shows `>_`. The phone case opens
@@ -2877,7 +2877,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   32 and 20 px respectively. It also proves that the hardware sub-page shows
   BitBox, Ledger and Trezor, the Monero sub-page shows Cake Wallet, Monero Wallet and the command-line wallet, and the
   TRON sub-page shows Trust Wallet, TronLink and the command-line wallet, with each local logo path present and
-  decoding, and that clicking `DFX Bitcoin Wallet` on `/connect` opens `/wallet` with the `feature` parameter kept and
+  decoding, and that clicking `DFX Web Wallet` on `/connect` opens `/wallet` with the `feature` parameter kept and
   the idle passkey card. It does not prove the rule of a host that is no test network host while `walletEntryPoints`
   is off (no tile without `?feature=Passkey`; the unit test `src/__tests__/wallet-ungated.test.tsx` covers it on
   `/connect` with a replaced page host and that switch set by the test), a real API, a real browser passkey report, a passkey ceremony, or that a logo file shows
@@ -2900,11 +2900,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   entries, or the signed-in menu.
 - **The full-stack wallet selection case runs on the stack hostname.**
   In `e2e-stack/specs/auth.spec.ts`, `/login/wallet` opens on the stack frontend host (default
-  `frontend.e2e.test`), which is not a test network host, so the host does not show the DFX Wallet tile by itself.
+  `frontend.e2e.test`), which is not a test network host, so the host does not show the DFX Web Wallet tile by itself.
   Without `?feature=Passkey` the case runs with the switch `walletEntryPoints` on (test.json) and expects no tile, since
   the login's selection never offers it; with `?feature=Passkey` the case switches `walletEntryPoints` off, so only the
   flag can show it, finds no tile on `/login/wallet` and then opens the tile on `/connect`, which offers it. A green run
-  proves on that hostname that `/login/wallet` offers no DFX Wallet tile, that the flag shows the tile on `/connect`
+  proves on that hostname that `/login/wallet` offers no DFX Web Wallet tile, that the flag shows the tile on `/connect`
   with `walletEntryPoints` off, that neither the DFX Bitcoin app nor Alby is offered, and that the tile opens `/wallet`
   with `feature` kept. Its absence without flag
   and switch is the case "with the switch off a normal visitor sees no entry point" of
@@ -2944,7 +2944,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **The feature-tree unit tests replace the flag hook and the SDK enum.**
   `src/__tests__/feature-tree.test.tsx` replaces `@dfx.swiss/react`, the feature-flag hook and `isTestNetwork` from
   `src/util/test-network.ts`. A green run proves the passkey nodes follow the stubbed flag, and that the
-  DFX Wallet tile of the wallet selection also shows when the stubbed host check reports a test network.
+  DFX Web Wallet tile of the wallet selection also shows when the stubbed host check reports a test network.
   It does not prove the real flag service, the real page host or the published SDK; the real flag hook and
   host check against a replaced `window.location` run in `src/__tests__/wallet-ungated.test.tsx`.
 - **The install-hint unit test replaces device detection and the component library.**
@@ -3131,7 +3131,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   how `/sell/info` renders those two answers. It does not prove production auth, that the API returns them for a
   given amount or account, or that the client-error endpoint stores the report.
 - **The wallet sell bank-account dialog visual answers the DFX API itself.**
-  `e2e/wallet-sell-bank-account-dialog.spec.ts` opens the fixture passkey wallet of `e2e/helpers/passkey-wallet.ts`
+  `e2e/wallet-sell-bank-account-dialog.spec.ts` opens the fixture DFX Web Wallet of `e2e/helpers/passkey-wallet.ts`
   (its wallet-api answers and in-page authenticator) and answers the wallet's DFX sign-in itself:
   `GET /v1/auth/signMessage` with the local API's login text for the address asked (`[loc]_` prefix), which the
   wallet's SDK signs, and `POST /v1/auth` with a synthetic unsigned JWT (`alg: none`, role User) for the address that
@@ -4006,7 +4006,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
   development build and a build of the test switch set). A green run does not prove a build whose file holds the
   switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file. Since the
-  login's selection never shows the DFX Wallet tile, the cases that prove the redirect-uri rule and `walletEntryPoints`
+  login's selection never shows the DFX Web Wallet tile, the cases that prove the redirect-uri rule and `walletEntryPoints`
   off for that tile check it on `/connect`.
 - **`e2e-stack/specs/passkey-open.spec.ts` plants the sessionStorage mark of a restored tab.** The cases of a reopened
   tab and of a reopened browser write the mark `dfx.wallet.reload.tab.v1` (a fresh time and the end of the kept entry)
@@ -4131,7 +4131,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   its load is no reload with a replaced document (`unloadEventEnd` 0), and the restored mark lies outside its navigation;
   `takeTabMark` removes it.
 
-- **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
+- **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Web Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Of the hosts this spec uses, only `localhost` is a
   relying party (the simulated DEV and STG hosts of `passkey-wallet-hosted.spec.ts` are others the spec does not use),
   and there the tile shows in either position of `walletEntryPoints` (a local page host) in every selection whose tile list
@@ -4141,7 +4141,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   tile. Further cases check the view and the tiles only: other spellings of the login's URLs for a standalone visitor
   (`/login/`, `/login/wallet/`, `/Login/Wallet`), `/login/wallet/` framed by another site and with a redirect-uri, and
   the wallets allowlist `Passkey,MetaMask` in the login's selection and on `/connect`, and the login's selection as the
-  older tile grid of `?borderless=1` and `?headless=true` (both entries: MetaMask or Rabby shows, no DFX Wallet tile).
+  older tile grid of `?borderless=1` and `?headless=true` (both entries: MetaMask or Rabby shows, no DFX Web Wallet tile).
   Every one of these cases runs in
   both positions of `walletEntryPoints`.
 - **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
