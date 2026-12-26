@@ -245,7 +245,9 @@ describe('PartnerDashboardScreen', () => {
     mockGetCompanyChallenge.mockRejectedValue({ statusCode: 400 });
     render(<PartnerDashboardScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Diese Adresse ist keinem WalletPartner-Konto zugeordnet.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Diese Adresse ist keinem WalletPartner-Konto zugeordnet.',
+    );
     expect(mockSign).not.toHaveBeenCalled();
   });
 
