@@ -102,11 +102,13 @@ function useStepContent(gate: Gate): StepContent | undefined {
 
     case 'confirm':
       // shown only while the page is not in front (hidden, or its window not focused): the YubiKey prompt of the browser
-      // starts by itself as soon as it is, without a button. A click into the page focuses its window
+      // starts by itself as soon as it is, without a button. A click into the page focuses its window. The key does not
+      // start with 'Plug in your YubiKey.': i18next splits keys at '.' and would stop at that other key, the English text
+      // would show in every language
       return {
         title: t('Confirm with your YubiKey'),
         text: t(
-          'Plug in your YubiKey. The YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
+          'Plug in your YubiKey: the YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
         ),
         details: renewalHint,
       };

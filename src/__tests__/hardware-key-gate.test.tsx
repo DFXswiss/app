@@ -1186,7 +1186,7 @@ describe('HardwareKeyGate', () => {
       await waitFor(() => expect(screen.getByRole('heading', { name: 'Confirm with your YubiKey' })).toHaveFocus());
       expect(
         screen.getByText(
-          'Plug in your YubiKey. The YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
+          'Plug in your YubiKey: the YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
         ),
       ).toBeVisible();
       expect(screen.queryAllByRole('button').filter((b) => !b.dataset.testid)).toEqual([]);

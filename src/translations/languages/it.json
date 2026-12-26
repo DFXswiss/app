@@ -2713,7 +2713,7 @@
     "Staff sign-in": "Accesso del personale",
     "Confirm with your YubiKey": "Conferma con la tua YubiKey",
     "Your YubiKey confirmation runs out soon. Your page stays as it is.": "La conferma con la tua YubiKey scade a breve. La tua pagina resta com'è.",
-    "Plug in your YubiKey. The YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.": "Inserisci la tua YubiKey. La richiesta YubiKey del tuo browser parte non appena questa pagina è in primo piano. Se non succede nulla, fai clic in questa pagina.",
+    "Plug in your YubiKey: the YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.": "Inserisci la tua YubiKey. La richiesta YubiKey del tuo browser parte non appena questa pagina è in primo piano. Se non succede nulla, fai clic in questa pagina.",
     "Checking your YubiKey": "Verifica della tua YubiKey",
     "This takes a few seconds. You do not need to do anything.": "Ci vogliono pochi secondi. Non devi fare nulla.",
     "If your browser asks whether this page may access apps on this device, allow it.": "Se il tuo browser chiede se questa pagina può accedere alle app di questo dispositivo, consentilo.",

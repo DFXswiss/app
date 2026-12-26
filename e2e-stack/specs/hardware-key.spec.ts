@@ -963,7 +963,7 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
       await expect(
         page.getByText(
-          'Plug in your YubiKey. The YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
+          'Plug in your YubiKey: the YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
         ),
       ).toBeVisible();
       await expect(page.getByTestId('hardware-key-gate-confirm').getByRole('button')).toHaveCount(0);
