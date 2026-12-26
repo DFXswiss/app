@@ -47,7 +47,7 @@ export const DEVICE_ERROR_TEXT: Record<DeviceErrorCode, string> = {
 
 /** The manifest Trezor Connect requires. */
 export function trezorManifest(origin: string): { appName: string; appUrl: string; email: string } {
-  return { appName: 'DFX Wallet', email: 'support@dfx.swiss', appUrl: origin };
+  return { appName: 'DFX Web Wallet', email: 'support@dfx.swiss', appUrl: origin };
 }
 
 // The settings of Trezor Connect 10, as for the Trezor login (src/hooks/wallets/trezor.hook.ts): `auto` uses Suite

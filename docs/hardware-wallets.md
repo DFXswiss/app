@@ -1,6 +1,6 @@
 # Hardware wallets in the wallet
 
-Ledger, Trezor and BitBox02 accounts sit beside the passkey wallet under `/wallet/hardware`. The feature switch
+Ledger, Trezor and BitBox02 accounts sit beside the DFX Web Wallet under `/wallet/hardware`. The feature switch
 `hardwareWallets` turns it on (its value per environment is in `src/config/features/`). While it is off
 the route answers 404 like an unknown path, the wallet settings show no entry, and no device SDK and no wallet-api call
 is loaded.
@@ -101,7 +101,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   wallet-api#95.
 - wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
   account key the account holds as one with the same descriptor, so a device registered before connects again and its
-  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the passkey wallet,
+  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the DFX Web Wallet,
   an imported seed, an `xpub` wallet with another descriptor); the page shows it as "This account is already in your
   wallet." and closes the device. The app looks nothing up itself.
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
