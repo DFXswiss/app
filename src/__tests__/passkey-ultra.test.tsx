@@ -25,7 +25,7 @@ describe('PasskeyUltra', () => {
     expect(within(intro).getByRole('heading', { name: 'A separate high-security wallet' })).not.toHaveFocus();
     expect(
       within(intro).getByText(
-        /separate high-security wallet for Bitcoin and Ethereum\. Your passkey wallet stays as it is\./,
+        /separate high-security wallet for Bitcoin and Ethereum\. Your DFX Web Wallet stays as it is\./,
       ),
     ).toBeInTheDocument();
     const keys = within(intro).getByRole('list', { name: 'The three keys' });
