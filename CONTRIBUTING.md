@@ -3270,6 +3270,21 @@ committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
 entry.
 
+## Agent skills
+
+Shared agent skills live under `skills/<name>/` and follow the open
+[Agent Skills](https://agentskills.io) `SKILL.md` standard, so they are not tied to one tool. Point your
+agent at `skills/`, or link a skill into your agent's own folder; the configuration of your agent stays
+local. Keep the frontmatter to `name` and `description`, and name scripts by their path in the repository.
+
+A skill is a short procedure and no second rule book: this file stays authoritative. A pull request that
+changes what a skill describes updates the skill as well.
+
+- `skills/synpress-e2e/`: run the MetaMask end-to-end tests by hand (pinned Chrome 126 and MetaMask
+  11.9.1, headed, serial).
+- `skills/visual-baselines/`: update the visual baselines in CI after a UI change (see
+  [Visual regression tests](#visual-regression-tests-playwright)).
+
 ## No forced backup in the passkey wallet
 
 Creating a passkey wallet does **not** offer, require or chase a backup of the
