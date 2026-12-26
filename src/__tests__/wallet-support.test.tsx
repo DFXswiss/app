@@ -911,7 +911,7 @@ describe('a new ticket (/wallet/support/new)', () => {
       await show('support-new');
       expect(heading()).toHaveTextContent('E-mail address');
       expect(heading()).toHaveFocus();
-      expect(document.title).toBe('E-mail address · DFX Wallet');
+      expect(document.title).toBe('E-mail address · DFX Web Wallet');
       expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument();
       expect(
         screen.getByText(
@@ -1407,7 +1407,7 @@ describe('the chat (/wallet/support/ticket)', () => {
     expect(screen.getByText('New ticket')).toBeInTheDocument();
     expect(heading()).toHaveTextContent('Bug report');
     expect(heading()).toHaveFocus();
-    expect(document.title).toBe('Bug report · DFX Wallet');
+    expect(document.title).toBe('Bug report · DFX Web Wallet');
     expect(screen.getByText('Open')).toBeInTheDocument();
 
     view.unmount();
