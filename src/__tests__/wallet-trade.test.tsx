@@ -224,14 +224,17 @@ describe('walletTradeFits for the sale', () => {
     [true, false, false, false],
     [false, true, false, false],
     [true, true, true, false],
-  ])('fits /wallet/sell with walletTradePages %p, walletSellFlow %p and the switch-off %p: %p', (pages, sell, off, fits) => {
-    setSwitches(false, pages, sell);
-    if (off) window.__dfxWalletSellFlowOff = true;
-    expect(walletTradeFits('sell')).toBe(fits);
-    expect(walletTradeFits('buy')).toBe(false);
-    expect(walletTradeFits('home')).toBe(false);
-    expect(walletTradeFrame('sell', { content: <p>x</p> }) !== undefined).toBe(fits);
-  });
+  ])(
+    'fits /wallet/sell with walletTradePages %p, walletSellFlow %p and the switch-off %p: %p',
+    (pages, sell, off, fits) => {
+      setSwitches(false, pages, sell);
+      if (off) window.__dfxWalletSellFlowOff = true;
+      expect(walletTradeFits('sell')).toBe(fits);
+      expect(walletTradeFits('buy')).toBe(false);
+      expect(walletTradeFits('home')).toBe(false);
+      expect(walletTradeFrame('sell', { content: <p>x</p> }) !== undefined).toBe(fits);
+    },
+  );
 });
 
 // One predicate for the fitted bank purchase: the desk's page (handed in as fitsTrade) and the frame of its sign-in
