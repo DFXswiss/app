@@ -27,6 +27,7 @@ jest.mock('@dfx.swiss/react', () => ({
     LIMIT_EXCEEDED: 'LimitExceeded',
     VIDEO_IDENT_REQUIRED: 'VideoIdentRequired',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     EMAIL_REQUIRED: 'EmailRequired',
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     KYC_REQUIRED_INSTANT: 'KycRequiredInstant',
@@ -395,6 +396,7 @@ describe('WalletBuyFlow', () => {
     ['KycDataRequired', false, WALLET_KYC_TEXTS.userData],
     ['VideoIdentRequired', false, WALLET_KYC_TEXTS.video],
     ['RecommendationRequired', false, WALLET_KYC_TEXTS.recommendation],
+    ['TaxResidenceRequired', false, WALLET_KYC_TEXTS.taxResidence],
     ['EmailRequired', false, WALLET_KYC_TEXTS.email],
     [
       'NationalityNotAllowed',

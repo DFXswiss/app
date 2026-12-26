@@ -50,6 +50,7 @@ jest.mock('@dfx.swiss/react', () => ({
     PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     EMAIL_REQUIRED: 'EmailRequired',
   },
   VirtualIbanStatus: { ACTIVE: 'Active' },
@@ -265,6 +266,8 @@ describe('classifyBuy', () => {
     [{ error: 'AmountTooLow' }, { kind: 'amount', error: 'AmountTooLow' }],
     [{ error: 'AmountTooHigh' }, { kind: 'amount', error: 'AmountTooHigh' }],
     [{ error: 'KycRequired' }, { kind: 'kyc', error: 'KycRequired' }],
+    // the API sends TaxResidenceRequired only while its switch kycTaxResidence is on
+    [{ error: 'TaxResidenceRequired' }, { kind: 'kyc', error: 'TaxResidenceRequired' }],
     [{ error: 'SomethingNew' }, { kind: 'invalid' }],
     [{ isValid: false }, { kind: 'invalid' }],
     [{ provisionalApproval: true, isValid: false, error: 'KycRequired' }, { kind: 'offer' }],

@@ -1,6 +1,6 @@
 import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
 import {
@@ -129,7 +129,17 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
     if (result === 'failed') started.current = undefined;
   }
 
-  if (done) return <SellDone payment={payment} account={quote.account} hasMail={quote.hasMail} onDone={onDone} />;
+  // The confirmation names the account the sale was reviewed and paid with, not one chosen since.
+  if (done) {
+    return (
+      <SellDone
+        payment={payment}
+        account={reviewed?.account ?? quote.account}
+        hasMail={quote.hasMail}
+        onDone={onDone}
+      />
+    );
+  }
   if (payment.keptPayment) {
     return <SellKept kept={payment.keptPayment} payment={payment} onResubmit={(kept) => void resubmit(kept)} />;
   }
@@ -223,12 +233,13 @@ function SellForm({
 
   const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
   const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
-  // Only the final offer of exactly the amount the field shows now is reviewed: an offer of an amount typed before
-  // never opens the review.
+  // Only the final offer of exactly the amount the field shows now, in the currency chosen now, is reviewed: an offer
+  // of an amount typed or a currency chosen before never opens the review.
   const ready =
     state.kind === 'quote' &&
     state.final &&
     state.sell.amount === quotableAmount(quote.amount) &&
+    (currency === undefined || state.sell.currency.name === currency.name) &&
     !quote.overBalance &&
     account !== undefined;
   const noAccount = (quote.accounts as BankAccount[]).length === 0;
@@ -514,7 +525,11 @@ function AccountRow({
     const measure = () => {
       // The row's text: the IBAN, or the request to choose an account, in the same font.
       const shown = box.querySelector('.wsf-account-iban') as HTMLElement;
-      setFit(iban === undefined ? 'full' : ibanFit(textWidth(iban, shown), shown, box.clientWidth));
+      // A row that shows the short form is closed up (data-tight, wallet-sell.css) and so has TIGHT_ROW_GAIN_PX more
+      // room: the fit is decided for the row as it is without that, so it never flips back and forth.
+      const tight = (button.current as HTMLButtonElement).dataset.tight !== undefined;
+      const room = Math.max(0, box.clientWidth - (tight ? TIGHT_ROW_GAIN_PX : 0));
+      setFit(iban === undefined ? 'full' : ibanFit(textWidth(iban, shown), shown, room));
     };
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
@@ -528,6 +543,7 @@ function AccountRow({
         ref={button}
         type="button"
         className="wsf-account"
+        data-tight={short || undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -690,8 +706,15 @@ function SellReview({
             {row(
               'payout',
               s('Payout to'),
-              <span className="wtk-iban" data-fit-text data-fit-min="12">
-                {Utils.formatIban(account.iban) ?? account.iban}
+              // As the purchase shows an IBAN: on one line, shrunk by the screen not below 12px, and where it is still
+              // too long broken only between its groups.
+              <span className="wtk-iban" data-fit-text data-fit-min="12" data-fit-wrap>
+                {(Utils.formatIban(account.iban) ?? account.iban).split(' ').map((group, index) => (
+                  <Fragment key={index}>
+                    {index > 0 ? ' ' : null}
+                    <span className="wtk-iban-group">{group}</span>
+                  </Fragment>
+                ))}
               </span>,
               account.label,
               true,
@@ -895,6 +918,9 @@ function SellDone({
 type IbanFit = 'full' | 'small' | 'short';
 const IBAN_PX = 14;
 const IBAN_SMALL_PX = 12;
+// What the closed-up row of the short form gains for its text: two gaps of 8px instead of 12px and a padding of 12px
+// instead of 16px on both sides (.wsf-account[data-tight] of wallet-sell.css).
+const TIGHT_ROW_GAIN_PX = 16;
 
 // The fit of an IBAN of `width` in the font of `shown` (which may be the small size already) for a row of `room`.
 export function ibanFit(width: number, shown: HTMLElement, room: number): IbanFit {

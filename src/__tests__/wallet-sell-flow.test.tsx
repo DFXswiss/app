@@ -257,10 +257,14 @@ describe('the IBAN of the payout row', () => {
     const iban = screen.getByTestId('wallet-sell-iban');
     expect(iban).toHaveTextContent('CH00 … 0001');
     expect(iban).toHaveAttribute('data-fit', 'short');
+    // The row of the short form closes up, so the short form has room as well.
+    const row = screen.getByRole('button', { name: /Payout to/ });
+    expect(row).toHaveAttribute('data-tight');
     mockTextWidth = 0;
     act(() => resize());
     expect(iban).toHaveTextContent('CH00 0000 0000 0000 0000 1');
     expect(iban).toHaveAttribute('data-fit', 'full');
+    expect(row).not.toHaveAttribute('data-tight');
     unmount();
     expect(disconnect).toHaveBeenCalled();
   });
@@ -576,6 +580,25 @@ describe('WalletSellFlow', () => {
     await act(async () => finish('kept'));
     fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
     expect(pay.pay).toHaveBeenCalledTimes(2);
+  });
+
+  it('pays the reviewed account and currency, also when the quote names others after Continue', () => {
+    const pay = payment({ pay: jest.fn(() => new Promise(() => undefined)) });
+    const { rerender } = show(quote(), pay);
+    fireEvent.click(primary());
+    mockQuote.mockReturnValue(quote({ account: SECOND, currency: EUR }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('CH00 0000 0000 0000 0000 1Main account');
+    fireEvent.click(screen.getByTestId('wallet-sell-confirm'));
+    expect(pay.pay).toHaveBeenCalledTimes(1);
+    expect(pay.pay).toHaveBeenCalledWith(sale(), ACCOUNT, CHF);
+  });
+
+  it('opens no review for an offer in another currency than the chosen one', () => {
+    show(quote({ currency: EUR }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
   });
 
   it('pays the same quote again after its kept payment was refused for good on Try again', async () => {

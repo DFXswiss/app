@@ -289,9 +289,11 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
   type SupportPage,
+  type WalletKycActions,
   type WalletSupportActions,
   type WalletTradeFrameSlot,
 } from '../components/home/wallet/passkey-desk';
+import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
@@ -4565,6 +4567,192 @@ describe('PasskeyDesk', () => {
     expect(mockConnect).not.toHaveBeenCalled();
   });
 
+  // /wallet/kyc (switch walletKyc): the app's KYC flow, framed by the wallet like the trade forms.
+  describe('the KYC page', () => {
+    const mockKycCalls = jest.fn();
+    const mockInnerBack = jest.fn();
+    // The flow names the way back of its inner view to the frame of the page (SendPageStep.setBack), as wallet-kyc.tsx
+    // does; a component of its own, so its hook is not one of the desk's.
+    function KycProbe({ actions }: { actions: WalletKycActions }): JSX.Element {
+      const step = useSendPageStep();
+      return (
+        <div data-testid="wallet-kyc">
+          <button type="button" onClick={actions.onDone}>
+            Verification done
+          </button>
+          <button type="button" onClick={() => step?.setBack(mockInnerBack)}>
+            Open a step
+          </button>
+          <button type="button" onClick={() => step?.setBack(undefined)}>
+            Show the overview
+          </button>
+        </div>
+      );
+    }
+    function mockKycSlot(actions: WalletKycActions): JSX.Element {
+      mockKycCalls(actions);
+      return <KycProbe actions={actions} />;
+    }
+    const tradePages = FeatureFlags.walletTradePages;
+
+    beforeEach(() => {
+      mockKycCalls.mockReset();
+      mockInnerBack.mockReset();
+    });
+
+    it('takes the inner way back of the flow before it leaves the page', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy');
+      const kyc = page('Verify identity');
+      await click('Open a step', kyc);
+      await click('Back', page('Verify identity'));
+      expect(mockInnerBack).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet/kyc');
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await click('Show the overview', page('Verify identity'));
+      await click('Back', page('Verify identity'));
+      expect(mockInnerBack).toHaveBeenCalledTimes(1);
+      expect(pathname()).toBe('/wallet/buy');
+    });
+    afterEach(() => {
+      FeatureFlags.walletTradePages = tradePages;
+    });
+
+    it('signs in on arrival and frames the flow under its own title with the return target of its URL', async () => {
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy');
+      await act(async () => undefined);
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      const kyc = page('Verify identity');
+      expect(within(kyc).getByTestId('wallet-kyc')).toBeInTheDocument();
+      expect(within(kyc).getByRole('heading', { level: 1, name: 'Verify identity' })).toBeInTheDocument();
+      expect(mockKycCalls).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: 'buy' }));
+      // a reload or the link of the confirmation mail stays on the page; nothing hands off into the app
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(pathname()).toBe('/wallet/kyc');
+    });
+
+    it('returns with Back to the page of its URL when it was not opened from there', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=sell');
+      await click('Back', page('Verify identity'));
+      expect(mockNavigate).toHaveBeenLastCalledWith(
+        { pathname: '/wallet/sell' },
+        { replace: true, clearParams: ['return'] },
+      );
+      expect(pathname()).toBe('/wallet/sell');
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    it('walks history back when the page that opened it is its return target', async () => {
+      mockOwnSession = true;
+      open();
+      const view = render(
+        <MemoryRouter
+          initialEntries={[
+            '/wallet/buy',
+            { pathname: '/wallet/kyc', search: '?return=buy', state: { walletParent: '/wallet/buy' } },
+          ]}
+        >
+          <RouterProbe />
+          <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} kyc={mockKycSlot} />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+      await click('Verification done', page('Verify identity'));
+      expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+      expect(pathname()).toBe('/wallet/buy');
+      view.unmount();
+    });
+
+    it('returns to the wallet home without a return target and after its completion', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc');
+      expect(mockKycCalls).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: 'home' }));
+      await click('Verification done', page('Verify identity'));
+      expect(mockNavigate).toHaveBeenLastCalledWith(
+        { pathname: '/wallet' },
+        { replace: true, clearParams: ['return'] },
+      );
+      expect(pathname()).toBe('/wallet');
+    });
+
+    it('frames the flow also while the trade pages hand off to the app', async () => {
+      FeatureFlags.walletTradePages = false;
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy');
+      await act(async () => undefined);
+      expect(within(page('Verify identity')).getByTestId('wallet-kyc')).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('shows the sign-in and its failure in place, and frames nothing without a flow', async () => {
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      open();
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy');
+      await act(async () => undefined);
+      const kyc = page('Verify identity');
+      expect(within(kyc).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      expect(screen.queryByTestId('wallet-kyc')).not.toBeInTheDocument();
+      await click('Try again', kyc);
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(within(page('Verify identity')).getByTestId('wallet-kyc')).toBeInTheDocument();
+    });
+
+    it('frames nothing on the KYC page that got no flow', async () => {
+      mockOwnSession = true;
+      open();
+      await renderDesk({ kyc: undefined }, '/wallet/kyc?return=buy');
+      expect(page('Verify identity')).toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-kyc')).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it('says what is missing for a passkey without keys', async () => {
+      open();
+      act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
+      await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=buy');
+      expect(within(page('Verify identity')).getByRole('alert')).toHaveTextContent('Open your DFX Web Wallet first.');
+      expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    // docs/100-ms-rule.md: the code a page needs is requested beside its data, so the flow's code is requested on arrival,
+    // before the sign-in's answer, and not on another page.
+    it('requests the code of the flow on arrival, beside its sign-in', async () => {
+      const kycCode = jest.fn();
+      let signedIn: () => void = () => undefined;
+      mockConnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            signedIn = () => {
+              mockOwnSession = true;
+              resolve();
+            };
+          }),
+      );
+      open();
+      await renderDesk({ kyc: mockKycSlot, kycCode }, '/wallet/kyc?return=buy');
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+      expect(kycCode).toHaveBeenCalledTimes(1);
+      expect(mockKycCalls).not.toHaveBeenCalled();
+      await act(async () => signedIn());
+      expect(within(page('Verify identity')).getByTestId('wallet-kyc')).toBeInTheDocument();
+      expect(kycCode).toHaveBeenCalledTimes(1);
+    });
+
+    it('requests no code of the flow on another page', async () => {
+      const kycCode = jest.fn();
+      mockOwnSession = true;
+      open();
+      await renderDesk({ kyc: mockKycSlot, kycCode }, '/wallet/receive');
+      expect(kycCode).not.toHaveBeenCalled();
+    });
+  });
+
   it('omits the send balance until the Bitcoin account has loaded', async () => {
     let release: () => void = () => undefined;
     mockGetAccount.mockImplementation(
@@ -4717,16 +4905,16 @@ describe('PasskeyDesk', () => {
       // Locked: the note inside the frame, without an action.
       act(() => setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined }));
       // The locked ring reads the config again; the note shows once its answer is there.
-      expect(await within(page('Buy')).findByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+      expect(await within(page('Buy')).findByRole('alert')).toHaveTextContent('Open your DFX Web Wallet first.');
       expect(tradeFrame).toHaveBeenLastCalledWith('buy', { content: expect.anything() });
-      expect(within(framed()).getByRole('alert')).toHaveTextContent('Open your passkey wallet first.');
+      expect(within(framed()).getByRole('alert')).toHaveTextContent('Open your DFX Web Wallet first.');
 
       // Sell: the slot frames nothing, the note shows as it is.
       await browse('/wallet/sell');
       expect(tradeFrame).toHaveBeenLastCalledWith('sell', { content: expect.anything() });
       expect(screen.queryByTestId('trade-frame')).not.toBeInTheDocument();
       expect(within(page('Sell')).getByTestId('passkey-trade-locked')).toHaveTextContent(
-        'Open your passkey wallet first.',
+        'Open your DFX Web Wallet first.',
       );
     });
 
@@ -9899,6 +10087,25 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByTestId('passkey-config-failed')).toBeNull();
       expect(mockConnect).not.toHaveBeenCalled();
     });
+  });
+
+  // The KYC page (switch walletKyc) holds data of the DFX account, not the wallet's chain: like the support pages it
+  // signs in while the mode is read and frames the flow on Testnet, where a trade page says it needs Mainnet.
+  it('signs in on the KYC page while the mode is read and frames the flow on Testnet', async () => {
+    const kyc = () => <div data-testid="wallet-kyc" />;
+    const settings = deferred<unknown>();
+    mockGetWalletSettings.mockReturnValue(settings.promise);
+    const session = open(ring(), { bitcoinNetwork: 'mainnet' });
+    await renderDesk({ kyc }, '/wallet/kyc?return=buy');
+    // the mode is still read: the KYC page does not wait for it
+    expect(mockGetWalletSettings).toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-mode-loading')).toBeNull();
+    expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
+    await act(async () => settings.resolve(TESTNET));
+    mockOwnSession = true;
+    await browse('/wallet/kyc?return=sell');
+    expect(screen.getByTestId('wallet-kyc')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-trade-testnet')).toBeNull();
   });
 
   it('shows the Bitcoin reuse hint only under Bitcoin Onchain', async () => {

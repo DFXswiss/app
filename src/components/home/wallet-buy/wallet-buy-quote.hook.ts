@@ -59,6 +59,8 @@ const KYC_QUOTE_ERRORS: readonly TransactionError[] = [
   TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
   TransactionError.TRADING_NOT_ALLOWED,
   TransactionError.RECOMMENDATION_REQUIRED,
+  // sent in the quote only while the API's switch kycTaxResidence is on
+  TransactionError.TAX_RESIDENCE_REQUIRED,
   TransactionError.EMAIL_REQUIRED,
 ];
 

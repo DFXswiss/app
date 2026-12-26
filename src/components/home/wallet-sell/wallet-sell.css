@@ -33,6 +33,14 @@
     line-height: 16px;
   }
 
+  /* A row so narrow that the IBAN shows short (480x360 in two columns: 74px for its text) closes up, so the short
+     form shows whole as well. */
+  .wsf-account[data-tight] {
+    gap: 8px;
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
   .wsf-bank {
     flex: none;
   }
@@ -61,7 +69,9 @@
     line-height: 1.35;
   }
 
-  .wsf-account-iban[data-fit='small'] {
+  /* The short form shows where even the small size has no room for the whole IBAN, so it takes the small size too. */
+  .wsf-account-iban[data-fit='small'],
+  .wsf-account-iban[data-fit='short'] {
     font-size: 12px;
   }
 
