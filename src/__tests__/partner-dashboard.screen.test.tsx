@@ -63,7 +63,7 @@ jest.mock('src/partner-wallets/partner-dashboard', () => ({
         <h1>Dashboard {language}</h1>
         {summaryError ? (
           <p data-testid="dashboard-error" role="alert">
-            Die Partnerstatistik konnte nicht geladen werden.
+            Die WalletPartner-Statistik konnte nicht geladen werden.
           </p>
         ) : null}
         <button
@@ -190,14 +190,14 @@ describe('PartnerDashboardScreen', () => {
   it('keeps the navigation title on the current settings language', () => {
     const { rerender } = render(<PartnerDashboardScreen />);
     expect(mockUseLayoutOptions).toHaveBeenLastCalledWith({
-      title: 'Non-Custodial Partnerprogramm',
+      title: 'Non-Custodial WalletPartner-Programm',
       noMaxWidth: true,
     });
 
     mockSettings.language.symbol = 'EN';
     rerender(<PartnerDashboardScreen />);
     expect(mockUseLayoutOptions).toHaveBeenLastCalledWith({
-      title: 'Non-Custodial Partner Program',
+      title: 'Non-Custodial WalletPartner Program',
       noMaxWidth: true,
     });
   });
@@ -206,7 +206,7 @@ describe('PartnerDashboardScreen', () => {
     mockGetCompanyChallenge.mockRejectedValue({ statusCode: 400 });
     render(<PartnerDashboardScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Diese Adresse ist keinem Partnerkonto zugeordnet.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Diese Adresse ist keinem WalletPartner-Konto zugeordnet.');
     expect(mockSign).not.toHaveBeenCalled();
   });
 
@@ -262,7 +262,7 @@ describe('PartnerDashboardScreen', () => {
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
     expect(await screen.findByTestId('dashboard-error')).toHaveTextContent(
-      'Die Partnerstatistik konnte nicht geladen werden.',
+      'Die WalletPartner-Statistik konnte nicht geladen werden.',
     );
     expect(screen.getByRole('heading', { name: /Dashboard/ })).toBeInTheDocument();
     expect(screen.queryByText('Sitzung abgelaufen. Bitte erneut anmelden.')).not.toBeInTheDocument();

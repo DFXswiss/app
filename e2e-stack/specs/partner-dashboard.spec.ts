@@ -757,12 +757,12 @@ test.describe('Partner Wallets dashboard', () => {
       '1 completed payment has no amount and is counted but not included in the volume.',
     );
     await page.getByTestId('lang-de').click();
-    await expect(page.getByTestId('partner-title')).toHaveText('Non-Custodial Partnerprogramm');
+    await expect(page.getByTestId('partner-title')).toHaveText('Non-Custodial WalletPartner-Programm');
     await expect(page.getByTestId('kpi-volume')).toContainText(/1[\u2019']250\.00 CHF/);
     await expect(page.getByTestId('kpi-transactions')).toContainText('3');
     expect(summaryRequests).toBe(1);
     await page.getByTestId('lang-en').click();
-    await expect(page.getByTestId('partner-title')).toHaveText('Non-Custodial Partner Program');
+    await expect(page.getByTestId('partner-title')).toHaveText('Non-Custodial WalletPartner Program');
     await expect(page.getByTestId('kpi-volume')).toContainText('1,250.00 CHF');
 
     await assertSummary(
@@ -877,7 +877,7 @@ test.describe('Partner Wallets dashboard', () => {
       const failed = summaryResponse(page);
       await page.getByTestId('currency-chf').click();
       expect((await failed).status()).toBe(503);
-      await expect(page.getByRole('alert')).toContainText('The partner statistics could not be loaded.');
+      await expect(page.getByRole('alert')).toContainText('The WalletPartner statistics could not be loaded.');
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     } finally {
       try {
@@ -958,7 +958,7 @@ test.describe('Partner Wallets dashboard', () => {
       unregisteredCompanyWallet.address.toLowerCase(),
     );
     expect(challengeResponse.status()).toBe(400);
-    await expect(page.getByRole('alert')).toHaveText('This address is not linked to a partner account.');
+    await expect(page.getByRole('alert')).toHaveText('This address is not linked to a WalletPartner account.');
     expect(summaryRequests).toBe(0);
   });
 });

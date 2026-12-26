@@ -324,7 +324,7 @@ for (const viewport of [
     test('address not registered', async ({ page }) => {
       await open(page, 'not-registered', { signIn: false });
       await page.getByRole('button', { name: 'Sign in with wallet' }).click();
-      await expect(page.getByRole('alert')).toHaveText('This address is not linked to a partner account.');
+      await expect(page.getByRole('alert')).toHaveText('This address is not linked to a WalletPartner account.');
       await screenshot(page, shot('17-not-registered'));
     });
 

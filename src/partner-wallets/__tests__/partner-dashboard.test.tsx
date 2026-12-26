@@ -146,7 +146,7 @@ describe('PartnerDashboard', () => {
     const loadPaymentSummary = jest.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValueOnce(summary());
     render(<PartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />);
     const error = await screen.findByRole('alert');
-    expect(error).toHaveTextContent('The partner statistics could not be loaded.');
+    expect(error).toHaveTextContent('The WalletPartner statistics could not be loaded.');
     expect(error).not.toHaveTextContent('private');
     fireEvent.click(within(error).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('kpi-grid')).toBeInTheDocument();

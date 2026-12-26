@@ -49,7 +49,7 @@ export function dashboardCopy(language: Language): DashboardCopy {
   const translate = (key: string): string => fixedT(`${NAMESPACE}.${key}`, key);
 
   return {
-    title: translate('Non-Custodial Partner Program'),
+    title: translate('Non-Custodial WalletPartner Program'),
     language: translate('Language'),
     currency: translate('Currency'),
     period: translate('Period'),
@@ -58,10 +58,10 @@ export function dashboardCopy(language: Language): DashboardCopy {
       'Amounts are exact in the selected currency and include only payments in that currency. Crypto swaps count without an amount.',
     ),
     signOut: translate('Sign out'),
-    signInIntro: translate('Sign in with the company address in your browser wallet to open the partner statistics.'),
+    signInIntro: translate('Sign in with the company address in your browser wallet to open the WalletPartner statistics.'),
     signIn: translate('Sign in with wallet'),
     noWallet: translate('No browser wallet found. Install MetaMask or a compatible wallet.'),
-    addressNotRegistered: translate('This address is not linked to a partner account.'),
+    addressNotRegistered: translate('This address is not linked to a WalletPartner account.'),
     signatureRejected: translate('Signature rejected.'),
     signInFailed: translate('Sign-in failed. Please try again.'),
     sessionExpired: translate('Session expired. Please sign in again.'),
@@ -74,9 +74,9 @@ export function dashboardCopy(language: Language): DashboardCopy {
     fiat: translate('Fiat currencies'),
     blockchains: translate('Blockchains'),
     paymentMethods: translate('Payment methods'),
-    loading: translate('Loading partner statistics …'),
+    loading: translate('Loading WalletPartner statistics …'),
     empty: translate('No data is available for this period.'),
-    dataError: translate('The partner statistics could not be loaded.'),
+    dataError: translate('The WalletPartner statistics could not be loaded.'),
     retry: translate('Try again'),
     noRows: translate('No data.'),
     incompleteAmounts: (count) =>
