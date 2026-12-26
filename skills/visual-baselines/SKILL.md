@@ -41,4 +41,4 @@ rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The 
 - Specs in `e2e/visual/live-backend-specs.json` are not in the gate. No CI run compares their old
   `-chromium-darwin.png` baselines.
 - A new or changed state of the DFX Web Wallet also needs its entry in `e2e/visual/passkey-catalog.json`
-  (see `CONTRIBUTING.md`, "Passkey wallet coverage").
+  (see `CONTRIBUTING.md`, "DFX Web Wallet coverage").
