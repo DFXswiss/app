@@ -1,4 +1,5 @@
 const mockGetPaymentMerchantInfo = jest.fn();
+const mockGetPaymentStandards = jest.fn();
 const mockAssignPaymentLink = jest.fn();
 const mockFetchJson = jest.fn();
 const mockNavigate = jest.fn();
@@ -23,6 +24,7 @@ let mockSearchParams = new URLSearchParams();
 let mockRedirectUri: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
+  hasPaymentQuote: jest.requireActual('@dfx.swiss/react').hasPaymentQuote,
   Blockchain: { ETHEREUM: 'Ethereum', POLYGON: 'Polygon', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: {
     PENDING: 'Pending',
@@ -38,6 +40,7 @@ jest.mock('@dfx.swiss/react', () => ({
   usePaymentRoutes: () => ({
     assignPaymentLink: mockAssignPaymentLink,
     getPaymentMerchantInfo: mockGetPaymentMerchantInfo,
+    getPaymentStandards: mockGetPaymentStandards,
   }),
 }));
 
@@ -189,14 +192,6 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   return { promise, resolve, reject };
 }
 
-function mockStandards(standards: unknown[] | undefined): void {
-  global.fetch = jest
-    .fn()
-    .mockResolvedValue(
-      standards ? { ok: true, json: async () => standards } : { ok: false, status: 503 },
-    ) as unknown as typeof fetch;
-}
-
 async function renderWithPayRequest(payRequest: Record<string, unknown>, routes: Route[] = []) {
   mockStoreGet.mockReturnValue(STORED_URL);
   routeFetchJson([['/paymentLink/payment', payRequest], ...routes]);
@@ -206,8 +201,6 @@ async function renderWithPayRequest(payRequest: Record<string, unknown>, routes:
 }
 
 describe('PaymentLinkProvider', () => {
-  const originalFetch = global.fetch;
-
   beforeEach(() => {
     jest.clearAllMocks();
     mockFetchJson.mockReset();
@@ -218,11 +211,10 @@ describe('PaymentLinkProvider', () => {
     mockStoreGet.mockReturnValue(undefined);
     mockMetaMask.isInstalled.mockReturnValue(false);
     mockMetaMask.getWalletType.mockReturnValue(undefined);
-    mockStandards([]);
+    mockGetPaymentStandards.mockResolvedValue([]);
   });
 
   afterEach(() => {
-    global.fetch = originalFetch;
     jest.useRealTimers();
   });
 
@@ -247,8 +239,7 @@ describe('PaymentLinkProvider', () => {
       expect(context.current().paymentLinkApiUrl.current).toBe('');
       expect(context.current().error).toBeUndefined();
       expect(mockFetchJson).not.toHaveBeenCalled();
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-      expect((global.fetch as jest.Mock).mock.calls[0][0]).toContain('/paymentLink/standard');
+      expect(mockGetPaymentStandards).toHaveBeenCalledTimes(1);
       expect(mockStoreSet).not.toHaveBeenCalled();
       expect(mockStoreRemove).toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
@@ -444,21 +435,17 @@ describe('PaymentLinkProvider', () => {
   describe('payment standards', () => {
     it('logs a failed standards request', async () => {
       const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-      mockStandards(undefined);
+      const failure = new Error('Service Unavailable');
+      mockGetPaymentStandards.mockRejectedValue(failure);
 
       renderProvider();
 
-      await waitFor(() =>
-        expect(error).toHaveBeenCalledWith(
-          'Failed to load payment standards:',
-          new Error('Failed to fetch payment standards: HTTP 503'),
-        ),
-      );
+      await waitFor(() => expect(error).toHaveBeenCalledWith('Failed to load payment standards:', failure));
       error.mockRestore();
     });
 
     it('offers the known standards and one pay-to-address entry per available non-Lightning method', async () => {
-      mockStandards([ocpStandard, p2aStandard]);
+      mockGetPaymentStandards.mockResolvedValue([ocpStandard, p2aStandard]);
 
       const context = await renderWithPayRequest(quoted());
 
@@ -473,11 +460,11 @@ describe('PaymentLinkProvider', () => {
     });
 
     it('offers no standards for a request without a quote', async () => {
-      mockStandards([ocpStandard]);
+      mockGetPaymentStandards.mockResolvedValue([ocpStandard]);
 
       const context = await renderWithPayRequest({ id: 'pl-1', possibleStandards: ['OpenCryptoPay'] });
 
-      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+      await waitFor(() => expect(mockGetPaymentStandards).toHaveBeenCalled());
       expect(context.current().paymentStandards).toBeUndefined();
     });
   });
