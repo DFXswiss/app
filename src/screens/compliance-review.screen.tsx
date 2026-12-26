@@ -12,11 +12,18 @@ import { ReviewCheckTab, ReviewTabConfig, reviewTabs } from 'src/components/comp
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { StammdatenPanel } from 'src/components/compliance/stammdaten-panel';
 import { BankDataReviewPanel } from 'src/components/compliance/bank-data-panel';
-import { AmlCheckPendingPanel, AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
+import { AmlCheckPendingPanel } from 'src/components/compliance/aml-check-panel';
 import { IdentPanel } from 'src/components/compliance/ident-panel';
 import { TaxResidenceResult } from 'src/components/compliance/tax-residence-result';
 import { ErrorHint } from 'src/components/error-hint';
-import { ComplianceUserData, KycFile, KycStepInfo, TransactionInfo, useCompliance } from 'src/hooks/compliance.hook';
+import {
+  AmlDecision,
+  ComplianceUserData,
+  KycFile,
+  KycStepInfo,
+  TransactionInfo,
+  useCompliance,
+} from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
@@ -489,123 +496,84 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
-  async function handleAmlUpdate(tx: TransactionInfo, update: AmlCheckUpdate, clerk: string): Promise<void> {
-    const { isOnAccount, isSameAccount } = actionScope();
-    setIsSaving(true);
-    setError(undefined);
-    try {
-      const isBc = tx.buyCryptoId != null;
-      const table = isBc ? 'buyCrypto' : 'buyFiat';
-      if (isBc) await updateBuyCrypto(tx.buyCryptoId as number, update);
-      else if (tx.buyFiatId != null) await updateBuyFiat(tx.buyFiatId, update);
-      if (userDataId) {
-        const results: KycLogResult[] = [];
-        if (update.amlCheck) results.push({ table, column: 'amlCheck', value: update.amlCheck });
-        if (update.amlReason) results.push({ table, column: 'amlReason', value: update.amlReason });
-        if (update.priceDefinitionAllowedDate)
-          results.push({ table, column: 'priceDefinitionAllowedDate', value: update.priceDefinitionAllowedDate });
-        await createKycLog(+userDataId, buildKycLogMessage({ description: 'AmlCheck', clerk, results }));
-      }
-      // only the account the update was made on is reloaded
-      if (isOnAccount()) await loadData();
-    } catch (e: unknown) {
-      if (isSameAccount()) setError(e instanceof Error ? e.message : 'Error saving');
-    } finally {
-      setIsSaving(false);
+  // One audited operation: the API writes the decision and the clerk's note, with the clerk of the session, into the
+  // transaction and the customer's KYC log in one step, so the screen sends no log of its own. Nothing is sent that
+  // could not be logged: without a note, without a customer to log it on, or without a transaction to decide.
+  // Resolves to whether the API saved the decision, so the panel keeps the typed note when it did not.
+  async function saveAmlDecision(
+    tx: TransactionInfo,
+    note: string,
+    send: () => Promise<void>,
+    messages: { failed: string; saved: string },
+  ): Promise<boolean> {
+    const refusal = !userDataId
+      ? 'no customer is assigned, so the note cannot be logged'
+      : !note.trim()
+        ? 'a note is required'
+        : tx.buyCryptoId == null && tx.buyFiatId == null
+          ? 'the transaction has no BuyCrypto or BuyFiat'
+          : undefined;
+    if (refusal) {
+      setError(`${messages.failed}: ${refusal}. Nothing was saved.`);
+      return false;
     }
-  }
 
-  async function handleAmlReset(tx: TransactionInfo, clerk: string): Promise<void> {
-    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
+    // as in handleSave: a message of this action shows only on the account it was made on, never after a switch, and
     // its reload, after a failure or a success, starts only while that account is open
     const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     setError(undefined);
-    const isBc = tx.buyCryptoId != null;
-    const table = isBc ? 'buyCrypto' : 'buyFiat';
     try {
       try {
-        if (isBc) {
-          if (!tx.amlCheck) throw new Error('Current BuyCrypto AML status is missing; reload the transaction');
-          await resetBuyCryptoReviewAml(tx.buyCryptoId as number, {
-            expectedAmlCheck: tx.amlCheck as CheckStatus,
-            expectedAmlReason: (tx.amlReason as AmlReason | undefined) ?? null,
-          });
-        } else if (tx.buyFiatId != null) await resetBuyFiatAml(tx.buyFiatId);
+        await send();
       } catch (e: unknown) {
-        if (!isOnAccount()) return;
-        const message = e instanceof Error ? e.message : 'Error resetting';
+        if (!isOnAccount()) return false;
+        const failure = `${messages.failed}: ${e instanceof Error ? e.message : 'Unknown error'}`;
         const reloadFailure = await reloadAfterFailure();
-        if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
-        return;
+        if (isSameAccount()) setError(reloadFailure ? `${failure}. Reload failed: ${reloadFailure}` : failure);
+        return false;
       }
 
-      let logWarning: string | undefined;
-      if (userDataId) {
-        try {
-          await createKycLog(
-            +userDataId,
-            buildKycLogMessage({
-              description: 'AmlCheck',
-              clerk,
-              results: [{ table, column: 'amlCheck', value: 'Reset' }],
-            }),
-          );
-        } catch (e: unknown) {
-          const message = e instanceof Error ? e.message : 'Unknown error';
-          logWarning = `AML check was reset, but the additional KYC log failed: ${message}`;
-        }
-      }
-
-      // the log of the reset is written for its account either way; the reload belongs to that account alone
-      if (!isOnAccount()) return;
+      if (!isOnAccount()) return true;
       try {
         await loadData({ throwOnError: true });
-        // a reload a switch overtook ends without an error, and the warning belongs to the account left
-        if (logWarning && isSameAccount()) setError(logWarning);
       } catch (e: unknown) {
         const message = e instanceof Error ? e.message : 'Unknown error';
-        if (isSameAccount()) {
-          setError(`${logWarning ? `${logWarning}. ` : 'AML check was reset, but '}Data refresh failed: ${message}`);
-        }
+        if (isSameAccount()) setError(`${messages.saved}, but the data refresh failed: ${message}`);
       }
+      return true;
     } finally {
       setIsSaving(false);
     }
   }
 
-  async function handleAmlReviewReset(tx: TransactionInfo): Promise<void> {
-    if (tx.buyCryptoId == null || !tx.amlCheck) return;
+  async function handleAmlUpdate(tx: TransactionInfo, decision: AmlDecision): Promise<boolean> {
+    return saveAmlDecision(
+      tx,
+      decision.note,
+      () =>
+        tx.buyCryptoId != null
+          ? updateBuyCrypto(tx.buyCryptoId, decision)
+          : updateBuyFiat(tx.buyFiatId as number, decision),
+      { failed: 'Saving the AML decision failed', saved: 'The AML decision was saved' },
+    );
+  }
 
-    // as in handleSave: the error of this action shows only on the account it was made on, never after a switch, and
-    // its reload, after a failure or a success, starts only while that account is open
-    const { isOnAccount, isSameAccount } = actionScope();
-    setIsSaving(true);
-    setError(undefined);
-    try {
-      try {
-        await resetBuyCryptoReviewAml(tx.buyCryptoId, {
+  async function handleAmlReset(tx: TransactionInfo, note: string): Promise<boolean> {
+    return saveAmlDecision(
+      tx,
+      note,
+      async () => {
+        if (tx.buyCryptoId == null) return resetBuyFiatAml(tx.buyFiatId as number, note);
+        if (!tx.amlCheck) throw new Error('Current BuyCrypto AML status is missing; reload the transaction');
+        return resetBuyCryptoReviewAml(tx.buyCryptoId, {
           expectedAmlCheck: tx.amlCheck as CheckStatus,
           expectedAmlReason: (tx.amlReason as AmlReason | undefined) ?? null,
+          note,
         });
-      } catch (e: unknown) {
-        if (!isOnAccount()) return;
-        const message = e instanceof Error ? e.message : 'Error resetting';
-        const reloadFailure = await reloadAfterFailure();
-        if (isSameAccount()) setError(reloadFailure ? `${message}. Reload failed: ${reloadFailure}` : message);
-        return;
-      }
-
-      if (!isOnAccount()) return;
-      try {
-        await loadData({ throwOnError: true });
-      } catch (e: unknown) {
-        const message = e instanceof Error ? e.message : 'Unknown error';
-        if (isSameAccount()) setError(`AML check was reset, but the data refresh failed: ${message}`);
-      }
-    } finally {
-      setIsSaving(false);
-    }
+      },
+      { failed: 'Resetting the AML check failed', saved: 'The AML check was reset' },
+    );
   }
 
   function getTabBadge(tab: ReviewTabConfig): JSX.Element | null {
@@ -781,7 +749,6 @@ export default function ComplianceReviewScreen(): JSX.Element {
               isSaving={isSaving}
               onUpdate={handleAmlUpdate}
               onReset={handleAmlReset}
-              onReviewReset={handleAmlReviewReset}
               onRefUserKycCleared={reloadOpenAccount}
               onScorechainCleared={reloadOpenAccount}
             />

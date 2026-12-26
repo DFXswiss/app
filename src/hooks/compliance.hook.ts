@@ -806,6 +806,14 @@ export function needsExplicitAmlReset(queue: CallQueue): boolean {
 
 export type AmlAction = 'Pass' | 'Fail' | 'Reset';
 
+// A manual AML decision on a transaction. The note is mandatory.
+export interface AmlDecision {
+  amlCheck: string;
+  amlReason: string;
+  priceDefinitionAllowedDate?: string;
+  note: string;
+}
+
 export function useCompliance() {
   const { call } = useGuardedApi();
 
@@ -1105,6 +1113,11 @@ export function useCompliance() {
 
     const tx = context.txId != null && context.sourceType ? { id: context.txId, sourceType: context.sourceType } : null;
     const results: KycLogResult[] = [];
+    // The note of an AML action goes to the API with the action, which writes both in one step. Without a note nothing
+    // of the outcome is saved.
+    const amlAction = tx ? options.amlAction : undefined;
+    const note = options.comment?.trim() ?? '';
+    if (amlAction && !note) return fail('transaction', new Error('An AML decision needs a note; nothing was saved'));
 
     // 1) UserData update (phoneCallStatus + check date on completion). Must run BEFORE the
     // transaction step: a reset transaction is re-evaluated from scratch by the AML cron, so the
@@ -1146,25 +1159,22 @@ export function useCompliance() {
         });
         completedSteps.push('transaction');
       }
-      if (tx && options.amlAction) {
+      if (tx && amlAction) {
         const signature = options.signature.trim();
-        const txTable = tx.sourceType === 'BuyCrypto' ? 'buyCrypto' : 'buyFiat';
-        if (options.amlAction === 'Pass') {
+        if (amlAction === 'Pass') {
           // Admin-only; API rejects Pass for Compliance. Prefer Reset so automatic AML decides.
-          const passData = { amlCheck: CheckStatus.PASS, responsible: signature };
+          const passData = { amlCheck: CheckStatus.PASS, responsible: signature, note };
           if (tx.sourceType === 'BuyCrypto') await updateBuyCryptoAmlCheck(tx.id, passData);
           else await updateBuyFiatAmlCheck(tx.id, passData);
-          results.push({ table: txTable, column: 'amlCheck', value: CheckStatus.PASS });
-        } else if (options.amlAction === 'Fail') {
+        } else if (amlAction === 'Fail') {
           const failData = {
             amlCheck: CheckStatus.FAIL,
             amlReason: AmlReason.MANUAL_CHECK_PHONE_FAILED,
             responsible: signature,
+            note,
           };
           if (tx.sourceType === 'BuyCrypto') await updateBuyCryptoAmlCheck(tx.id, failData);
           else await updateBuyFiatAmlCheck(tx.id, failData);
-          results.push({ table: txTable, column: 'amlCheck', value: CheckStatus.FAIL });
-          results.push({ table: txTable, column: 'amlReason', value: AmlReason.MANUAL_CHECK_PHONE_FAILED });
         } else {
           if (tx.sourceType === 'BuyCrypto') {
             if (!context.buyCryptoResetEligible)
@@ -1175,9 +1185,9 @@ export function useCompliance() {
             await resetBuyCryptoReviewAml(tx.id, {
               expectedAmlCheck: context.amlCheck as CheckStatus,
               expectedAmlReason: (context.amlReason as AmlReason | undefined) ?? null,
+              note,
             });
-          } else await resetBuyFiatAml(tx.id);
-          results.push({ table: txTable, column: 'amlCheck', value: 'Reset' });
+          } else await resetBuyFiatAml(tx.id, note);
         }
         if (!completedSteps.includes('transaction')) completedSteps.push('transaction');
       }
@@ -1185,13 +1195,14 @@ export function useCompliance() {
       return fail('transaction', e);
     }
 
-    // 3) KYC log entry (always)
+    // 3) KYC log entry of the call (always). The API already logged an AML action together with the note, so this entry
+    // then names only what the call itself changed.
     try {
       const logMessage = buildKycLogMessage({
         description: context.queue,
         clerk: options.signature,
         results,
-        comment: options.comment,
+        comment: amlAction ? undefined : options.comment,
       });
       await createKycLog(context.userDataId, logMessage);
       completedSteps.push('log');
@@ -1483,10 +1494,9 @@ export function useCompliance() {
     });
   }
 
-  async function updateBuyCrypto(
-    id: number,
-    data: { amlCheck?: string; amlReason?: string; comment?: string; priceDefinitionAllowedDate?: string },
-  ): Promise<void> {
+  // The manual AML decisions and resets below carry the clerk's note, which the API writes into the customer's KYC log together
+  // with the decision. The note never goes into `comment`: that column holds the AML errors the release matches on.
+  async function updateBuyCrypto(id: number, data: AmlDecision): Promise<void> {
     return call<void>({
       url: `buyCrypto/${id}`,
       method: 'PUT',
@@ -1494,10 +1504,7 @@ export function useCompliance() {
     });
   }
 
-  async function updateBuyFiat(
-    id: number,
-    data: { amlCheck?: string; amlReason?: string; comment?: string; priceDefinitionAllowedDate?: string },
-  ): Promise<void> {
+  async function updateBuyFiat(id: number, data: AmlDecision): Promise<void> {
     return call<void>({
       url: `buyFiat/${id}`,
       method: 'PUT',
@@ -1507,19 +1514,20 @@ export function useCompliance() {
 
   async function resetBuyCryptoReviewAml(
     id: number,
-    expected: { expectedAmlCheck: CheckStatus; expectedAmlReason: AmlReason | null },
+    data: { expectedAmlCheck: CheckStatus; expectedAmlReason: AmlReason | null; note: string },
   ): Promise<void> {
     return call<void>({
       url: `buyCrypto/${id}/amlCheck/reviewReset`,
       method: 'PUT',
-      data: expected,
+      data,
     });
   }
 
-  async function resetBuyFiatAml(id: number): Promise<void> {
+  async function resetBuyFiatAml(id: number, note: string): Promise<void> {
     return call<void>({
       url: `buyFiat/${id}/amlCheck`,
       method: 'DELETE',
+      data: { note },
     });
   }
 
@@ -1541,7 +1549,7 @@ export function useCompliance() {
 
   async function updateBuyCryptoAmlCheck(
     id: number,
-    data: { amlCheck: CheckStatus; amlReason?: AmlReason; responsible: string },
+    data: { amlCheck: CheckStatus; amlReason?: AmlReason; responsible: string; note: string },
   ): Promise<void> {
     return call<void>({
       url: `buyCrypto/${id}/amlCheck`,
@@ -1552,7 +1560,7 @@ export function useCompliance() {
 
   async function updateBuyFiatAmlCheck(
     id: number,
-    data: { amlCheck: CheckStatus; amlReason?: AmlReason; responsible: string },
+    data: { amlCheck: CheckStatus; amlReason?: AmlReason; responsible: string; note: string },
   ): Promise<void> {
     return call<void>({
       url: `buyFiat/${id}/amlCheck`,
