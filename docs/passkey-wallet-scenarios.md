@@ -159,9 +159,10 @@ passkey icon of the wallet's sign-in as a blue line icon in the same light field
 for the passkey wallet on its own page, and `?feature=Passkey` stays in the URL. With a fresh sign-in target of
 `LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`; fresh is at most 30 minutes
 old, not consumed or replaced, `passkeyLoginReturn` of `home.screen.tsx`) it signs in on `/login` itself, with its
-prompt at once (`loginReturn`, #2183, #2189), and returns to that page; DFX Bitcoin Wallet of the wallet selection
-(`walletType` passkey, the same branch of `handleNext`) does the same with a fresh target, and the switch below changes
-neither. Without a fresh target, also with an expired one, with the app switch `walletPasskeyTilePrompt` (product
+prompt at once (`loginReturn`, #2183, #2189), and returns to that page; DFX Bitcoin Wallet (`walletType` passkey, the same
+branch of `handleNext`) does the same with a fresh target in place on the wallet selections that still offer it
+(`/connect`, `/?mode=wallets`, Buy and Sell → Bitcoin; the login's wallet selection does not), and the switch below
+changes neither. Without a fresh target, also with an expired one, with the app switch `walletPasskeyTilePrompt` (product
 owner order of 2026-12-17), unlike the other entry points, the click is the choice of the passkey sign-in: it hands
 `/wallet` a one-time request in the history state, and the wallet
 opens the passkey prompt itself, without a click on Log in, where its login card would show; behind the prompt it shows
