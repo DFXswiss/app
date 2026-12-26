@@ -26,7 +26,7 @@ alone. In this repository:
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
-  than its base; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
+  than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
   CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
@@ -770,6 +770,18 @@ build with the switch off has them; the routes of the support pages follow the s
   When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
   `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
   the request.
+- The list of every history API key on the CoinTracking screen of `/tx` has no switch in this app: it follows the DFX
+  API switch `historyApiKeyList` (DFXswiss/backend#7225) through the capability `canManageHistoryApiKeys` of
+  `GET /v2/user` (`src/util/cointracking-key-list-capability.util.ts`), read like `canViewPartnerCustomerOverview`.
+  While the API reports it `true`, the screen lists the account key and each old key of a wallet address
+  (`GET /v1/user/apiKeys/CT`), with its wallet, filter and last use, and a delete per key that asks for a confirmation
+  and deletes exactly that key (`DELETE /v1/user/apiKeys/CT/account` or
+  `DELETE /v1/user/apiKeys/CT/addresses/:address`); a key of a wallet can only be viewed and deleted, and generating a key and the import filter stay as before. While
+  the user has not arrived or failed to load, or the capability is `false`, missing (an older API) or no boolean, the
+  screen shows the one key of `keyCT` with its delete (`DELETE /v1/user/apiKey/CT`) as before and makes no request to
+  the list. `src/__tests__/cointracking-key-list-capability.util.test.ts` and `src/__tests__/cointracking.test.tsx` test
+  every position, and `e2e-stack/specs/transactions.spec.ts` the list and the delete while the harness's API reports
+  it on.
 - `walletEntryPoints` (the entry points of the DFX Web Wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Web Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -1344,6 +1356,14 @@ gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the fir
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
 It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
 for seconds; the new commit needs its own Review 1 record.
+
+**A head that only takes `develop` in** keeps both review records when the pull request's own change is the same as at
+the reviewed head: the Hub proves that and carries the records over to the new head, which then name it
+([the rule](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/2930-a-review-stays-valid-when-the-head-only-takes-develop-in.md)).
+No new review is needed there; the light checks must run and be green, and what this file asks for beside the reviews
+stays. A conflict resolved in a code file needs new reviews; one that keeps
+both sides of a list or a Markdown file does not. A row of `docs/test-results.csv` or `docs/response-times.csv` the
+branch renewed before it took `develop` in stays renewed when the newer row of `develop` replaced it.
 
 The Hub also judges A38 with its check run `agent/approval` and merges a pull request into `develop` where its
 conditions hold; Draft and Ready stay the author's (see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
@@ -3213,7 +3233,13 @@ section there does not relax [Real tests](#real-tests).
   that can express it by replacing part of it is not coverage. A failure that
   is not a website function, and that is reachable against a real database,
   does not belong in a browser test. The processing chain behind the API is
-  not testable from this repository at all.
+  not testable from this repository, with one exception: one BitcoinRegtest
+  BTC buy and one sell against CHF on the harness's own payment API
+  (`api-payments` on `db-payments`; `e2e-stack/specs/buy-payment-chain.spec.ts`,
+  `e2e-stack/specs/sell-payment-chain.spec.ts`; see the reality-declaration
+  entry "The payment chain runs on an API of its own" in
+  `docs/test-architecture.md`). Everything else of the chain belongs to the
+  integration layer in `DFXswiss/backend`.
 - **A fake test of a website function is forbidden, not declared.** A reality
   declaration does not permit one. Where the harness replaces something that
   is not the website function — an external provider, a cron job, or the
@@ -4389,6 +4415,23 @@ with the heads of `develop`:
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=<your branch> -f backend=6731
 ```
 
+The optional input `specs` makes it a partial run: only the named files of
+`e2e-stack/specs/` (bare file names, or `shared/<name>` for a file of
+`e2e-stack/specs/shared/`, separated by spaces or commas) run, on one
+stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
+checks every name with `scripts/test-runs/specs.js` of the resolved app commit
+before any image is built and fails on a name that is not a file there. A
+partial run is never a full run: its run name starts with
+`Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its route gate
+over the whole suite are skipped, its report is the artifact
+`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` enters no
+partial run into `docs/test-results.csv`. Start it from the branch that holds
+the files, with that branch as `app`, for example:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
+```
+
 - `Resolve heads` fixes one commit per repository at the start, and every later
   job uses exactly those commits. There is no pinned revision and no fallback:
   a ref that does not exist fails the run.
@@ -4410,9 +4453,10 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   `e2e-stack/public-log-services.txt` only (public code, no private data); a
   service that is not listed is not published. The logs of the private API
   processes
-  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`)
-  and of its database (`db`) and the build output of the API image are never
-  published, neither in an artifact nor in a job log.
+  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`,
+  `api-payments`) and of their databases (`db`, `db-payments`) and the build
+  output of the API image are never published, neither in an artifact nor in a
+  job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
