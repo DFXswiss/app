@@ -98,6 +98,7 @@ jest.mock('react-hook-form', () => ({
 import { act, render, screen } from '@testing-library/react';
 import TfaScreen from 'src/screens/tfa.screen';
 import { WALLET_TFA_APP_HINT } from 'src/screens/tfa.screen';
+import { AccountErrorCode } from 'src/util/account-error-code';
 
 const mockOnDone = jest.fn();
 const wallet = { kycCode: 'WALLET_CODE', onDone: mockOnDone };
@@ -162,7 +163,12 @@ describe('TfaScreen in the wallet', () => {
     ],
     [
       'an authenticator app already set up',
-      () => mockKycSetup2fa.mockRejectedValue({ statusCode: 409, message: '2FA already set up' }),
+      () =>
+        mockKycSetup2fa.mockRejectedValue({
+          statusCode: 409,
+          code: AccountErrorCode.TFA_ALREADY_SET_UP,
+          message: '2FA already set up',
+        }),
     ],
   ])('shows a hint without a way out for %s', async (_label, answer) => {
     answer();
