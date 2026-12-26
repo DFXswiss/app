@@ -287,6 +287,33 @@ describe('with the keyboard alone', () => {
     });
   });
 
+  it('sends the declaration once when Enter is pressed again while the request runs', async () => {
+    // the request stays open until the test lets it answer
+    let answer: () => void = () => undefined;
+    mockSetTaxResidenceData.mockReturnValue(new Promise<void>((resolve) => (answer = resolve)));
+    await openForm({ accountType: 'Personal', birthdayRequired: true });
+
+    await tabTo(textbox('Tax residence 1: Country of tax residence'));
+    await press('Switzerland');
+    const birthday = textbox('Birthday');
+    await tabTo(birthday);
+    await press('1980-01-31');
+    await tabTo(checkbox(CONFIRMATION));
+    await press('{space}');
+    await waitFor(() => expect(button('Next')).toBeEnabled());
+
+    birthday.focus();
+    await press('{enter}');
+    await waitFor(() => expect(mockSetTaxResidenceData).toHaveBeenCalledTimes(1));
+    await press('{enter}');
+    await press('{enter}');
+    expect(mockSetTaxResidenceData).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer());
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(mockSetTaxResidenceData).toHaveBeenCalledTimes(1);
+  });
+
   it('takes the tick back with Space, which asks the TIN again', async () => {
     await openForm({ accountType: 'Personal', birthdayRequired: false });
 

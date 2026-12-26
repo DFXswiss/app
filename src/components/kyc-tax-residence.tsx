@@ -506,6 +506,8 @@ function TaxResidenceFormView({
   const selectText = translate('general/actions', 'Select') + '...';
 
   function onSubmit(data: TaxResidenceForm) {
+    // Enter in a field while the request runs sends the self-certification once, not again
+    if (isUpdating) return;
     // a submit with Enter while the button is disabled sends nothing
     if (!isTaxResidenceFormComplete(data, context)) return;
 

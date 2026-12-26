@@ -4,9 +4,8 @@
 // reason translated. The staff tab shows the German label and sends the code.
 //
 // A mirror of the staff API, not of the SDK: the app calls this endpoint through its own request
-// (useCompliance().updateKycStep), and @dfx.swiss/react does not describe it, so no package version replaces it (unlike
-// the TODO block of src/util/tax-residence.ts). This module imports nothing, so the staff screens do not load the SDK
-// for it.
+// (useCompliance().updateKycStep), and @dfx.swiss/react does not describe it, so no package version replaces it. This
+// module imports nothing, so the staff screens do not load the SDK for it.
 
 export enum TaxResidenceRejectReason {
   TAX_RESIDENCE_INCOMPLETE = 'TaxResidenceIncomplete',
