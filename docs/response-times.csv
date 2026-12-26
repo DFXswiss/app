@@ -42,14 +42,14 @@ endpoint,duration_ms,measured_at,ignored_until
 /contact,488.7,2026-12-25T14:48:52.515Z,2027-01-24T00:00:00Z
 /dashboard,9.5,2026-12-24T21:40:21.124Z,
 /dashboard/financial,24.9,2026-12-24T21:41:57.770Z,
-/dashboard/financial/history,291.7,2026-12-24T21:43:24.086Z,2027-01-24T00:00:00Z
-/dashboard/financial/history/expenses,97.9,2026-12-24T21:44:21.548Z,
+/dashboard/financial/history,53.7,2026-12-26T13:50:23.512Z,
+/dashboard/financial/history/expenses,52.1,2026-12-26T13:51:27.891Z,
 /dashboard/financial/kundengelder,126.3,2026-12-24T21:38:28.542Z,2027-01-24T00:00:00Z
 /dashboard/financial/kundengelder/lines,45.4,2026-12-24T21:39:29.238Z,
 /dashboard/financial/liquidity,29.5,2026-12-24T21:40:51.520Z,
 /dashboard/financial/live,43.1,2026-12-24T21:41:52.316Z,
 /dashboard/financial/log-validity,25.5,2026-12-24T21:42:50.500Z,
-/dashboard/financial/overview,169.1,2026-12-26T09:38:53.842Z,2027-01-24T00:00:00Z
+/dashboard/financial/overview,46.0,2026-12-26T13:52:24.356Z,
 /file/download,20.8,2026-12-26T09:39:57.598Z,
 /file/{id},62.1,2026-12-24T20:21:09.621Z,
 /hardware-key,19.9,2026-12-26T09:41:20.727Z,
@@ -128,5 +128,8 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/sell,3792.2,2026-12-24T21:02:43.564Z,2027-01-24T00:00:00Z
 /wallet/send,256.7,2026-12-24T21:03:47.892Z,2027-01-24T00:00:00Z
 /wallet/send/address,1394.1,2026-12-24T21:09:00.283Z,2027-01-24T00:00:00Z
+/wallet/support,0,0,
+/wallet/support/new,0,0,
+/wallet/support/ticket,0,0,
 /wallet/tx/{txid},298.7,2026-12-24T20:10:44.622Z,2027-01-24T00:00:00Z
 /wallet/ultra,160.8,2026-12-24T21:11:00.205Z,2027-01-24T00:00:00Z
