@@ -910,6 +910,10 @@ build with the switch off has them; the routes of the support pages follow the s
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.
+- `partnerDashboard`: when it is off, the route `/partner-dashboard` answers 404 like an unknown path (`featureRoute`
+  in `src/App.tsx`), so the Partner Wallets dashboard never mounts and sends no request to the company sign-in or to
+  `GET /v2/kyc/client/payments/summary`, and the sitemap does not list it; `src/__tests__/app-routes.test.tsx` and
+  `src/__tests__/sitemap-personal-iban.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

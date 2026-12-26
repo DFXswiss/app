@@ -207,6 +207,7 @@ describe('exactFeatureFlags', () => {
       walletSettingsGroups: true,
       walletPasskeyTilePrompt: true,
       rootLoginRedirect: false,
+      partnerDashboard: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -262,6 +263,7 @@ describe('checkedFeatureFlags', () => {
       walletReferral: true,
       complianceBankDataReReview: false,
       walletSupport: true,
+      partnerDashboard: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -312,6 +314,7 @@ describe('checkedFeatureFlags', () => {
       walletReferral: true,
       complianceBankDataReReview: false,
       walletSupport: true,
+      partnerDashboard: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -477,6 +480,13 @@ describe('checkedFeatureFlags', () => {
         FEATURE_FLAG_NAMES.filter((name) => name !== 'complianceCustomerBankData').map((name) => [name, true]),
       ),
       'Feature configuration of test does not set complianceCustomerBankData to true or false',
+    ],
+    [
+      'a configuration without the partner dashboard switch',
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'partnerDashboard').map((name) => [name, true]),
+      ),
+      'Feature configuration of test does not set partnerDashboard to true or false',
     ],
     [
       'a switch that is not true or false',
