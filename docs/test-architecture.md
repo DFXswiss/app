@@ -103,7 +103,10 @@ only be set when the run really covers every spec: `e2e-stack/scripts/run.sh` se
 no arguments and clears it otherwise — clearing matters because `e2e-stack/compose.tests.yml` forwards
 whatever the caller's environment holds — and the Full-stack E2E workflow sets it in its last job, where it
 checks the navigations of all shards together. A run of whole spec files (`e2e-stack/scripts/run.sh` with their names) checks the routes those files
-claim (`E2E_ROUTES_OF`), so the runs of the list cover together what the last job of a full run does.
+claim (`E2E_ROUTES_OF`), so the runs of the list cover together what the last job of a full run does. The runs of the
+list that `scripts/test-runs/start.js` starts together share one stack (`e2e-stack/scripts/tests.sh` for each of them
+between one `up.sh` and one `down.sh`); `tests.sh` empties the volume of the recorded navigations before each run, so
+each route gate judges its own run alone, as on a stack of its own.
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 

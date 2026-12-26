@@ -12,6 +12,15 @@
  * output, and the copy is removed at the end, so no run sees a file of another one. What two runs of one machine
  * cannot both have is named under `shared` in runs.json; the start command waits there for the other run to end.
  *
+ * The runs of the full-stack harness (`e2e`) of one call share one stack instead (`stack` in runs.json): one copy of
+ * the repository, whose images are built once; the lock of e2e-stack/scripts/run.sh is taken, the stack brought up,
+ * every e2e run of the call executed against it one after the other (its tests and its route gate,
+ * e2e-stack/scripts/tests.sh), and the stack torn down once at the end, also after a red run or a stop. Before each run
+ * the stack is checked (e2e-stack/scripts/healthy.sh); a broken one is brought down and up again first, so a run that
+ * broke it does not make the next one red. The time of a run is that of its tests alone. Everything else of the stack,
+ * every up, check and down, is the time of the run `e2e/stack setup` (SETUP), entered with each such call and green when
+ * every up came up healthy; started alone, that run brings the stack up and down and nothing else.
+ *
  * What only GitHub can run is not started here: its command is named, and the same call enters the newest run a person
  * started on the branch checked out here, once it ended (read with `gh`).
  *
@@ -27,6 +36,7 @@ const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const readline = require('node:readline');
 const { REASONS, reasonOf } = require('./check');
 const {
   LIST,
@@ -47,8 +57,18 @@ const RECORD = /^test-run (\S+) (\d+\.\d{3}) ([1-9]\d*) (pass|fail) (.+)$/gm;
 const PLAYWRIGHT_RAN = /^\s+[1-9]\d* (passed|failed|flaky)\b|^ {3}at \S+\.[cm]?[jt]sx?:\d+$/m;
 const JEST_RAN = /^(Tests|Test Suites): .*\b[1-9]\d* (passed|failed)\b/m;
 const RAN = { e2e: PLAYWRIGHT_RAN, visual: PLAYWRIGHT_RAN, jest: JEST_RAN };
-// The message of e2e-stack/scripts/run.sh while another run holds the stack: the time of the run starts after it.
-const WAITING = 'Another run holds the stack';
+// The run whose time is the setup of the stack the e2e runs of a call share.
+const SETUP = 'e2e/stack setup';
+// Takes the lock of e2e-stack/scripts/run.sh ($1) as it does, says `held`, and keeps it until its input ends.
+const HOLD_LOCK = `exec 9> "$1" || exit 1
+if ! command -v flock > /dev/null; then
+  echo "No flock on this machine: do not start a second run before this one has ended."
+elif ! flock --nonblock 9; then
+  echo "Another run holds the stack on this machine; waiting for it to end..."
+  flock 9
+fi
+echo held
+read -r _ || true`;
 const NOT_COPIED =
   /(^|\/)(node_modules|test-results|playwright-report|\.env|\.env\.(backup|generated|local))$|^(\.git|\.cache-synpress|build|coverage|dist|widget)$/;
 // What the workflows that run only on GitHub print about their machine.
@@ -83,9 +103,8 @@ function enterRecords(output, { root, now, log }) {
 // Runs a command to its end and gives its exit code, its output and its time.
 function execute(command, cwd, env) {
   return new Promise((resolve, reject) => {
-    let start = new Date();
+    const start = new Date();
     let output = '';
-    let waiting = false;
     const child = spawn('bash', ['-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stopped = false;
     // The command is a process group of its own, so a stop also reaches what it started and lets it clean up.
@@ -98,11 +117,6 @@ function execute(command, cwd, env) {
       const text = chunk.toString();
       process.stdout.write(text);
       output += text;
-      if (text.includes(WAITING)) waiting = true;
-      else if (waiting) {
-        waiting = false;
-        start = new Date();
-      }
     };
     child.stdout.on('data', read);
     child.stderr.on('data', read);
@@ -125,13 +139,28 @@ function environmentOf(root) {
 const lineOf = ({ name }, start, seconds, cores, isPassed) =>
   `test-run ${toSeconds(start)} ${seconds.toFixed(3)} ${cores} ${isPassed ? 'pass' : 'fail'} ${name}`;
 
+// A copy of the repository in the directory for temporary files, without what belongs to one machine or one run.
+function copyOf(root) {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'test-run-'));
+  fs.cpSync(root, copy, { recursive: true, filter: (from) => !NOT_COPIED.test(path.relative(root, from)) });
+  return copy;
+}
+
+// A container may leave files of another user, which only that user can remove: that is no reason to lose a result.
+function removeCopy(copy, name, log) {
+  try {
+    fs.rmSync(copy, { recursive: true, force: true });
+  } catch (error) {
+    log(`${name}: remove ${copy} by hand (${error.code})`);
+  }
+}
+
 // Starts one run in a copy of its own and gives its line, or null when no test ran.
 async function startRun(run, { commands, prepare, shared }, { root, log }) {
   const group = groupOf(run);
   const env = environmentOf(root);
-  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'test-run-'));
+  const copy = copyOf(root);
   try {
-    fs.cpSync(root, copy, { recursive: true, filter: (from) => !NOT_COPIED.test(path.relative(root, from)) });
     if (shared[group]) log(`${run.name}: one at a time on a machine (${shared[group]})`);
     // The containers of the other two groups install their packages themselves.
     if (!['e2e', 'visual'].includes(group) && (await execute(prepare, copy, env)).code !== 0) return null;
@@ -139,13 +168,77 @@ async function startRun(run, { commands, prepare, shared }, { root, log }) {
     if (RAN[group] && !RAN[group].test(output)) return null;
     return lineOf(run, start, seconds, os.cpus().length, code === 0);
   } finally {
-    // A container may leave files of another user, which only that user can remove: that is no reason to lose a result.
-    try {
-      fs.rmSync(copy, { recursive: true, force: true });
-    } catch (error) {
-      log(`${run.name}: remove ${copy} by hand (${error.code})`);
-    }
+    removeCopy(copy, run.name, log);
   }
+}
+
+// The runs that share the one stack of a call: the spec files of `e2e`, and the run of its setup.
+const isOnStack = (run) => groupOf(run) === 'e2e' && (Boolean(run.files) || run.name === SETUP);
+
+// Takes the lock of e2e-stack/scripts/run.sh, so that no other run of this machine starts or tears down a stack
+// meanwhile, and gives the function that frees it. The wait for it is no part of any time. The process that holds it
+// is a group of its own, so a stop from the terminal leaves the lock held until the stack is down; it ends with this
+// process at the latest, when its input closes.
+function holdLock(lock, log) {
+  const holder = spawn('bash', ['-c', HOLD_LOCK, 'lock', lock], { detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  return new Promise((resolve, reject) => {
+    let isHeld = false;
+    holder.stderr.on('data', (chunk) => process.stderr.write(chunk));
+    readline.createInterface({ input: holder.stdout }).on('line', (line) => {
+      if (line === 'held') {
+        isHeld = true;
+        resolve(() => holder.stdin.end());
+      } else log(`${SETUP}: ${line}`);
+    });
+    holder.on('close', (code) => {
+      if (!isHeld) reject(new Error(`the lock ${lock} of the stack cannot be taken (exit code ${code})`));
+    });
+  });
+}
+
+// Runs the e2e runs of a call on one stack (see the top of this file) and hands each line to `report` as soon as it
+// is known: null for a run in which no test ran, and the line of SETUP last.
+async function startStack(runs, { stack }, { root, log, report }) {
+  const free = await holdLock(stack.lock, log);
+  const env = environmentOf(root);
+  const copy = copyOf(root);
+  const cores = os.cpus().length;
+  const setup = { name: SETUP, start: null, seconds: 0, isPassed: true };
+  // Everything but the tests of a run is time of the setup.
+  const prepare = async (command) => {
+    const { code, start, seconds } = await execute(command, copy, env);
+    setup.start ??= start;
+    setup.seconds += seconds;
+    return code === 0;
+  };
+  const up = async (why) => {
+    log(`${SETUP}: ${why}`);
+    const isUp = await prepare(stack.up);
+    setup.isPassed &&= isUp;
+    return isUp;
+  };
+  try {
+    const tests = runs.filter(({ name }) => name !== SETUP);
+    let isUp = await up(`brings the stack up once for ${tests.length} e2e runs`);
+    for (const run of tests) {
+      if (isUp && !(await prepare(stack.healthy))) {
+        await prepare(stack.down);
+        isUp = await up(`the stack is broken before ${run.name}; down and up again`);
+      }
+      if (!isUp) {
+        report(run, null);
+        continue;
+      }
+      const { code, output, start, seconds } = await execute(commandOf(run, { e2e: stack.tests }, copy), copy, env);
+      report(run, RAN.e2e.test(output) ? lineOf(run, start, seconds, cores, code === 0) : null);
+    }
+  } finally {
+    // Also after a stop: the stack goes down before the lock is freed.
+    await prepare(stack.down);
+    free();
+    removeCopy(copy, SETUP, log);
+  }
+  report(setup, lineOf(setup, setup.start, setup.seconds, cores, setup.isPassed));
 }
 
 // The line of the newest run a person started on GitHub for the branch checked out here, or null when none has ended.
@@ -214,22 +307,31 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
 
   let isRed = false;
   let isMissing = false;
-  // A wrong `ignored_until` is no reason to start a run: list.js corrects it.
-  const started = args.length
-    ? runs.filter(({ name }) => args.includes(name))
-    : due.filter(({ reason }) => reason !== REASONS.ignore).map(({ run }) => run);
-  for (const run of started) {
-    const isOnGithub = run.command?.startsWith('gh workflow run ');
-    const line = isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log });
+  const report = (run, line, isOnGithub = false) => {
     if (line) log(line);
     // A run on GitHub whose result the row already holds is no new one.
     if (line && (enterRecords(line, { root, now: now(), log }) || !isOnGithub)) {
       isRed ||= line.includes(' fail ');
-      continue;
+      return;
     }
     isMissing = true;
     if (isOnGithub) log(`${run.name}: runs only on GitHub; no new result there, start it: ${run.command}`);
     else log(`${run.name}: no test ran, its row stays as it is`);
+  };
+  // A wrong `ignored_until` is no reason to start a run: list.js corrects it.
+  const started = args.length
+    ? runs.filter(({ name }) => args.includes(name))
+    : due.filter(({ reason }) => reason !== REASONS.ignore).map(({ run }) => run);
+  let hasStack = false;
+  for (const run of started) {
+    // The runs on the stack all start at the place of the first of them.
+    if (isOnStack(run)) {
+      if (!hasStack) await startStack(started.filter(isOnStack), definition, { root, log, report });
+      hasStack = true;
+      continue;
+    }
+    const isOnGithub = run.command?.startsWith('gh workflow run ');
+    report(run, isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log }), isOnGithub);
   }
   if (isRed) return 1;
   return isMissing ? 2 : 0;
