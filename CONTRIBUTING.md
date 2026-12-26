@@ -4089,10 +4089,12 @@ Enforced by tests:
   it follows the step's label and handler.
 - `e2e/wallet-entry.spec.ts`, "/wallet sign-in: the way back at the very top
   left of the card" (visual gate): measured in the browser at 390 px and
-  1280 px on the login card, the error card and a blocked platform (also with
-  the German title), nothing of the card lies above the way back or to its
-  left, the title does not touch it, its touch target is 44 px, and its arrow
-  stands at the card's left content edge.
+  1280 px on the login card (also with the longest title, the French one), the
+  error card, a blocked platform (also with the German title), the choice after
+  a dismissed prompt and the welcome step, nothing of the card lies above the
+  way back or to its left, the title does not touch it, its touch target is
+  44 px, its 2 px focus ring lies inside the card's border, and its arrow stands
+  at the card's left content edge.
 
 ## Colours come from the Tailwind theme
 

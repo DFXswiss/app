@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 import { installPasskeyBrandAssets } from './helpers/passkey-brand-assets';
 import { portfolioRoute } from './helpers/passkey-portfolio';
+import { openDesk } from './helpers/passkey-spec';
 // The open passkey session of the app (src/components/home/wallet/passkey-session.ts).
 type OpenPasskeySession = { token: string; credentialId: string; bitcoinNetwork: 'mainnet' | 'testnet4' | 'regtest' };
 
@@ -218,8 +219,9 @@ async function shoot(
 
 // CONTRIBUTING.md, "Navigation: the way back" (#2433): the way back of a sign-in step is the first element at the very
 // top left of the sign-in card. Nothing of the card lies above it or to its left, the title stands beside it on the
-// right without touching it, its touch target is 44px, and the arrow stands at the card's left content edge. Measured
-// in the browser, so it holds the layout and not only the order of the elements.
+// right without touching it, its touch target is 44px, its 2px focus ring (focus-visible:outline-2 of PasskeyFlowBack)
+// lies inside the card's border, and the arrow stands at the card's left content edge. Measured in the browser, so it
+// holds the layout and not only the order of the elements.
 async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
   const problems = await page.locator('.dfx-wallet-auth').evaluate((card) => {
     const found: string[] = [];
@@ -229,6 +231,12 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
     const box = back.getBoundingClientRect();
     if (Math.round(box.width) < 44 || Math.round(box.height) < 44)
       found.push(`touch target ${box.width}x${box.height}`);
+    const frame = card.getBoundingClientRect();
+    const border = getComputedStyle(card);
+    const innerLeft = frame.left + parseFloat(border.borderLeftWidth);
+    const innerTop = frame.top + parseFloat(border.borderTopWidth);
+    if (box.left - 2 < innerLeft - 0.5) found.push(`focus ring at ${box.left - 2}, card border ends at ${innerLeft}`);
+    if (box.top - 2 < innerTop - 0.5) found.push(`focus ring at ${box.top - 2}, card border ends at ${innerTop}`);
     const describe = (node: Element): string =>
       `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}${
         typeof node.className === 'string' && node.className ? `.${node.className.trim().split(/\s+/)[0]}` : ''
@@ -290,6 +298,37 @@ test.describe('/wallet sign-in: the way back at the very top left of the card', 
       await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
       await expect(page.locator('#dfx-wallet-auth-title')).toHaveText('Verbinde Deine Wallet');
       await expectWayBackAtTopLeft(page, `blocked platform in German at ${width}px`);
+    });
+
+    // The longest translation of the card's title (src/translations/languages/*.json, "Connect your wallet" and
+    // "Log in to DFX"): the French one, which wraps beside the arrow on a phone.
+    test(`login card with the longest title (French) at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await stubPasskeyPlatform(page);
+      await installRoutes(page);
+      await page.goto('/wallet?lang=fr');
+      await expect(page.locator('#dfx-wallet-auth-title')).toHaveText('Connectez votre portefeuille');
+      await expect(page.getByTestId('passkey-login-card')).toBeVisible();
+      await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
+      await expectWayBackAtTopLeft(page, `login card in French at ${width}px`);
+    });
+
+    // The mocks of this spec answer no login options, so these steps come from the desk mocks of
+    // e2e/helpers/passkey-spec.ts, which passkey-login.spec.ts reaches them with: the first prompt is dismissed.
+    test(`choice after a dismissed prompt and welcome step at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openDesk(page, 'unlocked', true);
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+      await expect(
+        page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }),
+      ).toBeVisible();
+      await expectWayBackAtTopLeft(page, `choice after a dismissed prompt at ${width}px`);
+
+      await page.getByRole('button', { name: 'Create a new wallet' }).click();
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+      await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
+      await expectWayBackAtTopLeft(page, `welcome step at ${width}px`);
     });
   }
 });

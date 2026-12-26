@@ -54,7 +54,7 @@ jest/components,2026-12-25T11:40:26Z,7.335,1,pass,
 jest/errors,2026-12-25T11:29:26Z,3.335,1,pass,
 jest/financial dashboard,2026-12-24T20:47:58Z,3.471,4,pass,
 jest/kyc,2026-12-25T11:35:29Z,20.338,1,pass,
-jest/navigation and layout,2026-12-24T20:48:57Z,4.131,4,pass,
+jest/navigation and layout,2026-12-26T15:05:23Z,4.948,4,pass,
 jest/partner,2026-12-24T16:36:07Z,3.764,4,pass,
 jest/passkey business,2026-12-26T11:42:47Z,11.312,2,pass,
 jest/passkey desk,2026-12-25T15:35:11Z,39.754,2,pass,
@@ -64,7 +64,7 @@ jest/passkey networks,2026-12-25T11:31:28Z,5.239,4,pass,
 jest/passkey password,2026-12-24T20:52:45Z,9.979,4,pass,
 jest/passkey send,2026-12-25T15:37:48Z,17.423,2,pass,
 jest/passkey settings,2026-12-26T11:43:33Z,23.245,2,pass,
-jest/passkey sign-in,2026-12-24T20:54:31Z,120.113,4,pass,
+jest/passkey sign-in,2026-12-26T15:06:01Z,120.280,4,pass,
 jest/passkey values,2026-12-25T11:28:20Z,5.685,4,pass,
 jest/passkey wallet,2026-12-26T11:44:32Z,27.139,2,pass,
 jest/payment links,2026-12-24T20:58:02Z,11.547,4,pass,
@@ -89,15 +89,15 @@ visual/buy and sell,2026-12-26T04:49:38Z,86.845,16,pass,
 visual/compliance,2026-12-26T04:51:05Z,70.660,16,pass,
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
 visual/kyc,2026-12-26T04:47:31Z,127.196,16,pass,
-visual/layout,2026-12-24T21:13:06Z,140.813,4,fail,2027-01-24T00:00:00Z
+visual/layout,2026-12-26T15:29:59Z,130.970,8,pass,
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/passkey settings,2026-12-26T04:52:16Z,162.972,16,fail,2027-01-24T00:00:00Z
-visual/passkey sign-in,2026-12-24T21:23:22Z,108.757,4,fail,2027-01-24T00:00:00Z
+visual/passkey sign-in,2026-12-26T15:32:10Z,184.155,8,fail,2027-01-24T00:00:00Z
 visual/passkey wallet,2026-12-26T04:54:59Z,143.715,16,pass,
 visual/passkey wallet states,2026-12-25T15:42:58Z,314.937,8,pass,
 visual/payment links,2026-12-23T18:00:28Z,59.300,4,pass,
 visual/realunit,2026-12-25T14:21:35Z,138.975,16,pass,
-visual/sign-in,2026-12-23T18:00:12Z,86.600,4,pass,
+visual/sign-in,2026-12-26T15:35:14Z,117.344,8,pass,
 visual/staff hardware key,2026-12-23T18:08:28Z,121.600,4,fail,2027-01-24T00:00:00Z
 visual/support,2026-12-25T14:20:03Z,72.048,16,pass,
 visual/wallet support,0,0,0,,
