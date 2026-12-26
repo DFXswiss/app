@@ -64,6 +64,7 @@
       "wallet-drift"
     ],
     "wallet referral": ["wallet-referral"],
+    "wallet support": ["passkey-support", "src/components/wallet-support/"],
     "widget": ["web-component", "widget-session"],
     "widget build": ["scripts/build-widget.sh"]
   },
@@ -484,6 +485,7 @@
         "web3"
       ]
     },
+    { "name": "jest/wallet support", "tests": ["first-mail", "wallet-support"] },
 
     {
       "name": "e2e/account",
@@ -597,6 +599,11 @@
       "files": ["hardware-wallet.spec.ts", "trezor-suite.spec.ts", "wallet-connect.spec.ts"]
     },
     { "name": "e2e/wallet entry points", "topics": ["wallet client"], "files": ["wallet-entry-points.spec.ts"] },
+    {
+      "name": "e2e/wallet support",
+      "topics": ["wallet support"],
+      "files": ["wallet-support-timing.spec.ts", "wallet-support.spec.ts"]
+    },
     { "name": "e2e/widget", "topics": ["widget"], "files": ["widget.spec.ts"] },
 
     {
@@ -866,6 +873,7 @@
       "name": "visual/support",
       "topics": ["support"],
       "files": ["support-debug.spec.ts", "support-issue-ticket-closed.spec.ts", "support-message-origin.spec.ts"]
-    }
+    },
+    { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }
   ]
 }
