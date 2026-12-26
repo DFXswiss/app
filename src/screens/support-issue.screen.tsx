@@ -44,6 +44,7 @@ import { useCustomerUser } from '../hooks/customer-user.hook';
 import { useUserGuard } from '../hooks/guard.hook';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { SUPPORT_MESSAGE_MAX_LENGTH, useSupportTicket } from '../hooks/support-ticket.hook';
 import { customerKycCapabilities, isMissing, MissingPrerequisite } from '../util/customer-kyc-capability.util';
 import { blankedAddress, toBase64 } from '../util/utils';
 import { TransactionList } from './transaction.screen';
@@ -144,12 +145,8 @@ export default function SupportIssueScreen(): JSX.Element {
   const { checkReceiveIban } = useBank();
   const { bankAccounts } = useBankAccountContext();
   const [urlParams] = useSearchParams();
-  const {
-    createSupportIssue,
-    loadSupportIssue,
-    isLoading: isIssueLoading,
-    supportIssue: existingIssue,
-  } = useSupportChatContext();
+  const { loadSupportIssue, isLoading: isIssueLoading, supportIssue: existingIssue } = useSupportChatContext();
+  const { createTicket } = useSupportTicket();
 
   const [isLoading, setIsLoading] = useState(false);
   // whether the screen's own load of the order's ticket ended (found, not found or failed)
@@ -455,10 +452,9 @@ export default function SupportIssueScreen(): JSX.Element {
       // read again after the await above and directly before sending: the form may no longer be submitted meanwhile
       if (!formSubmittableRef.current(data.type, madeIn)) return;
 
-      // The request carries the file read above. Without the file argument the SDK reads nothing again (it would only
-      // read it for its own preview of the message) and reaches its API call, which takes the token, with no await after
-      // the check above.
-      await createSupportIssue(request)
+      // The request carries the file read above. Without the file argument the shared hook reads nothing again and
+      // reaches the SDK's API call, which takes the token, with no await after the check above.
+      await createTicket(request)
         .then((response) => startChat(response))
         .catch((e: ApiError) => setError(e.message ?? 'Unknown error'));
     } catch (e) {
@@ -516,7 +512,10 @@ export default function SupportIssueScreen(): JSX.Element {
     name: Validations.Required,
     transaction: Validations.Required,
     reason: Validations.Required,
-    message: [Validations.Required, Validations.Custom((message) => message.length <= 4000 || 'message_length')],
+    message: [
+      Validations.Required,
+      Validations.Custom((message) => message.length <= SUPPORT_MESSAGE_MAX_LENGTH || 'message_length'),
+    ],
     limit: Validations.Required,
     investmentDate: Validations.Required,
     fundOrigin: Validations.Required,

@@ -161,7 +161,7 @@ async function expectRefusalThenWarning(page: Page, credentialId: string, env: W
   // The confirmed block sends the confirmation, and wallet-api revokes the passkey.
   await dialog.getByLabel(CONFIRM).check();
   await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-  await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect(sent).toHaveLength(2);
   expect(sent[1]).toBe(true);
   await expect.poll(() => answers.length).toBe(2);
@@ -192,7 +192,7 @@ async function expectBlockWithoutWarning(page: Page, credentialId: string, env: 
   const dialog = page.getByRole('dialog', { name: 'Block passkey' });
   await dialog.getByLabel(CONFIRM).check();
   await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-  await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect(statuses).toEqual([200]);
   expect(sent).toHaveLength(1);
   expect(sent[0]).not.toBe(true);
@@ -338,7 +338,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await page.getByLabel(CONFIRM).check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
     expect(((await finish).postDataJSON() as { confirmLast?: unknown }).confirmLast).toBe(true);
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect((await walletAccountOfCredential(credentialId, 'locdev'))?.revoked_at).not.toBeNull();
   });
 });

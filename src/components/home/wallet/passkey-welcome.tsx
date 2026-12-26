@@ -5,8 +5,8 @@ import { PASSKEY_EXISTING } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
 import { normalizePasskeyWalletName, PASSKEY_WALLET_NAME_MAX, passkeyWalletNameError } from './passkey-wallet-name';
 
-export const PASSKEY_WELCOME_HEADING = 'Welcome to your DFX wallet';
-export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX wallet, secured with a passkey.';
+export const PASSKEY_WELCOME_HEADING = 'Welcome to your DFX Web Wallet';
+export const PASSKEY_WELCOME_INTRO = 'We are now creating your new DFX Web Wallet, secured with a passkey.';
 export const PASSKEY_WELCOME_WHAT = 'A passkey is a digital key that replaces passwords.';
 export const PASSKEY_WELCOME_SECURE = 'You log in to your wallet only with this passkey. DFX never sees your keys.';
 // Self-custody, informational only (gap analysis M-22): no question, no checkbox, no extra step and no reminder.
