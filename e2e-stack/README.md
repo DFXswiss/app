@@ -73,12 +73,14 @@ One-shot run (bring the stack up, run the tests, tear everything down):
 npm run e2e:stack
 ```
 
-`scripts/run.sh` takes the machine's lock, runs `scripts/up.sh`, then `scripts/tests.sh` (the tests and, after whole
-spec files, the route gate; it empties the `e2e-test-results` and `e2e-playwright-report` volumes first, so the gate
-reads this run's navigations alone) and `scripts/down.sh`. The runs of `docs/test-results.csv` started together with
-`node scripts/test-runs/start.js` share one stack instead: it takes the same lock, runs `up.sh` once, checks the stack
-with `scripts/healthy.sh` and runs `tests.sh` for each run, and `down.sh` once at the end; the time of the stack is the
-row `e2e/stack setup` (CONTRIBUTING.md, "Heavy tests and response times").
+`scripts/run.sh` takes the machine's lock, runs `scripts/up.sh` (which also starts `frontend-widget` and waits for it),
+`scripts/reset.sh` (it empties the `e2e-test-results` and `e2e-playwright-report` volumes, so the route gate reads this
+run's navigations alone), then `scripts/tests.sh` (the tests and, after whole spec files, the route gate) and
+`scripts/down.sh`. The runs of `docs/test-results.csv` started together with `node scripts/test-runs/start.js` share one
+stack instead: it takes the same lock, runs `up.sh` once; before each run it checks every container of the stack with
+`scripts/healthy.sh` (one that is not running or is unhealthy brings the stack down and up again) and runs `reset.sh`,
+then `tests.sh`; and it runs `down.sh` once at the end. The time of a run is that of its `tests.sh` alone; every up,
+check, reset and down is the row `e2e/stack setup` (CONTRIBUTING.md, "Heavy tests and response times").
 
 Manual exploration (leave the stack up, poke around, then tear down):
 
@@ -1037,7 +1039,7 @@ docker compose -p dfx-e2e-stack logs
 
 Playwright writes artifacts inside the `tests` container to `/work/test-results` and `/work/playwright-report`. Those paths are backed by named Docker volumes (`e2e-test-results`, `e2e-playwright-report` in `compose.tests.yml`). Bind mounts are not used and are not supported in the environments this harness must run in.
 
-`scripts/tests.sh` (called by `run.sh`) starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes. The next `tests.sh` on the same stack empties them as well.
+`scripts/tests.sh` (called by `run.sh`) starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes. The next run on the same stack empties them as well (`scripts/reset.sh`).
 
 Volume names include the Compose project prefix (`<project>_<name>`; default project `dfx-e2e-stack`). Confirm with `docker volume ls | grep e2e-` if unsure.
 

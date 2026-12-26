@@ -24,7 +24,7 @@
  *   follows every run, for the routes the spec files of that run claim (e2e-stack/scripts/tests.sh).
  *   response-times.spec.ts measures for docs/response-times.csv alone (scripts/response-times/measure.js) and skips
  *   every case in any other run. The e2e runs of one call of start.js share one stack, and the time of its setup (up,
- *   checks and down) is the row of a run of its own, `e2e/stack setup` (STACK_SETUP, its command), so that the row of an
+ *   checks, resets and down) is the row of a run of its own, `e2e/stack setup` (STACK_SETUP, its command), so that the row of an
  *   e2e run holds the time of its tests alone;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;

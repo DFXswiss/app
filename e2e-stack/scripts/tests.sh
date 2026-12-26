@@ -3,9 +3,9 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
-# The tests of one run against a stack that is up (up.sh), with the route gate after whole spec files. run.sh calls it
-# between up.sh and down.sh; scripts/test-runs/start.js calls it once for each e2e run of a call, one after the other on
-# one stack, while it holds run.sh's lock. It neither starts nor tears down the stack.
+# The tests of one run against a stack that is up (up.sh) and reset (reset.sh), with the route gate after whole spec
+# files. run.sh calls it after up.sh and reset.sh; scripts/test-runs/start.js calls it once for each e2e run of a call,
+# one after the other on one stack, while it holds run.sh's lock. It neither starts nor tears down the stack.
 
 # No optional branch here. This script is the gate: if the tests service cannot be resolved, the
 # run must fail rather than report success for having started a stack and executed nothing.
@@ -16,13 +16,8 @@ if ! compose config --services | grep -qx tests; then
   exit 1
 fi
 
-# The volumes of the tests container outlive its `--rm` and keep what an earlier run on the same stack wrote: above all
-# test-results/visited-routes.log, which the route gate below reads. Emptied first, so this run's gate judges this run's
-# navigations alone, as on a stack of its own, and the report holds this run alone.
-log_info "Emptying the results of an earlier run on this stack (test-results, playwright-report)..."
-compose run --rm --no-deps --entrypoint sh tests -c \
-  'find /work/test-results /work/playwright-report -mindepth 1 -delete'
-
+# The results of an earlier run on the same stack are emptied before this script (reset.sh), so the route gate below
+# judges this run's navigations alone.
 log_info "Running e2e tests..."
 # Declares that every spec is in scope, which is what lets the coverage gate check that each route
 # was actually opened rather than merely claimed. A filtered run gets that check for the routes of its

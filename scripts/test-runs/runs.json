@@ -12,6 +12,7 @@
     "lock": "/tmp/dfx-e2e-stack.lock",
     "up": "bash e2e-stack/scripts/up.sh",
     "healthy": "bash e2e-stack/scripts/healthy.sh",
+    "reset": "bash e2e-stack/scripts/reset.sh",
     "tests": "bash e2e-stack/scripts/tests.sh {files}",
     "down": "bash e2e-stack/scripts/down.sh"
   },
@@ -29,6 +30,7 @@
       "e2e-stack/scripts/down.sh",
       "e2e-stack/scripts/healthy.sh",
       "e2e-stack/scripts/lib.sh",
+      "e2e-stack/scripts/reset.sh",
       "e2e-stack/scripts/up.sh"
     ],
     "fiat balance": ["fiat-balance"],

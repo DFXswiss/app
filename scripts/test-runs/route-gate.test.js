@@ -13,7 +13,8 @@ const test = require('node:test');
 const { ROOT } = require('./list');
 
 const GATE = '--project=coverage-gate --no-deps --grep=@coverage-gate --reporter=list --output=/tmp/route-gate';
-// The first step of every run: the volumes of the tests container are emptied, so the route gate reads this run alone.
+// reset.sh, the first step of every run after up.sh: the volumes of the tests container are emptied, so the route gate
+// reads this run alone.
 const CLEAR = '--entrypoint sh tests -c find /work/test-results /work/playwright-report -mindepth 1 -delete';
 const LIB = `
 STACK_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
@@ -34,7 +35,7 @@ function runScript(t, args, env = {}, script = 'run.sh') {
   const stack = fs.mkdtempSync(path.join(os.tmpdir(), 'route-gate-'));
   t.after(() => fs.rmSync(stack, { recursive: true }));
   for (const directory of ['scripts', 'specs/shared']) fs.mkdirSync(path.join(stack, directory), { recursive: true });
-  for (const file of ['run.sh', 'tests.sh']) {
+  for (const file of ['run.sh', 'reset.sh', 'tests.sh']) {
     fs.copyFileSync(path.join(ROOT, 'e2e-stack/scripts', file), path.join(stack, 'scripts', file));
   }
   fs.writeFileSync(path.join(stack, 'scripts/lib.sh'), LIB);
@@ -79,7 +80,13 @@ test('any other filter checks no opened route, and a full run checks them itself
 test('tests.sh alone runs the same tests and route gate on a stack that is up, and neither starts nor ends it', (t) => {
   const { status, calls } = runScript(t, ['specs/buy.spec.ts'], {}, 'tests.sh');
   assert.equal(status, 0);
-  assert.deepEqual(calls, [`full= of= ${CLEAR}`, 'full= of= specs/buy.spec.ts', `full= of=buy.spec.ts ${GATE}`]);
+  assert.deepEqual(calls, ['full= of= specs/buy.spec.ts', `full= of=buy.spec.ts ${GATE}`]);
   const red = runScript(t, ['specs/buy.spec.ts'], { TESTS_CODE: '1' }, 'tests.sh');
   assert.equal(red.status, 1);
+});
+
+test('reset.sh alone empties the result volumes and does nothing else', (t) => {
+  const { status, calls } = runScript(t, [], {}, 'reset.sh');
+  assert.equal(status, 0);
+  assert.deepEqual(calls, [`full= of= ${CLEAR}`]);
 });

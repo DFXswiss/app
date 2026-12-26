@@ -17,9 +17,11 @@
  * every e2e run of the call executed against it one after the other (its tests and its route gate,
  * e2e-stack/scripts/tests.sh), and the stack torn down once at the end, also after a red run or a stop. Before each run
  * the stack is checked (e2e-stack/scripts/healthy.sh); a broken one is brought down and up again first, so a run that
- * broke it does not make the next one red. The time of a run is that of its tests alone. Everything else of the stack,
- * every up, check and down, is the time of the run `e2e/stack setup` (SETUP), entered with each such call and green when
- * every up came up healthy; started alone, that run brings the stack up and down and nothing else.
+ * broke it does not make the next one red. Then the results of the run before are emptied (e2e-stack/scripts/reset.sh),
+ * so the route gate of a run judges that run alone. The time of a run is that of its tests alone. Everything else of
+ * the stack, every up, check, reset and down, is the time of the run `e2e/stack setup` (SETUP), entered with each such
+ * call and green when every up and every reset succeeded; started alone, that run brings the stack up and down and
+ * nothing else.
  *
  * What only GitHub can run is not started here: its command is named, and the same call enters the newest run a person
  * started on the branch checked out here, once it ended (read with `gh`).
@@ -216,20 +218,29 @@ async function startStack(runs, { stack }, { root, log, report }) {
     setup.seconds += seconds;
     return code === 0;
   };
-  const up = async (why) => {
+  // A step that must succeed for the setup to be green: an up, and the reset before a run.
+  const must = async (command) => {
+    const isDone = await prepare(command);
+    setup.isPassed &&= isDone;
+    return isDone;
+  };
+  const up = (why) => {
     log(`${SETUP}: ${why}`);
-    const isUp = await prepare(stack.up);
-    setup.isPassed &&= isUp;
-    return isUp;
+    return must(stack.up);
+  };
+  // Before each run: a broken stack goes down and up again, then the results of the run before are emptied (reset).
+  const ready = async (run) => {
+    if (!(await prepare(stack.healthy))) {
+      await prepare(stack.down);
+      if (!(await up(`the stack is broken before ${run.name}; down and up again`))) return false;
+    }
+    return must(stack.reset);
   };
   try {
     const tests = runs.filter(({ name }) => name !== SETUP);
     let isUp = await up(`brings the stack up once for ${tests.length} e2e runs`);
     for (const run of tests) {
-      if (isUp && !(await prepare(stack.healthy))) {
-        await prepare(stack.down);
-        isUp = await up(`the stack is broken before ${run.name}; down and up again`);
-      }
+      isUp &&= await ready(run);
       if (!isUp) {
         report(run, null);
         continue;
@@ -238,10 +249,13 @@ async function startStack(runs, { stack }, { root, log, report }) {
       report(run, RAN.e2e.test(output) ? lineOf(run, start, seconds, cores, code === 0) : null);
     }
   } finally {
-    // Also after a stop: the stack goes down before the lock is freed.
-    await prepare(stack.down);
-    free();
-    removeCopy(copy, SETUP, log);
+    // Also after a stop, and also when the down itself is stopped: the lock is freed and the copy removed.
+    try {
+      await prepare(stack.down);
+    } finally {
+      free();
+      removeCopy(copy, SETUP, log);
+    }
   }
   report(setup, lineOf(setup, setup.start, setup.seconds, cores, setup.isPassed));
 }

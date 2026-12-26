@@ -21,5 +21,7 @@ trap 'bash "$STACK_DIR/scripts/down.sh"' EXIT
 
 bash "$STACK_DIR/scripts/up.sh"
 
-# The tests and the route gate (tests.sh): its exit code is the one of this run.
+# The results of an earlier run on this stack are emptied (reset.sh), then the tests and the route gate run (tests.sh):
+# its exit code is the one of this run.
+bash "$STACK_DIR/scripts/reset.sh"
 bash "$STACK_DIR/scripts/tests.sh" "$@"
