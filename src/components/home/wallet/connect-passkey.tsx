@@ -11,6 +11,8 @@ import PasskeyDesk, {
   type WalletKycSlot,
   type WalletReferralSlot,
   type WalletSupportSlot,
+  type WalletTradeFitSlot,
+  type WalletTradeFrameSlot,
   type WalletTradeSlot,
 } from './passkey-desk';
 import {
@@ -288,6 +290,8 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 // starts no passkey prompt by itself (all three read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
 // `referral`: the referral link and invitations of /wallet/referral, handed on the same way (see WalletReferralSlot).
+// `tradeFrame`: the frame of the sign-in states of a trade page, handed on the same way (see WalletTradeFrameSlot).
+// `fitsTrade`: which page is the fitted bank purchase, handed on the same way (see WalletTradeFitSlot).
 // `support`: the support pages of /wallet/support, handed on to the desk the same way (see WalletSupportSlot), and
 // `supportCode`, which requests their code (see PasskeyDeskProps).
 // `kyc`: the KYC flow of /wallet/kyc, handed on the same way (see WalletKycSlot), and `kycCode`, which requests its code
@@ -298,6 +302,8 @@ export default function ConnectPasskey(
     invite?: string;
     invited?: boolean;
     trade?: WalletTradeSlot;
+    tradeFrame?: WalletTradeFrameSlot;
+    fitsTrade?: WalletTradeFitSlot;
     referral?: WalletReferralSlot;
     support?: WalletSupportSlot;
     supportCode?: () => void;
@@ -312,6 +318,8 @@ export default function ConnectPasskey(
     invite,
     invited,
     trade,
+    tradeFrame,
+    fitsTrade,
     referral,
     support,
     supportCode,
@@ -340,8 +348,10 @@ export default function ConnectPasskey(
   // This opening of /wallet: its history entry, and how an earlier mount of this screen on it ended (loginStartEnd).
   const [openedOnRoot] = useState(() => isWalletRootPath(location.pathname));
   const [earlierEnd] = useState(() => (openedOnRoot ? loginStartEnd(location.key) : undefined));
+  // Kept for every entry of /wallet this screen shows, also one it moved to from another wallet page ("Log in with
+  // existing wallet" of /wallet/new): Cancel there mounts the screen again, and that is no opening of its own.
   const startEntryRef = useRef<string | undefined>(undefined);
-  if (openedOnRoot && isWalletRootPath(location.pathname)) startEntryRef.current = location.key;
+  if (isWalletRootPath(location.pathname)) startEntryRef.current = location.key;
   // The automatic start opened its prompt on this entry, and no wallet opened since: the screen rests on the choice.
   const promptedRef = useRef(
     earlierEnd === 'prompted' && getOpenPasskey() === undefined && lastEmailAccountOfTab() === undefined,
@@ -1474,6 +1484,8 @@ export default function ConnectPasskey(
           invitation={invitation}
           returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
+          tradeFrame={tradeFrame}
+          fitsTrade={fitsTrade}
           referral={referral}
           support={support}
           supportCode={supportCode}
