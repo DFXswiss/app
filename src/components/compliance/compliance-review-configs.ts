@@ -1,4 +1,6 @@
-import { UserDataDetail } from 'src/hooks/compliance.hook';
+import { KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
+import { declaredAccountType } from 'src/util/tax-residence-declaration';
+import { TaxResidenceRejectReason, TaxResidenceRejectReasonLabels } from 'src/util/tax-residence-reject-reason';
 
 export type ReviewCheckTab =
   | 'legalEntity'
@@ -13,6 +15,7 @@ export type ReviewCheckTab =
   | 'ident'
   | 'residencePermit'
   | 'nationalityData'
+  | 'taxResidence'
   | 'recommendation'
   | 'soleProprietorshipConfirmation'
   | 'statutes'
@@ -37,8 +40,14 @@ export interface CheckItemConfig {
   fileType?: string;
   href?: string;
   condition?: (checks: Record<string, string>) => boolean;
-  visibleCondition?: (userData: UserDataDetail) => boolean;
+  // declaredAccountType: the account type the step's declaration was made for, on a tab that names one
+  // (ReviewTabConfig.declaredAccountType)
+  visibleCondition?: (userData: UserDataDetail, declaredAccountType?: string) => boolean;
 }
+
+// A reason of a rejection: a text the tab shows and sends as the comment, or a code the API takes (value) with the text
+// the tab shows for it (label).
+export type RejectionReason = string | { value: string; label: string };
 
 export interface ReviewTabConfig {
   key: ReviewCheckTab;
@@ -49,9 +58,30 @@ export interface ReviewTabConfig {
   checkItems: CheckItemConfig[];
   showResult?: boolean;
   decisionLabel: string;
-  rejectionReasons: string[];
+  rejectionReasons: RejectionReason[];
+  // the API refuses a rejection of the step without one of its reasons (400): Save stays disabled until one is chosen
+  reasonRequired?: boolean;
   isCustomPanel?: boolean;
   accountTypes?: string[];
+  // a step the API switches on and off itself (its switch lives only in the backend): the tab shows only for a user
+  // who has the step, and the Pending Reviews overview shows its row only when the API's summary names the step
+  onlyWithStep?: boolean;
+  // a step of which an account can have several attempts in review at once: an item of the Pending Reviews overview
+  // opens the tab with the id of its step (query parameter `step`), and the tab then reviews exactly that step, never
+  // another attempt in its place; without the parameter the tab reviews the newest attempt, as every other tab does
+  stepFromUrl?: boolean;
+  // a step whose result the API never lets staff write (it refuses a `result` in the staff update with 400): Save sends
+  // only the status and the comment, so the check items of the tab are not stored with the step
+  readOnlyResult?: boolean;
+  // a step whose declaration was made for an account type, which the API stores with it: the checks of the tab follow
+  // that type instead of the account's current one, and the labels of the tab can name it as {declaredAccountType}
+  declaredAccountType?: (step: KycStepInfo | undefined) => string | undefined;
+}
+
+// Whether a tax self-certification is that of an entity: by the account type it was made for, which the API evaluates
+// it by, also when the account type has changed since; a step result that names none falls back to the account's.
+function isEntityDeclaration(userData: UserDataDetail, declared?: string): boolean {
+  return (declared ?? userData.accountType) === 'Organization';
 }
 
 export const reviewTabs: ReviewTabConfig[] = [
@@ -361,6 +391,69 @@ export const reviewTabs: ReviewTabConfig[] = [
     decisionLabel: 'Entscheid:',
     rejectionReasons: [],
     checkItems: [],
+  },
+  {
+    // the tax self-certification (CARF); the submitted data show above the checks (TaxResidenceResult)
+    key: 'taxResidence',
+    label: 'Steuerlicher Wohnsitz',
+    group: 'kyc',
+    // shown for every account whose data hold the step, independent of the API's switch for customers
+    onlyWithStep: true,
+    // the API can send several self-certifications of one account to review (a changed date of birth sends every
+    // completed attempt that declares another one)
+    stepFromUrl: true,
+    stepName: 'TaxResidence',
+    fileTypes: [],
+    showResult: false,
+    // the API takes only the status and a comment for this step; the stored self-certification is never edited
+    readOnlyResult: true,
+    decisionLabel: 'Die Selbstauskunft wird:',
+    // a rejection sends the code of its reason as the comment, which the API mails the customer translated
+    rejectionReasons: Object.values(TaxResidenceRejectReason).map((value) => ({
+      value,
+      label: TaxResidenceRejectReasonLabels[value],
+    })),
+    reasonRequired: true,
+    declaredAccountType: (step) => declaredAccountType(step?.result),
+    checkItems: [
+      { id: 'infoUserDataId', label: 'UserDataId', value: '{id}', type: 'info' },
+      { id: 'infoName', label: 'Name', value: '{firstname} {surname}', type: 'info' },
+      {
+        id: 'infoAddress',
+        label: 'Adresse',
+        value: '{street} {houseNumber}, {zip} {location}, {country}',
+        type: 'info',
+      },
+      { id: 'infoDeclaredAccountType', label: 'Kontotyp bei Abgabe', value: '{declaredAccountType}', type: 'info' },
+      { id: 'infoAccountType', label: 'Aktueller Kontotyp', value: '{accountType}', type: 'info' },
+      { id: 'infoVerifiedCountry', label: 'Verifiziertes Land', value: '{verifiedCountry}', type: 'info' },
+      { id: 'infoBirthday', label: 'Geburtsdatum', value: '{birthday}', type: 'info' },
+      {
+        id: 'residenceCountryDeclared',
+        label: 'Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben',
+      },
+      {
+        id: 'verifiedCountryDeclared',
+        label: 'Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben',
+        visibleCondition: (userData, declared) => !isEntityDeclaration(userData, declared),
+      },
+      {
+        id: 'birthdayMatches',
+        label: 'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein',
+        visibleCondition: (userData, declared) => !isEntityDeclaration(userData, declared),
+      },
+      { id: 'tinPlausible', label: 'Die angegebenen TINs sind plausibel' },
+      {
+        id: 'classificationPlausible',
+        label: 'Die Klassifikation (und das Kriterium) der Organisation ist plausibel',
+        visibleCondition: isEntityDeclaration,
+      },
+      {
+        id: 'controllingPersonsComplete',
+        label: 'Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen',
+        visibleCondition: isEntityDeclaration,
+      },
+    ],
   },
   {
     key: 'financialData',
