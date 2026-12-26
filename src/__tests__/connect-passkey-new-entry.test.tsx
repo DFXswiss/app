@@ -139,8 +139,8 @@ import {
 } from '../components/home/wallet/passkey-session';
 
 const READY = { available: true, prf: 'yes' };
-const WELCOME = 'Welcome to your DFX wallet';
-const DEFAULT_NAME = /^DFX Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+const WELCOME = 'Welcome to your DFX Web Wallet';
+const DEFAULT_NAME = /^DFX Web Wallet \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 const INVITE = 'Synthetic Referrer 01';
 const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
 
@@ -237,7 +237,7 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
       expect(screen.getByRole('button', { name: 'Create wallet' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Log in with existing wallet' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
-      expect(screen.queryByText('Do you already have a DFX wallet?')).not.toBeInTheDocument();
+      expect(screen.queryByText('Do you already have a DFX Web Wallet?')).not.toBeInTheDocument();
       // the self-custody and recovery information of the welcome step stays
       expect(screen.getByTestId('passkey-welcome-custody')).toHaveTextContent('You alone hold your bitcoin.');
       expectNoCeremony();
