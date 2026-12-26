@@ -408,9 +408,10 @@ build with the switch off has it.
   loading) keeps the request, and the prompt then opens once after it. When the switch is off, the wallet reads no
   request either (`passkeyTilePromptOn` on both sides), and with no fresh sign-in target waiting the tile is a plain
   link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most
-  30 minutes old, not consumed or replaced) the tile, like DFX Web Wallet of the wallet selection (`walletType`
-  passkey), signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either position of
-  this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
+  30 minutes old, not consumed or replaced) the tile signs in on `/login` itself with its prompt at once (`loginReturn`,
+  #2183, #2189), in either position of this switch, as DFX Web Wallet (`walletType` passkey) does in place on the
+  wallet selections that still offer it (`/connect`, `/?mode=wallets`, Buy and Sell -> Bitcoin; not the login's).
+  The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
   only, `loginReturn` comes only outside the wallet pages, and its start stays off while a request was read. It has no
   route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and the DFX Web Wallet tile
   of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and

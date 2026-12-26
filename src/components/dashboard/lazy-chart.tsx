@@ -18,13 +18,16 @@ export function scrollParent(element: Element): Element | null {
   return null;
 }
 
-// The options with a `mounted` event that reports the first drawing, besides the chart's own one.
+// The options with a `mounted` event that reports the first drawing, besides the chart's own one, and without the
+// animation: ApexCharts sends `mounted` once it has drawn, but an animated chart then still grows in for 800 ms, longer
+// than a page may take. Without it, every path is drawn at its end state before `mounted`.
 function withDrawn(options: ApexOptions | undefined, onDrawn: () => void): ApexOptions {
   const mounted = options?.chart?.events?.mounted;
   return {
     ...options,
     chart: {
       ...options?.chart,
+      animations: { ...options?.chart?.animations, enabled: false },
       events: {
         ...options?.chart?.events,
         mounted: (chart: unknown, config?: unknown) => {
