@@ -300,6 +300,8 @@ test.describe('Compliance review KYC and AML actions', () => {
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
     await expect(page.getByRole('heading', { name: 'BuyFiat 90001' })).toBeVisible();
     await expect(page.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
+    await page.getByLabel('Notiz *').fill('Unterlagen geprüft');
     await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-buy-fiat-reset.png', {
       fullPage: true,
@@ -319,6 +321,8 @@ test.describe('Compliance review KYC and AML actions', () => {
     await expect(page.getByRole('button', { name: 'Auf Check setzen' })).toBeVisible();
     await expect(page.getByText('BuyCrypto 130504')).toBeVisible();
     await expect(page.getByText('Transaction 326324 · AML Pass · NA · Status MissingLiquidity')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
+    await page.getByLabel('Notiz *').fill('Unterlagen geprüft');
     await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
     await expect(page.getByText(/KYC-Status auf Check/)).toHaveCount(0);
 
@@ -338,7 +342,7 @@ test.describe('Compliance review KYC and AML actions', () => {
       {
         method: 'PUT',
         path: '/v1/buyCrypto/130504/amlCheck/reviewReset',
-        body: { expectedAmlCheck: 'Pass', expectedAmlReason: 'NA' },
+        body: { expectedAmlCheck: 'Pass', expectedAmlReason: 'NA', note: 'Unterlagen geprüft' },
       },
     ]);
     expect(unexpectedRequests).toEqual([]);

@@ -8,9 +8,9 @@ import { AmlReason, CheckStatus, KycStatus } from '@dfx.swiss/react';
 import type { JSX } from 'react';
 import { act, fireEvent, render, RenderResult, screen, waitFor } from '@testing-library/react';
 import { ComplianceReviewFreigabeSaveParams } from 'src/components/compliance/freigabe-panel';
-import { AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';
 import { type RejectionReason, reviewTabs } from 'src/components/compliance/compliance-review-configs';
 import {
+  AmlDecision,
   BankDataInfo,
   ComplianceUserData,
   KycFile,
@@ -63,9 +63,8 @@ interface BankProps {
 }
 
 interface AmlProps {
-  onUpdate: (tx: TransactionInfo, update: AmlCheckUpdate, clerk: string) => Promise<void>;
-  onReset: (tx: TransactionInfo, clerk: string) => Promise<void>;
-  onReviewReset: (tx: TransactionInfo) => Promise<void>;
+  onUpdate: (tx: TransactionInfo, decision: AmlDecision) => Promise<boolean>;
+  onReset: (tx: TransactionInfo, note: string) => Promise<boolean>;
   onRefUserKycCleared?: () => Promise<void>;
   onScorechainCleared?: () => Promise<void>;
 }
@@ -311,14 +310,11 @@ jest.mock('src/components/compliance/aml-check-panel', () => ({
     mockAmlHistory.push(props);
     return (
       <div>
-        <button type="button" onClick={() => void props.onUpdate(mockTransaction(), { amlCheck: 'Pass' }, 'Clerk')}>
+        <button type="button" onClick={() => void props.onUpdate(mockTransaction(), mockDecision())}>
           aml-update
         </button>
-        <button type="button" onClick={() => void props.onReset(mockTransaction(), 'Clerk')}>
+        <button type="button" onClick={() => void props.onReset(mockTransaction(), 'checked')}>
           aml-reset
-        </button>
-        <button type="button" onClick={() => void props.onReviewReset(mockTransaction())}>
-          aml-review-reset
         </button>
         <button type="button" onClick={() => void props.onRefUserKycCleared?.()}>
           ref-reload
@@ -378,6 +374,10 @@ function mockTransaction(overrides: Partial<TransactionInfo> = {}): TransactionI
     created: '2026-01-01',
     ...overrides,
   };
+}
+
+function mockDecision(overrides: Partial<AmlDecision> = {}): AmlDecision {
+  return { amlCheck: 'Fail', amlReason: 'NA', note: 'checked', ...overrides };
 }
 
 function mockBank(status?: string): BankDataInfo {
@@ -443,10 +443,25 @@ async function renderLoaded(data: ComplianceUserData = mockData()): Promise<Rend
   return result;
 }
 
-async function invoke(operation: () => Promise<void>): Promise<void> {
+async function invoke(operation: () => Promise<unknown>): Promise<void> {
   await act(async () => {
     await operation();
   });
+}
+
+// the props the AML panel got last
+function amlProps(): AmlProps {
+  if (!mockAmlProps) throw new Error('the AML panel is not shown');
+  return mockAmlProps;
+}
+
+// what an AML action resolves to: whether the API saved it
+async function outcomeOf(operation: () => Promise<boolean>): Promise<boolean | undefined> {
+  let saved: boolean | undefined;
+  await act(async () => {
+    saved = await operation();
+  });
+  return saved;
 }
 
 function tab(label: string): HTMLButtonElement {
@@ -2348,45 +2363,68 @@ describe('AML update', () => {
     mockTabParam = 'amlPending';
   });
 
-  it('updates BuyCrypto and logs all supplied fields', async () => {
+  it('sends the BuyCrypto decision with its note in one request and writes no log of its own', async () => {
     await renderLoaded();
-    const update = { amlCheck: 'Pass', amlReason: 'NA', priceDefinitionAllowedDate: '2026-02-01' };
-    await invoke(() => mockAmlProps?.onUpdate(mockTransaction(), update, 'Clerk') ?? Promise.resolve());
-    expect(mockUpdateBuyCrypto).toHaveBeenCalledWith(12, update);
-    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.stringContaining('priceDefinitionAllowedDate'));
+    const decision = mockDecision({ amlCheck: 'Pass', priceDefinitionAllowedDate: '2026-02-01' });
+    expect(await outcomeOf(() => amlProps().onUpdate(mockTransaction(), decision))).toBe(true);
+    expect(mockUpdateBuyCrypto).toHaveBeenCalledTimes(1);
+    expect(mockUpdateBuyCrypto).toHaveBeenCalledWith(12, decision);
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
+    expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
   });
 
-  it('updates BuyFiat with only selected fields', async () => {
+  it('sends the BuyFiat decision with its note in one request', async () => {
     await renderLoaded();
     const tx = mockTransaction({ buyCryptoId: undefined, buyFiatId: 13, sourceType: 'BuyFiat' });
-    await invoke(() => mockAmlProps?.onUpdate(tx, { amlReason: 'NA' }, 'Clerk') ?? Promise.resolve());
-    expect(mockUpdateBuyFiat).toHaveBeenCalledWith(13, { amlReason: 'NA' });
+    expect(await outcomeOf(() => amlProps().onUpdate(tx, mockDecision()))).toBe(true);
+    expect(mockUpdateBuyFiat).toHaveBeenCalledWith(13, mockDecision());
     expect(mockUpdateBuyCrypto).not.toHaveBeenCalled();
-  });
-
-  it('logs an update with neither transaction id nor AML fields', async () => {
-    await renderLoaded();
-    await invoke(
-      () =>
-        mockAmlProps?.onUpdate(
-          mockTransaction({ buyCryptoId: undefined, buyFiatId: undefined }),
-          { comment: 'note' },
-          'Clerk',
-        ) ?? Promise.resolve(),
-    );
-    expect(mockUpdateBuyCrypto).not.toHaveBeenCalled();
-    expect(mockUpdateBuyFiat).not.toHaveBeenCalled();
-    expect(mockCreateKycLog).toHaveBeenCalled();
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
   });
 
   it.each([
     ['an Error', new Error('update failed'), 'update failed'],
-    ['a non-Error', 'update failed', 'Error saving'],
-  ])('handles %s', async (_name, reason, message) => {
+    ['a non-Error', 'update failed', 'Unknown error'],
+  ])('reports %s of a refused decision as not saved', async (_name, reason, message) => {
     await renderLoaded();
     mockUpdateBuyCrypto.mockRejectedValueOnce(reason);
-    await invoke(() => mockAmlProps?.onUpdate(mockTransaction(), { amlCheck: 'Fail' }, 'Clerk') ?? Promise.resolve());
-    expectError(message);
+    expect(await outcomeOf(() => amlProps().onUpdate(mockTransaction(), mockDecision()))).toBe(false);
+    expectError(`Saving the AML decision failed: ${message}`);
+  });
+
+  it('reports a saved decision whose reload failed as saved', async () => {
+    await renderLoaded();
+    mockGetUserData.mockRejectedValueOnce(new Error('refresh failed'));
+    expect(await outcomeOf(() => amlProps().onUpdate(mockTransaction(), mockDecision()))).toBe(true);
+    expectError('The AML decision was saved, but the data refresh failed: refresh failed');
+  });
+});
+
+describe('AML decision that could not be logged', () => {
+  beforeEach(() => {
+    mockTabParam = 'amlPending';
+  });
+
+  const withoutId = { buyCryptoId: undefined, buyFiatId: undefined };
+
+  it.each([
+    ['an empty note', {}, '', 'a note is required'],
+    ['a note of whitespace only', {}, ' \n\t ', 'a note is required'],
+    ['neither a BuyCrypto nor a BuyFiat', withoutId, 'checked', 'the transaction has no BuyCrypto or BuyFiat'],
+  ])('sends nothing for %s and says so', async (_name, overrides, note, reason) => {
+    await renderLoaded();
+    const loads = mockGetUserData.mock.calls.length;
+
+    expect(await outcomeOf(() => amlProps().onUpdate(mockTransaction(overrides), mockDecision({ note })))).toBe(false);
+    expectError(`Saving the AML decision failed: ${reason}. Nothing was saved.`);
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction(overrides), note))).toBe(false);
+    expectError(`Resetting the AML check failed: ${reason}. Nothing was saved.`);
+
+    expect(mockUpdateBuyCrypto).not.toHaveBeenCalled();
+    expect(mockUpdateBuyFiat).not.toHaveBeenCalled();
+    expect(mockResetBuyCryptoReviewAml).not.toHaveBeenCalled();
+    expect(mockResetBuyFiatAml).not.toHaveBeenCalled();
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
   });
 });
 
@@ -2397,145 +2435,60 @@ describe('AML reset', () => {
 
   it('rejects BuyCrypto without a current AML status before calling the API', async () => {
     await renderLoaded();
-    await invoke(() => mockAmlProps?.onReset(mockTransaction({ amlCheck: undefined }), 'Clerk') ?? Promise.resolve());
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction({ amlCheck: undefined }), 'checked'))).toBe(false);
     expect(mockResetBuyCryptoReviewAml).not.toHaveBeenCalled();
-    expectError('Current BuyCrypto AML status is missing; reload the transaction');
+    expectError('Resetting the AML check failed: Current BuyCrypto AML status is missing; reload the transaction');
   });
 
-  it('resets BuyCrypto with and without an AML reason', async () => {
+  it.each([
+    ['with', AmlReason.NA, AmlReason.NA],
+    ['without', undefined, null],
+  ])('resets BuyCrypto %s an AML reason and sends the note with it', async (_name, amlReason, expectedAmlReason) => {
     await renderLoaded();
-    await invoke(() => mockAmlProps?.onReset(mockTransaction({ amlReason: undefined }), 'Clerk') ?? Promise.resolve());
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction({ amlReason }), 'checked'))).toBe(true);
+    expect(mockResetBuyCryptoReviewAml).toHaveBeenCalledTimes(1);
     expect(mockResetBuyCryptoReviewAml).toHaveBeenCalledWith(12, {
       expectedAmlCheck: CheckStatus.PENDING,
-      expectedAmlReason: null,
+      expectedAmlReason,
+      note: 'checked',
     });
-
-    await invoke(
-      () => mockAmlProps?.onReset(mockTransaction({ amlReason: AmlReason.NA }), 'Clerk') ?? Promise.resolve(),
-    );
-    expect(mockResetBuyCryptoReviewAml).toHaveBeenLastCalledWith(12, {
-      expectedAmlCheck: CheckStatus.PENDING,
-      expectedAmlReason: AmlReason.NA,
-    });
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
   });
 
-  it('resets BuyFiat and tolerates a transaction without either id', async () => {
+  it('resets BuyFiat and sends the note with it', async () => {
     await renderLoaded();
-    await invoke(
-      () =>
-        mockAmlProps?.onReset(
-          mockTransaction({ buyCryptoId: undefined, buyFiatId: 13, sourceType: 'BuyFiat' }),
-          'Clerk',
-        ) ?? Promise.resolve(),
-    );
-    expect(mockResetBuyFiatAml).toHaveBeenCalledWith(13);
-
-    await invoke(
-      () =>
-        mockAmlProps?.onReset(mockTransaction({ buyCryptoId: undefined, buyFiatId: undefined }), 'Clerk') ??
-        Promise.resolve(),
-    );
-    expect(mockCreateKycLog).toHaveBeenCalled();
+    const tx = mockTransaction({ buyCryptoId: undefined, buyFiatId: 13, sourceType: 'BuyFiat' });
+    expect(await outcomeOf(() => amlProps().onReset(tx, 'checked'))).toBe(true);
+    expect(mockResetBuyFiatAml).toHaveBeenCalledWith(13, 'checked');
+    expect(mockCreateKycLog).not.toHaveBeenCalled();
   });
 
   it('reports an API Error after a successful reload', async () => {
     await renderLoaded();
     mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('reset failed'));
-    await invoke(() => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve());
-    expectError('reset failed');
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction(), 'checked'))).toBe(false);
+    expectError('Resetting the AML check failed: reset failed');
   });
 
   it.each([
-    ['Error reload', 'reset failed', new Error('reload failed'), 'Error resetting', 'reload failed'],
+    ['Error reload', 'reset failed', new Error('reload failed'), 'Unknown error', 'reload failed'],
     ['unknown reload', new Error('reset failed'), 'reload failed', 'reset failed', 'Unknown error'],
   ])('reports an API failure with %s', async (_name, resetReason, reloadReason, resetMessage, reloadMessage) => {
     await renderLoaded();
     mockResetBuyCryptoReviewAml.mockRejectedValueOnce(resetReason);
     mockGetUserData.mockRejectedValueOnce(reloadReason);
-    await invoke(() => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve());
-    expectError(`${resetMessage}. Reload failed: ${reloadMessage}`);
-  });
-
-  it('keeps an Error log warning after a successful reload', async () => {
-    await renderLoaded();
-    mockCreateKycLog.mockRejectedValueOnce(new Error('log failed'));
-    await invoke(() => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve());
-    expectError('AML check was reset, but the additional KYC log failed: log failed');
-  });
-
-  it('combines an unknown log warning with a failed reload', async () => {
-    await renderLoaded();
-    mockCreateKycLog.mockRejectedValueOnce('log failed');
-    mockGetUserData.mockRejectedValueOnce(new Error('refresh failed'));
-    await invoke(() => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve());
-    expectError(
-      'AML check was reset, but the additional KYC log failed: Unknown error. Data refresh failed: refresh failed',
-    );
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction(), 'checked'))).toBe(false);
+    expectError(`Resetting the AML check failed: ${resetMessage}. Reload failed: ${reloadMessage}`);
   });
 
   it.each([
     ['an Error', new Error('refresh failed'), 'refresh failed'],
     ['a non-Error', 'refresh failed', 'Unknown error'],
-  ])('reports %s when reload fails after a logged reset', async (_name, reason, message) => {
+  ])('reports %s when the reload fails after a saved reset', async (_name, reason, message) => {
     await renderLoaded();
     mockGetUserData.mockRejectedValueOnce(reason);
-    await invoke(() => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve());
-    expectError(`AML check was reset, but Data refresh failed: ${message}`);
-  });
-});
-
-describe('AML review reset', () => {
-  beforeEach(() => {
-    mockTabParam = 'amlPending';
-  });
-
-  it('returns without a BuyCrypto id or AML status', async () => {
-    await renderLoaded();
-    await invoke(() => mockAmlProps?.onReviewReset(mockTransaction({ buyCryptoId: undefined })) ?? Promise.resolve());
-    await invoke(() => mockAmlProps?.onReviewReset(mockTransaction({ amlCheck: undefined })) ?? Promise.resolve());
-    expect(mockResetBuyCryptoReviewAml).not.toHaveBeenCalled();
-  });
-
-  it('resets successfully with present and missing AML reasons', async () => {
-    await renderLoaded();
-    await invoke(() => mockAmlProps?.onReviewReset(mockTransaction({ amlReason: AmlReason.NA })) ?? Promise.resolve());
-    expect(mockResetBuyCryptoReviewAml).toHaveBeenCalledWith(12, {
-      expectedAmlCheck: CheckStatus.PENDING,
-      expectedAmlReason: AmlReason.NA,
-    });
-    await invoke(() => mockAmlProps?.onReviewReset(mockTransaction({ amlReason: undefined })) ?? Promise.resolve());
-    expect(mockResetBuyCryptoReviewAml).toHaveBeenLastCalledWith(12, {
-      expectedAmlCheck: CheckStatus.PENDING,
-      expectedAmlReason: null,
-    });
-  });
-
-  it('reports an API Error after a successful reload', async () => {
-    await renderLoaded();
-    mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('reset failed'));
-    await invoke(() => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve());
-    expectError('reset failed');
-  });
-
-  it.each([
-    ['Error reload', 'reset failed', new Error('reload failed'), 'Error resetting', 'reload failed'],
-    ['unknown reload', new Error('reset failed'), 'reload failed', 'reset failed', 'Unknown error'],
-  ])('reports an API failure with %s', async (_name, resetReason, reloadReason, resetMessage, reloadMessage) => {
-    await renderLoaded();
-    mockResetBuyCryptoReviewAml.mockRejectedValueOnce(resetReason);
-    mockGetUserData.mockRejectedValueOnce(reloadReason);
-    await invoke(() => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve());
-    expectError(`${resetMessage}. Reload failed: ${reloadMessage}`);
-  });
-
-  it.each([
-    ['an Error', new Error('refresh failed'), 'refresh failed'],
-    ['a non-Error', 'refresh failed', 'Unknown error'],
-  ])('reports %s when reload fails after success', async (_name, reason, message) => {
-    await renderLoaded();
-    mockGetUserData.mockRejectedValueOnce(reason);
-    await invoke(() => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve());
-    expectError(`AML check was reset, but the data refresh failed: ${message}`);
+    expect(await outcomeOf(() => amlProps().onReset(mockTransaction(), 'checked'))).toBe(true);
+    expectError(`The AML check was reset, but the data refresh failed: ${message}`);
   });
 });
 
@@ -2564,12 +2517,12 @@ describe('actions across an account change', () => {
   // starts the action on account 42 with its reload pending, then opens account 43
   async function actThenSwitch(
     view: RenderResult,
-    start: () => Promise<void>,
-  ): Promise<{ acting: Promise<void>; reload: ReturnType<typeof deferred<ComplianceUserData>> }> {
+    start: () => Promise<unknown>,
+  ): Promise<{ acting: Promise<unknown>; reload: ReturnType<typeof deferred<ComplianceUserData>> }> {
     const loads = mockGetUserData.mock.calls.length;
     const reload = deferred<ComplianceUserData>();
     mockGetUserData.mockReturnValueOnce(reload.promise);
-    let acting!: Promise<void>;
+    let acting!: Promise<unknown>;
     act(() => {
       acting = start();
     });
@@ -2583,7 +2536,7 @@ describe('actions across an account change', () => {
     return { acting, reload };
   }
 
-  const actions: [string, () => void, () => Promise<void>][] = [
+  const actions: [string, () => void, () => Promise<unknown>][] = [
     [
       'the KYC status action',
       () => mockSetKycStatusCheck.mockRejectedValueOnce(new Error('conflict')),
@@ -2592,12 +2545,7 @@ describe('actions across an account change', () => {
     [
       'the AML reset',
       () => mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('reset failed')),
-      () => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve(),
-    ],
-    [
-      'the AML review reset',
-      () => mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('reset failed')),
-      () => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve(),
+      () => amlProps().onReset(mockTransaction(), 'checked'),
     ],
   ];
 
@@ -2634,7 +2582,7 @@ describe('actions across an account change', () => {
   // was made on: the open account is not asked again, so the review the clerk has begun there (the panel resets its
   // answers whenever it gets a new step object) and an error of that account's own request stay as they are.
   // [name, the tab the action is on, holds the write, starts the action, whether a failed write reloads its account]
-  const lateActions: [string, string, (pending: Promise<void>) => void, () => Promise<void>, boolean][] = [
+  const lateActions: [string, string, (pending: Promise<void>) => void, () => Promise<unknown>, boolean][] = [
     [
       'the KYC status action',
       'amlPending',
@@ -2646,22 +2594,15 @@ describe('actions across an account change', () => {
       'the AML reset',
       'amlPending',
       (pending) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
-      () => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve(),
-      true,
-    ],
-    [
-      'the AML review reset',
-      'amlPending',
-      (pending) => mockResetBuyCryptoReviewAml.mockReturnValueOnce(pending),
-      () => mockAmlProps?.onReviewReset(mockTransaction()) ?? Promise.resolve(),
+      () => amlProps().onReset(mockTransaction(), 'checked'),
       true,
     ],
     [
       'the AML update',
       'amlPending',
       (pending) => mockUpdateBuyCrypto.mockReturnValueOnce(pending),
-      () => mockAmlProps?.onUpdate(mockTransaction(), { amlCheck: 'Pass' }, 'Clerk') ?? Promise.resolve(),
-      false,
+      () => amlProps().onUpdate(mockTransaction(), mockDecision()),
+      true,
     ],
     [
       'the Freigabe save',
@@ -2676,13 +2617,13 @@ describe('actions across an account change', () => {
   async function startHeld(
     tabKey: string,
     hold: (pending: Promise<void>) => void,
-    start: () => Promise<void>,
-  ): Promise<{ view: RenderResult; action: ReturnType<typeof deferred<void>>; acting: Promise<void> }> {
+    start: () => Promise<unknown>,
+  ): Promise<{ view: RenderResult; action: ReturnType<typeof deferred<void>>; acting: Promise<unknown> }> {
     mockTabParam = tabKey;
     const view = await renderLoaded();
     const action = deferred<void>();
     hold(action.promise);
-    let acting!: Promise<void>;
+    let acting!: Promise<unknown>;
     act(() => {
       acting = start();
     });
@@ -2732,20 +2673,6 @@ describe('actions across an account change', () => {
       expect(screen.getAllByText(/^error:/)).toHaveLength(1);
     },
   );
-
-  it('writes the KYC log of an AML reset answered after the clerk opened another account, without a reload', async () => {
-    const [, tabKey, hold, start] = lateActions[1];
-    const { view, action, acting } = await startHeld(tabKey, hold, start);
-    const before = await openOtherAccountInReview(view);
-
-    await act(async () => {
-      action.resolve();
-      await acting;
-    });
-
-    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.stringContaining('Reset'));
-    expect(mockGetUserData).toHaveBeenCalledTimes(before.loads);
-  });
 
   // The end of an action of an account the clerk has left must not offer Save again while a save of the open account
   // is in flight: a second click would send a second decision.
@@ -2859,25 +2786,6 @@ describe('actions across an account change', () => {
     await invoke(() => mockAmlProps?.onScorechainCleared?.() ?? Promise.resolve());
     expect(mockGetUserData).toHaveBeenCalledTimes(before.loads + 1);
     expect(mockGetUserData).toHaveBeenLastCalledWith(43);
-  });
-
-  it('shows no KYC log warning of an AML reset on the account opened before its reload answers', async () => {
-    mockTabParam = 'amlPending';
-    const view = await renderLoaded();
-    mockCreateKycLog.mockRejectedValueOnce(new Error('log failed'));
-    const { acting, reload } = await actThenSwitch(
-      view,
-      () => mockAmlProps?.onReset(mockTransaction(), 'Clerk') ?? Promise.resolve(),
-    );
-
-    await act(async () => {
-      reload.resolve(mockData());
-      await acting;
-    });
-
-    expect(mockCreateKycLog).toHaveBeenCalledWith(42, expect.any(String));
-    expect(screen.getByText('account-43')).toBeInTheDocument();
-    expect(errorShown()).toBe(false);
   });
 });
 
@@ -3130,35 +3038,31 @@ describe('empty route callbacks', () => {
     expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
   });
 
-  it('returns from KYC status and skips AML logs', async () => {
+  it('returns from KYC status and refuses every AML decision without a customer', async () => {
     mockTabParam = 'amlPending';
     const view = await renderLoaded();
     const headerIndex = mockHeaderHistory.length;
     const amlIndex = mockAmlHistory.length;
     await changeToEmptyRoute(view);
     const headerProps = mockHeaderHistory[headerIndex];
-    const amlProps = mockAmlHistory[amlIndex];
+    const emptyRouteProps = mockAmlHistory[amlIndex];
     expect(headerProps).toBeDefined();
-    expect(amlProps).toBeDefined();
+    expect(emptyRouteProps).toBeDefined();
+    const loads = mockGetUserData.mock.calls.length;
 
     await invoke(() => headerProps.onSetKycStatusCheck());
-    await invoke(() => amlProps.onUpdate(mockTransaction(), { amlCheck: 'Pass' }, 'Clerk'));
-    await invoke(() => amlProps.onReset(mockTransaction(), 'Clerk'));
     expect(mockSetKycStatusCheck).not.toHaveBeenCalled();
+
+    const reason = 'no customer is assigned, so the note cannot be logged. Nothing was saved.';
+    expect(await outcomeOf(() => emptyRouteProps.onUpdate(mockTransaction(), mockDecision()))).toBe(false);
+    expectError(`Saving the AML decision failed: ${reason}`);
+    expect(await outcomeOf(() => emptyRouteProps.onReset(mockTransaction(), 'checked'))).toBe(false);
+    expectError(`Resetting the AML check failed: ${reason}`);
+
+    expect(mockUpdateBuyCrypto).not.toHaveBeenCalled();
+    expect(mockResetBuyCryptoReviewAml).not.toHaveBeenCalled();
     expect(mockCreateKycLog).not.toHaveBeenCalled();
-
-    const callsBeforeReset = mockGetUserData.mock.calls.length;
-    mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('reset failed'));
-    await invoke(() => amlProps.onReset(mockTransaction(), 'Clerk'));
-    expectError('reset failed');
-    expect(screen.queryByText(/Reload failed/)).not.toBeInTheDocument();
-    expect(mockGetUserData).toHaveBeenCalledTimes(callsBeforeReset);
-
-    mockResetBuyCryptoReviewAml.mockRejectedValueOnce(new Error('review reset failed'));
-    await invoke(() => amlProps.onReviewReset(mockTransaction()));
-    expectError('review reset failed');
-    expect(screen.queryByText(/Reload failed/)).not.toBeInTheDocument();
-    expect(mockGetUserData).toHaveBeenCalledTimes(callsBeforeReset);
+    expect(mockGetUserData).toHaveBeenCalledTimes(loads);
   });
 
   it('skips operational activity updates when the route id is empty', async () => {
