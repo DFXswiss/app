@@ -37,6 +37,14 @@ import { amountInput, quotableAmount } from './wallet-sell-texts';
 // How long the typing settles before a quote is asked for (as the app's sell form).
 export const SELL_QUOTE_DEBOUNCE_MS = 500;
 
+// How long a quote request with its exact price may take before the page says DFX could not be reached and offers to
+// try again (QUOTE_TIMEOUT_MS of the wallet's bank purchase).
+export const SELL_QUOTE_TIMEOUT_MS = 30_000;
+// The message of a quote request without an answer in that time (shown as "DFX could not be reached").
+export const SELL_QUOTE_TIMED_OUT = 'DFX did not answer in time.';
+
+// The sentence of an answer that is no valid offer (INVALID_OFFER of the wallet's bank purchase).
+export const SELL_OFFER_INVALID = 'This offer is not available. Please try again.';
 // The text when DFX quoted another amount than the one entered: the sale would send something else than shown.
 export const SELL_OFFER_MISMATCH = 'The offer does not match the entered amount. Please try again.';
 
@@ -101,7 +109,9 @@ export function judgeSellAnswer(sell: Sell, amount: number): WalletSellQuoteStat
     return { kind: 'amount', sell, error: TransactionError.AMOUNT_TOO_LOW, limit: sell.minVolume };
   if (sell.amount > sell.maxVolume)
     return { kind: 'amount', sell, error: TransactionError.AMOUNT_TOO_HIGH, limit: sell.maxVolume };
-  if (!sell.isValid) return { kind: 'error', message: sell.error ?? 'Unknown error', unreachable: false };
+  // An answer that is no valid offer for a reason the page has no sentence for: a general sentence, never the API's
+  // code as it came.
+  if (!sell.isValid) return { kind: 'error', message: SELL_OFFER_INVALID, unreachable: false };
   if (sell.amount !== amount) return { kind: 'error', message: SELL_OFFER_MISMATCH, unreachable: false };
   return undefined;
 }
@@ -196,12 +206,25 @@ export function useWalletSellQuote(blockchain: Blockchain): WalletSellQuote {
     setState({ kind: 'loading' });
     if (settled !== request) return;
 
+    // The quote and its exact price have SELL_QUOTE_TIMEOUT_MS together, as the wallet's bank purchase: without a
+    // decided answer by then the page says DFX could not be reached and offers Try again, and a later answer of this
+    // request changes nothing any more.
+    const deadline = setTimeout(() => {
+      if (!current) return;
+      current = false;
+      setState({ kind: 'error', message: SELL_QUOTE_TIMED_OUT, unreachable: true });
+    }, SELL_QUOTE_TIMEOUT_MS);
+    const decide = (next: WalletSellQuoteState) => {
+      clearTimeout(deadline);
+      setState(next);
+    };
+
     const data: SellPaymentInfo = { amount: amountValue, currency, asset, iban: account.iban };
     receiveSellQuote(receiveFor, data, (sell) => {
       if (!current || !sell) return false;
       const problem = judgeSellAnswer(sell, amountValue);
       if (problem) {
-        setState(problem);
+        decide(problem);
         return false;
       }
       setState({ kind: 'quote', sell, final: false });
@@ -209,16 +232,17 @@ export function useWalletSellQuote(blockchain: Blockchain): WalletSellQuote {
     })
       .then((exact) => {
         if (!current || !exact) return;
-        setState(judgeSellAnswer(exact, amountValue) ?? { kind: 'quote', sell: exact, final: true });
+        decide(judgeSellAnswer(exact, amountValue) ?? { kind: 'quote', sell: exact, final: true });
       })
       .catch((error: ApiError) => {
         if (!current) return;
         // A refused login, or DFX's message as it came (sellQuoteFailure): the request carries no coded KYC refusal.
-        setState(sellQuoteFailure(error));
+        decide(sellQuoteFailure(error));
       });
     // Leaving the page or a new request: no answer of this one asks further or sets the state.
     return () => {
       current = false;
+      clearTimeout(deadline);
     };
   }, [request, settled, retryToken]);
 

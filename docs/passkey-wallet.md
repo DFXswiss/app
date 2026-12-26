@@ -1617,10 +1617,11 @@ Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik
   Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank
   account yet** mit **Add bank account**. Braucht der Verkauf eine Identifizierung, Personendaten, ein höheres Limit
   oder Ähnliches, erklärt ein Hinweis das ohne Knopf, und **Continue to review** bleibt gesperrt. Antwortet DFX auf
-  eine Anfrage nach einem Angebot nicht, steht dort **DFX could not be reached** mit **Try again**. Ist die
+  eine Anfrage nach einem Angebot nicht innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Ist die
   DFX-Anmeldung abgelaufen, steht dort **Your login has expired. Please sign in again.** mit **Back to wallet**.
 - **Schritt 2, die Prüfung (Check the sale):** was die Wallet an DFX sendet, das Auszahlungskonto, der Kurs, die
-  Gebühren von DFX und die Netzwerkgebühr, die die Wallet zahlt. **Sell now** zahlt aus der Wallet über dieselbe
+  Gebühren, die DFX vom Erlös abzieht (**Total fee** mit ihren Teilen), und getrennt davon die Netzwerkgebühr der
+  eigenen Zahlung (**Network fee of your wallet**), die die Wallet zusätzlich zahlt. **Sell now** zahlt aus der Wallet über dieselbe
   Zahlungsstrecke wie ein Senden, bestätigt mit dem Passkey bzw. dem Passwort der Wallet. Schlägt die Zahlung fehl,
   steht der Grund auf diesem Schritt; eine manuelle Überweisung, eine Einzahlungsadresse oder einen QR-Code zeigt der
   Ablauf nie. Scheitert eine schon unterschriebene Zahlung beim Einreichen, zeigt die Seite nur noch diesen Auftrag

@@ -57,8 +57,11 @@ jest.mock('../hooks/sell-shared.hook', () => ({
 
 import {
   judgeSellAnswer,
+  SELL_OFFER_INVALID,
   SELL_OFFER_MISMATCH,
   SELL_QUOTE_DEBOUNCE_MS,
+  SELL_QUOTE_TIMED_OUT,
+  SELL_QUOTE_TIMEOUT_MS,
   useWalletSellQuote,
 } from '../components/home/wallet-sell/wallet-sell-quote.hook';
 
@@ -143,8 +146,9 @@ describe('judgeSellAnswer', () => {
     [sale({ error: 'KycRequired', isValid: false }), { kind: 'kyc', error: 'KycRequired' }],
     [sale({ amount: 0.00001 }), { kind: 'amount', error: 'AmountTooLow', limit: 0.0001 }],
     [sale({ amount: 11 }), { kind: 'amount', error: 'AmountTooHigh', limit: 10 }],
-    [sale({ isValid: false, error: 'AssetNotSellable' }), { kind: 'error', message: 'AssetNotSellable' }],
-    [sale({ isValid: false }), { kind: 'error', message: 'Unknown error' }],
+    // an invalid answer the page has no sentence for gets the general one, never the API's code
+    [sale({ isValid: false, error: 'AssetNotSellable' }), { kind: 'error', message: SELL_OFFER_INVALID }],
+    [sale({ isValid: false }), { kind: 'error', message: SELL_OFFER_INVALID }],
   ])('refuses %p', (answer, expected) => {
     expect(judgeSellAnswer(answer as never, (answer as { amount: number }).amount)).toMatchObject(expected);
   });
@@ -269,6 +273,51 @@ describe('useWalletSellQuote', () => {
     expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
     await act(async () => exact.resolve(undefined));
     expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+  });
+
+  it('says DFX could not be reached when no answer came in time, drops the late one and asks anew on Try again', async () => {
+    const plain = deferred<unknown>();
+    mockReceiveFor.mockReturnValueOnce(plain.promise);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await act(async () => {
+      jest.advanceTimersByTime(SELL_QUOTE_TIMEOUT_MS - 1);
+    });
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(result.current.state).toEqual({ kind: 'error', message: SELL_QUOTE_TIMED_OUT, unreachable: true });
+
+    // the late answer of that request changes nothing and asks for no exact price
+    await act(async () => plain.resolve(sale()));
+    expect(result.current.state).toEqual({ kind: 'error', message: SELL_QUOTE_TIMED_OUT, unreachable: true });
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+  });
+
+  it('counts the exact price into the same time, and ends the time with a decided answer', async () => {
+    const exact = deferred<unknown>();
+    mockReceiveFor.mockResolvedValueOnce(sale()).mockReturnValueOnce(exact.promise);
+    const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: false });
+    await act(async () => {
+      jest.advanceTimersByTime(SELL_QUOTE_TIMEOUT_MS);
+    });
+    expect(result.current.state).toEqual({ kind: 'error', message: SELL_QUOTE_TIMED_OUT, unreachable: true });
+
+    act(() => result.current.retry());
+    await settle();
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+    await act(async () => {
+      jest.advanceTimersByTime(SELL_QUOTE_TIMEOUT_MS);
+    });
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
   });
 
   it('drops a plain answer without content', async () => {

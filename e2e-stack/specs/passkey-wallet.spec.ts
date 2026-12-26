@@ -3385,6 +3385,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       (rows) => rows[0]?.status === 'broadcast',
     );
     expect(sent.destination).toBe(deposit);
+    // The wallet's own sale pays exactly the amount its review showed: 0.001 BTC.
+    if (flow === 'own') expect(sent.amount).toBe('100000');
     expect(await mempoolTxids()).toContain(sent.txid);
 
     // "To the wallet" of the confirmation, or Close of the app's completion, returns to the wallet, not to the app's

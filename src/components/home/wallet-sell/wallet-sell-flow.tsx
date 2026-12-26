@@ -26,7 +26,7 @@ import { CheckIcon } from '../wallet-trade-kit/trade-icons';
 import { AmountCard, CardArrow, Segment, TradeNotice, TradeUnit } from '../wallet-trade-kit/trade-parts';
 import { useMenuDismiss, useMenuPlacement } from './wallet-sell-menu.hook';
 import { useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.hook';
-import { sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
+import { quotableAmount, sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
 import './wallet-sell.css';
 
 // Up to this many currencies the sale offers them as a segment under the proceeds; more open as a menu at the unit.
@@ -223,7 +223,14 @@ function SellForm({
 
   const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
   const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
-  const ready = state.kind === 'quote' && state.final && !quote.overBalance && account !== undefined;
+  // Only the final offer of exactly the amount the field shows now is reviewed: an offer of an amount typed before
+  // never opens the review.
+  const ready =
+    state.kind === 'quote' &&
+    state.final &&
+    state.sell.amount === quotableAmount(quote.amount) &&
+    !quote.overBalance &&
+    account !== undefined;
   const noAccount = (quote.accounts as BankAccount[]).length === 0;
 
   let side: ReactNode;
@@ -640,8 +647,8 @@ function SellReview({
   const s = (text: string, values?: Record<string, string | number>) => translate('screens/sell', text, values);
   const asset = order.asset.description || order.asset.name;
   const fees = walletFeeRows(order.feesTarget, order.currency, TransactionType.SELL);
-  const dfxFee = fees.find((row) => row.label === 'DFX fee');
-  const bankFee = fees.find((row) => row.label === 'Bank fee');
+  const totalFee = fees.find((row) => row.total);
+  const feeParts = fees.filter((row) => !row.total);
   // An e-mail account confirms with its password, never with a passkey (CONTRIBUTING.md, e-mail and password account).
   const emailAccount = getOpenPasskey()?.email !== undefined;
 
@@ -694,18 +701,16 @@ function SellReview({
               translate('screens/payment', 'Exchange rate'),
               `1 ${order.asset.name} = ${fiatAmount(sellRate(order))} ${order.currency.name}`,
             )}
+            {/* Every fee DFX takes from the proceeds, as the exchange rate's details name them: the total, and under it
+                each part (the DFX, platform and bank fee and the network fee of DFX). */}
             {row(
               'fees',
-              s('DFX and bank fees'),
-              (dfxFee as { value: string }).value,
-              bankFee ? `${translate('screens/payment', 'Bank fee')} ${bankFee.value}` : undefined,
+              translate('screens/payment', (totalFee as { label: string }).label),
+              (totalFee as { value: string }).value,
+              feeParts.map((part) => `${translate('screens/payment', part.label)} ${part.value}`).join(' · '),
             )}
-            {row(
-              'network',
-              translate('screens/payment', 'Network fee'),
-              s('Set when sending'),
-              s('paid by your wallet'),
-            )}
+            {/* The fee of the wallet's own payment to DFX is not among them: the wallet pays it on top. */}
+            {row('network', s('Network fee of your wallet'), s('Set when sending'), s('paid by your wallet'))}
           </dl>
           <p className="wtk-micro wtk-optional wsf-left">
             {s('The effective rate is set when DFX has received the {{asset}}.', { asset })}
@@ -786,7 +791,7 @@ function SellKept({
             <div className="wtk-list-text">
               <dt>{translate('screens/sell', 'You send to DFX')}</dt>
               <dd>
-                {Utils.formatAmountCrypto(kept.paymentInfo.amount)} {kept.paymentInfo.asset.name} →{' '}
+                {cryptoAmount(kept.paymentInfo.amount)} {kept.paymentInfo.asset.name} →{' '}
                 {Utils.formatIban(kept.iban) ?? ''} ({kept.paymentInfo.currency.name})
               </dd>
             </div>

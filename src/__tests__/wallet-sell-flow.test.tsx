@@ -347,6 +347,13 @@ describe('WalletSellFlow', () => {
     expect(value.setCurrency).toHaveBeenCalledWith('EUR');
   });
 
+  it('opens no review for the offer of an amount typed before', () => {
+    show(quote({ amount: '0.002' }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+  });
+
   it('asks for an amount while no offer is asked for', () => {
     show(quote({ state: { kind: 'idle' } }));
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Enter an amount');
@@ -526,8 +533,13 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-send')).toHaveTextContent('You send to DFX0.001 BTCfrom this wallet');
     expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('CH00 0000 0000 0000 0000 1Main account');
     expect(screen.getByTestId('wallet-sell-rate')).toHaveTextContent('1 BTC = 86420.50 CHF');
-    expect(screen.getByTestId('wallet-sell-fees')).toHaveTextContent('0.86 CHF (0.99%)');
+    // every fee DFX takes from the proceeds: the total and each of its parts, its own network fee among them
+    expect(screen.getByTestId('wallet-sell-fees')).toHaveTextContent('Total fee1.47 CHF');
+    expect(screen.getByTestId('wallet-sell-fees')).toHaveTextContent('DFX fee 0.86 CHF (0.99%)');
     expect(screen.getByTestId('wallet-sell-fees')).toHaveTextContent('Bank fee 0 CHF');
+    expect(screen.getByTestId('wallet-sell-fees')).toHaveTextContent('Network fee 0.61 CHF');
+    // the fee of the wallet's own payment is named apart from them
+    expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('Network fee of your wallet');
     expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('Set when sending');
     expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('paid by your wallet');
     expect(screen.getByText('Confirm with your passkey. The Bitcoin go to DFX at once.')).toBeInTheDocument();

@@ -2137,7 +2137,7 @@
     "for ≈ {{amount}} {{currency}} to your account": "per ≈ {{amount}} {{currency}} sul tuo conto",
     "You send to DFX": "Invii a DFX",
     "from this wallet": "da questo wallet",
-    "DFX and bank fees": "Commissioni DFX e bancarie",
+    "Network fee of your wallet": "Commissione di rete del tuo wallet",
     "Set when sending": "Stabilita all'invio",
     "paid by your wallet": "pagata dal tuo wallet",
     "The effective rate is set when DFX has received the {{asset}}.": "Il tasso effettivo viene fissato quando DFX ha ricevuto i {{asset}}.",
@@ -2147,7 +2147,8 @@
     "Payout in preparation": "Versamento in preparazione",
     "Your {{amount}} {{asset}} go to DFX. As soon as they have arrived, we pay out to {{account}}.": "I tuoi {{amount}} {{asset}} vanno a DFX. Appena arrivati, versiamo l'importo su {{account}}.",
     "We will keep you informed about the progress by email.": "Ti informiamo sui progressi via e-mail.",
-    "The offer does not match the entered amount. Please try again.": "L'offerta non corrisponde all'importo inserito. Riprova."
+    "The offer does not match the entered amount. Please try again.": "L'offerta non corrisponde all'importo inserito. Riprova.",
+    "This offer is not available. Please try again.": "Questa offerta non è disponibile. Riprova."
   },
   "screens/swap": {
     "Confirm swap": "Conferma swap",
