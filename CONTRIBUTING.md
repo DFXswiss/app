@@ -2700,10 +2700,11 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   (`passkey-login-account.tsx`). Over the DFX session of another account it asks first. Then the tab goes on where every
   login leads: the page that sent the visitor to sign in, else `/buy` (`loginTarget`). An expired target counts as none.
 - **Staying on the page.** A dismissed or refused prompt and Cancel end on the choice "Do you already have a DFX Web
-  Wallet?", other failures on their card with Try again. The way back at the top left of every view is the app header's
-  arrow and leads to `/login`; the sign-in target stays.
-- **Not offered.** In a frame of another site the page shows the note that the wallet opens in its own tab; with an
-  integrator's `redirect-uri` it shows the other ways to sign in.
+  Wallet?", other failures on their card with Try again. The arrow of the app header, at the top left of every view, leads to
+  `/login`; the sign-in target stays. The welcome, password and e-mail steps also have an arrow in their card, which
+  leads one step back.
+- **Not offered.** In a frame of another site the page shows the note that the passkey sign-in does not open there, with a
+  link to `/login/passkey` in its own tab; with an integrator's `redirect-uri` it shows the other ways to sign in.
 
 ## The wallet is a product of its own
 
@@ -4305,7 +4306,7 @@ content:
   the platform screens (system too old, wrong host, blocked, in-app browser)
   lead "Back to DFX" (see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
-  On `/login` the arrow of the app header is their way back.
+  On `/login/passkey` the arrow of the app header is their way back.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 

@@ -14,7 +14,6 @@ import {
   openPasskeyLoginDirectly,
   openPasskeyLoginFromTile,
   openWalletPage,
-  openLogin,
   openRevoke,
   openWalletLogin,
   openSettings,

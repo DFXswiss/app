@@ -1356,8 +1356,8 @@ export default function ConnectPasskey(
   // /wallet at all have "Back to DFX" at the top left, to the start of the main app: the platform check, a browser,
   // in-app browser, operating system or host the wallet cannot use, the login card with its notices (signed out,
   // revoked, locked), and the choice while the screen rests on it (promptedRef). It is the one declared exit of this file (wallet-no-main-app-links.test.ts); the open wallet
-  // itself has none. Only on a wallet page, as signInBack(): elsewhere (/login) the arrow of the app header is the way
-  // back, and one view shows one control at the top left.
+  // itself has none. Only on a wallet page, as signInBack(): elsewhere (/login/passkey) the arrow of the app header is
+  // the way back, and one view shows one control at the top left.
   function backToDfx(): { label: string; onClick: () => void } | undefined {
     if (!onWalletPage) return undefined;
     return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
@@ -1368,7 +1368,7 @@ export default function ConnectPasskey(
   // choice after a prompt that opened by itself (restView). It does not start the wallet over:
   // a new start runs the restore of a kept session again, which would show the same card again (another tab still
   // holding the wallet, or the same failure of the restore). Only on a wallet page: it shows no app header, while
-  // elsewhere (/login) the arrow of the header is the way back. Decision of 2026-12-15 under the owner's mandate,
+  // elsewhere (/login/passkey) the arrow of the header is the way back. Decision of 2026-12-15 under the owner's mandate,
   // reversible by the owner: this rule of the sign-in wins on the choice, the unknown passkey, the error card and
   // another tab that holds the wallet; the resting view's "Back to DFX" then leads out, so every view has a way out in
   // at most two steps.
