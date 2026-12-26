@@ -636,6 +636,23 @@ test.describe('Passkey wallet with wallet-api', () => {
       return true;
     };
 
+    for (const path of ['/wallet/', '/Wallet']) {
+      test(`Scan opened at ${path} returns focus (${session})`, async ({ page }) => {
+        if (!(await createDeskWallet(page, 'Scan wallet', path))) return;
+        const scan = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Scan' });
+        if (!switchOn('walletGlassDesign')) {
+          await expect(scan).toHaveCount(0);
+          return;
+        }
+        expect(new URL(page.url()).pathname).toBe(path);
+        await scan.click();
+        await expect(walletPage(page, 'Send').getByTestId('passkey-send-camera')).toBeVisible();
+        await backToDesk(page, 'Send');
+        await expect(scan).toBeFocused();
+        expect(new URL(page.url()).pathname).toBe(path);
+      });
+    }
+
     test(`Scan returns focus and the display choice applies across tabs and logins (${session})`, async ({ page }) => {
       if (!(await createDeskWallet(page, 'Display wallet'))) return;
       const glass = switchOn('walletGlassDesign');
@@ -656,6 +673,15 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(scan).toBeFocused();
       await settings.click();
       await expect(effect).toBeChecked();
+      const root = page.locator('#app-root');
+      await page.emulateMedia({ contrast: 'more' });
+      await expect(effect).not.toBeChecked();
+      await expect(effect).toBeEnabled();
+      await expect(root).toHaveClass(/dfx-wallet-opaque/);
+      await page.emulateMedia({ contrast: 'no-preference' });
+      await expect(effect).toBeChecked();
+      await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
+
       const tab = await page.context().newPage();
       await isolateFromExternalHosts(tab);
       await allowHostedNames(tab);
@@ -668,7 +694,6 @@ test.describe('Passkey wallet with wallet-api', () => {
 
       await effect.click();
       await expect(effect).not.toBeChecked();
-      const root = page.locator('#app-root');
       await expect(root).toHaveClass(/dfx-wallet-opaque/);
       await expect(otherRoot).toHaveClass(/dfx-wallet-opaque/);
       await effect.click();
@@ -695,6 +720,21 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(effect).toBeChecked();
       await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
       await expect(page.locator('[data-glass-filters]')).toHaveCount(1);
+
+      await page.emulateMedia({ contrast: 'more' });
+      await expect(effect).toBeChecked();
+      await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
+      await page.emulateMedia({ contrast: 'more', forcedColors: 'active' });
+      await expect(effect).not.toBeChecked();
+      await expect(effect).toBeDisabled();
+      await expect(root).toHaveClass(/dfx-wallet-opaque/);
+      await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
+      await page.emulateMedia({ contrast: 'more', forcedColors: 'none' });
+      await expect(effect).toBeChecked();
+      await expect(effect).toBeEnabled();
+      await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
+      await expect(page.locator('[data-glass-filters]')).toHaveCount(1);
+      await page.emulateMedia({ contrast: 'no-preference' });
     });
 
     test(`the desk opens the Bitcoin pages and the bank pages it offers (${session})`, async ({ page }) => {

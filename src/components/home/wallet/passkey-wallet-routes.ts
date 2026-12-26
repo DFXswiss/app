@@ -120,8 +120,8 @@ export interface WalletNavigationState {
 export function openedFromParent(state: unknown, page: WalletSubpage, glass = false): boolean {
   if (typeof state !== 'object' || state === null) return false;
   const parent = (state as WalletNavigationState).walletParent;
-  if (parent === WALLET_PATHS[WALLET_PARENT[page]]) return true;
-  return (
-    glass && (page === 'buy' || page === 'sell') && typeof parent === 'string' && findPage(trimSlash(parent)) === 'home'
-  );
+  if (!glass) return parent === WALLET_PATHS[WALLET_PARENT[page]];
+  if (typeof parent !== 'string') return false;
+  const from = findPage(trimSlash(parent));
+  return from === WALLET_PARENT[page] || ((page === 'buy' || page === 'sell') && from === 'home');
 }

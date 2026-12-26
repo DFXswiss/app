@@ -1361,7 +1361,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   the tile stays disabled.
   A 400 `PasskeyInvalid` shows `DFX could not be reached` with `Your wallet is fine. Try again in a moment.` on the same
   page. These fixtures prove neither a real DFX sign-in nor the opening of a trade form. The full-stack cases of
-  `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services.
+  `e2e-stack/specs/passkey-wallet.spec.ts` exercise the dock against the harness services with one connection failure
+  planted in the browser (see "wallet-api in the harness" below).
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
   Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame only (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture); the forms inside are the app's buy and sell screens with their own baselines.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
@@ -1794,8 +1795,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   A green run does not prove Bitcoin mainnet or testnet4, real fee estimates (regtest has none, wallet-api
   answers its fallback rates), the CoinGecko or pricing-proxy answers beyond the shapes the mock serves, or a real phone or laptop passkey provider (iCloud Keychain, Google Password Manager,
   Windows Hello). Spark, Lightning, EVM, LNURL and ENS stay switched off in wallet-api's `loc` environment, as in
-  STG and PRD, so a green run of these cases proves none of them. The DFX sign-in of the passkey address (buy and sell
-  from the wallet) is not exercised by these cases yet. The case with a failing price source
+  STG and PRD, so a green run of these cases proves none of them.
+  With `walletGlassDesign` on, "the desk opens the Bitcoin pages and the bank pages it offers" in
+  `e2e-stack/specs/passkey-wallet.spec.ts` signs in to DFX once against the harness services on the second Sell attempt
+  with the wallet address, and Buy reuses that session while it still belongs to the wallet.
+  It runs with PRF and, when the app and the local wallet-api both enable `passwordWallet`, with a
+  password. On the first Sell attempt, Playwright's `page.route` aborts `**/v1/auth/signMessage*` with
+  `connectionfailed`. The case checks "DFX could not be reached" on the wallet home, removes the route and retries.
+  Sell and Buy then open on the wallet's pages with `walletTradePages` on or the app's pages with it off.
+  The case proves recovery from a lost connection. It does not prove a refusal by the DFX API or a completed trade.
+  The case with a failing price source
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api. The

@@ -1041,6 +1041,24 @@
       "description": "Wallet home with opaque controls"
     },
     {
+      "id": "glass-settings-forced",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-forced",
+      "description": "Display with the glass effect disabled by forced colours"
+    },
+    {
+      "id": "glass-home-forced",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-forced",
+      "description": "Wallet home in forced colours"
+    },
+    {
+      "id": "glass-choice-off",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off",
+      "description": "Receive Bitcoin and Buy sheet with the glass effect off"
+    },
+    {
       "id": "glass-home-dfx-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error",
@@ -1057,6 +1075,24 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-off-desk",
       "description": "Wallet home with opaque controls (1280 × 720)"
+    },
+    {
+      "id": "glass-settings-forced-desk",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-forced-desk",
+      "description": "Display with the glass effect disabled by forced colours (1280 × 720)"
+    },
+    {
+      "id": "glass-home-forced-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-forced-desk",
+      "description": "Wallet home in forced colours (1280 × 720)"
+    },
+    {
+      "id": "glass-choice-off-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk",
+      "description": "Receive Bitcoin and Buy sheet with the glass effect off (1280 × 720)"
     },
     {
       "id": "glass-home-dfx-error-desk",

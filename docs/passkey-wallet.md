@@ -20,8 +20,9 @@ referral rewards, transfers to yourself, Waystone change and welcome grants show
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
 opaque controls and no optical effects. Without a choice the effect follows reduced transparency and increased contrast,
 either of which turns it off. A saved choice takes precedence across tabs and on the next visit before sign-in.
-If the browser refuses the write, the next sync (a system preference change, a return from the browser cache or a change
-in another tab) or reload restores the last saved choice or, if none exists, the system preference.
+If the browser refuses the write, the next sync (a change in reduced transparency, increased contrast or forced colours,
+a return from the browser cache or a change in another tab) or reload restores the last saved choice or, if none exists,
+the system preference.
 Forced colours or a browser without backdrop filters always give opaque controls. Reduced motion skips the switch travel.
 
 ## Wallet öffnen
@@ -315,8 +316,9 @@ Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den
 Unter **Settings** → **Display** wählst du mit **Glass effect** (**Glaseffekt**) zwischen **Off** (**Aus**) und **On**
 (**An**). Aus macht die Flächen deckend. Die untere Leiste, die Auswahlfenster und der Verlauf bleiben erhalten.
 Die gespeicherte Wahl gilt für diesen Browser, auch auf der Anmeldeseite. Lehnt der Browser das Speichern ab, gilt beim
-nächsten Abgleich (geänderte Geräteeinstellung, Rückkehr aus dem Browser-Cache oder Änderung in einem anderen Tab) oder
-Neuladen wieder die zuletzt gespeicherte Wahl oder, falls keine vorliegt, die Geräteeinstellung.
+nächsten Abgleich (Änderung bei reduzierter Transparenz, erhöhtem Kontrast oder erzwungenen Farben, Rückkehr aus dem
+Browser-Cache oder Änderung in einem anderen Tab) oder Neuladen wieder die zuletzt gespeicherte Wahl oder, falls keine
+vorliegt, die Geräteeinstellung.
 Ohne eigene Wahl folgt die Wallet dem Gerät. Weniger Transparenz oder mehr Kontrast schalten den Effekt aus.
 Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen immer deckend. Bei ausgeschaltetem
 `walletGlassDesign` fehlt die Einstellung.
@@ -332,6 +334,18 @@ Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen
 ![Wallet mit deckenden Bedienelementen auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-off-chromium-linux.png)
 
 ![Wallet mit deckenden Bedienelementen auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-off-desk-chromium-linux.png)
+
+![Auswahl zwischen Bitcoin-Empfang und Kauf ohne Glaseffekt auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-choice-off-chromium-linux.png)
+
+![Auswahl zwischen Bitcoin-Empfang und Kauf ohne Glaseffekt auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk-chromium-linux.png)
+
+![Gesperrter Glaseffekt bei erzwungenen Farben auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-settings-forced-chromium-linux.png)
+
+![Gesperrter Glaseffekt bei erzwungenen Farben auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-settings-forced-desk-chromium-linux.png)
+
+![Startseite bei erzwungenen Farben auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-forced-chromium-linux.png)
+
+![Startseite bei erzwungenen Farben auf dem Desktop](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-forced-desk-chromium-linux.png)
 
 ![Startseite nach einer fehlgeschlagenen DFX-Anmeldung auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-chromium-linux.png)
 

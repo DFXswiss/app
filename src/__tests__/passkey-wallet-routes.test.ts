@@ -129,6 +129,27 @@ describe('passkey wallet routes', () => {
     expect(openedFromParent('/wallet', 'send')).toBe(false);
   });
 
+  it.each(['send', 'receive'] as const)('accepts home path variants for %s only in the glass design', (page) => {
+    for (const walletParent of ['/wallet/', '/Wallet']) {
+      expect(openedFromParent({ walletParent }, page, true)).toBe(true);
+      expect(openedFromParent({ walletParent }, page, false)).toBe(false);
+    }
+  });
+
+  it('recognizes a mixed-case Send parent with a trailing slash only in the glass design', () => {
+    const state = { walletParent: '/Wallet/Send/' };
+    expect(openedFromParent(state, 'send-address', true)).toBe(true);
+    expect(openedFromParent(state, 'send-address', false)).toBe(false);
+  });
+
+  it('never treats a transaction as a parent', () => {
+    for (const page of Object.keys(WALLET_PARENT) as (keyof typeof WALLET_PARENT)[]) {
+      const state = { walletParent: '/wallet/tx/abc' };
+      expect(openedFromParent(state, page, true)).toBe(false);
+      expect(openedFromParent(state, page, false)).toBe(false);
+    }
+  });
+
   it.each([
     ['buy', '/wallet/receive'],
     ['sell', '/wallet/send'],

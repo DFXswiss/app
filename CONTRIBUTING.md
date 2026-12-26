@@ -844,8 +844,8 @@ in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertM
   without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
   icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
-  it is off, the rows show as before. It has no route, menu entry or backend request of its own;
-  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+  it is off, the rows show as before, but `walletGlassDesign` also hides a repeated subtitle. It has no route, menu
+  entry or backend request of its own; `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 - Spark and Lightning in the passkey wallet (the device session, the Lightning balance, receiving and paying) have no
   switch in this app (owner rule of 2026-12-15: a switch of a feature that spans wallet-api and this app exists only in
   wallet-api, and the app adapts to it). They follow wallet-api's spark family alone (its switch
@@ -1950,11 +1950,11 @@ a function strictly requires, each place with its reason.** This is binding:
 
    - The display's Glass effect (`localStorage` key `dfx.wallet.glass`): only `on` or `off`, no wallet datum or account
      identifier. Required, because the choice belongs to this display, including the sign-in screen before any server
-     knows the visitor. The standalone wallet reads it on its own first render while
-     `walletGlassDesign` is on, on a system preference change, on return from the browser cache and when another tab
+     knows the visitor. With `walletGlassDesign` on, the standalone wallet reads it on its first render, when reduced
+     transparency, increased contrast or forced colours change, on return from the browser cache and when another tab
      changes or clears it. Only operating the switch writes it. A saved choice applies across sign-outs until changed
-     or cleared. If the browser refuses the write, the next sync (a system preference change, a return from the browser
-     cache or a change in another tab) or reload restores the last saved choice or, by default, the system preference.
+     or cleared. If the browser refuses the write, the next of these reads, also after a reload, restores the last saved
+     choice or, by default, the system preference.
    - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,

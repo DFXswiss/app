@@ -1043,6 +1043,39 @@ test.describe('Passkey sheet states', () => {
     await shot(page, 'passkey-glass-home-off-desk.png');
   });
 
+  test('shows the disabled display switch and the desk in forced colours', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
+    await openLoadedWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Settings' });
+    const effect = sheet.getByRole('switch', { name: 'Glass effect' });
+    await expect(effect).toBeDisabled();
+    await expect(effect).not.toBeChecked();
+    await shot(page, 'passkey-glass-settings-forced.png');
+    await page.setViewportSize(DESKTOP);
+    await shot(page, 'passkey-glass-settings-forced-desk.png');
+    await page.setViewportSize(MOBILE);
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(sheet).not.toBeAttached();
+    await expect(page.getByRole('button', { name: 'Scan' })).toBeVisible();
+    await shot(page, 'passkey-glass-home-forced.png');
+    await page.setViewportSize(DESKTOP);
+    await shot(page, 'passkey-glass-home-forced-desk.png');
+  });
+
+  test('shows the Receive choice with the glass effect off', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => localStorage.setItem('dfx.wallet.glass', 'off'));
+    await openLoadedWallet(page);
+    await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
+    await page.getByRole('button', { name: 'Receive or buy' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Receive' });
+    await expect(sheet.getByRole('button', { name: /^Buy / })).toBeVisible();
+    await shot(page, 'passkey-glass-choice-off.png');
+    await page.setViewportSize(DESKTOP);
+    await shot(page, 'passkey-glass-choice-off-desk.png');
+  });
+
   test('shows a failed reload in the settings', async ({ page }) => {
     await openLoadedWallet(page);
     await overrideAccount(page, failAccount);
