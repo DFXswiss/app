@@ -191,6 +191,7 @@
         "staff-action",
         "staff-identity",
         "staff-verified",
+        "tax-residence-result",
         "transactions-tab",
         "used-ref",
         "user-data",
@@ -522,7 +523,7 @@
     },
     {
       "name": "e2e/kyc",
-      "topics": ["kyc", "download", "link"],
+      "topics": ["kyc", "download", "link", "compliance", "quotes and orders"],
       "files": ["kyc-continue-race.spec.ts", "kyc-tax-residence.spec.ts", "kyc.spec.ts"]
     },
     {
@@ -780,7 +781,11 @@
       "topics": ["financial dashboard"],
       "files": ["dashboard-financial-kundengelder.spec.ts", "dashboard-financial-log-validity.spec.ts"]
     },
-    { "name": "visual/kyc", "topics": ["kyc"], "files": ["kyc-tax-residence.spec.ts"] },
+    {
+      "name": "visual/kyc",
+      "topics": ["kyc", "compliance", "quotes and orders"],
+      "files": ["kyc-tax-residence.spec.ts"]
+    },
     {
       "name": "visual/layout",
       "topics": ["navigation and layout", "home", "sitemap"],
