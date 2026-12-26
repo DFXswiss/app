@@ -13,6 +13,7 @@ jest.mock('@dfx.swiss/react', () => ({
     RECOMMENDATION: 'Recommendation',
     CONTACT_DATA: 'ContactData',
     IDENT: 'Ident',
+    TAX_RESIDENCE: 'TaxResidence',
   },
   KycStepType: {
     SUMSUB_VIDEO: 'SumsubVideo',
@@ -31,6 +32,7 @@ jest.mock('@dfx.swiss/react', () => ({
     NATIONALITY_NOT_ALLOWED: 'NationalityNotAllowed',
     IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
     PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: {
     BUY: 'Buy',
@@ -53,9 +55,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
     FULL: 'full',
   },
   StyledButtonColor: { BLUE: 'blue', RED: 'red' },
-  StyledInfoText: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="styled-info-text">{children}</div>
-  ),
+  StyledInfoText: ({ children }: { children: React.ReactNode }) => <div data-testid="styled-info-text">{children}</div>,
   StyledLink: ({ label, onClick }: { label: string; onClick: () => void }) => (
     <a onClick={onClick} data-testid="styled-link">
       {label}
@@ -158,6 +158,30 @@ describe('QuoteErrorHint', () => {
       fireEvent.click(button);
 
       expect(mockStartStep).toHaveBeenCalledWith(KycStepName.CONTACT_DATA);
+    });
+  });
+
+  describe('TAX_RESIDENCE_REQUIRED error (sent only while the API switch kycTaxResidence is on)', () => {
+    it('asks for the tax self-certification and leads into the step', () => {
+      render(<QuoteErrorHint type={TransactionType.SELL} error={TransactionError.TAX_RESIDENCE_REQUIRED} />);
+
+      expect(screen.getByTestId('styled-info-text').textContent).toBe(
+        'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+      );
+      const button = screen.getByTestId('styled-button');
+      expect(button.textContent).toBe('Declare tax residence');
+      fireEvent.click(button);
+      expect(mockStartStep).toHaveBeenCalledWith(KycStepName.TAX_RESIDENCE);
+      expect(mockStart).not.toHaveBeenCalled();
+    });
+
+    it('shows nothing of it for another error of the API', () => {
+      render(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.EMAIL_REQUIRED} />);
+
+      expect(screen.queryByText(/tax self-certification/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Declare tax residence')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('styled-button'));
+      expect(mockStartStep).not.toHaveBeenCalledWith(KycStepName.TAX_RESIDENCE);
     });
   });
 

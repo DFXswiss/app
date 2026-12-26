@@ -96,7 +96,10 @@ async function json(route: Route, body: unknown, status = 200): Promise<void> {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function installRoutes(page: Page, error: 'AmountTooLow' | 'KycRequired'): Promise<void> {
+async function installRoutes(
+  page: Page,
+  error: 'AmountTooLow' | 'KycRequired' | 'TaxResidenceRequired',
+): Promise<void> {
   await page.route(/\/v[12]\//, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -211,6 +214,25 @@ test.describe('Sell Info - UI Flow', () => {
     ).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('button', { name: 'Complete KYC', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('sell-info-kyc-required.png', {
+      fullPage: true,
+    });
+  });
+
+  // the API refuses the quote until the tax self-certification is declared (only while its switch kycTaxResidence is on)
+  test('shows the tax residence hint', async ({ page }) => {
+    await installRoutes(page, 'TaxResidenceRequired');
+
+    await page.goto(
+      `/sell/info?session=${encodeURIComponent(token)}&blockchain=Ethereum&asset-in=ETH&asset-out=CHF&amount-in=0.01&bank-account=${IBAN}&lang=en`,
+    );
+
+    await expect(
+      page.getByText(
+        'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+      ),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Declare tax residence', exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('sell-info-tax-residence-required.png', {
       fullPage: true,
     });
   });
