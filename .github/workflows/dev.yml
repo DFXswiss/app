@@ -24,8 +24,7 @@ env:
 # its two builds only when both builds and eslint passed. The push of develop is the only automatic run of its commit
 # besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not run on it, and the
 # release pull request shows the checks of this run. Jest does not run here: the change passed Jest in its scope on its
-# pull request's head, and the full PR CI run on the head of the release into main (required by the release gate) runs
-# the whole suite and both builds. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
+# pull request's head. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
 # 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
 # the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:

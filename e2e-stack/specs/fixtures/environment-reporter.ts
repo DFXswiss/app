@@ -3,7 +3,8 @@
  * that passed. Every line carries the run's id (`run`) and its `type`:
  * - `run`, once at the end: environment, start, end, duration, result, the versions of the app and the API, the counts
  *   of the tests and every problem that failed the run;
- * - `test`, one per test: its result, duration and error;
+ * - `test`, one per test: its file, its `topic` (area, group, label and order of the dashboard, live-topics.ts; null
+ *   for a test outside specs/shared/), result, duration and error;
  * - `step`, one per test step (Playwright's steps: hooks, fixtures, actions, expectations): name, category, start,
  *   duration, result, error;
  * - `request`, one per single request, also failed, aborted, timed-out, blocked and unchecked ones (keys:
@@ -14,26 +15,31 @@
  *
  * The run fails when the log is incomplete: a test without the log of the request guard (its spec does not take
  * `test` from fixtures/environment.ts, or the guard did not finish), a log without its first or last line, a request
- * line without one of its keys, or a test that never ended. Failed tests keep their screenshot and trace in the
+ * line without one of its keys, or a test that never ended. Failed tests keep their screenshot (no trace) in the
  * output directory of the run (named in the run line). Test output goes to stderr, so stdout holds the log only.
  */
 
 import { randomUUID } from 'crypto';
 import * as http from 'http';
 import * as https from 'https';
+import * as path from 'path';
 import type { FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
 import {
   allowedEntry,
   checkTestLog,
   ENVIRONMENT_LOG,
+  isSharedSpec,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
+  specFilesIn,
+  SPECS_DIR,
   type EnvironmentRun,
   type LogRecord,
 } from './test-environments';
+import { readLiveTopics, topicOf, type LiveTopicsCheck } from './live-topics';
 
 interface Versions {
   app: unknown;
@@ -92,6 +98,14 @@ export default class EnvironmentReporter implements Reporter {
   private planned: TestCase[] = [];
   private readonly ended = new Set<TestCase>();
   private readonly counts: Record<string, number> = {};
+  private readonly topics: LiveTopicsCheck['topics'] = this.readTopics();
+
+  /** The topics of the shared tests (live-topics.ts); an error of the catalogue or an annotation fails the run. */
+  private readTopics(): LiveTopicsCheck['topics'] {
+    const { topics, errors } = readLiveTopics(SPECS_DIR, specFilesIn(SPECS_DIR));
+    for (const error of errors) this.problems.push(`topics: ${error}`);
+    return topics;
+  }
 
   printsToStdio(): boolean {
     return true;
@@ -220,10 +234,14 @@ export default class EnvironmentReporter implements Reporter {
     this.ended.add(test);
     this.counts[result.status] = (this.counts[result.status] ?? 0) + 1;
     const title = this.title(test);
+    const shared = isSharedSpec(path.relative(SPECS_DIR, test.location.file).split(path.sep).join('/'));
+    const { topic, error } = topicOf(test.annotations, this.topics, shared);
+    if (error) this.problems.push(`"${title}": ${error}`);
     this.emit({
       type: 'test',
       test: title,
       file: test.location.file,
+      topic,
       result: result.status,
       start: result.startTime.toISOString(),
       duration_ms: result.duration,

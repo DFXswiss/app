@@ -3,7 +3,7 @@ import * as path from 'path';
 import { defineConfig, devices } from '@playwright/test';
 import {
   checkEnvironmentSpecs,
-  environmentSpecs,
+  environmentCheckedSpecs,
   fileMatchers,
   loadAllowedRequests,
   loadRunTestEnvironments,
@@ -51,10 +51,10 @@ require(NODE_GUARD);
 const { entries, notices } = loadRunTestEnvironments();
 if (process.env.TEST_WORKER_INDEX === undefined) writeNotices(notices);
 loadAllowedRequests();
-const importErrors = checkEnvironmentSpecs(environmentSpecs(entries));
+const importErrors = checkEnvironmentSpecs(environmentCheckedSpecs(entries));
 if (importErrors.length > 0) {
   throw new Error(
-    `A spec file switched on for a real environment is not allowed to run there:\n- ${importErrors.join('\n- ')}`,
+    `A spec file of specs/shared/ or switched on for a real environment is not allowed to run there:\n- ${importErrors.join('\n- ')}`,
   );
 }
 
@@ -84,11 +84,20 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     baseURL: run.appUrl,
+    // No step waits without a limit of its own: a click, fill or other action, and a navigation or waitForLoadState,
+    // fail with Playwright's message naming the step and its locator, not only with the test timeout of 60 s (an
+    // expect has its own 15 s above). Playwright's default for both is no limit.
+    actionTimeout: 15000,
+    navigationTimeout: 30000,
     // A new context per test starts without cookies, cache or storage; service workers stay blocked, so no worker
     // answers a request from its own state and every request passes the guard.
     serviceWorkers: 'block',
     ignoreHTTPSErrors: false,
-    trace: 'retain-on-failure',
+    // No trace: with its recording on, a page on dev stopped answering after a navigation (2 of 201 runs of a test,
+    // none of 223 without it, none of 390 in a plain script with and without a route like the guard's); not proven to be
+    // the cause, but the run does without it, as DFXswiss/agent does. A failure keeps its screenshot, and the request
+    // log names every request with its times.
+    trace: 'off',
     screenshot: 'only-on-failure',
     video: 'off',
   },

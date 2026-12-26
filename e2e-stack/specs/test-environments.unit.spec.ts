@@ -10,6 +10,7 @@
 
 import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as http from 'http';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
@@ -18,7 +19,9 @@ import {
   runStandIn,
   STAND_IN_COMMIT,
   STAND_IN_SECRET,
+  standInListOf,
   standInReads,
+  startAppStandIn,
   startStandIn,
   type StandIn,
   type StandInRun,
@@ -31,6 +34,8 @@ import {
   checkTestEnvironments,
   checkTestLog,
   entryLine,
+  environmentCheckedSpecs,
+  fulfilOrAborted,
   loadAllowedRequests,
   loadRunTestEnvironments,
   loadTestEnvironments,
@@ -48,6 +53,7 @@ import {
   SPECS_DIR,
   writeNotices,
   type AllowedRequest,
+  type SpecPlaces,
 } from './fixtures/test-environments';
 
 const FILE_TEXT = (lines: string[]): string => `{\n${lines.join('\n')}\n}\n`;
@@ -114,6 +120,52 @@ test.describe('test-environments.json', () => {
     expect(checkTestEnvironments(spread, ['a.spec.ts']).errors.join('\n')).toContain('is not one entry on one line');
   });
 
+  test('a file outside specs/shared/ that is true for dev, stg or prd fails; a shared file may be true', () => {
+    const on = (environment: 'dev' | 'stg' | 'prd'): SpecPlaces => ({
+      ci: true,
+      dev: environment === 'dev',
+      stg: environment === 'stg',
+      prd: environment === 'prd',
+    });
+    const text = FILE_TEXT([
+      entryLine('ci-only.spec.ts'),
+      entryLine('login.spec.ts', on('dev')),
+      entryLine('nested/start.spec.ts', on('stg')),
+      entryLine('shared/start.spec.ts', { ci: true, dev: true, stg: true, prd: true }).replace(/,$/, ''),
+    ]);
+    const files = ['ci-only.spec.ts', 'login.spec.ts', 'nested/start.spec.ts', 'shared/start.spec.ts'];
+    const { errors, entries } = checkTestEnvironments(text, files);
+    expect(errors).toEqual([
+      expect.stringContaining(
+        '"login.spec.ts" sets dev to true, but only a spec file in e2e-stack/specs/shared/ may run on dev, stg or prd',
+      ),
+      expect.stringContaining(
+        '"nested/start.spec.ts" sets stg to true, but only a spec file in e2e-stack/specs/shared/ may run on dev, stg or prd',
+      ),
+    ]);
+    // The line is still read, so the error is the only effect; prd alone is refused the same way.
+    expect(entries.get('login.spec.ts')).toEqual(on('dev'));
+    const prd = FILE_TEXT([entryLine('login.spec.ts', on('prd')).replace(/,$/, '')]);
+    expect(checkTestEnvironments(prd, ['login.spec.ts']).errors).toEqual([
+      expect.stringContaining('"login.spec.ts" sets prd to true, but only a spec file in e2e-stack/specs/shared/'),
+    ]);
+  });
+
+  test('every file of specs/shared/ is checked for a real environment, also while all its values are false', () => {
+    const entries = new Map<string, SpecPlaces>([
+      ['shared/off.spec.ts', { ci: true, dev: false, stg: false, prd: false }],
+      ['shared/on.spec.ts', { ci: true, dev: false, stg: false, prd: true }],
+      ['ci-only.spec.ts', { ci: true, dev: false, stg: false, prd: false }],
+    ]);
+    expect(environmentCheckedSpecs(entries)).toEqual(['shared/off.spec.ts', 'shared/on.spec.ts']);
+    // The versioned file: the shared files are its files of specs/shared/, and each of them passes the check.
+    const versioned = loadTestEnvironments();
+    const shared = environmentCheckedSpecs(versioned);
+    expect(shared).toEqual(specFilesIn(SPECS_DIR).filter((spec) => spec.startsWith('shared/')));
+    expect(shared.length).toBeGreaterThan(0);
+    expect(checkEnvironmentSpecs(shared)).toEqual([]);
+  });
+
   test('lines out of the order of the file names fail', () => {
     const text = FILE_TEXT([entryLine('b.spec.ts'), entryLine('a.spec.ts').replace(/,$/, '')]);
     expect(checkTestEnvironments(text, ['a.spec.ts', 'b.spec.ts']).errors).toEqual([
@@ -132,7 +184,10 @@ test.describe('a spec file without its line in test-environments.json', () => {
   const harness = (lines: string[], files: string[]): string => {
     fs.rmSync(specsDir, { recursive: true, force: true });
     fs.mkdirSync(specsDir, { recursive: true });
-    for (const file of files) fs.writeFileSync(path.join(specsDir, file), '');
+    for (const file of files) {
+      fs.mkdirSync(path.dirname(path.join(specsDir, file)), { recursive: true });
+      fs.writeFileSync(path.join(specsDir, file), '');
+    }
     const file = path.join(root, 'test-environments.json');
     fs.writeFileSync(file, FILE_TEXT(lines));
     return file;
@@ -160,12 +215,15 @@ test.describe('a spec file without its line in test-environments.json', () => {
   });
 
   test('a run on dev, stg or prd leaves it off, with the same notice', () => {
+    // Only a file of specs/shared/ may be switched on (checkTestEnvironments).
     const file = harness(
-      ['  "a.spec.ts": { "ci": true, "dev": true, "stg": true, "prd": true }'],
-      ['a.spec.ts', 'new-case.spec.ts'],
+      ['  "shared/a.spec.ts": { "ci": true, "dev": true, "stg": true, "prd": true }'],
+      ['shared/a.spec.ts', 'new-case.spec.ts'],
     );
     const { entries, notices } = loadRunTestEnvironments(file, specsDir);
-    for (const environment of REAL_ENVIRONMENTS) expect(selectedSpecs(entries, environment)).toEqual(['a.spec.ts']);
+    for (const environment of REAL_ENVIRONMENTS) {
+      expect(selectedSpecs(entries, environment)).toEqual(['shared/a.spec.ts']);
+    }
     expect(notices).toEqual([
       expect.stringContaining('e2e-stack/specs/new-case.spec.ts. This run takes it as ci only'),
     ]);
@@ -356,21 +414,21 @@ test.describe('spec files of a real environment', () => {
     const seeding = 'a database, test-data or seeding module, which writes to a system or plants state';
     // An unknown module, here a helper that would lead on to the database helpers.
     expect(check('db.spec.ts')).toEqual([
-      `db.spec.ts is switched on for a real environment, but specs/db.spec.ts -> specs/deep.ts: ${outside('specs/deep.ts', unknown)}`,
+      `db.spec.ts may run on a real environment (specs/shared/ or switched on), but specs/db.spec.ts -> specs/deep.ts: ${outside('specs/deep.ts', unknown)}`,
     ]);
     expect(check('new-helper.spec.ts')).toEqual([
-      `new-helper.spec.ts is switched on for a real environment, but specs/new-helper.spec.ts -> specs/fixtures/new-helper.ts: ${outside('specs/fixtures/new-helper.ts', unknown)}`,
+      `new-helper.spec.ts may run on a real environment (specs/shared/ or switched on), but specs/new-helper.spec.ts -> specs/fixtures/new-helper.ts: ${outside('specs/fixtures/new-helper.ts', unknown)}`,
     ]);
     // Chain funding and mining, and the writing API client.
     expect(check('regtest.spec.ts')).toEqual([
-      `regtest.spec.ts is switched on for a real environment, but specs/regtest.spec.ts -> specs/fixtures/regtest.ts: ${outside('specs/fixtures/regtest.ts', seeding)}`,
+      `regtest.spec.ts may run on a real environment (specs/shared/ or switched on), but specs/regtest.spec.ts -> specs/fixtures/regtest.ts: ${outside('specs/fixtures/regtest.ts', seeding)}`,
     ]);
     expect(check('api-client.spec.ts')).toEqual([
-      `api-client.spec.ts is switched on for a real environment, but specs/api-client.spec.ts -> specs/fixtures/api-client.ts: ${outside('specs/fixtures/api-client.ts', seeding)}`,
+      `api-client.spec.ts may run on a real environment (specs/shared/ or switched on), but specs/api-client.spec.ts -> specs/fixtures/api-client.ts: ${outside('specs/fixtures/api-client.ts', seeding)}`,
     ]);
     // A listed module is followed: what it imports must be on the list as well.
     expect(check('via-list.spec.ts')).toEqual([
-      `via-list.spec.ts is switched on for a real environment, but specs/via-list.spec.ts -> specs/fixtures/routes.ts -> specs/fixtures/db.ts: ${outside('specs/fixtures/db.ts', seeding)}`,
+      `via-list.spec.ts may run on a real environment (specs/shared/ or switched on), but specs/via-list.spec.ts -> specs/fixtures/routes.ts -> specs/fixtures/db.ts: ${outside('specs/fixtures/db.ts', seeding)}`,
     ]);
   });
 
@@ -548,10 +606,54 @@ test.describe('spec files of a real environment', () => {
     }
   });
 
-  test('the spec files of this change may be switched on for a real environment', () => {
-    expect(checkEnvironmentSpecs(['app-start.spec.ts', 'front-api-version.spec.ts', 'price-quote.spec.ts'])).toEqual(
-      [],
+  test('a file of specs/shared/ that writes or plants state is refused while all its values are false', () => {
+    // The same file at the top level, with everything but ci false, is not checked: it is a ci-only file.
+    const write = (file: string, text: string): void => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    };
+    const seeding =
+      "import { test } from '../fixtures/environment';\nimport { createUser } from '../fixtures/factories';\ntest('x', async () => createUser());\n";
+    write('specs/shared/seeds.spec.ts', seeding);
+    write(
+      'specs/shared/reads.spec.ts',
+      "import { test } from '../fixtures/environment';\ntest('x', async () => {});\n",
     );
+    const entries = new Map<string, SpecPlaces>([
+      ['factory.spec.ts', { ci: true, dev: false, stg: false, prd: false }],
+      ['shared/reads.spec.ts', { ci: true, dev: false, stg: false, prd: false }],
+      ['shared/seeds.spec.ts', { ci: true, dev: false, stg: false, prd: false }],
+    ]);
+    const errors = checkEnvironmentSpecs(environmentCheckedSpecs(entries), path.join(root, 'specs'), root);
+    expect(errors).toEqual([
+      expect.stringContaining(
+        'shared/seeds.spec.ts may run on a real environment (specs/shared/ or switched on), but specs/shared/seeds.spec.ts -> specs/fixtures/factories.ts: specs/fixtures/factories.ts is a database, test-data or seeding module',
+      ),
+    ]);
+
+    // A shared file names the guard as it imports it from specs/shared/.
+    write(
+      'specs/shared/late.spec.ts',
+      "import { expect } from '@playwright/test';\nimport { test } from '../fixtures/environment';\ntest('x', async () => expect(1).toBe(1));\n",
+    );
+    write('specs/shared/plain.spec.ts', "import { test } from '@playwright/test';\ntest('x', async () => {});\n");
+    const late = checkEnvironmentSpecs(['shared/late.spec.ts', 'shared/plain.spec.ts'], path.join(root, 'specs'), root);
+    expect(late).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'shared/late.spec.ts: its first import is @playwright/test, not ../fixtures/environment (the guard loads first)',
+        ),
+        expect.stringContaining(
+          'shared/plain.spec.ts: does not take test from ../fixtures/environment (the request guard)',
+        ),
+      ]),
+    );
+  });
+
+  test('the spec files of specs/shared/ and price-quote.spec.ts may be switched on for a real environment', () => {
+    expect(
+      checkEnvironmentSpecs(['shared/app-start.spec.ts', 'shared/front-api-version.spec.ts', 'price-quote.spec.ts']),
+    ).toEqual([]);
     // auth.spec.ts, where the app start case came from, may not: it seeds and reads the database.
     expect(checkEnvironmentSpecs(['auth.spec.ts']).join('\n')).toContain('database, test-data or seeding module');
   });
@@ -645,6 +747,126 @@ test.describe('the run and its log', () => {
       );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('answeredByGuard of a test-only configuration takes reads only; dev, stg and prd answer nothing themselves', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-config-'));
+    try {
+      const write = (answeredByGuard: unknown): string => {
+        const config = path.join(dir, 'c.json');
+        fs.writeFileSync(
+          config,
+          JSON.stringify({
+            name: 'stand-in',
+            appUrl: 'http://127.0.0.1:1/',
+            apiUrl: 'http://127.0.0.1:1/',
+            switchSet: 'test',
+            specsDir: dir,
+            specs: {},
+            allowedRequests: [{ method: 'GET', host: '127.0.0.1:1', path: '/', why: 'x' }],
+            outputDir: dir,
+            answeredByGuard,
+          }),
+        );
+        return config;
+      };
+      const env = (config: string) => ({ E2E_RUN_ENVIRONMENT: 'stand-in', E2E_ENVIRONMENT_TEST_CONFIG: config });
+      const picture = { method: 'GET', host: 'dfx.swiss', path: '/images/app/*', why: 'pictures' };
+      expect(resolveEnvironmentRun(env(write([picture]))).answered).toEqual([picture]);
+      expect(resolveEnvironmentRun(env(write(undefined))).answered).toEqual([]);
+      expect(() =>
+        resolveEnvironmentRun(env(write([{ method: 'POST', host: 'dfx.swiss', path: '/x', why: 'a write' }]))),
+      ).toThrow(/answeredByGuard/);
+      for (const environment of REAL_ENVIRONMENTS) {
+        expect(resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: environment }).answered).toEqual([]);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {
+    const answers: unknown[] = [];
+    const answered = await fulfilOrAborted(
+      { fulfill: async (answer: { status: number }) => void answers.push(answer) },
+      { status: 200 },
+      'answered by the guard',
+    );
+    expect(answered).toEqual({ outcome: 'finished', reason: 'answered by the guard' });
+    expect(answers).toEqual([{ status: 200 }]);
+    const closed = await fulfilOrAborted(
+      {
+        fulfill: async () => {
+          throw new Error('Target page, context or browser has been closed');
+        },
+      },
+      { status: 200 },
+      null,
+    );
+    expect(closed).toEqual({
+      outcome: 'aborted',
+      reason: 'the browser no longer waited for the answer: Target page, context or browser has been closed',
+    });
+  });
+
+  test('a stand-in of the test stack: the list carried onto it, and its app passes on reads only', async () => {
+    const dev = { appUrl: 'https://dev-app.example', apiUrl: 'https://dev.api.example' };
+    const list: AllowedRequest[] = [
+      { method: 'GET', host: 'dev-app.example', path: '/*', why: 'the app' },
+      { method: 'GET', host: 'dev.api.example', path: '/version', why: 'the API version' },
+      { method: 'GET', host: 'pictures.example', path: '/images/*', why: 'pictures' },
+    ];
+    expect(standInListOf(list, dev, { appHost: '127.0.0.1:1', apiHost: 'localhost:2' })).toEqual({
+      allowed: [
+        { method: 'GET', host: '127.0.0.1:1', path: '/*', why: 'the app' },
+        { method: 'GET', host: 'localhost:2', path: '/version', why: 'the API version' },
+      ],
+      answered: [{ method: 'GET', host: 'pictures.example', path: '/images/*', why: 'pictures' }],
+    });
+
+    const upstream = await startStandIn();
+    const app = await startAppStandIn(upstream.url);
+    try {
+      const read = await fetch(`${app.url}/v1/read?lang=en`);
+      expect(read.status).toBe(200);
+      expect(await read.json()).toEqual({ ok: true });
+      const write = await fetch(`${app.url}/v1/write`, { method: 'POST', body: '{}' });
+      expect(write.status).toBe(405);
+      expect(app.hits).toEqual(['GET /v1/read', 'POST /v1/write']);
+      expect(upstream.hits, 'the write never reached the app behind it').toEqual(['GET /v1/read']);
+      // An absolute-form address is refused; a path that starts with // stays a path of the upstream.
+      const port = Number(new URL(app.url).port);
+      const rawGet = (requestPath: string): Promise<number> =>
+        new Promise((resolve, reject) => {
+          const sent = http.request({ host: '127.0.0.1', port, path: requestPath, method: 'GET' }, (answer) => {
+            answer.resume();
+            resolve(answer.statusCode ?? 0);
+          });
+          sent.on('error', reject);
+          sent.end();
+        });
+      expect(await rawGet(`${upstream.outside.url}/elsewhere`)).toBe(400);
+      // The upstream gets it on its own address (the synthetic stand-in reads its path as /v1/read).
+      expect(await rawGet('//elsewhere.example/v1/read')).toBe(200);
+      expect(upstream.outside.hits, 'nothing reached another host').toEqual([]);
+      expect(upstream.hits).toEqual(['GET /v1/read', 'GET /v1/read']);
+    } finally {
+      await app.close();
+      await upstream.close();
+    }
+    // Without the synthetic stand-in, a run needs its addresses and its list; nothing starts without them.
+    const needs = 'runStandIn needs a stand-in, or appUrl, apiUrl and allowed';
+    await expect(runStandIn({ specs: {} })).rejects.toThrow(needs);
+    await expect(runStandIn({ specs: {}, appUrl: 'http://127.0.0.1:1', apiUrl: 'http://127.0.0.1:1' })).rejects.toThrow(
+      needs,
+    );
+    await expect(runStandIn({ specs: {}, apiUrl: 'http://127.0.0.1:1', allowed: [] })).rejects.toThrow(needs);
+    const unreachable = await startAppStandIn('http://127.0.0.1:1');
+    try {
+      expect((await fetch(`${unreachable.url}/`)).status).toBe(502);
+    } finally {
+      await unreachable.close();
     }
   });
 
@@ -1148,13 +1370,20 @@ test.describe('the run mode against a local stand-in', () => {
         outcome: 'unfinished',
         status: null,
         reason: 'still running 100 ms after the test ended',
+        start: expect.any(String),
+        wait_ms: expect.any(Number),
       }),
     ]);
+    // The line says when the request started and how long it had waited for an answer when the end stopped waiting.
+    expect(fetchLines[0].wait_ms as number).toBeGreaterThanOrEqual(100);
+    expect(fetchLines[0].wait_ms as number).toBeLessThan(500);
     const run = runLine(result.lines);
     expect(run?.result).toBe('failed');
     expect((run?.problems as string[]).join('\n')).toContain(`unfinished GET ${standIn.url}/v1/delayed`);
-    expect(String(result.lines.find((line) => line.type === 'test')?.error)).toContain(
-      `unfinished GET ${standIn.url}/v1/delayed: still running 100 ms after the test ended`,
+    expect(String(result.lines.find((line) => line.type === 'test')?.error)).toMatch(
+      new RegExp(
+        `unfinished GET ${standIn.url.replace(/[.]/g, '\\.')}/v1/delayed: still running 100 ms after the test ended, no answer after \\d+ ms`,
+      ),
     );
   });
 

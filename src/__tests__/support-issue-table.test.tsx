@@ -47,6 +47,10 @@ function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListIte
     clerk: 'Jana',
     created: '2026-08-30T10:00:00Z',
     messageCount: 1,
+    needsReply: true,
+    unassigned: false,
+    waitTiers: [],
+    escalated: false,
     ...partial,
   };
 }
@@ -132,13 +136,13 @@ describe('IssueTable', () => {
     expect(within(rowOf('Specific reason')).getByText('Transaction missing')).toBeInTheDocument();
   });
 
-  it('marks tickets without a clerk (or with only the bot) as Unassigned', () => {
+  it('marks the tickets the API names unassigned as Unassigned', () => {
     render(
       <IssueTable
         issues={[
-          issue({ id: 1, name: 'No clerk', clerk: undefined }),
-          issue({ id: 2, name: 'Bot clerk', clerk: 'AutoResponder' }),
-          issue({ id: 3, name: 'Has clerk', clerk: 'Jana' }),
+          issue({ id: 1, name: 'No clerk', clerk: undefined, unassigned: true }),
+          issue({ id: 2, name: 'Bot clerk', clerk: 'AutoResponder', unassigned: true }),
+          issue({ id: 3, name: 'Has clerk', clerk: 'Jana', unassigned: false }),
         ]}
         showDepartment={false}
         onRowClick={jest.fn()}
@@ -174,7 +178,15 @@ describe('IssueTable', () => {
     render(
       <IssueTable
         issues={[
-          issue({ id: 1, name: 'Customer last', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(30) }),
+          issue({
+            id: 1,
+            name: 'Customer last',
+            lastMessageAuthor: 'Customer',
+            lastMessageDate: hoursAgo(30),
+            customerWaitingSince: hoursAgo(30),
+            waitTiers: ['12h', '24h'],
+            escalated: true,
+          }),
           issue({ id: 2, name: 'No message', lastMessageDate: undefined, messageCount: 0 }),
         ]}
         showDepartment={false}
@@ -223,14 +235,19 @@ describe('GroupedIssueTable', () => {
     expect(screen.getByText('No issues found')).toBeInTheDocument();
   });
 
-  it('shows tiered waiting badges for tickets awaiting a reply', () => {
+  it('shows the waiting time with the colour of the most severe tier the API names', () => {
+    const waiting = (hours: number): Partial<SupportIssueListItem> => ({
+      lastMessageAuthor: 'Customer',
+      lastMessageDate: hoursAgo(hours),
+      customerWaitingSince: hoursAgo(hours),
+    });
     render(
       <GroupedIssueTable
         groups={{
           needsReply: [
-            issue({ id: 1, name: 'Fresh', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(0.5) }),
-            issue({ id: 2, name: 'Half day', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(13) }),
-            issue({ id: 3, name: 'Escalated', lastMessageAuthor: 'Customer', lastMessageDate: hoursAgo(30) }),
+            issue({ id: 1, name: 'Fresh', ...waiting(0.5), waitTiers: ['New'] }),
+            issue({ id: 2, name: 'Half day', ...waiting(13), waitTiers: ['12h'] }),
+            issue({ id: 3, name: 'Escalated', ...waiting(30), waitTiers: ['12h', '24h'], escalated: true }),
             issue({ id: 4, name: 'No message yet', lastMessageAuthor: undefined, lastMessageDate: undefined }),
           ],
           answered: [],

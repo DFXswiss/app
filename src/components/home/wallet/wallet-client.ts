@@ -208,6 +208,25 @@ export function createWalletApi(): WalletApi {
   return new WalletApi(walletHttp());
 }
 
+// The wallet-api of the Spark session (sparkSession): while the browser is offline every call fails here, like a
+// request DfxHttpClient could not send (`statusCode` 0, `Network error: …`), and nothing leaves the device. Going
+// offline shows the desk's offline view, which unmounts the Spark scope; its `disconnect`, like the package's own pause
+// for offline, ends the session at wallet-api (`DELETE /v1/wallet/spark/session`), which the offline view must not send.
+// The end fails here, the package takes that as done, and wallet-api ends a session it no longer sees by itself; online
+// again the scope announces a new session.
+export function offlineGuardedApi(api: WalletApi, online: () => boolean = () => navigator.onLine !== false): WalletApi {
+  return new Proxy(api, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) =>
+        online()
+          ? value.apply(target, args)
+          : Promise.reject(Object.assign(new Error('Network error: the device is offline'), { statusCode: 0 }));
+    },
+  });
+}
+
 // The display currency of the account (wallet-api feature walletSettings): CHF, EUR or USD, CHF until it is changed.
 // With the switch walletExpertMode also the account's Expert mode and its network mode (DFXswiss/wallet-api#232); an older
 // wallet-api answers neither, which counts as Expert mode off and Mainnet (passkey-network-mode.ts).
@@ -1032,7 +1051,8 @@ export function createWalletClient() {
           : undefined;
       return new SparkDeviceSession({
         enabled: config.families.spark === true,
-        api,
+        // No call of the session's wallet api leaves the device while the browser is offline (offlineGuardedApi).
+        api: offlineGuardedApi(api),
         token: session.token,
         accountId: session.accountId,
         network: sparkNetworkOf(config, { env }),

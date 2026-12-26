@@ -59,6 +59,7 @@ import { recordVisitedRoute } from './routes';
 import {
   allowedEntry,
   ENVIRONMENT_LOG,
+  fulfilOrAborted,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
@@ -170,10 +171,13 @@ export function featureSwitch(name: string): boolean {
 class TestLog {
   readonly records: LogRecord[] = [];
   readonly violations: string[] = [];
-  /** Requests that started and have not written their line yet, with what they are (source, method, address). */
+  /**
+   * Requests that started and have not written their line yet, with what they are (source, method, address) and when
+   * they started (epoch ms and a monotonic clock, for the waiting time of an unfinished line).
+   */
   private readonly pending = new Map<
     Promise<unknown>,
-    { source: RequestFields['source']; method: string; url: string }
+    { source: RequestFields['source']; method: string; url: string; start: number; t0: number }
   >();
 
   /**
@@ -198,15 +202,16 @@ class TestLog {
       () => undefined,
       () => undefined,
     );
-    this.pending.set(settled, { source, method, url });
+    this.pending.set(settled, { source, method, url, start: Date.now(), t0: performance.now() });
     void settled.finally(() => this.pending.delete(settled));
     return work;
   }
 
   /**
    * Waits, at most `limitMs`, until every request that started has written its line, so a request still running when
-   * the test ended is logged with its outcome. One that is still running then gets a line `unfinished` and fails the
-   * test: the log never passes with a request missing.
+   * the test ended is logged with its outcome. One that is still running then gets a line `unfinished`, with its start
+   * and the time it has waited for an answer so far (`wait_ms`; no first byte came), and fails the test: the log never
+   * passes with a request missing.
    */
   async settle(limitMs: number): Promise<void> {
     const end = Date.now() + limitMs;
@@ -218,11 +223,14 @@ class TestLog {
       ]);
       clearTimeout(timer);
     }
-    for (const [work, { source, method, url }] of this.pending) {
+    for (const [work, { source, method, url, start, t0 }] of this.pending) {
       this.pending.delete(work);
+      const waited = performance.now() - t0;
       const reason = `still running ${limitMs} ms after the test ended`;
-      this.add(requestRecord({ source, method, url, timing: 'none', outcome: 'unfinished', reason }));
-      this.violation(`unfinished ${method} ${redactUrl(url)}: ${reason}`);
+      this.add(
+        requestRecord({ source, method, url, start, wait: waited, timing: 'none', outcome: 'unfinished', reason }),
+      );
+      this.violation(`unfinished ${method} ${redactUrl(url)}: ${reason}, no answer after ${Math.round(waited)} ms`);
     }
   }
 }
@@ -251,6 +259,62 @@ interface Passed {
 }
 
 class GuardTimeout extends Error {}
+
+/** How long the guard waits for the browser to hand it the headers of a request it routes. */
+const HEADERS_TIMEOUT_MS = 10_000;
+
+/** The work's result, or a GuardTimeout with `message` after `limitMs`. */
+async function withLimit<T>(work: Promise<T>, limitMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new GuardTimeout(message)), limitMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The path of the app's error report (reportClientError, src/util/client-error.ts); it is a write and stays blocked. */
+const CLIENT_ERROR_PATH = /\/log\/clientError$/;
+const CLIENT_ERROR_TEXT_LIMIT = 300;
+
+/**
+ * For a blocked error report of the app, what it reports: `; the app reported <type> on <route> (build <version>):
+ * <message>`, so the log says which error stopped the test. Only these four fields, each redacted (redactText, mail
+ * addresses and IBANs taken out) and cut; never the account or the stack. Empty for every other request, and for a body that is no such report.
+ */
+function clientErrorReport(request: Request): string {
+  if (request.method() !== 'POST' || !CLIENT_ERROR_PATH.test(new URL(request.url()).pathname)) return '';
+  let report: Record<string, unknown>;
+  try {
+    report = JSON.parse(request.postData() ?? '') as Record<string, unknown>;
+  } catch {
+    return '; the app reported an error, its body is no JSON';
+  }
+  if (report === null || typeof report !== 'object') return '; the app reported an error, its body is no object';
+  const field = (name: string): string | undefined => {
+    const value = report[name];
+    if (typeof value !== 'string' || !value) return undefined;
+    // A mail address or an IBAN in an error text is personal data: taken out besides what redactText removes.
+    const text = redactText(value)
+      .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[A-Za-z]{2,}/g, '[removed]')
+      .replace(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?\b/g, '[removed]');
+    return text.slice(0, CLIENT_ERROR_TEXT_LIMIT);
+  };
+  const type = field('type');
+  const route = field('route');
+  const version = field('version');
+  // The message last: the whole line is redacted once more (TestLog.violation), and a sensitive name cuts everything
+  // after it, so the type, route and build stand before it.
+  return (
+    `; the app reported ${type ?? 'an error'}${route ? ` on ${route}` : ''}${version ? ` (build ${version})` : ''}: ` +
+    `${field('message') ?? '(no message)'}`
+  );
+}
 
 const HOP_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding', 'host'];
 
@@ -326,6 +390,15 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     outgoing.on('finish', () => {
       sent = performance.now();
     });
+    // `timeout` above is the socket's idle time only: an answer that keeps trickling, or a name lookup that hangs, would
+    // keep the request (and the browser's request behind it) open without end. The whole request has the same limit.
+    // It rejects itself too: once the answer has started, destroying the request need not reach this promise.
+    const deadline = setTimeout(() => {
+      const error = new GuardTimeout(`no complete answer within ${REQUEST_TIMEOUT_MS} ms`);
+      reject(error);
+      outgoing.destroy(error);
+    }, REQUEST_TIMEOUT_MS);
+    outgoing.on('close', () => clearTimeout(deadline));
     outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${REQUEST_TIMEOUT_MS} ms`)));
     outgoing.on('error', reject);
     if (body && body.length > 0) outgoing.end(body);
@@ -429,25 +502,49 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
     const firstUrl = request.url();
     let method = firstMethod;
     let url = firstUrl;
-    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
-      log.add(
-        requestRecord({
-          source: 'browser',
-          method,
-          url,
-          timing: 'none',
-          outcome: 'blocked',
-          reason: blockedReason(run),
-        }),
+    // A read a test-only configuration names (run.answered, never on dev, stg or prd): answered here, never sent.
+    if (allowedEntry(run.answered, method, url, false)) {
+      const { outcome, reason } = await fulfilOrAborted(
+        route,
+        { status: 200, contentType: 'text/plain', body: '' },
+        'answered by the guard with an empty 200 (test-only configuration); never sent',
       );
-      log.violation(`blocked ${method} ${redactUrl(url)}: ${blockedReason(run)}`);
+      log.add(requestRecord({ source: 'browser', method, url, status: 200, size: 0, timing: 'none', outcome, reason }));
+      return;
+    }
+    if (!allowedEntry(run.allowed, method, url, run.requireHttps)) {
+      const reason = blockedReason(run) + clientErrorReport(request);
+      log.add(requestRecord({ source: 'browser', method, url, timing: 'none', outcome: 'blocked', reason }));
+      log.violation(`blocked ${method} ${redactUrl(url)}: ${reason}`);
       await route.abort('blockedbyclient').catch(() => undefined);
       return;
     }
 
     // The guard sends the request and follows every redirect itself, each hop checked before it is sent; the browser
     // gets only the final answer.
-    let headers = await outgoingHeaders(request);
+    // The headers come from the browser (request.allHeaders); they too get a limit, so a request whose headers never
+    // come is logged and ended instead of keeping the browser's request open until the test times out.
+    let headers: Record<string, string>;
+    try {
+      headers = await withLimit(
+        outgoingHeaders(request),
+        HEADERS_TIMEOUT_MS,
+        `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
+      );
+    } catch (error) {
+      log.add(
+        requestRecord({
+          source: 'browser',
+          method,
+          url,
+          timing: 'none',
+          outcome: error instanceof GuardTimeout ? 'timed_out' : 'failed',
+          reason: (error as Error).message,
+        }),
+      );
+      await route.abort(error instanceof GuardTimeout ? 'timedout' : 'failed').catch(() => undefined);
+      return;
+    }
     let body: Buffer | null = request.postDataBuffer();
     let passed: Passed;
     for (let hop = 0; ; hop += 1) {
@@ -493,14 +590,11 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       url = next;
     }
 
-    let outcome: RequestFields['outcome'] = 'finished';
-    let reason: string | null = null;
-    try {
-      await route.fulfill({ status: passed.status, headers: passed.headers, body: passed.body });
-    } catch (error) {
-      outcome = 'aborted';
-      reason = `the browser no longer waited for the answer: ${(error as Error).message}`;
-    }
+    const { outcome, reason } = await fulfilOrAborted(
+      route,
+      { status: passed.status, headers: passed.headers, body: passed.body },
+      null,
+    );
     log.add(hopRecord(method, url, passed, outcome, reason));
   };
   // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle).
@@ -571,11 +665,17 @@ function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
   for (const context of contextsOfThisTest) {
     for (const request of guardedContexts.get(context)?.() ?? []) {
       const allowed = allowedEntry(run.allowed, request.method(), request.url(), run.requireHttps) !== undefined;
+      // When the browser announced it (Playwright's start time, epoch ms) and how long it has waited since; the guard
+      // never answered it, so no first byte came from the guard.
+      const announced = request.timing().startTime;
+      const start = announced > 0 ? announced : null;
       log.add(
         requestRecord({
           source: 'browser',
           method: request.method(),
           url: request.url(),
+          start,
+          wait: start === null ? null : Date.now() - start,
           timing: 'none',
           outcome: 'unchecked',
           reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,
@@ -930,6 +1030,10 @@ const SURFACE: Record<string, readonly string[]> = {
     'page',
     'contentFrame',
     'ariaSnapshot',
+    // The message of a failed expect writes the locator with `String(locator)` (formatMatcherMessage of Playwright's
+    // matcherHint.js): the first caller is then the built-in String, which counts as the spec's own, so without this
+    // member the refusal replaced the real error. It returns the locator's description and sends nothing.
+    'toString',
   ],
   FrameLocator: [...LOCATING, 'first', 'last', 'nth', 'owner'],
   Request: [
@@ -1376,7 +1480,7 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     if (CURRENT.run) {
       await use(shield(page, CURRENT.run));
       // A blocked request fails the test only when it ends, after Playwright's screenshot of a failure: the screenshot
-      // of the page as the guard left it, kept with the trace.
+      // of the page as the guard left it.
       if (environmentLog && environmentLog.violations.length > 0 && !page.isClosed()) {
         await page.screenshot({ path: testInfo.outputPath('blocked-requests.png') }).catch(() => undefined);
       }

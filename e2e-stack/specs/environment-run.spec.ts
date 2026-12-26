@@ -12,9 +12,14 @@
  * - the allowed requests pass and are logged one line each with the times the guard measured (connection, waiting
  *   for the first byte, download, total), also every hop of an allowed redirect, which the guard follows itself, a
  *   request above 100 ms marked slow, the query token removed; console errors and warnings are logged;
- * - the failed test keeps its screenshot and trace.
+ * - a blocked error report of the app names what it reports, redacted, without the account or the stack;
+ * - the failed test keeps its screenshot, and no trace is recorded.
  * And in a child run of specs/environment-checks/internals.check.ts: Playwright's internals (`_innerFetch`,
  * `_channel`) and unlisted members of the fixtures throw, and the stand-in receives nothing.
+ * And in a child run of specs/environment-checks/expect-message.check.ts: a failed expect on a locator keeps
+ * Playwright's own message (it writes the locator with String(locator)).
+ * And in child runs of specs/environment-checks/answered.check.ts: a read of answeredByGuard (test-only configurations)
+ * is answered with an empty 200 and never sent; without the entry it is blocked.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
  * Owns no route. What the test plants: nothing.
@@ -44,7 +49,7 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     await standIn.close();
   });
 
-  test('blocks what is not on the list, logs every request and keeps the trace of the failure', async () => {
+  test('blocks what is not on the list, logs every request and keeps the screenshot of the failure', async () => {
     test.setTimeout(180_000);
     const result = await runStandIn({ standIn, specs: { 'browser.check.ts': true } });
 
@@ -58,6 +63,18 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     const problems = (run?.problems as string[]).join('\n');
     const outside = standIn.outside.url;
     expect(problems).toContain(`blocked POST ${standIn.url}/v1/write`);
+    // A blocked error report of the app names what it reports: type, message, route and build, the message redacted
+    // (mail address and token taken out); never the account or the stack.
+    const report = (run?.problems as string[]).find((problem) =>
+      problem.startsWith(`blocked POST ${standIn.url}/v1/log/clientError: `),
+    );
+    expect(report).toContain(
+      '; the app reported StandInError on /swap (build stand-in-build): stand-in failure for [removed] token=[removed]',
+    );
+    expect(report).not.toContain('4242');
+    expect(report).not.toContain('stand-in stack line');
+    expect(report).not.toContain('example.com');
+    expect(standIn.hits).not.toContain('POST /v1/log/clientError');
     expect(problems).toContain(`blocked GET ${outside}/elsewhere`);
     expect(problems).toContain(`blocked GET ${outside}/second-context`);
     // A redirect out of the list in the first hop, and in the second hop after an allowed one: the guard read each
@@ -142,13 +159,44 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(consoleLines.map((line) => line.text)).toContain('Error: stand-in page error otp=[removed]');
     expect(result.stdout).not.toContain(STAND_IN_SECRET);
 
-    // The failed test keeps its screenshot and trace.
+    // The failed test keeps its screenshot; no trace is recorded.
     const kept = filesBelow(result.outputDir);
-    expect(kept, `kept in ${result.outputDir}`).toEqual(expect.arrayContaining(['trace.zip']));
+    expect(kept, `kept in ${result.outputDir}`).not.toContain('trace.zip');
     expect(
       kept.some((file) => file.endsWith('.png')),
       `a screenshot in ${result.outputDir}`,
     ).toBe(true);
+  });
+
+  test('a read of answeredByGuard is answered with an empty 200 and never sent, and the log names it', async () => {
+    test.setTimeout(180_000);
+    const outsideHost = new URL(standIn.outside.url).host;
+    standIn.outside.hits.length = 0;
+    const result = await runStandIn({
+      standIn,
+      specs: { 'answered.check.ts': true },
+      answered: [{ method: 'GET', host: outsideHost, path: '/answered', why: 'a read the stand-in has no route to' }],
+    });
+    const run = result.lines.find((line) => line.type === 'run');
+    expect(run?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(standIn.outside.hits, 'nothing reached the outside server').toEqual([]);
+    expect(
+      result.lines.filter((line) => line.type === 'request' && line.url === `${standIn.outside.url}/answered`),
+    ).toEqual([
+      expect.objectContaining({
+        source: 'browser',
+        method: 'GET',
+        status: 200,
+        outcome: 'finished',
+        reason: expect.stringContaining('answered by the guard'),
+      }),
+    ]);
+
+    // Without the entry the same read is blocked, and the run fails.
+    const blocked = await runStandIn({ standIn, specs: { 'answered.check.ts': true } });
+    expect(blocked.status, blocked.stderr).toBe(1);
+    expect(standIn.outside.hits).toEqual([]);
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
@@ -173,5 +221,20 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       expect(error).toContain(`blocked ${blocked}`);
     }
     expect(result.lines.find((line) => line.type === 'run')?.result).toBe('failed');
+  });
+
+  test('a failed expect on a locator shows its own message, not a refusal of the shield', async () => {
+    test.setTimeout(180_000);
+    const result = await runStandIn({ standIn, specs: { 'expect-message.check.ts': true } });
+    expect(result.status, result.stderr).toBe(1);
+    const error = String(result.lines.find((line) => line.type === 'test')?.error);
+    // Playwright's own message, with the locator it writes through String(locator) ...
+    expect(error).toContain('toBeVisible');
+    expect(error).toContain("locator('#never-on-the-page')");
+    // ... and no refusal in its place: the guard stopped nothing.
+    expect(error).not.toContain('is not allowed');
+    expect(result.lines.find((line) => line.type === 'run')?.problems).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('blocked')]),
+    );
   });
 });

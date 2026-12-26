@@ -43,8 +43,9 @@ import {
   type WalletDisplay,
   type WalletDisplayHistory,
 } from './passkey-offline';
-import { historyWithPayments, outgoingOfHistoryRow, shownOutgoing } from './passkey-outgoing';
+import { historyWithPayments, outgoingOfHistoryRow, pendingBitcoinRow, shownOutgoing } from './passkey-outgoing';
 import { useLiveVersion } from './passkey-live';
+import { followWalletConfig } from './passkey-speed-up-state';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -959,12 +960,16 @@ export default function PasskeyDesk({
     background: boolean,
   ): Promise<void> {
     const api = walletApiRef.current;
+    // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of the newest load switches the offer
+    // off, as without the feature; an older load answering late leaves it as it is. No read changes how shown rows are
+    // read (passkey-speed-up-state.ts).
     let config: Awaited<ReturnType<typeof api.getConfig>>;
     try {
       config = await api.getConfig();
     } catch (caught) {
       // No config answer: the network and bank pages say so with Try again instead of loading without end.
       if (newest() && isLive(session)) {
+        followWalletConfig(undefined);
         setConfigFailed(session.token);
         setAccountReading(false);
       }
@@ -975,6 +980,7 @@ export default function PasskeyDesk({
     rememberWalletConfig(session.token, config);
     if (!newest() || !isLive(session)) return;
     setConfigFailed(undefined);
+    followWalletConfig(config);
     const enabled = enabledFamilies(config, session.bitcoinNetwork);
     setFamilies(enabled);
     setNetworkPolicy(walletNetworkAvailability(config));
@@ -1274,6 +1280,8 @@ export default function PasskeyDesk({
   // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
   // (liveRefresh), so that load still shows its own failure.
   const live = useLiveVersion();
+  // wallet-api's bitcoinSpeedUp changes nothing the desk renders: the hand-off of a pending entry reads it on the click
+  // (pendingBitcoinRow), and the history reads every row by its own fields.
   const liveSeen = useRef(live);
   useEffect(() => {
     if (liveSeen.current === live) return;
@@ -2594,6 +2602,11 @@ export default function PasskeyDesk({
   const paymentsShown: HistoryPayments = {
     rows: account && !history ? shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing ?? []) : [],
     pageId: (row) => txPageId(row, opaqueIds),
+    // Every outbox row of the answer: the faster versions of a payment name its chain transactions too.
+    versions:
+      account && !history
+        ? [...(account.unresolvedPayment ? [account.unresolvedPayment] : []), ...(account.outgoing ?? [])]
+        : [],
   };
   // A row of the history that is such a payment (its own row, a row of the Bitcoin history, or a pending entry of the
   // merged history) opens that payment's Bitcoin page; every other row opens its own page.
@@ -2608,7 +2621,16 @@ export default function PasskeyDesk({
             entry?.chainTxIds?.map((chain) => chain.txId),
           )
         : undefined;
-    const page = payment ? txPageId(payment, opaqueIds) : undefined;
+    // wallet-api's bitcoinSpeedUp: a pending incoming or self entry opens its Bitcoin page too (Speed up is there).
+    const pending =
+      !payment && entry !== undefined && businessPending(entry.state)
+        ? pendingBitcoinRow(
+            account?.history,
+            entry.chainTxIds?.map((chain) => chain.txId),
+          )
+        : undefined;
+    const handed = payment ?? pending;
+    const page = handed ? txPageId(handed, opaqueIds) : undefined;
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
   };
@@ -2819,6 +2841,7 @@ export default function PasskeyDesk({
                         paymentsShown.rows,
                         paymentsShown.pageId,
                         t,
+                        paymentsShown.versions,
                       ),
                     }
                   }
