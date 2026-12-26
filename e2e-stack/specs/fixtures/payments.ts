@@ -5,7 +5,7 @@
  * never see a row another spec inserted, and the SQL of the other specs never meets a running job.
  *
  * What may be written with SQL here is the starting state of a case only (customer, KYC level, limits, personal data,
- * approved sender IBAN; the Admin test account of the bank stand-in's routes), before the external payment is fed in;
+ * approved sender IBAN, the country of its sign-ins; the Admin test account of the bank stand-in's routes), before the external payment is fed in;
  * afterwards the helpers only read. Each starting state is listed in the reality declaration of
  * docs/test-architecture.md ("The payment chain ...").
  */
@@ -224,13 +224,45 @@ export interface PaymentsCustomer extends RegtestCustomerKey {
 /** The trading limit of the starting state, far above the amounts of the cases. */
 const PAYMENTS_DEPOSIT_LIMIT = 100000;
 
+/** The customer's country: of its address and of its sign-ins. */
+const PAYMENTS_CUSTOMER_COUNTRY = 'CH';
+
+/**
+ * The country of the customer's sign-ins, as a customer signing in from its Swiss address has it. The AML check of a
+ * buy by bank transfer holds it with IpCountryMismatch when a sign-in of the last three days came from another country
+ * than the customer's (backend aml-helper.service.ts, getAmlErrors; the countries from ip-log.service.ts,
+ * getLoginCountries: ip_log.country of the account). The API writes ip_log at every sign-in (ip-country.guard.ts), and
+ * under ENVIRONMENT=loc it records the country INTERN for every address instead of looking it up
+ * (ip-log.service.ts, checkIpCountry), so no request of the case can carry a country. Starting state, written after the
+ * customer's last sign-in: its ip_log rows (by its address, and any already linked to its account) get the country a
+ * Swiss address resolves to. The check rule itself and the call-confirmation date that skips it stay untouched.
+ */
+async function setSignInCountry(address: string, userDataId: number): Promise<void> {
+  await withPaymentsDb(async (client) => {
+    await client.query(`UPDATE ip_log SET country = $1 WHERE address = $2 OR "userDataId" = $3`, [
+      PAYMENTS_CUSTOMER_COUNTRY,
+      address,
+      userDataId,
+    ]);
+    const other = await client.query<{ country: string }>(
+      `SELECT DISTINCT country FROM ip_log WHERE "userDataId" = $1 AND country <> $2`,
+      [userDataId, PAYMENTS_CUSTOMER_COUNTRY],
+    );
+    if (other.rowCount) {
+      throw new Error(
+        `createPaymentsCustomer: sign-ins of account ${userDataId} still carry ${other.rows.map((r) => r.country).join(', ')}`,
+      );
+    }
+  });
+}
+
 /**
  * A customer of one case on api-payments: signed up through POST /v1/auth with a new regtest key, its first mail set
  * through PUT /v2/user/mail and its language through PUT /v2/user (the customer's own calls). Then the starting state,
  * written with SQL because no public endpoint sets it without the whole KYC flow (reality declaration): KYC level 50
  * with KYC type DFX, a deposit limit, complete personal data with a Swiss address, the verified name the AML check
  * compares with the bank sender, and the customer's own IBAN as an approved bank_data row (BankIn), which the AML check
- * of a bank credit requires of its sender.
+ * of a bank credit requires of its sender. After its last sign-in, the country CH on its sign-ins (setSignInCountry).
  */
 export async function createPaymentsCustomer(tag: string): Promise<PaymentsCustomer> {
   const key = newRegtestCustomerKey();
@@ -251,7 +283,7 @@ export async function createPaymentsCustomer(tag: string): Promise<PaymentsCusto
   const firstname = 'E2E';
   const surname = `Payments ${tag}`;
   await withPaymentsDb(async (client) => {
-    const country = await client.query(`SELECT id FROM country WHERE symbol = 'CH'`);
+    const country = await client.query(`SELECT id FROM country WHERE symbol = $1`, [PAYMENTS_CUSTOMER_COUNTRY]);
     await client.query(
       `UPDATE user_data
        SET "kycLevel" = 50, "kycType" = 'DFX', "depositLimit" = $2, "accountType" = 'Personal', firstname = $3,
@@ -276,6 +308,8 @@ export async function createPaymentsCustomer(tag: string): Promise<PaymentsCusto
   });
   // A fresh token after the starting state, as a returning customer has.
   jwt = await paymentsLogin(key);
+  // Its last sign-in: no call of the case signs in again (the page and the history use this token).
+  await setSignInCountry(key.address, user.userDataId);
 
   return { ...key, jwt, userId: user.id, userDataId: user.userDataId, mail, name: `${firstname} ${surname}`, iban };
 }

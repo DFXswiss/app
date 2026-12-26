@@ -4212,7 +4212,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   with KYC type DFX, a deposit limit of 100000, complete personal data with a Swiss address, a verified name equal to the
   bank sender's name, and the customer's own synthetic IBAN as an approved `bank_data` row (BankIn), which the AML check
   of a bank credit requires of its sender (SQL on `db-payments`, `specs/fixtures/payments.ts`,
-  `createPaymentsCustomer`), because no endpoint sets them without the whole KYC flow and a compliance decision; the
+  `createPaymentsCustomer`), because no endpoint sets them without the whole KYC flow and a compliance decision; after
+  the customer's last sign-in, the country CH on its `ip_log` rows (by its address and its account; `setSignInCountry`
+  in the same file), because the AML check of a buy by bank transfer holds it with `IpCountryMismatch` when a sign-in of
+  the last three days came from another country than the customer's, and under `ENVIRONMENT=loc` the API records every
+  sign-in as `INTERN` instead of looking its address up, so no request can carry the country a Swiss customer's sign-in
+  has (the rule itself and the call-confirmation date that would skip it stay untouched, so a green run does not prove
+  the country lookup of a real address); the
   stand-in bank's CHF account (`bank` 9002) linked to its own bank asset 412 (the seed's Frick/CHF asset; BitcoinRegtest
   BTC is asset 424) with a liquidity balance of 100000 CHF on that asset owned by DFX; a constant price on every price
   rule of `db-payments`, with every check and sell source cleared, so the quote and the jobs price with the same numbers
