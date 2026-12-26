@@ -5,7 +5,8 @@ import { realunitStaffCapabilities } from './visual/realunit-staff';
 /**
  * Visual regression for every RealUnit workspace function and scenario:
  * overview (populated, empty lists, overflow More, public holder list and token info not available), treasury (buy limit empty /
- * set / invalid / load error, prize wallet, missing wallet, wallet error,
+ * set / invalid / load error, transfer cost limit empty / set / invalid / load error / save error / not available,
+ * prize wallet, missing wallet, wallet error,
  * payouts, empty payouts, balance alerts, alert form), insights (charts, share
  * mode, 1M timeframe, each chart error), holders (list, empty, next page, load error),
  * received transactions (list, empty, error, detail, missing), and the holder
@@ -160,6 +161,8 @@ type World = {
   transactions: ListMode | 'error';
   holders: ListMode | 'paged' | 'error' | 'mixed';
   buyLimit: 'empty' | 'set' | 'error';
+  // 'off' answers 404, as the API does while its realUnit switch is off
+  transferCostLimit: 'empty' | 'set' | 'error' | 'save-error' | 'off';
   wallet: 'ok' | 'missing' | 'error';
   alerts: 'empty' | 'one' | 'error';
   payouts: 'one' | 'empty';
@@ -177,6 +180,7 @@ const defaults: World = {
   transactions: 'one',
   holders: 'one',
   buyLimit: 'empty',
+  transferCostLimit: 'empty',
   wallet: 'ok',
   alerts: 'empty',
   payouts: 'one',
@@ -331,6 +335,17 @@ async function installDashboardRoutes(page: Page): Promise<void> {
       if (world.buyLimit === 'error' && request.method() === 'GET') return fail(route, 'Failed to load buy limit.');
       return json(route, { maxTokensPerTx: world.buyLimit === 'set' ? 20000 : null });
     }
+    if (path === '/v1/realunit/admin/transfer-cost-limit') {
+      if (world.transferCostLimit === 'off') return fail(route, `Cannot ${request.method()} ${path}`, 404);
+      if (world.transferCostLimit === 'error') return fail(route, 'Failed to load transfer cost limits.');
+      if (world.transferCostLimit === 'save-error' && request.method() === 'PUT') {
+        return fail(route, 'Transfer cost limits not saved.');
+      }
+      if (world.transferCostLimit === 'empty') {
+        return json(route, { maxEthPerTransfer: null, maxChfPerCustomerMonth: null });
+      }
+      return json(route, { maxEthPerTransfer: '0.020000000000000000', maxChfPerCustomerMonth: '25.00' });
+    }
     if (path.includes('/prize-wallet/alerts')) {
       if (world.alerts === 'error' && request.method() === 'GET') return fail(route, 'alerts down');
       if (request.method() === 'GET') return json(route, world.alerts === 'one' ? [ALERT] : []);
@@ -436,6 +451,11 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     await page.waitForTimeout(800);
     const buyLimit = section(page, 'Max tokens per buy');
     await expect(buyLimit).toHaveScreenshot('realunit-dashboard-08-buy-limit.png', shot);
+    const costLimit = page.getByTestId('transfer-cost-limit-panel');
+    await expect(costLimit.getByRole('textbox', { name: 'Max ETH per transfer' })).toHaveValue('');
+    await expect(costLimit.getByRole('textbox', { name: 'Max CHF per customer per month' })).toHaveValue('');
+    await expect(costLimit.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await expect(costLimit).toHaveScreenshot('realunit-dashboard-43-transfer-cost-empty.png', shot);
     const bonus = section(page, 'Bonus and Referral');
     await expect(bonus.getByText(/ETH:/)).toBeVisible();
     await expect(bonus.getByText(/REALU:/)).toBeVisible();
@@ -536,6 +556,44 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     await page.getByRole('button', { name: 'Notify on low balance' }).click();
     await expect(page.getByRole('button', { name: 'Submit' })).toBeVisible();
     await expect(section(page, 'Bonus and Referral')).toHaveScreenshot('realunit-dashboard-19-alert-form.png', shot);
+  });
+
+  test('treasury transfer cost limit scenarios', async ({ page }) => {
+    const costLimit = page.getByTestId('transfer-cost-limit-panel');
+    const eth = costLimit.getByRole('textbox', { name: 'Max ETH per transfer' });
+    const chf = costLimit.getByRole('textbox', { name: 'Max CHF per customer per month' });
+    const save = costLimit.getByRole('button', { name: 'Save' });
+
+    world.transferCostLimit = 'set';
+    await open(page, '/realunit/treasury');
+    await expect(eth).toHaveValue('0.02');
+    await expect(chf).toHaveValue('25.00');
+    await expect(save).toBeEnabled();
+    await expect(costLimit).toHaveScreenshot('realunit-dashboard-44-transfer-cost-set.png', shot);
+
+    world.transferCostLimit = 'empty';
+    await open(page, '/realunit/treasury');
+    await eth.fill('0.02');
+    await chf.fill('1.234');
+    await expect(save).toBeDisabled();
+    await expect(costLimit).toHaveScreenshot('realunit-dashboard-45-transfer-cost-invalid.png', shot);
+
+    world.transferCostLimit = 'error';
+    await open(page, '/realunit/treasury');
+    await expect(costLimit.getByText('Failed to load transfer cost limits.')).toBeVisible();
+    await expect(costLimit).toHaveScreenshot('realunit-dashboard-46-transfer-cost-load-error.png', shot);
+
+    world.transferCostLimit = 'save-error';
+    await open(page, '/realunit/treasury');
+    await expect(eth).toHaveValue('0.02');
+    await save.click();
+    await expect(costLimit.getByText('Transfer cost limits not saved.')).toBeVisible();
+    await expect(costLimit).toHaveScreenshot('realunit-dashboard-47-transfer-cost-save-error.png', shot);
+
+    world.transferCostLimit = 'off';
+    await open(page, '/realunit/treasury');
+    await expect(costLimit.getByText('Not available')).toHaveCount(2);
+    await expect(costLimit).toHaveScreenshot('realunit-dashboard-48-transfer-cost-not-available.png', shot);
   });
 
   test('insights error states', async ({ page }) => {

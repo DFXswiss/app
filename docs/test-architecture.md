@@ -284,6 +284,12 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
+- **Loading and saving the RealUnit transfer cost limits have no full-stack case.** The API mounts
+  `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit`, which is off in
+  `ENVIRONMENT=loc` as in every other environment, so both answer `404`. `e2e-stack/specs/realunit.spec.ts`
+  (`/realunit/treasury: the transfer cost limits show as not available while the API does not serve them`) proves that
+  answer and the panel without a form. A green run does not prove that the panel loads or saves the two limits against
+  the real API; that case is added when the backend turns `realUnit` on in `loc`.
 - **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switches `realUnitStaffDashboard` and
   `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979), so DFXswiss/backend mounts its RealUnit staff
@@ -418,22 +424,24 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET /v1/realunit/admin/quotes` (and, on the dashboard, holders, token info, price history,
   transactions, the three admin stats paths buy-volume, holders and registration,
   `GET /v1/realunit/referral/admin/prize-wallet`,
-  `GET /v1/realunit/referral/admin/payouts`, and
-  `GET/PUT /v1/realunit/admin/buy-limit`) with synthetic fixtures that include
+  `GET /v1/realunit/referral/admin/payouts`,
+  `GET/PUT /v1/realunit/admin/buy-limit`, and
+  `GET/PUT /v1/realunit/admin/transfer-cost-limit`) with synthetic fixtures that include
   `userId`, `userName` and `deactivatedAt`.
   They also fulfil staff/bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`,
   `/v1/country`, `/v1/setting/infoBanner`, `/v2/user`) so a synthetic unsigned JWT does not 401.
   The dashboard spec also fulfils `GET /v1/realunit/referral/admin/prize-wallet/alerts`,
   `GET /v1/realunit/account/:address` and `GET /v1/realunit/account/:address/history`,
-  and it answers price history, buy volume, holder count, registration, the prize wallet
-  and the buy limit with HTTP errors when a scenario asks for the error state.
+  and it answers price history, buy volume, holder count, registration, the prize wallet,
+  the buy limit and the transfer cost limits with HTTP errors when a scenario asks for the error state (for the
+  transfer cost limits also the `404` of an API that does not serve them).
   The dashboard answers `GET /v1/realunit/admin/holders` itself. Fixture rows carry `mail`
   or null, and the spec also requests `registration=registered` and `registration=unregistered`.
   A green run proves the overview, treasury, insights, holder, transaction and account
   fixtures render, including those error states. It does not prove that the API returns
   those payloads, that the API attaches UserData to the address, that login or token
-  verification works, or that the staff, stats, prize-wallet, alert, payout, buy-limit
-  or account endpoints return real data.
+  verification works, or that the staff, stats, prize-wallet, alert, payout, buy-limit,
+  transfer-cost-limit or account endpoints return real data.
 - **The wallet support visual spec answers the DFX sign-in and the support routes itself.**
   `e2e/passkey-wallet-support.spec.ts` (switch `walletSupport`) fulfils `GET /v1/auth/signMessage`, `POST /v1/auth`
   (an unsigned token), `GET /v2/user` with a synthetic user and the capabilities the DFX API answers with it, `PUT /v2/user/mail` (saved; 409 with the code
