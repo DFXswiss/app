@@ -331,7 +331,7 @@ lädt **Reload data** in den Einstellungen neu.
 ### Zahlung stornieren
 
 Diese Funktion steht hinter dem Schalter `walletBitcoinCancel` (sein Wert je Umgebung steht in `src/config/features/`) und braucht den Schalter `bitcoinCancel` von wallet-api. Eine eigene ausgehende Zahlung, die noch in keinem
-Block ist, kannst du stornieren, wie in der DFX Web Wallet (BTC Taro): Die Wallet sendet eine neue Transaktion mit
+Block ist, kannst du stornieren, wie in der DFX Bitcoin Wallet (BTC Taro): Die Wallet sendet eine neue Transaktion mit
 höherer Netzwerkgebühr, die dieselben Coins ausgibt und den Betrag an deine eigene Wallet zurückzahlt (Replace-by-Fee).
 Sobald sie bestätigt ist, kann die ursprüngliche Zahlung nicht mehr ankommen.
 
