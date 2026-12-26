@@ -21,12 +21,8 @@ import { ErrorHint } from 'src/components/error-hint';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { AccountErrorCode } from 'src/util/account-error-code';
 import { LOGIN_PARAMS } from 'src/util/login-params';
-import { launchCredentials } from 'src/util/session-renewal';
-
-// The answers the API gives for a request that can no longer be confirmed or rejected.
-const EXPIRED_MESSAGE = 'Merge request is expired';
-const ACCOUNTS_CHANGED_MESSAGE = 'Accounts changed since the merge request, please request the merge again';
 
 // A state the page ends in: no buttons, nothing left to do on this link.
 type FinalState =
@@ -41,12 +37,16 @@ type FinalState =
 type View =
   | { kind: 'Loading' }
   | { kind: 'LoadFailed'; message: string }
-  | { kind: 'Open'; preview: AccountMergePreview }
+  | { kind: 'Open'; preview: AccountMergePreview; code: string }
   | { kind: 'Merged'; result: AccountMergeConfirmation }
   | { kind: 'RejectedNow' }
   | { kind: 'Final'; state: FinalState };
 
 type Action = 'confirm' | 'reject';
+
+// The request mail links to the review (the default) and to the rejection prompt (`action=reject`). Both only read
+// the request; each mode acts on an explicit click alone.
+type Mode = 'review' | 'reject';
 
 function sameOriginUrl(value: string | null): URL | undefined {
   if (!value) return undefined;
@@ -60,10 +60,10 @@ function sameOriginUrl(value: string | null): URL | undefined {
   }
 }
 
-function previewView(preview: AccountMergePreview): View {
+function previewView(preview: AccountMergePreview, code: string): View {
   switch (preview.status) {
     case AccountMergeStatus.OPEN:
-      return { kind: 'Open', preview };
+      return { kind: 'Open', preview, code };
 
     case AccountMergeStatus.COMPLETED:
     case AccountMergeStatus.REJECTED:
@@ -81,8 +81,8 @@ function previewView(preview: AccountMergePreview): View {
 function finalStateOf(error: ApiError): FinalState | undefined {
   if (error.statusCode === 404) return 'Unknown';
   if (error.statusCode === 409) return 'Used';
-  if (error.statusCode === 400 && error.message === EXPIRED_MESSAGE) return AccountMergeStatus.EXPIRED;
-  if (error.statusCode === 400 && error.message === ACCOUNTS_CHANGED_MESSAGE) return 'AccountsChanged';
+  if (error.code === AccountErrorCode.MERGE_REQUEST_EXPIRED) return AccountMergeStatus.EXPIRED;
+  if (error.code === AccountErrorCode.MERGE_ACCOUNTS_CHANGED) return 'AccountsChanged';
 
   return undefined;
 }
@@ -102,6 +102,7 @@ export default function AccountMergeScreen(): JSX.Element {
 
   const [otp] = useState(() => urlParams.get('otp'));
   const [returnUrl] = useState(() => sameOriginUrl(urlParams.get('return-url')));
+  const [mode, setMode] = useState<Mode>(() => (urlParams.get('action') === 'reject' ? 'reject' : 'review'));
 
   // Opening the link only reads the request: nothing is merged or rejected before a button is clicked.
   useEffect(() => {
@@ -118,7 +119,7 @@ export default function AccountMergeScreen(): JSX.Element {
 
     getMergePreview(otp)
       .then((preview) => {
-        if (!isStale) setView(previewView(preview));
+        if (!isStale) setView(previewView(preview, otp));
       })
       .catch((error: ApiError) => {
         if (isStale) return;
@@ -149,8 +150,6 @@ export default function AccountMergeScreen(): JSX.Element {
         const result = await confirmMerge(code);
         if (isCancelled.current) return;
 
-        // The merge signs in as the merged account, so the launch credentials of the old one must not renew it.
-        launchCredentials.remove();
         setAuthToken(result.accessToken);
         setView({ kind: 'Merged', result });
       } else {
@@ -281,24 +280,67 @@ export default function AccountMergeScreen(): JSX.Element {
         return <ErrorHint message={view.message} />;
 
       case 'Open': {
-        const { preview } = view;
+        const { preview, code } = view;
         const reason = reasonText(preview.reason);
         // Without a listed address the request adds another account, so the buttons name no address.
         const hasAddresses = !!preview.addresses?.length;
 
+        const summary = (
+          <>
+            <h2 className="text-dfxBlue-800">{translate('screens/kyc', 'Account merge request')}</h2>
+            <p className="text-dfxGray-700">{introText(preview)}</p>
+            {!!preview.addresses?.length && (
+              <ul className="text-dfxBlue-800 font-semibold break-all">
+                {preview.addresses.map((address) => (
+                  <li key={address}>{address}</li>
+                ))}
+              </ul>
+            )}
+            {reason && <p className="text-dfxGray-700">{reason}</p>}
+          </>
+        );
+
+        // The rejection prompt: its only action is the explicit, final rejection. Review switches to the preview
+        // on this page without any call.
+        if (mode === 'reject')
+          return (
+            <>
+              <div className="flex flex-col gap-2 text-left w-full">
+                {summary}
+                <p className="text-dfxGray-700">
+                  {translate(
+                    'screens/kyc',
+                    'Rejecting stops this request. Nothing is merged, and the link can no longer be used.',
+                  )}
+                </p>
+                <p className="text-dfxBlue-800 font-semibold">
+                  {translate('screens/kyc', 'If you did not make this request, reject it. Never confirm it.')}
+                </p>
+              </div>
+
+              {actionError && <ErrorHint message={actionError} />}
+
+              <StyledButton
+                label={translate('screens/kyc', 'Reject request')}
+                onClick={() => run('reject', code)}
+                width={StyledButtonWidth.FULL}
+                isLoading={running === 'reject'}
+                disabled={!!running}
+              />
+              <StyledButton
+                label={translate('screens/kyc', 'Review request')}
+                onClick={() => setMode('review')}
+                width={StyledButtonWidth.FULL}
+                color={StyledButtonColor.STURDY_WHITE}
+                disabled={!!running}
+              />
+            </>
+          );
+
         return (
           <>
             <div className="flex flex-col gap-2 text-left w-full">
-              <h2 className="text-dfxBlue-800">{translate('screens/kyc', 'Add wallet address')}</h2>
-              <p className="text-dfxGray-700">{introText(preview)}</p>
-              {!!preview.addresses?.length && (
-                <ul className="text-dfxBlue-800 font-semibold break-all">
-                  {preview.addresses.map((address) => (
-                    <li key={address}>{address}</li>
-                  ))}
-                </ul>
-              )}
-              {reason && <p className="text-dfxGray-700">{reason}</p>}
+              {summary}
               <p className="text-dfxGray-700">
                 {translate('screens/kyc', 'Afterwards, everything belongs to one single account.')}
               </p>
@@ -313,7 +355,7 @@ export default function AccountMergeScreen(): JSX.Element {
               label={
                 hasAddresses ? translate('screens/kyc', 'Add wallet address') : translate('general/actions', 'Confirm')
               }
-              onClick={() => otp && run('confirm', otp)}
+              onClick={() => run('confirm', code)}
               width={StyledButtonWidth.FULL}
               isLoading={running === 'confirm'}
               disabled={!!running}
@@ -324,7 +366,7 @@ export default function AccountMergeScreen(): JSX.Element {
                   ? translate('screens/kyc', 'Reject wallet address')
                   : translate('general/actions', 'Reject')
               }
-              onClick={() => otp && run('reject', otp)}
+              onClick={() => run('reject', code)}
               width={StyledButtonWidth.FULL}
               color={StyledButtonColor.STURDY_WHITE}
               isLoading={running === 'reject'}
@@ -349,7 +391,7 @@ export default function AccountMergeScreen(): JSX.Element {
 
       case 'RejectedNow':
         return message(
-          translate('screens/kyc', 'Wallet address rejected'),
+          translate('screens/kyc', 'Request rejected'),
           translate('screens/kyc', 'Nothing was merged. The accounts stay separate.'),
         );
 

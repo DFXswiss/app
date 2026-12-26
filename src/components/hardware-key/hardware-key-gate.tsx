@@ -1,21 +1,23 @@
-import {
-  SpinnerSize,
-  StyledButton,
-  StyledButtonColor,
-  StyledButtonWidth,
-  StyledLoadingSpinner,
-} from '@dfx.swiss/react-components';
-import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
+import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
+import { PropsWithChildren, ReactNode, useEffect, useRef, type JSX } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { useNavigation } from 'src/hooks/navigation.hook';
 import { HardwareKeyIllustration } from './hardware-key-illustration';
 
 const NS = 'screens/hardware-key';
 
-// Shows a staff screen only after the hardware-key proof. Until then it shows one guided screen per state, with
-// the next step and without a dead end. When the proof runs out while the screen is open, the screen stays
-// mounted (hidden) behind the gate, so the person continues where they were.
+// The API's switch hardwareKeyLogin decides whether the proof is required (status `required`); the app has no switch of
+// its own for it. While the API requires the hardware-key proof (or the session's role is in proofFor), a staff screen
+// opens after the proof, and also when a later hardware-key call answers that this session needs no proof
+// (HardwareKeyNotRequired, e.g. a user who lost the covered role). A staff session without a proof first waits for the
+// status answer; the screen opens once it says no proof is needed or the status route answers 404 (an API without the
+// hardware-key routes). It opens at once, without a request, only for a proven token, a token the API cleared before,
+// a non-staff session or no session; an expired staff token gets the session-expired step. While the
+// proof is pending the gate shows one guided screen per state, with the next step and without a dead end. When the
+// proof runs out while the screen is open, the screen stays mounted (hidden) behind the gate, so the person continues
+// where they were.
 // proofFor: roles that need the proof on this screen even while the API does not require it yet.
 export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
   const gate = useHardwareKeyGate(proofFor);
@@ -40,9 +42,16 @@ export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{
 
 function GateLayout(): null {
   const { translate } = useSettingsContext();
-  useLayoutOptions({ title: translate(NS, 'Staff sign-in'), backButton: false });
+  useLayoutOptions({ title: translate(NS, 'Staff sign-in') });
   return null;
 }
+
+// The screens on which the hint of an outdated helper ("... so this step uses your browser") is true: the WebAuthn
+// screens of the registration the helper could not do (the registration, the confirmation of an account with a WebAuthn
+// key, a cancelled touch, a touched YubiKey that is no key of the account) and an error of that step. Not 'unsupported'
+// (its own text names the setup, the browser cannot be used), not 'session-expired', not the busy screens ('working',
+// 'touch'), and not the helper's own screens: the helper path clears the flag.
+const HELPER_OUTDATED_STEPS: HardwareKeyGateStep[] = ['register', 'confirm', 'cancelled', 'wrong-key', 'error'];
 
 interface StepContent {
   title: string;
@@ -50,28 +59,25 @@ interface StepContent {
   busy?: boolean;
   plugged?: boolean;
   details?: ReactNode;
+  // one action per screen: the sign-in never offers a second button (owner decision 2026-12-12)
   primary?: { label: string; onClick: () => void };
-  secondary?: { label: string; onClick: () => void };
 }
 
 function useStepContent(gate: Gate): StepContent | undefined {
   const { translate } = useSettingsContext();
   const t = (key: string, params?: Record<string, string>) => translate(NS, key, params);
-  const fingerprint = gate.fingerprint && <Fingerprint label={t('Code of your YubiKey')} value={gate.fingerprint} />;
-  const registerAnother = { label: t('Register another YubiKey'), onClick: gate.register };
+  const allowApps = (
+    <p className="text-sm text-dfxGray-800">
+      {t('If your browser asks whether this page may access apps on this device, allow it.')}
+    </p>
+  );
+  // A further YubiKey (a replacement after a lost one, a second key) is added on its own page, never on the sign-in of
+  // an account with a registered key (owner decision 2026-12-12): its screens only name that page.
+  const furtherKey = <FurtherKeyHint />;
 
   switch (gate.step as Exclude<HardwareKeyGateStep, 'open'>) {
     case 'checking':
       return undefined;
-
-    case 'confirm':
-      return {
-        title: t('Confirm with your YubiKey'),
-        text: gate.renewal
-          ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
-          : t('For the staff area, your sign-in needs your YubiKey. Plug it in and confirm.'),
-        primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
-      };
 
     case 'working':
       return {
@@ -81,99 +87,129 @@ function useStepContent(gate: Gate): StepContent | undefined {
         plugged: true,
       };
 
-    case 'helper-missing':
-      return {
-        title: t('The DFX YubiKey app is not running'),
-        text: t(
-          'Your computer needs the DFX YubiKey app to confirm your sign-in. Start it, or ask DFX IT to install it. This page checks again by itself.',
-        ),
-        details: (
-          <p className="text-sm text-dfxGray-800">
-            {t('If your browser asks whether this page may access apps on this device, allow it.')}
-          </p>
-        ),
-        primary: { label: t('Check again'), onClick: gate.retry },
-      };
-
     case 'key-missing':
       return {
         title: t('Plug in your YubiKey'),
         text: t('Plug your YubiKey into this computer. The sign-in continues by itself.'),
       };
 
-    case 'register':
+    case 'confirm':
       return {
-        title: t('Register this YubiKey'),
-        text: t(
-          'Your account has no YubiKey yet. Register the YubiKey that is plugged in. An administrator then confirms that it is yours.',
-        ),
-        plugged: true,
-        primary: { label: t('Register this YubiKey'), onClick: gate.register },
+        title: t('Confirm with your YubiKey'),
+        text: gate.renewal
+          ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
+          : t('Plug in your YubiKey, press the button and touch the YubiKey when it blinks.'),
+        primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
       };
 
-    case 'registering':
+    case 'register':
+      // adding a YubiKey is always free: the first one of the account, or one for this browser when the account's
+      // keys are set up for the DFX YubiKey app only. While the API's approval switch (hardwareKeyAdminApproval) is on,
+      // the new YubiKey waits for an admin and signs in only after the approval: the text says so instead of a sign-in
+      // right after
       return {
-        title: t('Registering your YubiKey'),
-        text: t('This takes a few seconds. You do not need to do anything.'),
+        title: t('Add your YubiKey'),
+        text: gate.approvalRequired
+          ? gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and opens the staff area only after a DFX administrator approved it.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It opens the staff area only after a DFX administrator approved it.',
+              )
+          : gate.accountHasKey
+            ? t(
+                'Your YubiKey is not added for this browser yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. It is added to your account and you are signed in right after.',
+              )
+            : t(
+                'Your account has no YubiKey yet. Plug in your YubiKey, press the button and touch the YubiKey when it blinks. You are signed in right after.',
+              ),
+        plugged: true,
+        primary: { label: t('Add this YubiKey'), onClick: gate.register },
+      };
+
+    case 'touch':
+      return {
+        title: t('Touch your YubiKey'),
+        text: t('Touch the gold contact of your YubiKey now. Your browser may show its own window for this.'),
         busy: true,
         plugged: true,
       };
 
-    case 'pending': {
-      const otherKey =
-        gate.fingerprint != null && gate.helperFingerprint != null && gate.fingerprint !== gate.helperFingerprint;
+    case 'cancelled':
       return {
-        title: t('Waiting for approval'),
-        text: t(
-          'Your YubiKey is registered. An administrator now has to confirm that it belongs to you. Read them the code below. The sign-in continues by itself as soon as it is approved.',
-        ),
-        plugged: true,
-        details: (
+        title: t('The confirmation was cancelled'),
+        text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
+        // the browser answers a YubiKey without a credential of the account like a cancelled prompt: after a sign-in
+        // touch the screen names the page for a further YubiKey; after a cancelled first registration "Try again" adds
+        // the YubiKey already. While the API's approval switch is on, a touch of a credential of the account that waits
+        // for an admin ends the same way (the login options list only the credentials that count): when the keys of the
+        // account list such a credential (gate.credentialWaits), one more sentence says so conditionally, never that the
+        // YubiKey in use waits
+        details: gate.cancelledRegistration ? undefined : (
           <>
-            {fingerprint}
-            {otherKey && (
-              <p className="text-sm text-dfxGray-800">
-                {t('The YubiKey plugged in is not the one waiting for approval.')}
+            {gate.credentialWaits && (
+              <p className="text-sm text-dfxGray-800" data-testid="hardware-key-credential-waits">
+                {t(
+                  'If you used a YubiKey you added recently, it opens the staff area only after a DFX administrator approved it.',
+                )}
               </p>
             )}
+            {furtherKey}
           </>
         ),
-        secondary: otherKey
-          ? { label: t('Register the plugged-in YubiKey instead'), onClick: gate.register }
-          : undefined,
-      };
-    }
-
-    case 'rejected':
-      return {
-        title: t('Your YubiKey was not approved'),
-        text: t(
-          'An administrator did not approve this YubiKey. Please contact a DFX administrator. You can also register another YubiKey.',
-        ),
-        details: fingerprint,
-        primary: registerAnother,
-      };
-
-    case 'revoked':
-      return {
-        title: t('Your YubiKey was blocked'),
-        text: t(
-          'This YubiKey can no longer be used, for example because it was reported lost. Please contact a DFX administrator. You can also register another YubiKey.',
-        ),
-        details: fingerprint,
-        primary: registerAnother,
+        primary: { label: t('Try again'), onClick: gate.retryTouch },
       };
 
     case 'wrong-key':
+      return gate.mode === 'webauthn'
+        ? {
+            title: t('This is not your registered YubiKey'),
+            text: t('The YubiKey you touched is not registered for your account. Use your registered YubiKey.'),
+            // the page for a further YubiKey only for a credential the API answers HardwareKeyNotRegistered (no key of
+            // this account; a key of another account is answered the same way, and that page then says it is
+            // registered already); a revoked or rejected one would be refused there as well
+            details: gate.addable ? furtherKey : undefined,
+            primary: { label: t('Try again'), onClick: gate.confirm },
+          }
+        : {
+            title: t('This is not your registered YubiKey'),
+            text: t(
+              'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
+            ),
+            // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12); as above, the page
+            // is named for a YubiKey that is no key of this account and for the account's own Pending YubiKey, which that
+            // page activates (gate.addable), not for a revoked, rejected or registered-already one
+            details: gate.addable ? furtherKey : undefined,
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
+
+    case 'approval-pending':
+      // only while the API's approval switch is on: the key is the account's, an admin has not approved it yet. The page
+      // looks again by itself; after the approval the DFX YubiKey app signs in by itself, the browser asks for the touch
       return {
-        title: t('This is not your registered YubiKey'),
+        title: t('Your YubiKey waits for approval by an admin'),
         text: t(
-          'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
+          'Your YubiKey is registered, but it opens the staff area only after a DFX administrator approved it. Ask an administrator to approve it. This page checks again by itself.',
         ),
-        details: gate.fingerprint && (
-          <Fingerprint label={t('Code of your registered YubiKey')} value={gate.fingerprint} />
-        ),
-        primary: { label: t('Check again'), onClick: gate.confirm },
+        plugged: true,
+        primary: { label: t('Check again'), onClick: gate.retry },
+      };
+
+    case 'unsupported':
+      return {
+        title: t('This browser cannot use your YubiKey'),
+        // an outdated helper: the text names both ways out (this screen shows no hint below it), and the page does not
+        // check again by itself
+        text: gate.helperOutdated
+          ? t(
+              'Neither this browser nor the DFX YubiKey app on this computer can register your YubiKey. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person, or use a current version of Chrome, Edge, Firefox or Safari. Then press "Check again".',
+            )
+          : t(
+              'Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
+            ),
+        details: allowApps,
+        primary: { label: t('Check again'), onClick: gate.retry },
       };
 
     case 'session-expired':
@@ -191,11 +227,21 @@ function useStepContent(gate: Gate): StepContent | undefined {
             text: t('This YubiKey could not be registered. It may not be set up for DFX yet. Please contact DFX IT.'),
             primary: { label: t('Try again'), onClick: gate.retry },
           };
+        case 'not-yubikey':
+          return {
+            title: t('This is not a genuine YubiKey'),
+            text: t(
+              'Only a YubiKey can be used for the staff area. Other security keys and passkeys saved in a browser or on a phone are not accepted. Use your YubiKey.',
+            ),
+            primary: { label: t('Try again'), onClick: gate.retry },
+          };
         case 'already-registered':
+          // WebAuthn only (the helper path leads to the wrong-key screen instead): it can be the account's own YubiKey
+          // whose registration answer got lost; "Try again" reads the status and leads to the touch screen of that key
           return {
             title: t('This YubiKey is already registered'),
             text: t(
-              'This YubiKey is already registered and cannot be registered again. Use another YubiKey or contact a DFX administrator.',
+              'If this YubiKey is your registered one, press "Try again" to sign in with it. Otherwise use another YubiKey or contact a DFX administrator.',
             ),
             primary: { label: t('Try again'), onClick: gate.retry },
           };
@@ -231,6 +277,32 @@ function useStepContent(gate: Gate): StepContent | undefined {
           };
       }
   }
+}
+
+// The page for a further YubiKey, named in words and as a link; no button adds a key on the sign-in.
+const HARDWARE_KEY_ADD_PATH = '/hardware-key/add';
+
+function FurtherKeyHint(): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { navigate } = useNavigation();
+  return (
+    <p className="text-sm text-dfxGray-800" data-testid="hardware-key-further-key">
+      {translate(
+        NS,
+        'Is this YubiKey not registered for your account yet, for example a replacement for a lost one? Add it first on the page:',
+      )}{' '}
+      <a
+        href={HARDWARE_KEY_ADD_PATH}
+        className="underline text-dfxBlue-800"
+        onClick={(e) => {
+          e.preventDefault();
+          navigate(HARDWARE_KEY_ADD_PATH);
+        }}
+      >
+        {translate(NS, 'Add a further YubiKey')}
+      </a>
+    </p>
+  );
 }
 
 function GateScreen({ gate }: { gate: Gate }): JSX.Element {
@@ -269,27 +341,18 @@ function GateScreen({ gate }: { gate: Gate }): JSX.Element {
       </h2>
       <p className="text-base text-dfxBlue-800">{content.text}</p>
       {content.details}
+      {gate.helperOutdated && HELPER_OUTDATED_STEPS.includes(gate.step) && (
+        <p className="text-sm text-dfxGray-800" data-testid="hardware-key-helper-outdated">
+          {translate(
+            NS,
+            'Your DFX YubiKey app is outdated and cannot register your YubiKey, so this step uses your browser. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person.',
+          )}
+        </p>
+      )}
       {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
       {content.primary && (
         <StyledButton label={content.primary.label} onClick={content.primary.onClick} width={StyledButtonWidth.FULL} />
       )}
-      {content.secondary && (
-        <StyledButton
-          label={content.secondary.label}
-          onClick={content.secondary.onClick}
-          width={StyledButtonWidth.FULL}
-          color={StyledButtonColor.STURDY_WHITE}
-        />
-      )}
     </section>
-  );
-}
-
-function Fingerprint({ label, value }: { label: string; value: string }): JSX.Element {
-  return (
-    <div className="w-full rounded bg-dfxGray-300 px-4 py-3 text-left">
-      <p className="text-xs text-dfxGray-800">{label}</p>
-      <code className="block break-all text-sm font-semibold text-dfxBlue-800 select-all">{value}</code>
-    </div>
   );
 }

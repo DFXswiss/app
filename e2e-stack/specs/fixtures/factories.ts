@@ -12,7 +12,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { apiPost, apiPut } from './api-client';
-import { queryOne, queryRows, withDb } from './db';
+import { queryOne, queryRows, withDb, withSharedDb } from './db';
 import { signatureLogin, testWallet, type TestRole, type TestWallet } from './auth';
 import { proveStaffSession } from './hardware-key-proof';
 import { swapCall } from './paused';
@@ -137,7 +137,7 @@ async function ensureFactoryWalletCounterSeeded(): Promise<void> {
 // reliably slower than one local Postgres round trip) the promise has typically already
 // resolved. Note this only affects `factoryWalletCounter`; `uniqueTag()`/`e2eMail()` use the
 // independent `factoryTagCounter`, seeded separately below.
-void ensureFactoryWalletCounterSeeded();
+void ensureFactoryWalletCounterSeeded().catch(() => {});
 
 /**
  * Scans user_data.mail for the highest numeric suffix already used by an e2e-generated address
@@ -190,7 +190,7 @@ void ensureFactoryTagCounterSeeded().catch(() => {});
 // Test IBANs live in ./test-data — the single place for shared constants. Re-exported here so
 // callers can keep importing them alongside the factories, but not redeclared: two `export const`s
 // of the same name would make `export *` from the barrel drop the name as ambiguous.
-export { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
+export { syntheticSwissIban, TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
 
 interface CreatedRef {
   table: string;
@@ -1480,9 +1480,18 @@ export async function createPaymentLink(
       ],
       ['Sell', true, 0, deposit.id, user.id, TEST_IBAN, fiatId, bankDataId, 0, 0],
     );
+    // A route the API creates has its label row (`route`); the pay request names it (`link.route.route.label` in
+    // PaymentLinkService.createPayRequest) and fails without one.
+    const labelId = await insertReturningId('route', ['label'], [`e2e-route-${tag}`]);
+    await queryRows(`UPDATE deposit_route SET "routeId" = $1 WHERE id = $2`, [labelId, routeId]);
   }
 
-  const uniqueId = `pl${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  // The API's format (Util.createUniqueId): prefix, underscore, lower-case characters. The lnurlp forwarder
+  // tells a payment link from a Lightning deposit by the `pl_` / `plp_` prefix.
+  const uniqueId = `pl_${tag}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
   const paymentLinkId = await insertReturningId(
     'payment_link',
     ['routeId', 'uniqueId', 'status', 'mode', 'webhookFailCount', 'label', 'externalId'],
@@ -1492,7 +1501,10 @@ export async function createPaymentLink(
   let paymentId: number | undefined;
   const amount = options.amount ?? 25;
   const fiatId = await resolveFiatId(options.currency ?? 'CHF');
-  const paymentUid = `plp${tag}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  const paymentUid = `plp_${tag}`
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 32);
   const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
   paymentId = await insertReturningId(
     'payment_link_payment',
@@ -1501,6 +1513,22 @@ export async function createPaymentLink(
   );
 
   return { paymentLinkId, uniqueId, paymentId, routeId };
+}
+
+/**
+ * Opens the account's Lightning payment routes to anonymous invoices, as DFX staff do for a merchant: the setting
+ * `allowAnonymousInvoices` lives in `user_data.paymentLinksConfig`, and no customer endpoint writes it. Since
+ * DFXswiss/backend#6213 the public screens /invoice and /stickers find a route only when its owner has it.
+ */
+export async function openToAnonymousInvoices(userDataId: number): Promise<void> {
+  const row = await queryOne<{ paymentLinksConfig: string | null }>(
+    `SELECT "paymentLinksConfig" FROM user_data WHERE id = $1`,
+    [userDataId],
+  );
+  const config = row?.paymentLinksConfig ? JSON.parse(row.paymentLinksConfig) : {};
+  await updateById('user_data', userDataId, {
+    paymentLinksConfig: JSON.stringify({ ...config, allowAnonymousInvoices: true }),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2161,8 +2189,14 @@ async function deleteRowAndDescendants(
  *
  * Every `test.afterAll` in this suite calls this function and discards the resolved value; the
  * throw is what actually surfaces a failed cleanup to the test runner.
+ *
+ * The walk asks every table that references a row, so it runs on one database connection.
  */
 export async function cleanupCreatedData(): Promise<{ deleted: number; errors: string[] }> {
+  return withSharedDb(deleteCreatedData);
+}
+
+async function deleteCreatedData(): Promise<{ deleted: number; errors: string[] }> {
   const errors: string[] = [];
   const failed: CreatedRef[] = [];
   let deleted = 0;

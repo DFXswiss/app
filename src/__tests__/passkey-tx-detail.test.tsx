@@ -5,6 +5,22 @@ const mockUseWalletApi = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: (token?: string) => mockUseWalletApi(token),
 }));
+// BitcoinSend.receiveAccount() posts the wallet's 50 receive addresses to the blockchain of the ring's network.
+const mockChains: Record<string, string> = {
+  mainnet: 'Bitcoin',
+  testnet4: 'BitcoinTestnet4',
+  regtest: 'BitcoinRegtest',
+};
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({
+    bitcoinSend: (session: { bitcoinNetwork: string }) => ({
+      receiveAccount: () =>
+        mockGetAccount(mockChains[session.bitcoinNetwork], {
+          receiveAddresses: Array.from({ length: 50 }, (_, index) => `bc1qaddress${index}`),
+        }),
+    }),
+  }),
+}));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     locale: 'en-US',
@@ -14,17 +30,25 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  transactionConfirmationOn,
+} from '../components/home/wallet/passkey-transaction-gate';
 import PasskeyTxDetail, {
+  outgoingRow,
   TX_LOAD_ERROR,
   TX_NOT_FOUND,
   TX_NOT_FOUND_BODY,
   TX_NOT_LOADED_BODY,
   txStatus,
 } from '../components/home/wallet/passkey-tx-detail';
+import { FeatureFlags } from '../config/feature-flags';
 
 const TIME = 1764288000;
 const onBack = jest.fn();
+const onUnknown = jest.fn();
 
 function ring() {
   return {
@@ -76,14 +100,37 @@ const toSelf = {
 };
 
 // `completeness` is merged into the answer; `{}` leaves historyComplete out.
-function answer(history: unknown[], completeness: { historyComplete?: boolean } = { historyComplete: true }) {
-  return (_blockchain: string, body: { addresses: string[] }) =>
+function answer(
+  history: unknown[],
+  completeness: { historyComplete?: boolean } = { historyComplete: true },
+  payments: { unresolvedPayment?: unknown; outgoing?: unknown[] } = {},
+) {
+  return (_blockchain: string, body: { receiveAddresses: string[] }) =>
     Promise.resolve({
       balance: { confirmed: 0, unconfirmed: 0, total: 0 },
-      addresses: body.addresses.map((address) => ({ address, used: false })),
+      addresses: body.receiveAddresses.slice(0, 5).map((address) => ({ address, used: false })),
       history,
       ...completeness,
+      ...payments,
     });
+}
+
+// A payment wallet-api received, as its account answer lists it (outgoing, unresolvedPayment).
+function payment(txid: string, status: string) {
+  return {
+    txid,
+    prepareId: `prep-${txid}`,
+    status,
+    amount: 5000,
+    fee: 141,
+    destination: 'bc1qdestination',
+    createdAt: '2026-12-08T00:00:00.000Z',
+    broadcastAt: null,
+    confirmedAt: null,
+    blockHeight: null,
+    attempts: 0,
+    reason: null,
+  };
 }
 
 function deferred<T>() {
@@ -96,8 +143,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function renderDetail(txid: string) {
-  const view = render(<PasskeyTxDetail txid={txid} onBack={onBack} />);
+async function renderDetail(id: string) {
+  const view = render(<PasskeyTxDetail id={id} onBack={onBack} onUnknown={onUnknown} />);
   await act(async () => undefined);
   return view;
 }
@@ -111,13 +158,25 @@ describe('PasskeyTxDetail', () => {
   beforeEach(() => {
     setOpenPasskey(undefined);
     onBack.mockReset();
+    onUnknown.mockReset();
     mockGetConfig.mockReset();
     mockGetAccount.mockReset();
     mockUseWalletApi.mockImplementation(() => ({
       getConfig: mockGetConfig,
-      getBitcoinAccount: (blockchain: string, body: { addresses: string[] }) => mockGetAccount(blockchain, body),
     }));
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+    });
     mockGetAccount.mockImplementation(answer([incoming, outgoing, toSelf]));
   });
 
@@ -132,13 +191,41 @@ describe('PasskeyTxDetail', () => {
     expect(mockGetConfig).not.toHaveBeenCalled();
   });
 
+  // A cancellation from this page passes the passkey gate, which follows wallet-api's transactionPasskeyConfirmation of
+  // the config this page loads anyway, without a config request of its own (passkey-transaction-gate.ts).
+  it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
+    forgetTransactionConfirmationState('wallet-token');
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+      features: { transactionPasskeyConfirmation: on },
+    });
+    open();
+    await renderDetail('in1');
+    const load = jest.fn(async () => {
+      throw new Error('the gate asked for a config of its own');
+    });
+    await expect(transactionConfirmationOn('wallet-token', load)).resolves.toBe(on);
+    expect(load).not.toHaveBeenCalled();
+    forgetTransactionConfirmationState('wallet-token');
+  });
+
   it('shows a confirmed incoming payment with every wallet-api field and a mainnet explorer link', async () => {
     open();
     await renderDetail('in1');
 
     expect(mockUseWalletApi).toHaveBeenCalledWith('wallet-token');
     expect(mockGetAccount.mock.calls[0][0]).toBe('Bitcoin');
-    expect(mockGetAccount.mock.calls[0][1].addresses).toHaveLength(5);
+    expect(mockGetAccount.mock.calls[0][1].receiveAddresses).toHaveLength(50);
     const heading = screen.getByRole('heading', { level: 1 });
     expect(heading).toHaveTextContent('Received Bitcoin');
     expect(heading).toHaveFocus();
@@ -166,14 +253,17 @@ describe('PasskeyTxDetail', () => {
     await renderDetail('out1');
 
     expect(mockGetAccount.mock.calls[0][0]).toBe('BitcoinRegtest');
-    expect(mockGetAccount.mock.calls[0][1].addresses).toHaveLength(7);
+    expect(mockGetAccount.mock.calls[0][1].receiveAddresses).toHaveLength(50);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
     expect(fact('Status')).toHaveTextContent('Unconfirmed');
     expect(fact('Status')).toHaveClass('text-[#8A5A00]');
     expect(fact('Date')).toHaveTextContent('Not yet in a block');
-    expect(fact('Amount')).toHaveTextContent('-0.00005 BTC');
-    expect(screen.getAllByText('-0.00005 BTC')[0]).toHaveClass('text-[#8A5A00]');
+    // The net amount on top; below it the payment, the fee and the total apart (no outbox row: no recipient).
+    expect(screen.getByText('-0.00005 BTC', { selector: 'p' })).toHaveClass('text-[#8A5A00]');
+    expect(fact('Amount')).toHaveTextContent('0.00004859 BTC');
     expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
+    expect(fact('Total')).toHaveTextContent('0.00005 BTC');
+    expect(screen.queryByText('Recipient')).not.toBeInTheDocument();
     expect(fact('Network')).toHaveTextContent('Bitcoin Regtest');
     expect(screen.queryByText('Block height')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
@@ -193,6 +283,33 @@ describe('PasskeyTxDetail', () => {
       'href',
       'https://mempool.space/testnet4/tx/self1',
     );
+  });
+
+  describe('chain icon of the network line', () => {
+    const original = FeatureFlags.walletOnchainIcon;
+    afterEach(() => {
+      FeatureFlags.walletOnchainIcon = original;
+    });
+
+    it('marks the network of the transaction as on-chain while walletOnchainIcon is on', async () => {
+      FeatureFlags.walletOnchainIcon = true;
+      open();
+      await renderDetail('in1');
+      const icons = screen.getAllByRole('img', { name: 'On-chain' });
+      // Only the network line carries it.
+      expect(icons).toHaveLength(1);
+      expect(fact('Network')).toContainElement(icons[0]);
+      expect(fact('Network')).toHaveTextContent(/^Bitcoin$/);
+      expect(icons[0]).toHaveAttribute('title', 'On-chain');
+    });
+
+    it('marks nothing while walletOnchainIcon is off', async () => {
+      FeatureFlags.walletOnchainIcon = false;
+      open();
+      await renderDetail('in1');
+      expect(fact('Network')).toHaveTextContent(/^Bitcoin$/);
+      expect(screen.queryByRole('img', { name: 'On-chain' })).toBeNull();
+    });
   });
 
   it('omits a fee wallet-api did not report', async () => {
@@ -254,18 +371,115 @@ describe('PasskeyTxDetail', () => {
   });
 
   it('finds nothing when Bitcoin is off or the ring is locked', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: false } });
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: false },
+    });
     open();
     const first = await renderDetail('in1');
     expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
     expect(mockGetAccount).not.toHaveBeenCalled();
     first.unmount();
 
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    // The Bitcoin family on, but wallet-api does not offer the session's Bitcoin chain (`networks`): nothing is read.
+    mockGetConfig.mockResolvedValue({
+      networks: { Bitcoin: false, BitcoinRegtest: false, BitcoinTestnet4: false, BitcoinMutinynet: true },
+      families: { bitcoin: true },
+    });
+    const off = await renderDetail('in1');
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+    expect(mockGetAccount).not.toHaveBeenCalled();
+    off.unmount();
+
+    mockGetConfig.mockResolvedValue({
+      networks: {
+        Bitcoin: true,
+        BitcoinMutinynet: true,
+        BitcoinTestnet4: true,
+        BitcoinRegtest: true,
+        Spark: true,
+        Lightning: true,
+        Ethereum: true,
+        Waystone: true,
+      },
+      families: { bitcoin: true },
+    });
     open({ keys: undefined });
     await renderDetail('in1');
     expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
     expect(mockGetAccount).not.toHaveBeenCalled();
+  });
+
+  // Live updates (passkey-live.ts): a wallet-api event reads the open transaction again in the background.
+  it('shows the confirmation of the open transaction on a live event, without a loading state', async () => {
+    open({ bitcoinNetwork: 'regtest' });
+    await renderDetail('out1');
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+
+    const later = deferred<unknown>();
+    mockGetAccount.mockReturnValueOnce(later.promise);
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+
+    await act(async () => {
+      later.resolve(
+        await answer([{ ...outgoing, confirmed: true, height: 870001, time: TIME, confirmations: 1 }])(
+          'BitcoinRegtest',
+          {
+            receiveAddresses: [],
+          },
+        ),
+      );
+    });
+    expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+  });
+
+  it('keeps the open transaction when the read of a live event fails', async () => {
+    open();
+    await renderDetail('in1');
+    mockGetAccount.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+  });
+
+  it('keeps a page that found nothing on a live event: no loading state, and no error when the read fails', async () => {
+    open();
+    await renderDetail('nope');
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+
+    const later = deferred<unknown>();
+    mockGetAccount.mockReturnValueOnce(later.promise);
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+
+    await act(async () => later.reject(new Error('offline')));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+  });
+
+  it('keeps reporting a failed load when the read of a live event fails too', async () => {
+    mockGetAccount.mockRejectedValue(new Error('offline'));
+    open();
+    await renderDetail('in1');
+    expect(screen.getByRole('alert')).toHaveTextContent(TX_LOAD_ERROR);
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(TX_LOAD_ERROR);
   });
 
   it('reports a failed load and loads again on retry', async () => {
@@ -286,21 +500,35 @@ describe('PasskeyTxDetail', () => {
     const config = deferred<unknown>();
     mockGetConfig.mockReturnValueOnce(config.promise);
     open();
-    const first = render(<PasskeyTxDetail txid="in1" onBack={onBack} />);
+    const first = render(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
     first.unmount();
-    await act(async () => config.resolve({ families: { bitcoin: true } }));
+    await act(async () =>
+      config.resolve({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+      }),
+    );
     expect(mockGetAccount).not.toHaveBeenCalled();
 
     const account = deferred<unknown>();
     mockGetAccount.mockReturnValueOnce(account.promise);
-    const second = render(<PasskeyTxDetail txid="in1" onBack={onBack} />);
+    const second = render(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
     await act(async () => undefined);
     second.unmount();
     await act(async () => account.resolve({ addresses: [], history: [incoming] }));
 
     const failed = deferred<unknown>();
     mockGetConfig.mockReturnValueOnce(failed.promise);
-    const third = render(<PasskeyTxDetail txid="in1" onBack={onBack} />);
+    const third = render(<PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />);
     third.unmount();
     await act(async () => failed.reject(new Error('late')));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -329,5 +557,456 @@ describe('PasskeyTxDetail', () => {
     });
     expect(screen.getByText('Clipboard is not available.')).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a payment wallet-api still sends, from its account answer, with wallet-api's status", async () => {
+    mockGetAccount.mockImplementation(
+      answer(
+        [incoming],
+        { historyComplete: true },
+        { unresolvedPayment: payment('q1', 'queued'), outgoing: [payment('q1', 'queued')] },
+      ),
+    );
+    open({ bitcoinNetwork: 'regtest' });
+    await renderDetail('q1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Being sent');
+    expect(fact('Status')).toHaveTextContent('Being sent');
+    expect(fact('Status')).toHaveClass('text-[#8A5A00]');
+    expect(fact('Date')).toHaveTextContent('Not yet in a block');
+    expect(fact('Amount')).toHaveTextContent('0.00005 BTC');
+    expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
+    expect(fact('Total')).toHaveTextContent('0.00005141 BTC');
+    expect(fact('Recipient')).toHaveTextContent('0.00005 BTC');
+    expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent('bc1qdestination');
+  });
+
+  describe('payment amount, fee, total, recipient and both transactions of a cancelled payment', () => {
+    // A real cancelled payment: 2000 sats plus a 141 sats fee, replaced by a cancellation with a 251 sats fee that paid
+    // 38181 sats back to the wallet.
+    const ORIGINAL = '49f1771699ef77d96ef9ff9e5e2336e2c48c7f5f506c8b238b4360edce491361';
+    const REPLACEMENT = '34e76aa229157f3b81d62c68ae3c5f334832fd9b1e7aac3157296d9e0cf25746';
+    const DESTINATION = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+    const sent = (iso: string) => new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    const original = (state: string, status = 'replaced') => ({
+      ...payment(ORIGINAL, status),
+      amount: 2000,
+      destination: DESTINATION,
+      broadcastAt: '2026-12-08T10:00:05.000Z',
+      replacesTxid: null,
+      cancellable: false,
+      cancellation: { txid: REPLACEMENT, state, fee: 251, refund: 38_181, reason: null },
+    });
+    const replacement = (status: string) => ({
+      ...payment(REPLACEMENT, status),
+      amount: 38_181,
+      fee: 251,
+      destination: 'bc1qaddress3',
+      createdAt: '2026-12-08T10:20:00.000Z',
+      broadcastAt: '2026-12-08T10:20:02.000Z',
+      replacesTxid: ORIGINAL,
+      cancellation: null,
+    });
+    const card = (id: string) => screen.getByTestId(id);
+
+    function expectCards(originalStatus: string, replacementStatus: string, refundInCard = true): void {
+      const first = card('passkey-tx-original');
+      expect(first).toHaveTextContent('Original transaction');
+      expect(first).toHaveTextContent(ORIGINAL);
+      expect(card('passkey-tx-original-status')).toHaveTextContent(originalStatus);
+      expect(first).toHaveTextContent('Network fee0.00000141 BTC');
+      expect(first).toHaveTextContent(`Sent${sent('2026-12-08T10:00:05.000Z')}`);
+      const second = card('passkey-tx-replacement');
+      expect(second).toHaveTextContent('Cancellation transaction');
+      expect(second).toHaveTextContent(REPLACEMENT);
+      expect(card('passkey-tx-replacement-status')).toHaveTextContent(replacementStatus);
+      expect(second).toHaveTextContent('Network fee0.00000251 BTC');
+      if (refundInCard) expect(second).toHaveTextContent('Refund to your wallet0.00038181 BTC');
+      else expect(second).not.toHaveTextContent('Refund to your wallet');
+      expect(second).toHaveTextContent(`Sent${sent('2026-12-08T10:20:02.000Z')}`);
+    }
+
+    it('shows the cancelled payment with its recipient, its amounts and both transactions', async () => {
+      mockGetAccount.mockImplementation(
+        answer([], { historyComplete: true }, { outgoing: [original('cancelled'), replacement('confirmed')] }),
+      );
+      open();
+      await renderDetail(ORIGINAL);
+
+      expect(fact('Amount')).toHaveTextContent('0.00002 BTC');
+      expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
+      expect(fact('Total')).toHaveTextContent('0.00002141 BTC');
+      expect(fact('Recipient')).toHaveTextContent('0.00002 BTC');
+      expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent(DESTINATION);
+      // The note says once how much came back; the cancellation card does not repeat it.
+      expectCards('Cancelled', 'Confirmed', false);
+      expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(
+        'This payment was cancelled. 0.00038181 BTC came back to your wallet.',
+      );
+      expect(screen.getAllByText(/0\.00038181 BTC/)).toHaveLength(1);
+      // Each transaction links its own explorer page.
+      const links = screen
+        .getAllByRole('link', { name: 'View in block explorer' })
+        .map((link) => link.getAttribute('href'));
+      expect(links).toEqual([
+        `https://mempool.space/tx/${ORIGINAL}`,
+        `https://mempool.space/tx/${ORIGINAL}`,
+        `https://mempool.space/tx/${REPLACEMENT}`,
+      ]);
+      // The fact labels stay unique, so the page keeps one status line and one date.
+      expect(screen.getAllByText('Status')).toHaveLength(1);
+      expect(screen.getAllByText('Date')).toHaveLength(1);
+    });
+
+    it('says «Cancelling…» for the payment and «Unconfirmed» for the cancellation while it waits', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [],
+          { historyComplete: true },
+          { outgoing: [original('pending', 'broadcast'), replacement('broadcast')] },
+        ),
+      );
+      open({ bitcoinNetwork: 'regtest' });
+      await renderDetail(ORIGINAL);
+      expectCards('Cancelling…', 'Unconfirmed');
+      // No explorer on regtest.
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it('shows both transactions from the page of the cancellation, without a recipient or a split', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [
+            {
+              txid: REPLACEMENT,
+              confirmed: true,
+              time: TIME,
+              confirmations: 1,
+              netAmount: -251,
+              fee: 251,
+              direction: 'self',
+            },
+          ],
+          { historyComplete: true },
+          { outgoing: [original('cancelled'), replacement('confirmed')] },
+        ),
+      );
+      open();
+      await renderDetail(REPLACEMENT);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent to yourself');
+      expect(fact('Amount')).toHaveTextContent('-0.00000251 BTC');
+      expect(screen.queryByText('Total', { selector: 'dt' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-tx-recipient')).not.toBeInTheDocument();
+      expectCards('Cancelled', 'Confirmed');
+    });
+
+    it('copies the recipient address and each transaction id', async () => {
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      mockGetAccount.mockImplementation(
+        answer([], { historyComplete: true }, { outgoing: [original('cancelled'), replacement('confirmed')] }),
+      );
+      open();
+      await renderDetail(ORIGINAL);
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
+      });
+      expect(writeText).toHaveBeenLastCalledWith(DESTINATION);
+      expect(screen.getByText('Address copied')).toHaveAttribute('role', 'status');
+
+      const copies = screen.getAllByRole('button', { name: 'Copy transaction ID' });
+      expect(copies).toHaveLength(3);
+      await act(async () => {
+        fireEvent.click(copies[2]);
+      });
+      expect(writeText).toHaveBeenLastCalledWith(REPLACEMENT);
+      expect(screen.getByText('Transaction ID copied')).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(copies[1]);
+      });
+      expect(writeText).toHaveBeenLastCalledWith(ORIGINAL);
+    });
+
+    it('shows the cancelled payment by its txid alone when the answer no longer lists it', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [
+            {
+              txid: REPLACEMENT,
+              confirmed: true,
+              time: TIME,
+              confirmations: 1,
+              netAmount: -251,
+              fee: 251,
+              direction: 'self',
+            },
+          ],
+          { historyComplete: true },
+          { outgoing: [replacement('confirmed')] },
+        ),
+      );
+      open();
+      await renderDetail(REPLACEMENT);
+      const first = card('passkey-tx-original');
+      expect(first).toHaveTextContent(ORIGINAL);
+      expect(card('passkey-tx-original-status')).toHaveTextContent('Cancelled');
+      // Neither its fee nor its date is known.
+      expect(first).not.toHaveTextContent('Network fee');
+      expect(first).not.toHaveTextContent('Sent');
+      expect(card('passkey-tx-replacement')).toHaveTextContent('Refund to your wallet0.00038181 BTC');
+    });
+
+    // Nothing came back when the payment beat its cancellation or the network refused the cancellation.
+    it.each([
+      ['confirmedFirst', 'confirmed', 'failed', 'Confirmed', 'Could not be sent'],
+      ['failed', 'broadcast', 'rejected', 'Sent, waiting for confirmation', 'Refused by the Bitcoin network'],
+    ])(
+      'shows no refund for a cancellation %s, from the page of the payment and of the cancellation',
+      async (state, paymentStatus, replacementStatus, originalTitle, replacementTitle) => {
+        mockGetAccount.mockImplementation(
+          answer(
+            [],
+            { historyComplete: true },
+            { outgoing: [original(state, paymentStatus), replacement(replacementStatus)] },
+          ),
+        );
+        open();
+        const first = await renderDetail(ORIGINAL);
+        expect(card('passkey-tx-original-status')).toHaveTextContent(originalTitle);
+        expect(card('passkey-tx-replacement-status')).toHaveTextContent(replacementTitle);
+        expect(card('passkey-tx-replacement')).toHaveTextContent('Network fee0.00000251 BTC');
+        expect(screen.queryByText('Refund to your wallet')).not.toBeInTheDocument();
+        expect(screen.queryByText(/0\.00038181 BTC/)).not.toBeInTheDocument();
+        first.unmount();
+
+        await renderDetail(REPLACEMENT);
+        expect(card('passkey-tx-original-status')).toHaveTextContent(originalTitle);
+        expect(card('passkey-tx-replacement-status')).toHaveTextContent(replacementTitle);
+        expect(screen.queryByText('Refund to your wallet')).not.toBeInTheDocument();
+        expect(screen.queryByText(/0\.00038181 BTC/)).not.toBeInTheDocument();
+      },
+    );
+
+    it('shows no cancellation section for a payment without a cancellation', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [],
+          { historyComplete: true },
+          { outgoing: [{ ...original('cancelled', 'broadcast'), cancellation: null }] },
+        ),
+      );
+      open();
+      await renderDetail(ORIGINAL);
+      expect(screen.queryByTestId('passkey-cancel-txs')).not.toBeInTheDocument();
+      expect(fact('Recipient')).toHaveTextContent('0.00002 BTC');
+    });
+  });
+
+  it('shows a payment wallet-api saw confirmed but the loaded history does not hold as confirmed', async () => {
+    mockGetAccount.mockImplementation(
+      answer(
+        [],
+        { historyComplete: false },
+        {
+          outgoing: [{ ...payment('c1', 'confirmed'), blockHeight: 870001, confirmedAt: '2026-12-09T10:00:00.000Z' }],
+        },
+      ),
+    );
+    open();
+    await renderDetail('c1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Confirmed');
+    expect(fact('Status')).toHaveTextContent('Confirmed');
+    expect(fact('Status')).not.toHaveClass('text-[#8A5A00]');
+    // The date is wallet-api's confirmation time, never "Not yet in a block".
+    expect(fact('Date')).not.toHaveTextContent('Not yet in a block');
+    expect(fact('Date')).toHaveTextContent('2026');
+  });
+
+  it('dates a payment from the outbox with wallet-api times and keeps none for one still being sent', () => {
+    const at = (iso: string) => Date.parse(iso) / 1000;
+    expect(outgoingRow({ ...payment('a', 'confirmed'), confirmedAt: '2026-12-09T10:00:00.000Z' }).time).toBe(
+      at('2026-12-09T10:00:00.000Z'),
+    );
+    expect(outgoingRow(payment('b', 'rejected')).time).toBe(at('2026-12-08T00:00:00.000Z'));
+    expect(outgoingRow(payment('c', 'failed')).time).toBe(at('2026-12-08T00:00:00.000Z'));
+    expect(outgoingRow({ ...payment('d', 'broadcast'), broadcastAt: '2026-12-08T00:01:00.000Z' }).time).toBeNull();
+    expect(outgoingRow(payment('e', 'queued')).time).toBeNull();
+    expect(outgoingRow({ ...payment('f', 'confirmed'), confirmedAt: null }).time).toBeNull();
+    expect(outgoingRow({ ...payment('g', 'rejected'), createdAt: 'not a date' }).time).toBeNull();
+  });
+
+  it('shows a cancelling replacement of the outbox as a payment to yourself that costs only its fee', () => {
+    expect(outgoingRow({ ...payment('r', 'broadcast'), amount: 38_181, fee: 251, replacesTxid: 'o' })).toEqual(
+      expect.objectContaining({ direction: 'self', netAmount: -251, fee: 251 }),
+    );
+    expect(outgoingRow({ ...payment('p', 'broadcast'), replacesTxid: null })).toEqual(
+      expect.objectContaining({ direction: 'outgoing', netAmount: -5141 }),
+    );
+  });
+
+  it('shows a refused payment of the account answer and a payment listed only as outgoing', async () => {
+    mockGetAccount.mockImplementation(answer([], { historyComplete: true }, { outgoing: [payment('r1', 'rejected')] }));
+    open();
+    const first = await renderDetail('r1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Refused by the Bitcoin network');
+    first.unmount();
+
+    // A wallet-api without the payment fields: the txid is simply not found.
+    mockGetAccount.mockImplementation(answer([]));
+    await renderDetail('r1');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+  });
+
+  // Opaque links: the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on. The page id is wallet-api's
+  // historyId; the txid is still shown and used for the explorer link.
+  describe('with opaque transaction links', () => {
+    const IN_ID = `h-${'I'.repeat(22)}`;
+    const OUT_ID = `h-${'O'.repeat(22)}`;
+    const QUEUED_ID = `h-${'Q'.repeat(21)}_`;
+    const SENT_ID = `h-${'S'.repeat(21)}-`;
+    const original = FeatureFlags.walletOpaqueTxIds;
+
+    beforeEach(() => {
+      FeatureFlags.walletOpaqueTxIds = true;
+      mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+        features: { opaqueHistoryIds: true },
+      });
+      mockGetAccount.mockImplementation(
+        answer(
+          [
+            { ...incoming, historyId: IN_ID },
+            { ...outgoing, historyId: OUT_ID },
+          ],
+          { historyComplete: true },
+          {
+            unresolvedPayment: { ...payment('q1', 'queued'), historyId: QUEUED_ID },
+            outgoing: [{ ...payment('b1', 'broadcast'), historyId: SENT_ID }],
+          },
+        ),
+      );
+    });
+
+    afterEach(() => {
+      FeatureFlags.walletOpaqueTxIds = original;
+    });
+
+    it('finds a history row by its historyId and still shows its txid and explorer link', async () => {
+      open();
+      await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      expect(fact('Transaction ID')).toHaveTextContent('in1');
+      expect(screen.getByRole('link', { name: 'View in block explorer' })).toHaveAttribute(
+        'href',
+        'https://mempool.space/tx/in1',
+      );
+      expect(onUnknown).not.toHaveBeenCalled();
+    });
+
+    it('finds the unresolved and an outgoing payment by their historyId', async () => {
+      open();
+      const first = await renderDetail(QUEUED_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Being sent');
+      expect(fact('Transaction ID')).toHaveTextContent('q1');
+      first.unmount();
+
+      await renderDetail(SENT_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent, waiting for confirmation');
+      expect(fact('Transaction ID')).toHaveTextContent('b1');
+    });
+
+    it('keeps a page found by its historyId while wallet-api is asked again, and drops it for another id', async () => {
+      open();
+      const view = await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+
+      // A new session token asks wallet-api again; the shown entry stays until the answer is in.
+      const again = deferred<unknown>();
+      mockGetAccount.mockReturnValueOnce(again.promise);
+      await act(async () => {
+        open({ token: 'wallet-token-2' });
+      });
+      expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      await act(async () =>
+        again.resolve({ addresses: [], history: [{ ...incoming, historyId: IN_ID }], historyComplete: true }),
+      );
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+
+      // Another page id is another entry: the page loads it instead of keeping the one before.
+      const other = deferred<unknown>();
+      mockGetAccount.mockReturnValueOnce(other.promise);
+      await act(async () => {
+        view.rerender(<PasskeyTxDetail id={OUT_ID} onBack={onBack} onUnknown={onUnknown} />);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+      await act(async () =>
+        other.resolve({ addresses: [], history: [{ ...outgoing, historyId: OUT_ID }], historyComplete: true }),
+      );
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+    });
+
+    it('opens no page for an old txid link: it leaves for the wallet home and never looks the txid up', async () => {
+      open();
+      await renderDetail('in1');
+      expect(onUnknown).toHaveBeenCalledTimes(1);
+      expect(mockGetAccount).not.toHaveBeenCalled();
+      expect(screen.queryByText('in1')).not.toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+    });
+
+    it('does not match a row by its txid, and says not found for a historyId the wallet does not have', async () => {
+      mockGetAccount.mockImplementation(answer([incoming]));
+      open();
+      const first = await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+      first.unmount();
+
+      mockGetAccount.mockImplementation(answer([{ ...incoming, historyId: IN_ID }], { historyComplete: false }));
+      await renderDetail(OUT_ID);
+      expect(screen.getByText(TX_NOT_LOADED_BODY)).toBeInTheDocument();
+      expect(onUnknown).not.toHaveBeenCalled();
+    });
+
+    it('keeps the txid page while either switch is off', async () => {
+      open();
+      FeatureFlags.walletOpaqueTxIds = false;
+      const first = await renderDetail('in1');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      // Off, a historyId names no page.
+      first.unmount();
+      const second = await renderDetail(IN_ID);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(TX_NOT_FOUND);
+      second.unmount();
+
+      FeatureFlags.walletOpaqueTxIds = true;
+      mockGetConfig.mockResolvedValue({
+        networks: {
+          Bitcoin: true,
+          BitcoinMutinynet: true,
+          BitcoinTestnet4: true,
+          BitcoinRegtest: true,
+          Spark: true,
+          Lightning: true,
+          Ethereum: true,
+          Waystone: true,
+        },
+        families: { bitcoin: true },
+        features: { opaqueHistoryIds: false },
+      });
+      await renderDetail('out1');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+      expect(onUnknown).not.toHaveBeenCalled();
+    });
   });
 });

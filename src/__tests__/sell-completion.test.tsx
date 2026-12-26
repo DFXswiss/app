@@ -58,6 +58,14 @@ describe('SellCompletion', () => {
     expect(screen.queryByTestId('simulate-payout')).not.toBeInTheDocument();
   });
 
+  it('closes into the passkey wallet on its sell page, without the close channels of the app', () => {
+    const onClose = jest.fn();
+    render(<SellCompletion paymentInfo={{ id: 1, routeId: 88 } as never} navigateOnClose={false} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockCloseServices).not.toHaveBeenCalled();
+  });
+
   it('explains the payout while no transaction hash exists', () => {
     render(<SellCompletion paymentInfo={{ id: 1, routeId: 5 } as never} navigateOnClose />);
     expect(

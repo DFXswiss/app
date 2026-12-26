@@ -1,4 +1,3 @@
-import { useAuthContext, UserRole } from '@dfx.swiss/react';
 import {
   Form,
   SpinnerSize,
@@ -11,17 +10,22 @@ import {
 } from '@dfx.swiss/react-components';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { BankTxRoutePicker } from 'src/components/compliance/bank-tx-route-picker';
 import { ErrorHint } from 'src/components/error-hint';
 import { useLayoutContext } from 'src/contexts/layout.context';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   AssignableBankTxTypes,
   AssignBankTxDto,
+  BuyCandidateReason,
   UnassignedBankTx,
   useBankTxAssignment,
 } from 'src/hooks/bank-tx-assignment.hook';
 import { useSupportStaffGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { useNavigation } from 'src/hooks/navigation.hook';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 import { formatSwissDate } from 'src/util/utils';
 
 interface AssignFormData {
@@ -29,13 +33,32 @@ interface AssignFormData {
   buyId: string;
 }
 
+const BUY_CRYPTO = 'BuyCrypto';
+
+const ReasonLabels: Record<BuyCandidateReason, string> = {
+  Code: 'Code in reference',
+  Iban: 'Sender IBAN',
+  IbanNearCode: 'Sender IBAN, similar code',
+};
+
+const headerClass = 'px-3 py-2 text-sm font-semibold text-dfxBlue-800';
+const cellClass = 'px-3 py-2 text-sm text-dfxBlue-800 align-top';
+
 export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   useSupportStaffGuard();
 
   const { translate } = useSettingsContext();
-  const { session } = useAuthContext();
-  const canAssign = session?.role === UserRole.ADMIN;
-  const { getUnassignedBankTx, assignBankTx } = useBankTxAssignment();
+  // The API decides both assignments (capabilities of the session's user): the buy assignment of PUT bankTx/:id/assign
+  // (Support and above, while its switch bankTxStaffAssignment is on) and every other type through PUT bankTx/:id
+  // (Admin). Without them the list stays read-only.
+  const { user: staffUser } = useSessionUser();
+  const capabilities = staffSessionCapabilities(staffUser);
+  const { navigate } = useNavigation();
+  const staffAssign = capabilities.canAssignBankTxToBuy;
+  const isAdmin = capabilities.canAssignBankTx;
+  const canAssign = isAdmin || staffAssign;
+  const assignableTypes = isAdmin ? AssignableBankTxTypes : [BUY_CRYPTO];
+  const { getUnassignedBankTx, assignBankTx, assignBankTxToBuy } = useBankTxAssignment();
   const { rootRef } = useLayoutContext();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -50,14 +73,17 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     formState: { errors: assignErrors },
     watch: watchAssign,
     reset: resetAssignForm,
+    setValue: setAssignValue,
   } = useForm<AssignFormData>({ defaultValues: { type: '', buyId: '' } });
 
   const selectedType = watchAssign('type');
   const selectedBuyId = watchAssign('buyId');
 
+  // Full width: the table has many columns, and the default content width made it scroll sideways.
   useLayoutOptions({
     title: translate('screens/compliance', 'Unassigned Bank Transactions'),
     backButton: true,
+    noMaxWidth: true,
   });
 
   // Returns a promise so the save path can await the refresh before releasing the row lock -
@@ -80,15 +106,17 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   function openAssignForm(entry: UnassignedBankTx): void {
     setExpandedId(entry.id);
     setAssignError(undefined);
+    // With the switch on, a suggested route pre-fills BuyCrypto, and staff other than Admin can only assign BuyCrypto.
+    const presetBuyCrypto = staffAssign && (entry.buyCandidateId != null || !isAdmin);
     resetAssignForm({
-      type: '',
+      type: presetBuyCrypto ? BUY_CRYPTO : '',
       buyId: entry.buyCandidateId != null ? String(entry.buyCandidateId) : '',
     });
   }
 
   function canSubmitAssign(): boolean {
     if (!selectedType) return false;
-    if (selectedType === 'BuyCrypto') return selectedBuyId.trim() !== '';
+    if (selectedType === BUY_CRYPTO) return selectedBuyId.trim() !== '';
     return true;
   }
 
@@ -114,7 +142,10 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     setAssignError(undefined);
 
     try {
-      await assignBankTx(id, dto);
+      // A buy assignment goes through the audited staff route; the other types stay with the admin update. Save is
+      // enabled for BuyCrypto only with a buy id, which was parsed above.
+      if (staffAssign && dto.type === BUY_CRYPTO) await assignBankTxToBuy(id, dto.buyId as number);
+      else await assignBankTx(id, dto);
       setExpandedId(undefined);
       await loadData();
     } catch (e: unknown) {
@@ -122,6 +153,29 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function renderSuggestion(entry: UnassignedBankTx): JSX.Element {
+    const reason = staffAssign ? entry.buyCandidateReason : undefined;
+    const userDataId = staffAssign ? entry.buyCandidateUserDataId : undefined;
+
+    return (
+      <div className="flex flex-col items-end gap-0.5">
+        <span>{entry.buyCandidateId != null ? entry.buyCandidateId : '-'}</span>
+        {reason && (
+          <span className="text-xs text-dfxGray-700">{translate('screens/compliance', ReasonLabels[reason])}</span>
+        )}
+        {userDataId != null && (
+          <button
+            type="button"
+            className="text-xs text-dfxBlue-800 underline hover:text-dfxBlue-400"
+            onClick={() => navigate(`/compliance/user/${userDataId}`)}
+          >
+            {translate('screens/compliance', 'Customer')} #{userDataId}
+          </button>
+        )}
+      </div>
+    );
   }
 
   if (isLoading && data.length === 0) {
@@ -141,8 +195,8 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
   }
 
   // The assign column only exists when `canAssign`, and the editing row below is rendered under the
-  // same condition - so the span always covers the ten-column layout.
-  const assignRowColSpan = 10;
+  // same condition - so the span always covers the nine-column layout.
+  const assignRowColSpan = 9;
 
   return (
     <StyledVerticalStack gap={6} full>
@@ -155,37 +209,16 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
           <table className="w-full border-collapse bg-white rounded-lg shadow-sm">
             <thead>
               <tr className="bg-dfxGray-300">
-                <th className="px-4 py-3 text-right text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Id')}
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Booking date')}
-                </th>
-                <th className="px-4 py-3 text-right text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Amount')}
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Direction')}
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Name')}
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'IBAN')}
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Remittance info')}
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Type')}
-                </th>
-                <th className="px-4 py-3 text-right text-sm font-semibold text-dfxBlue-800">
-                  {translate('screens/compliance', 'Buy candidate')}
-                </th>
+                <th className={`${headerClass} text-right`}>{translate('screens/compliance', 'Id')}</th>
+                <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Booking date')}</th>
+                <th className={`${headerClass} text-right`}>{translate('screens/compliance', 'Amount')}</th>
+                <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Direction')}</th>
+                <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Sender')}</th>
+                <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Remittance info')}</th>
+                <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Type')}</th>
+                <th className={`${headerClass} text-right`}>{translate('screens/compliance', 'Buy candidate')}</th>
                 {canAssign && (
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-dfxBlue-800">
-                    {translate('screens/compliance', 'Assign')}
-                  </th>
+                  <th className={`${headerClass} text-left`}>{translate('screens/compliance', 'Assign')}</th>
                 )}
               </tr>
             </thead>
@@ -197,33 +230,33 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                 return (
                   <Fragment key={entry.id}>
                     <tr className="border-b border-dfxGray-300 transition-colors hover:bg-dfxGray-300">
-                      <td className="px-4 py-3 text-right text-sm text-dfxBlue-800">{entry.id}</td>
-                      <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
+                      <td className={`${cellClass} text-right`}>{entry.id}</td>
+                      <td className={`${cellClass} text-left whitespace-nowrap`}>
                         {entry.bookingDate ? formatSwissDate(entry.bookingDate) : '-'}
                       </td>
-                      <td className="px-4 py-3 text-right text-sm text-dfxBlue-800">
+                      <td className={`${cellClass} text-right whitespace-nowrap`}>
                         {entry.amount} {entry.currency}
                       </td>
                       <td
                         className={
                           isDebit
-                            ? 'px-4 py-3 text-left text-sm font-semibold text-dfxRed-100'
-                            : 'px-4 py-3 text-left text-sm text-dfxBlue-800'
+                            ? 'px-3 py-2 text-left text-sm font-semibold text-dfxRed-100 align-top'
+                            : `${cellClass} text-left`
                         }
                       >
                         {entry.creditDebitIndicator ?? '-'}
                       </td>
-                      <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{entry.name ?? '-'}</td>
-                      <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{entry.iban ?? '-'}</td>
-                      <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">
+                      <td className={`${cellClass} text-left`}>
+                        <div>{entry.name ?? '-'}</div>
+                        <div className="font-mono text-xs text-dfxGray-700 whitespace-nowrap">{entry.iban ?? '-'}</div>
+                      </td>
+                      <td className={`${cellClass} text-left whitespace-normal break-words min-w-[12rem]`}>
                         {entry.remittanceInfo ?? '-'}
                       </td>
-                      <td className="px-4 py-3 text-left text-sm text-dfxBlue-800">{entry.type}</td>
-                      <td className="px-4 py-3 text-right text-sm text-dfxBlue-800">
-                        {entry.buyCandidateId != null ? entry.buyCandidateId : '-'}
-                      </td>
+                      <td className={`${cellClass} text-left`}>{entry.type}</td>
+                      <td className={`${cellClass} text-right`}>{renderSuggestion(entry)}</td>
                       {canAssign && (
-                        <td className="px-4 py-3 text-left text-sm">
+                        <td className="px-3 py-2 text-left text-sm align-top">
                           <button
                             className="px-3 py-1.5 bg-white border border-dfxGray-400 text-dfxBlue-800 rounded-lg text-sm hover:bg-dfxGray-300 transition-colors disabled:opacity-50"
                             // Locked while a save is in flight: all rows share one form instance and
@@ -256,19 +289,31 @@ export default function ComplianceBankTxUnassignedScreen(): JSX.Element {
                                 name="type"
                                 label={translate('screens/compliance', 'Type')}
                                 placeholder={translate('general/actions', 'Select') + '...'}
-                                items={AssignableBankTxTypes}
+                                items={assignableTypes}
                                 labelFunc={(item) => item}
                                 full
                                 smallLabel
                               />
-                              <StyledInput
-                                name="buyId"
-                                type="number"
-                                label={translate('screens/compliance', 'Buy ID')}
-                                placeholder={translate('screens/compliance', 'Buy ID')}
-                                full
-                                smallLabel
-                              />
+                              {/* With the routes from the API, a BuyCrypto assignment picks customer and route;
+                                  otherwise (an API without the route picker, or another type) the id is typed. */}
+                              {selectedType === BUY_CRYPTO && entry.buyCandidateRoutes !== undefined ? (
+                                <BankTxRoutePicker
+                                  key={entry.id}
+                                  entry={entry}
+                                  value={selectedBuyId}
+                                  onChange={(buyId) => setAssignValue('buyId', buyId)}
+                                  disabled={isSaving}
+                                />
+                              ) : (
+                                <StyledInput
+                                  name="buyId"
+                                  type="number"
+                                  label={translate('screens/compliance', 'Buy ID')}
+                                  placeholder={translate('screens/compliance', 'Buy ID')}
+                                  full
+                                  smallLabel
+                                />
+                              )}
                               {assignError && <ErrorHint message={assignError} />}
                               <StyledButton
                                 label={translate('general/actions', 'Save')}

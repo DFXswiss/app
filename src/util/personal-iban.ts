@@ -16,58 +16,67 @@ export const FRICK_ACCOUNT_HOLDER_NAME = 'DFX AG';
  */
 export const YAPEAL_BANK_NAME = 'Yapeal';
 
-/**
- * Electronic-format IBANs of DFX's shared collection accounts at Bank Frick, keyed by currency
- * (the same values the public `GET /v1/bank` endpoint serves for the Bank Frick collection rows).
- * Display-only alternative next to a Frick personal IBAN; transfers to them are attributable
- * only via the remittance reference, so one must never be shown without one. Single source of
- * truth for which currencies Bank Frick serves - `FRICK_CURRENCIES` below is derived from its keys.
- */
-export const FRICK_COLLECTION_IBANS: Readonly<Record<string, string>> = Object.freeze({
-  EUR: 'LI75088110105923K000E',
-  CHF: 'LI32088110105923K000C',
-  USD: 'LI31088110105923K000U',
-});
+// The API decides which currencies offer a personal IBAN (`personalIbanAvailable` of GET /fiat), whether the account
+// may request one (`canRequestPersonalIban` of /v2/user) and which collection account a quote offers next to it
+// (`collectionAccount` and `collectionPaymentRequest` of the buy quote). The app keeps no IBAN, currency list or KYC
+// level of its own for them; the readers below treat a missing or malformed value as "not offered", so an older API
+// never leads to an account the API did not name.
 
-/**
- * Currencies Bank Frick personal IBANs and the shared collection account are available for.
- * Product decision; derived from `FRICK_COLLECTION_IBANS`'s keys so the two can never drift apart.
- */
-export const FRICK_CURRENCIES: readonly string[] = Object.freeze(Object.keys(FRICK_COLLECTION_IBANS));
-
-const LEGACY_FRICK_CURRENCIES: readonly string[] = ['EUR', 'CHF'];
-const LEGACY_PERSONAL_IBAN_ERROR =
-  'Bank Frick personal IBANs are currently only available for EUR and CHF.';
-const PERSONAL_IBAN_ERROR_TEMPLATE =
-  'Bank Frick personal IBANs are currently only available for {{currencies}}.';
+/** The two currencies of the original copy, whose sentences have their own translations. */
+const LEGACY_COPY_CURRENCIES: readonly string[] = ['EUR', 'CHF'];
+const LEGACY_PERSONAL_IBAN_ERROR = 'Bank Frick personal IBANs are currently only available for EUR and CHF.';
+const PERSONAL_IBAN_ERROR_TEMPLATE = 'Bank Frick personal IBANs are currently only available for {{currencies}}.';
 const LEGACY_PERSONAL_IBAN_MISMATCH =
   'Your requested personal IBAN is only available for EUR and CHF bank transfers, so it was not used for this offer.';
 const PERSONAL_IBAN_MISMATCH_TEMPLATE =
   'Your requested personal IBAN is only available for {{currencies}} bank transfers, so it was not used for this offer.';
+// the API offers a personal IBAN for no currency: the sentences name none
+const NO_CURRENCY_PERSONAL_IBAN_ERROR = 'Bank Frick personal IBANs are currently not available.';
+const NO_CURRENCY_PERSONAL_IBAN_MISMATCH =
+  'Your requested personal IBAN is currently not available, so it was not used for this offer.';
 
 /**
- * Bank Frick currencies that are present in the active fiat list, in FRICK_CURRENCIES order.
- * Exact string match; names missing from the active list are omitted.
+ * Names of the currencies of the fiat list (GET /fiat) for which the API offers a personal IBAN, in the order of the
+ * list. Undefined while the list has not loaded: nothing is offered until the API has answered. A currency without
+ * the flag (an older API) offers none.
  */
-export function displayedFrickCurrencies(activeNames?: readonly string[]): string[] {
-  // Omitted means the list has not loaded yet. An empty list is a loaded list with no
-  // currencies, and must not fall back to EUR and CHF.
-  const names = activeNames === undefined ? LEGACY_FRICK_CURRENCIES : activeNames;
-  return FRICK_CURRENCIES.filter((name) => names.includes(name));
+export function personalIbanCurrencies(fiats: readonly object[] | null | undefined): string[] | undefined {
+  if (fiats == null) return undefined;
+  return fiats
+    .filter((fiat) => (fiat as { personalIbanAvailable?: unknown }).personalIbanAvailable === true)
+    .map((fiat) => (fiat as { name?: unknown }).name)
+    .filter((name): name is string => typeof name === 'string');
 }
 
-function displayedFrickSet(activeNames?: readonly string[]): string[] {
-  return displayedFrickCurrencies(activeNames);
+/**
+ * True only when the API says explicitly that the currency (an entry of GET /fiat) offers no personal IBAN. A
+ * currency without the flag (an older API) is unknown and not declined, so nothing is offered for it either way.
+ */
+export function isPersonalIbanDeclined(fiat: object | undefined): boolean {
+  return (fiat as { personalIbanAvailable?: unknown } | undefined)?.personalIbanAvailable === false;
 }
 
-function usesLegacyFrickCopy(activeNames?: readonly string[]): boolean {
-  const displayed = displayedFrickSet(activeNames);
-  return displayed.length === 2 && displayed[0] === 'EUR' && displayed[1] === 'CHF';
+/** Whether the account may request a personal IBAN (capability canRequestPersonalIban of /v2/user). */
+export function canRequestPersonalIban(user: object | undefined): boolean {
+  const capabilities = (user as { capabilities?: { canRequestPersonalIban?: unknown } } | undefined)?.capabilities;
+  return capabilities?.canRequestPersonalIban === true;
+}
+
+// The copy only, it decides nothing: the original sentences name EUR and CHF literally and keep their translations,
+// so they are shown when the API offers exactly these two, and while its list has not loaded (the template would
+// have no currencies to name); every other set uses the template with the API's list.
+function usesLegacyCopy(currencies: readonly string[] | undefined): boolean {
+  return (
+    currencies === undefined ||
+    (currencies.length === LEGACY_COPY_CURRENCIES.length &&
+      LEGACY_COPY_CURRENCIES.every((name) => currencies.includes(name)))
+  );
 }
 
 /** Uninterpolated mismatch sentence; callers pass `{{currencies}}` through translate. */
-export function personalIbanMismatchSentence(activeNames?: readonly string[]): string {
-  return usesLegacyFrickCopy(activeNames) ? LEGACY_PERSONAL_IBAN_MISMATCH : PERSONAL_IBAN_MISMATCH_TEMPLATE;
+export function personalIbanMismatchSentence(currencies?: readonly string[]): string {
+  if (currencies?.length === 0) return NO_CURRENCY_PERSONAL_IBAN_MISMATCH;
+  return usesLegacyCopy(currencies) ? LEGACY_PERSONAL_IBAN_MISMATCH : PERSONAL_IBAN_MISMATCH_TEMPLATE;
 }
 
 /**
@@ -85,9 +94,7 @@ export function normalizePersonalIban(value: string | undefined): string | undef
 
 /** Parses a personal-IBAN provider selector case-insensitively. */
 export function parsePersonalIbanProvider(value: string): PersonalIbanProvider | undefined {
-  return Object.values(PersonalIbanProvider).find(
-    (provider) => provider.toLowerCase() === value.toLowerCase(),
-  );
+  return Object.values(PersonalIbanProvider).find((provider) => provider.toLowerCase() === value.toLowerCase());
 }
 
 /** True when normalizing the selector yields a recognized PersonalIbanProvider member. */
@@ -96,9 +103,9 @@ export function isExplicitPersonalIbanRequest(value: string | undefined): boolea
 }
 
 /** Builds the personalIbanProvider request fragment for any recognized provider, empty otherwise. */
-export function toPersonalIbanProviderRequest(
-  value: string | undefined,
-): { personalIbanProvider?: PersonalIbanProvider } {
+export function toPersonalIbanProviderRequest(value: string | undefined): {
+  personalIbanProvider?: PersonalIbanProvider;
+} {
   if (value === undefined) return {};
   const provider = parsePersonalIbanProvider(value);
   return provider === undefined ? {} : { personalIbanProvider: provider };
@@ -117,17 +124,18 @@ export function isUnrecognizedPersonalIbanSelector(value: string | undefined): b
 }
 
 /**
- * True when the currency is in the displayed Bank Frick set and the method is BANK.
- * Without `activeNames` the displayed set is EUR and CHF (legacy).
+ * True when the API offers a personal IBAN for the currency (see personalIbanCurrencies) and the method is BANK.
+ * False while the currencies are not known yet.
  */
 export function isPersonalIbanApplicable(
   currencyName: string | undefined,
   paymentMethod: FiatPaymentMethod | undefined,
-  activeNames?: readonly string[],
+  currencies: readonly string[] | undefined,
 ): boolean {
   return (
     currencyName !== undefined &&
-    displayedFrickSet(activeNames).includes(currencyName) &&
+    currencies !== undefined &&
+    currencies.includes(currencyName) &&
     paymentMethod === FiatPaymentMethod.BANK
   );
 }
@@ -138,7 +146,8 @@ interface EffectivePersonalIbanProviderParams {
   personalIban?: string;
   hasYapealAlternative: boolean;
   isUserLoading: boolean;
-  kycAllowsFrick: boolean;
+  /** The API's capability canRequestPersonalIban of the account. */
+  personalIbanAllowed: boolean;
   automaticFrickSuppressed: boolean;
 }
 
@@ -149,19 +158,14 @@ export function deriveEffectivePersonalIbanProvider({
   personalIban,
   hasYapealAlternative,
   isUserLoading,
-  kycAllowsFrick,
+  personalIbanAllowed,
   automaticFrickSuppressed,
 }: EffectivePersonalIbanProviderParams): PersonalIbanProvider | undefined {
   if (providerOverride !== undefined) return providerOverride;
   if (hasRequestedPersonalIbanSelector) {
     return toPersonalIbanProviderRequest(personalIban).personalIbanProvider;
   }
-  if (
-    hasYapealAlternative &&
-    !isUserLoading &&
-    kycAllowsFrick &&
-    !automaticFrickSuppressed
-  ) {
+  if (hasYapealAlternative && !isUserLoading && personalIbanAllowed && !automaticFrickSuppressed) {
     return PersonalIbanProvider.FRICK;
   }
   return undefined;
@@ -178,11 +182,7 @@ export function isVerifiedFrickPersonalIbanResponse(info: {
   bank?: string;
   name?: string;
 }): boolean {
-  return (
-    info.isPersonalIban === true &&
-    info.bank === FRICK_BANK_NAME &&
-    info.name === FRICK_ACCOUNT_HOLDER_NAME
-  );
+  return info.isPersonalIban === true && info.bank === FRICK_BANK_NAME && info.name === FRICK_ACCOUNT_HOLDER_NAME;
 }
 
 /**
@@ -192,18 +192,6 @@ export function isVerifiedFrickPersonalIbanResponse(info: {
  */
 export function isVerifiedYapealPersonalIbanResponse(info: { isPersonalIban?: boolean; bank?: string }): boolean {
   return info.isPersonalIban === true && info.bank === YAPEAL_BANK_NAME;
-}
-
-/**
- * Looks up the Bank Frick collection IBAN for a currency; undefined if none is configured.
- * Uses an own-property check rather than a bare index access: `currencyName` is caller-controlled,
- * and a value like `'constructor'` or `'toString'` must resolve to `undefined`, not to whatever
- * that name happens to mean on the object prototype chain.
- */
-export function getFrickCollectionIban(currencyName: string | undefined): string | undefined {
-  return currencyName !== undefined && Object.hasOwn(FRICK_COLLECTION_IBANS, currencyName)
-    ? FRICK_COLLECTION_IBANS[currencyName]
-    : undefined;
 }
 
 /**
@@ -227,117 +215,55 @@ export function getYapealAlternative(
   );
 }
 
-/**
- * The Bank Frick collection IBAN to offer as a display-only alternative to a verified Bank Frick
- * personal IBAN, or undefined if none should be offered. Typical reason to offer it: the
- * customer's e-banking cannot accept the personal IBAN (vBAN, contains letters). `remittanceInfo`
- * must be present: attribution on the shared collection account runs entirely on the reference,
- * and the backend enforces the same rule before it ever shows the collection account itself as
- * the primary IBAN. Whitespace-only `remittanceInfo` or `iban` is rejected (same trim/normalize
- * semantics as the rewrite). Customers already on the collection account (`isPersonalIban` false)
- * get undefined here - they already see it.
- */
-export function getOfferableCollectionIban(info: {
-  currency?: { name?: string };
-  isPersonalIban?: boolean;
+/** The shared collection account a buy quote offers next to its personal IBAN, as the API names it. */
+export interface OfferedCollectionAccount {
+  iban: string;
+  bic: string;
   bank?: string;
-  name?: string;
-  remittanceInfo?: string;
-  iban?: string;
-}): string | undefined {
-  const collectionIban = getFrickCollectionIban(info.currency?.name);
-  if (!collectionIban) return undefined;
-  if (!isVerifiedFrickPersonalIbanResponse(info)) return undefined;
-  if (!info.remittanceInfo || !info.remittanceInfo.trim()) return undefined;
-  if (!info.iban) return undefined;
-
-  const normalized = info.iban.replace(/\s+/g, '').toUpperCase();
-  if (!normalized) return undefined;
-  return normalized !== collectionIban ? collectionIban : undefined;
+  sepaInstant: boolean;
+  /** The API's payment request for this account; absent means no QR code for it. */
+  paymentRequest?: string;
 }
 
 /**
- * Rewrites a GiroCode (EPC069-12) payment request so line 6 (IBAN) becomes the DFX shared EUR
- * collection IBAN. The rebuild joins lines with `\n` (normalizing CRLF) and drops trailing blank
- * lines; leading whitespace is NOT tolerated (fail-closed — no silent repair). No other field
- * is altered. Fail-closed: returns undefined when personalIban, remittanceInfo or amount is
- * missing, or when the quote currency is not exactly EUR (callers pass quote fields through
- * unchanged; this function is the single gate — attribution and matching are impossible without
- * them, and the EPC069-12 GiroCode exists only for EUR). Also returns undefined unless the
- * payload is a well-formed SCT GiroCode (full 11-or-12-line shape, version 001/002, charset line
- * index 2 in '1'..'8') whose IBAN line matches the given personal IBAN (whitespace/case ignored),
- * whose amount line (line 7) is genuinely empty (the api omits it for target-amount quotes and
- * the personal QR carries the same absence) or exactly `EUR` followed by the quote amount as the
- * api renders it. Formatting variants are not this api's output and are refused. The payload's
- * remittance must be carried on the unstructured line 10 only and must equal the quote's
- * remittance info. This function does not implement ISO 11649 structured-reference validation;
- * the quote reference this frontend receives is a bankUsage string, not an ISO 11649 structured
- * reference. A populated structured-reference carrier (line 9) is therefore outside the shape
- * this function validates and is refused fail-closed — the worst case is no rewritten QR, while
- * manual IBAN entry and the original PDF invoice both remain available. The EPC069-12 GiroCode
- * exists for EUR only — the quote currency must explicitly be `EUR`, and the rewrite always
- * targets the EUR collection row. Swiss QR-Bill SVG payloads are never rewritten — callers must
- * treat undefined as "no QR available".
+ * The collection account to offer as a display-only alternative to the quote's personal IBAN, or undefined if none
+ * should be offered. Typical reason to offer it: the customer's e-banking cannot accept the personal IBAN (vBAN,
+ * contains letters). The API decides whether a quote offers one and which account it is (`collectionAccount`, from the
+ * same bank row as `collectionPaymentRequest`); the app holds no IBAN of its own. Its invariants are checked once more
+ * here, so a malformed or older answer offers nothing rather than a wrong account: the quote carries a personal IBAN
+ * and a non-blank remittance reference (attribution on the shared account runs entirely on it), and the offered IBAN
+ * is a non-blank text that differs from the personal IBAN.
  */
-export function toCollectionIbanGiroCode(
-  paymentRequest: string,
-  personalIban: string | undefined,
-  remittanceInfo: string | undefined,
-  amount: number | undefined,
-  currencyName: string | undefined,
-): string | undefined {
-  // EPC069-12 exists only for EUR; the quote currency must say EUR regardless of the payload.
-  if (
-    personalIban === undefined ||
-    remittanceInfo === undefined ||
-    amount === undefined ||
-    currencyName !== 'EUR'
-  )
-    return undefined;
+export function getOfferableCollectionAccount(info: {
+  isPersonalIban?: boolean;
+  remittanceInfo?: string;
+  iban?: string;
+  collectionAccount?: unknown;
+  collectionPaymentRequest?: unknown;
+}): OfferedCollectionAccount | undefined {
+  if (info.isPersonalIban !== true) return undefined;
+  if (!info.remittanceInfo || !info.remittanceInfo.trim()) return undefined;
 
-  if (paymentRequest.includes('<svg')) return undefined;
+  const account = info.collectionAccount as
+    { iban?: unknown; bic?: unknown; bank?: unknown; sepaInstant?: unknown } | null | undefined;
+  if (typeof account !== 'object' || account === null) return undefined;
+  if (typeof account.iban !== 'string' || typeof account.bic !== 'string') return undefined;
 
-  const lines = paymentRequest.split(/\r?\n/);
-  while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
-  if (lines.length < 11) return undefined;
-  // EPC069-12 defines twelve fields at indexes 0–11; longer payloads are not GiroCodes and must not be rebuilt.
-  if (lines.length > 12) return undefined;
-  if (lines[0] !== 'BCD') return undefined;
-  if (lines[1] !== '001' && lines[1] !== '002') return undefined;
-  // EPC069-12 character set: values '1'..'8' only.
-  if (!/^[1-8]$/.test(lines[2])) return undefined;
-  if (lines[3] !== 'SCT') return undefined;
+  const normalize = (iban: string) => iban.replace(/\s+/g, '').toUpperCase();
+  const collectionIban = normalize(account.iban);
+  if (!collectionIban || !account.bic.trim()) return undefined;
+  if (!info.iban || collectionIban === normalize(info.iban)) return undefined;
 
-  // The api writes this line as the currency prefix plus the quote amount, so the only populated
-  // payload this function recognizes is exactly that string. This needs no parsing, cannot be coerced,
-  // and leaves no bound to drift. An empty line is the target-amount case and stays accepted.
-  if (lines[7] !== '' && lines[7] !== `EUR${amount}`) return undefined;
-
-  const trimmedRemittance = remittanceInfo.trim();
-  if (!trimmedRemittance) return undefined;
-  const structuredReference = lines[9].trim();
-  const unstructuredRemittance = lines[10].trim();
-  // No ISO 11649 validation here: bankUsage is unstructured; a populated structured carrier is out of shape.
-  if (structuredReference) return undefined;
-  if (unstructuredRemittance !== trimmedRemittance) return undefined;
-
-  // Both accounts are held by DFX AG, which is why only the IBAN may change: retargeting a payload
-  // that names anyone else would leave the wrong creditor on a DFX account, and the payer's bank
-  // checks that name against the IBAN. The offer gate already requires the quote to name this
-  // holder; checking the payload itself keeps the two from being trusted on the api's word alone.
-  // The api joins the holder and its address with ', ', so the name ends either at that separator or
-  // at the end of the line - a bare prefix test would also accept a different company whose name
-  // happens to begin with this one.
-  if (lines[5] !== FRICK_ACCOUNT_HOLDER_NAME && !lines[5].startsWith(`${FRICK_ACCOUNT_HOLDER_NAME}, `))
-    return undefined;
-
-  const normalizedLine = lines[6].replace(/\s+/g, '').toUpperCase();
-  const normalizedPersonal = personalIban.replace(/\s+/g, '').toUpperCase();
-  if (!normalizedPersonal) return undefined;
-  if (normalizedLine !== normalizedPersonal) return undefined;
-
-  lines[6] = FRICK_COLLECTION_IBANS.EUR;
-  return lines.join('\n');
+  return {
+    iban: account.iban,
+    bic: account.bic,
+    bank: typeof account.bank === 'string' ? account.bank : undefined,
+    sepaInstant: account.sepaInstant === true,
+    paymentRequest:
+      typeof info.collectionPaymentRequest === 'string' && info.collectionPaymentRequest
+        ? info.collectionPaymentRequest
+        : undefined,
+  };
 }
 
 /**
@@ -374,7 +300,7 @@ export function personalIbanOnlyParams(search: string): URLSearchParams {
  */
 export function getPersonalIbanErrorMessage(
   message: string | undefined,
-  activeNames?: readonly string[],
+  currencies?: readonly string[],
 ): string | undefined {
   if (!message) return undefined;
 
@@ -391,7 +317,8 @@ export function getPersonalIbanErrorMessage(
     return 'The requested personal IBAN provider is not recognized.';
   }
   if (message.includes('PersonalIbanCurrencyNotSupported')) {
-    return usesLegacyFrickCopy(activeNames) ? LEGACY_PERSONAL_IBAN_ERROR : PERSONAL_IBAN_ERROR_TEMPLATE;
+    if (currencies?.length === 0) return NO_CURRENCY_PERSONAL_IBAN_ERROR;
+    return usesLegacyCopy(currencies) ? LEGACY_PERSONAL_IBAN_ERROR : PERSONAL_IBAN_ERROR_TEMPLATE;
   }
   if (message.includes('CurrencyUnsupported')) {
     return 'The selected currency is not available. Please try a different currency or contact support.';

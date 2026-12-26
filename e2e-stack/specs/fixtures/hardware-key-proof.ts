@@ -72,14 +72,44 @@ function sshSignature(privateKey: KeyObject, publicBlob: Buffer, message: string
   return ['-----BEGIN SSH SIGNATURE-----', ...lines, '-----END SSH SIGNATURE-----'].join('\n');
 }
 
+let approvalColumns: Promise<boolean> | undefined;
+
 /**
- * Plants a key of the account as the starting state of a case (columns of the backend's hardware_key table). The
- * attestation columns hold placeholders: the attestation is checked at registration, which this row skips.
+ * Whether the API's hardware_key table has the admin approval (backend migration AddHardwareKeyApproval: "approvedAt",
+ * "approvedBy"). An API from before it has neither column, and a planted key then needs no approval.
+ */
+export function hasApprovalColumns(): Promise<boolean> {
+  approvalColumns ??= queryOne<{ n: string }>(
+    `SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'hardware_key' AND column_name = 'approvedAt'`,
+  ).then((row) => Number(row?.n ?? 0) > 0);
+  return approvalColumns;
+}
+
+/**
+ * Records the approval of an admin on a planted key as part of its starting state, so the key counts in both positions
+ * of the API's switch hardwareKeyAdminApproval. approvedBy stays NULL: no admin of this run decided, and of the two
+ * approval columns only approvedAt decides whether an Active key counts (backend HardwareKey.counts). A case that needs
+ * a planted Active key without approval passes approved false (plantHardwareKey, plantWebAuthnKey); where the case
+ * then approves it, an admin does so on the admin page or another admin through the API (approveAsOtherAdmin in
+ * hardware-key.spec.ts).
+ */
+export async function approvePlantedKey(id: number): Promise<void> {
+  if (!(await hasApprovalColumns())) return;
+  await queryOne('UPDATE hardware_key SET "approvedAt" = now() WHERE id = $1 AND "approvedAt" IS NULL', [id]);
+}
+
+/**
+ * Plants a PIV key of the helper (method PivSshSignature, firmware and serial set) as the starting state of a case
+ * (columns of the backend's hardware_key table). The attestation columns hold placeholders: the attestation is checked
+ * at registration, which this row skips. An Active key is planted approved by an admin (approvePlantedKey) unless the
+ * case asks for one without approval (`approved` false). A WebAuthn credential is planted by plantWebAuthnKey
+ * (hardware-key-webauthn.ts), with the real public key of its stand-in YubiKey.
  */
 export async function plantHardwareKey(
   userDataId: number,
   key: FakeHardwareKey,
   status: 'Pending' | 'Active' | 'Rejected' | 'Revoked',
+  approved = status === 'Active',
 ): Promise<number> {
   const row = await queryOne<{ id: number }>(
     `INSERT INTO hardware_key ("userDataId", fingerprint, "publicKey", firmware, serial, attestation, "attestationIntermediate", status)
@@ -87,6 +117,7 @@ export async function plantHardwareKey(
     [userDataId, key.fingerprint, key.publicKey, status],
   );
   if (!row) throw new Error('planting the hardware key returned no row');
+  if (approved) await approvePlantedKey(row.id);
   return row.id;
 }
 
@@ -94,6 +125,7 @@ interface Claims {
   role?: string;
   account?: number;
   hardwareKeyUser?: number;
+  hardwareKey?: number; // the proven key: set only in a token the hardware-key proof minted
   exp?: number;
 }
 
@@ -133,6 +165,12 @@ async function proveSession(jwt: string, account: number): Promise<string> {
      ON CONFLICT DO NOTHING`,
     [account, key.fingerprint, key.publicKey],
   );
+  // the deterministic key counts also while the API's approval switch is on: approved as part of the starting state
+  const planted = await queryOne<{ id: number }>(
+    'SELECT id FROM hardware_key WHERE "userDataId" = $1 AND fingerprint = $2',
+    [account, key.fingerprint],
+  );
+  if (planted) await approvePlantedKey(planted.id);
 
   const challenge = await apiPost<{ challenge: string; message: string; namespace: string }>(
     'auth/hardwareKey/challenge',

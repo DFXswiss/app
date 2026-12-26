@@ -34,7 +34,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { RecommendationsSection } from 'src/components/account/recommendations-section';
 import { KycStatus } from 'src/components/kyc-status';
@@ -44,17 +44,15 @@ import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
+import { useCustomerUser } from 'src/hooks/customer-user.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
 import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
+import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
 import { displayWalletAddress } from 'src/util/lnurl';
-import {
-  downloadPdfFromString,
-  formatSwissDateTimeWithSeconds,
-  sortAddressesByBlockchain,
-  url,
-} from 'src/util/utils';
+import { downloadPdfFromString, formatSwissDateTimeWithSeconds, sortAddressesByBlockchain, url } from 'src/util/utils';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
@@ -93,9 +91,11 @@ export default function AccountScreen(): JSX.Element {
   const { user, isUserLoading, userAddresses } = useUserContext();
   const { getRef, getProfile } = useUser();
   const { width } = useWindowContext();
-  const { canClose, isEmbedded } = useAppHandlingContext();
+  const { isEmbedded } = useAppHandlingContext();
   const { isInitialized, setWallet } = useWalletContext();
   const { changeAddress } = useUserContext();
+  // a pending staff session switches to no address before its hardware-key proof (no POST /v1/user/change)
+  const pendingProof = usePendingHardwareKeySession();
   const { startStep } = useKycHelper();
   const { rootRef } = useLayoutContext();
   const { call } = useApi();
@@ -113,7 +113,10 @@ export default function AccountScreen(): JSX.Element {
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 
-  const isKycLevel50 = user && user.kyc.level >= 50;
+  // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user of
+  // the current session's account (useCustomerUser), never from a user the SDK still holds from another account
+  const { user: customer } = useCustomerUser();
+  const canRecommend = customerKycCapabilities(customer).canRecommend;
 
   useUserGuard('/login');
 
@@ -158,14 +161,14 @@ export default function AccountScreen(): JSX.Element {
 
   useEffect(() => {
     const nextAddress = selectedAddress?.address;
-    if (nextAddress && user?.activeAddress?.address !== nextAddress && !isUserLoading) {
+    if (nextAddress && user?.activeAddress?.address !== nextAddress && !isUserLoading && !pendingProof) {
       changeAddress(nextAddress)
         .then(() => setWallet())
         .catch(() => {
           // ignore errors
         });
     }
-  }, [selectedAddress, user?.activeAddress, !isUserLoading]);
+  }, [selectedAddress, user?.activeAddress, !isUserLoading, pendingProof]);
 
   async function loadPdfBlockchains(): Promise<void> {
     return call<Blockchain[]>({ url: 'balance/pdf/blockchains', method: 'GET' })
@@ -327,7 +330,6 @@ export default function AccountScreen(): JSX.Element {
         : isEmbedded
           ? translate('screens/home', 'DFX')
           : translate('screens/home', 'Account');
-  const hasBackButton = (canClose && !isEmbedded) || showPdfModal || showRecommendationModal || !!confirmEditStep;
   const onBack = confirmEditStep
     ? () => setConfirmEditStep(undefined)
     : showPdfModal
@@ -337,7 +339,7 @@ export default function AccountScreen(): JSX.Element {
         : undefined;
   const image = 'https://dfx.swiss/images/app/berge.jpg';
 
-  useLayoutOptions({ title, backButton: hasBackButton, onBack });
+  useLayoutOptions({ title, backButton: true, onBack });
 
   const confirmEditStepMessages: Record<string, string> = {
     [KycStepName.PHONE_CHANGE]: translate('screens/home', 'Do you really want to change your phone number?'),
@@ -523,7 +525,7 @@ export default function AccountScreen(): JSX.Element {
             </>
           )}
 
-          {isKycLevel50 && (
+          {canRecommend && (
             <>
               <div className="border-b my-2.5 border-dfxGray-400 w-full"></div>
 
@@ -547,7 +549,11 @@ export default function AccountScreen(): JSX.Element {
       </div>
 
       {/* PDF Download Modal */}
-      <Modal isOpen={showPdfModal} onClose={closePdfModal}>
+      <Modal
+        isOpen={showPdfModal}
+        onClose={closePdfModal}
+        label={translate('screens/home', 'PDF Download Address Report')}
+      >
         <StyledVerticalStack gap={6} full>
           <Form control={pdfControl} errors={pdfErrors} onSubmit={handlePdfSubmit(downloadBalancePdf)}>
             <StyledVerticalStack gap={4} full>

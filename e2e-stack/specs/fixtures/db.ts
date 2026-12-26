@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Client } from 'pg';
 import type { ClientConfig } from 'pg';
 
@@ -12,8 +13,24 @@ function dbConfig(): ClientConfig {
   };
 }
 
-/** Opens a short-lived pg client, runs `fn`, always closes the client in `finally`. */
+const sharedClient = new AsyncLocalStorage<Client>();
+
+/**
+ * Runs `fn` with one pg client for every query below it (withDb, queryRows, queryOne). For work of many small queries one
+ * after the other, where a connection per query costs more than the queries.
+ */
+export async function withSharedDb<T>(fn: () => Promise<T>): Promise<T> {
+  return withDb((client) => sharedClient.run(client, fn));
+}
+
+/**
+ * Opens a short-lived pg client, runs `fn`, always closes the client in `finally`; inside withSharedDb, runs `fn` on its
+ * client.
+ */
 export async function withDb<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+  const shared = sharedClient.getStore();
+  if (shared) return fn(shared);
+
   const client = new Client(dbConfig());
   await client.connect();
   try {
