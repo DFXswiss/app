@@ -1360,7 +1360,7 @@ required check.
 
 **Control workflows** build and test nothing: `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
 `cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
-judgement at a time per pull request number in a job-level group with `cancel-in-progress: false` and no workflow-level
+judgement at a time for all release pull requests in a job-level group with `cancel-in-progress: false` and no workflow-level
 group; see [Test and review protocol](#test-and-review-protocol)).
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
@@ -1425,7 +1425,7 @@ Review 1 record for that head, draft or not, or a light run a person started by 
 - the release gate `release-gate-main.yml` leaves its rule: it has another job than `evaluate`, or the condition of that
   job is not exactly the release pull request `staging` -> `main` of this repository, it starts on anything but
   `pull_request` into `main` (`opened`, `synchronize`, `reopened`), it has a workflow-level concurrency group, `evaluate`
-  has another group than one per pull request number or `cancel-in-progress: true`, its permissions are not exactly
+  has another group than the one of all release pull requests or `cancel-in-progress: true`, its permissions are not exactly
   `permissions: {}`, and on `evaluate` `contents`, `issues` and `pull-requests`
   read and `statuses: write` (no right on runs, `actions`), it takes its recorders from
   anything but the repository variable `A38_RELEASE_RECORDERS`, it does not read its run number or the number of its event, it is not named
@@ -2949,13 +2949,13 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   red check on the release pull request, and the pending required status keeps the merge out. The job has no right
   on runs (`actions`). The run fails when the gate fails, when the head moved since the
   event, and when the pull request is closed, not into `main` or no release pull request by a case-sensitive
-  comparison; a run that stops on an error sets `error` and fails. It takes at most 7 minutes.
+  comparison; a run that stops on an error sets `error` and fails. It takes at most 4 minutes and waits for at most one other run, so both together stay at 8 minutes or less.
 
   It runs like every other check: when the release pull request opens or is reopened, when a commit is pushed to it, and
   when a person re-runs it on GitHub. No timer, no comment and nothing else starts it. The two reviews are recorded after
   the push, so the first run of a head is pending, and the person who merges re-runs its newest run once both are
   recorded, and also when a record or anything else it judged changed since. The 72 hours and `ignored_until` count at
-  the moment of the run. A run judges the head of its event only, one run at a time per pull request number.
+  the moment of the run. A run judges the head of its event only, one run at a time for all release pull requests, and a run whose pull request is closed or has another head by now sets no status.
   The workflow file of a run is that of the merge of `staging` into `main`, so of reviewed commits; the scripts that judge
   the lists come from the default branch, and the files of the head are data to them. It starts no test itself. The
   required check of `main` is the status `release gate`, never a job (no job of any workflow is named like one of the
@@ -3083,8 +3083,8 @@ the tenth for the jobs to get their runners. A run never queues behind another r
 must: light runs (per head branch, and per release pull request) and all deploys
 (DEV, STG, PRD and the handbook) cancel the older run of the same branch or pull
 request instead of waiting for it, so an older deploy never goes live after a
-newer one. Only the release pull-request job keeps one run at a time and waits
-for the run in progress; it has a limit of 4, so waiting plus running stays at
+newer one. Only the release pull-request job and the release gate keep one run at a time and wait
+for the run in progress; each has a limit of 4, so waiting plus running stays at
 8 minutes or less.
 
 #### Coverage

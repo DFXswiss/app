@@ -31,8 +31,8 @@
 #   ends normally: it does not cancel itself, wait or fail, so a pending gate shows no red check on the release pull
 #   request, and the pending status keeps the merge out. The run fails when the gate fails, when the pull request is
 #   closed, not into main or no release pull request (compared case-sensitively), and when its head moved since the
-#   event; a run that stops on an error fails as well. Its job takes at most 7 minutes, within the limit of every run a
-#   pull request starts.
+#   event; a run that stops on an error fails as well. Its job takes at most 4 minutes and waits for at most one other
+#   run, so waiting and running stay within the 9 minutes of a run a pull request starts.
 # - No other workflow file on develop may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
@@ -72,7 +72,7 @@
 # - scripts/response-times/check.js passes docs/response-times.csv and the router at that SHA (CONTRIBUTING.md, "Heavy
 #   tests and response times"). The 72 hours count at the moment of the run.
 #
-# When it judges (the job evaluate, one run at a time per pull request number, in a job-level group without
+# When it judges (the job evaluate, one run at a time for all release pull requests, in a job-level group without
 # cancel-in-progress):
 # - the release pull request staging -> main is opened or reopened, or gets a new head;
 # - a person re-runs the newest run of that head on GitHub, as with every other check. The two reviews are recorded after
@@ -97,12 +97,14 @@ jobs:
     name: Judge the release pull request
     if: github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging'
     runs-on: ubuntu-latest
-    # Within the 9 minutes that a run started by a pull request may take (CONTRIBUTING.md).
-    timeout-minutes: 7
-    # One judgement at a time per pull request number: no workflow-level group (a skipped run would enter it), and no
+    # It judges in seconds. A run may wait for the one before it, so both together stay within 8 of the 9 minutes that a
+    # run started by a pull request may take (CONTRIBUTING.md).
+    timeout-minutes: 4
+    # One judgement at a time, also of two release pull requests (one closed, the next one at the same head), so the
+    # statuses of a commit are set in order: no workflow-level group (a skipped run would enter it), and no
     # cancel-in-progress (a running judgement ends and sets its statuses).
     concurrency:
-      group: release-gate-main-pr-${{ github.event.pull_request.number }}
+      group: release-gate-main
       cancel-in-progress: false
     # Reads, and writes commit statuses only: the script starts, re-runs and cancels no run, its own included.
     permissions:

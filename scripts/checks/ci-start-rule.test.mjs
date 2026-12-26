@@ -63,8 +63,8 @@ export const CONTROL = {
 // not, so no job of any workflow is named like one of its statuses. Its only trigger is pull_request into main (opened,
 // synchronize, reopened): no schedule, no comment and no start by hand; a person re-runs the newest run after the release
 // records. Its one job evaluate runs only for the release pull request staging -> main. It has no workflow-level
-// concurrency group (a skipped run would enter it); evaluate has one job-level group per pull request number without
-// cancel-in-progress.
+// concurrency group (a skipped run would enter it); evaluate has one job-level group for all release pull
+// requests without cancel-in-progress.
 export const RELEASE_GATE = {
   file: 'release-gate-main.yml',
   job: 'evaluate',
@@ -86,7 +86,7 @@ export const RELEASE_GATE_TOOL_LINES = [
   'report="$(env -u GH_TOKEN node "${tool}/${script}" --root "$data")" || code=$?',
 ];
 export const RELEASE_GATE_BASES = ['main'];
-export const RELEASE_GATE_GROUP = 'release-gate-main-pr-${{ github.event.pull_request.number }}';
+export const RELEASE_GATE_GROUP = 'release-gate-main';
 // No right on runs (actions): the gate cancels, starts and re-runs no run, its own included; a pending gate ends its run
 // normally and the status `release gate` carries the verdict.
 export const RELEASE_GATE_JOB_PERMISSIONS = {
@@ -371,7 +371,7 @@ export const PINNED_CONCURRENCY = {
   'prd.yml': { group: 'deploy-prd', cancel: true },
   'handbook-deploy.yaml': { group: 'handbook-deploy', cancel: true },
   'auto-release-pr.yaml': { group: 'auto-release-pr', cancel: false },
-  // One judgement at a time per pull request number; a running one is never cancelled, so it always ends with its status.
+  // One judgement at a time for all release pull requests; a running one is never cancelled, so it ends with its status.
   'release-gate-main.yml': {
     job: 'evaluate',
     group: RELEASE_GATE_GROUP,
@@ -420,7 +420,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'f2023da2b9c1784c652a5daef6271d10b396ebb25cf2cd8c8fed06e76bb37572',
-  'release-gate-main.yml': '1c3ea6be12986c7ad968a946b03c48643d28b0dac065379dcabbedeeb1518b28',
+  'release-gate-main.yml': '02943af6b0afb2086b7d90c00e8916ce1c1b29a358a5a850641bdb582c47a209',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -3416,8 +3416,8 @@ export const MUTATIONS = [
   [
     'G05 release gate cancels a running evaluation',
     'release-gate-main.yml',
-    'number }}\n      cancel-in-progress: false',
-    'number }}\n      cancel-in-progress: true',
+    'group: release-gate-main\n      cancel-in-progress: false',
+    'group: release-gate-main\n      cancel-in-progress: true',
     ['g', 'z'],
   ],
   [
@@ -3514,7 +3514,7 @@ export const MUTATIONS = [
   [
     'G27 release gate takes longer than 9 minutes on a pull request',
     'release-gate-main.yml',
-    '    timeout-minutes: 7\n',
+    '    timeout-minutes: 4\n',
     '    timeout-minutes: 10\n',
     ['i', 'z'],
   ],
@@ -3540,10 +3540,10 @@ export const MUTATIONS = [
     ['l', 'z'],
   ],
   [
-    'G18 release gate one group for every pull request',
+    'G18 release gate a group per pull request',
     'release-gate-main.yml',
-    'group: release-gate-main-pr-${{ github.event.pull_request.number }}',
-    'group: release-gate-main-pr',
+    'group: release-gate-main\n',
+    'group: release-gate-main-pr-${{ github.event.pull_request.number }}\n',
     ['g', 'z'],
   ],
   [
@@ -4038,10 +4038,8 @@ test('release gate: only the release pull request into main starts it, when it o
       action,
     );
   }
-  assert.equal(
-    interpolate(RELEASE_GATE_GROUP, { github: { event: { pull_request: { number: 7 } } } }),
-    'release-gate-main-pr-7',
-  );
+  // two release pull requests (one closed, the next one at the same head) never judge side by side
+  assert.deepEqual(jobs.evaluate.concurrency, { group: 'release-gate-main', 'cancel-in-progress': false });
 });
 
 test('release gate: a same-repository branch Staging into main runs its job (case-insensitive condition), so its script must fail it', () => {
@@ -4133,7 +4131,9 @@ test('a run of a pull request or a comment: the timeout-minutes along needs sum 
   assert.equal(chain('  pull_request_target:\n', job('a', 10)).length, 1);
   assert.deepEqual(chain('  workflow_dispatch:\n', job('a', 10)), []);
   const gate = chainMinutes(parse(readWorkflow(RELEASE_GATE.file)), 'pull_request');
-  assert.deepEqual(gate, { evaluate: 7 });
+  assert.deepEqual(gate, { evaluate: 4 });
+  // the gate waits for the run before it: waiting and running stay within the limit
+  assert.ok(2 * gate.evaluate <= PR_RUN_MINUTES);
 });
 
 test('release gate: another workflow with statuses: write or a job named like its status fails (l)', () => {
