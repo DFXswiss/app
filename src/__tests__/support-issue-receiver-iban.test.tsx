@@ -37,6 +37,8 @@ let mockSessionAccount: number | undefined = MOCK_USER_ACCOUNT;
 // another account signs in and the session only with the next render.
 const MOCK_USER_TOKEN = 'token-of-account-1';
 let mockAuthToken: string | undefined = MOCK_USER_TOKEN;
+// Called each time the screen reads the token (a test that follows when the screen checks its form sets it).
+let mockOnGetAuthToken: (() => void) | undefined;
 const mockUsersWithAccount = new WeakMap<object, object>();
 function mockWithAccount<T extends { user?: object }>(context: T): T {
   const { user } = context;
@@ -180,12 +182,22 @@ jest.mock('@dfx.swiss/react', () => {
     UserRole: {},
     Utils,
     Validations,
-    useAuthContext: () => ({ session: { account: mockSessionAccount }, getAuthToken: () => mockAuthToken }),
+    useAuthContext: () => ({
+      session: { account: mockSessionAccount },
+      getAuthToken: () => {
+        mockOnGetAuthToken?.();
+        return mockAuthToken;
+      },
+    }),
     useBank: () => ({ checkReceiveIban: mockCheckReceiveIban }),
     useBankAccountContext: () => ({ bankAccounts: mockBankAccounts }),
     useSessionContext: () => mockUseSessionContext(),
+    // A new ticket goes through the SDK's plain request (support-ticket.hook.ts), answered with the ticket.
+    useSupportChat: () => ({
+      createIssue: (request: unknown) =>
+        Promise.resolve(mockCreateSupportIssue(request)).then((uid: unknown) => ({ uid })),
+    }),
     useSupportChatContext: () => ({
-      createSupportIssue: mockCreateSupportIssue,
       loadSupportIssue: (uid: string) => mockLoadSupportIssue(uid) ?? Promise.resolve(undefined),
       isLoading: mockIssueLoading,
       supportIssue: mockSupportIssue,
@@ -499,6 +511,7 @@ import SupportIssueScreen from 'src/screens/support-issue.screen';
 beforeEach(() => {
   mockSessionAccount = MOCK_USER_ACCOUNT;
   mockAuthToken = MOCK_USER_TOKEN;
+  mockOnGetAuthToken = undefined;
   mockSessionAnswer = undefined;
 });
 
@@ -1725,6 +1738,28 @@ describe('SupportIssueScreen limit increase gate', () => {
       file: 'BASE64',
       fileName: 'doc.pdf',
     });
+  });
+
+  // The order of a submission with a file: the file is read once, the form is checked again after the read (the check
+  // reads the token, getAuthToken), and the request reaches the SDK in the same microtask as that check, so nothing can
+  // change between the check and the send. A microtask queued at the check runs only after the send.
+  it('reads the file of an account ticket once, checks the form after the read and sends before a microtask queued at that check runs', async () => {
+    liveUserContext(limitUser({ available: true }));
+    const finishRead = await submitWithPendingFileRead(fillGenericIssue);
+    const events: string[] = [];
+    mockOnGetAuthToken = () => {
+      events.push('check');
+      queueMicrotask(() => events.push('microtask of the check'));
+    };
+    mockCreateSupportIssue.mockImplementationOnce(() => {
+      events.push('send');
+      return Promise.resolve('issue-uid-1');
+    });
+
+    await finishRead();
+
+    expect(mockToBase64).toHaveBeenCalledTimes(1);
+    expect(events.slice(0, 3)).toEqual(['check', 'send', 'microtask of the check']);
   });
 
   // Every condition that decides whether the form is shown, withdrawn while the file of a submission is being read.

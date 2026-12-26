@@ -26,7 +26,7 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 The api service in `compose.yml` sets
-`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence`
 (it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
 (DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
 `SupportDebug`, `PaymentLinkPayment` and `RealUnitCustomerExport` (the customer export of the RealUnit compliance page)
@@ -34,8 +34,12 @@ are request-path gates, not jobs. `Lightning` opens the Lightning request
 gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` runs
 one job: every minute it fills the pool of per-quote EVM payment addresses. `FiatBalance` is the request gate of the
 fiat balance routes under `/v1/fiatBalance` (it needs the DFX API's feature `fiatBalance`) and also runs their minute
-jobs, which find nothing to credit or pay out, because no spec funds a balance. No other job of the processing chain
-runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
+jobs, which find nothing to credit or pay out, because no spec funds a balance. `KycTaxResidence` is the request side
+of the tax self-certification (the KYC step `TaxResidence` in the ladder, its data routes and the quote gate; it needs
+the DFX API's switch `kycTaxResidence`) and runs no job. The list only permits it: `scripts/up.sh` lists it in the
+setting `disabledProcess`, the API's runtime list of switched-off processes, so it is off for every spec, and
+`kyc-tax-residence.spec.ts` takes it out of that setting for its own cases and writes the setting back afterwards. No
+other job of the processing chain runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
 **Staff KYC clearance (elevated roles)**
 

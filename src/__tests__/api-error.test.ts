@@ -14,6 +14,7 @@ jest.mock('@dfx.swiss/react', () => ({
     PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
     IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
     AMOUNT_TOO_LOW: 'AmountTooLow',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
 }));
 
@@ -40,6 +41,16 @@ describe('getBuyQuoteErrorFromCode', () => {
       expect(getBuyQuoteErrorFromCode({ statusCode: 400, message: code, code })).toBeUndefined();
     },
   );
+
+  // The API names a missing tax self-certification in the `error` field of the quote it answers (the screens read it
+  // there, with every other quote error), never as the code of a rejection: its closed list of rejection codes is the
+  // four above.
+  it('reads no error from TaxResidenceRequired, which the API sends in the quote and not as a rejection', () => {
+    expect(
+      getBuyQuoteErrorFromCode({ statusCode: 400, message: 'TaxResidenceRequired', code: 'TaxResidenceRequired' }),
+    ).toBeUndefined();
+    expect(getBuyQuoteErrorFromCode({ statusCode: 400, message: 'TaxResidenceRequired' })).toBeUndefined();
+  });
 
   it.each([undefined, null, 'KycRequired'])('reads no error from %p', (error) => {
     expect(getBuyQuoteErrorFromCode(error)).toBeUndefined();

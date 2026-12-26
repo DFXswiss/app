@@ -15,8 +15,7 @@
 # - `Release gate (main)`, the status this gate set before: no rule may require it any more, but a `success` of it left
 #   on the judged head could still read as a pass, so only a `success` of it is set once to `error` "replaced by
 #   release gate". Any other state of it is left as it is: a pending or failed legacy status is never turned red here.
-# A status is posted only when its state or its text differs from the newest one of its context. It starts
-# no test itself, checks out nothing and runs no code of the pull request: the two scripts it runs
+# It starts no test itself, checks out nothing and runs no code of the pull request: the two scripts it runs
 # (scripts/test-runs/check.js, scripts/response-times/check.js) come from the default branch and read files of the head
 # as data.
 #
@@ -29,11 +28,11 @@
 #   sets `error`: neither lets the merge through. The verdict is the status `release gate` alone, never the result of a
 #   run of this workflow: a run that ends green says only that it judged without a failure or an error, not that the
 #   gate passed. While the gate is pending a run publishes the pending statuses (the overall one and one per item) and
-#   ends normally, on every event: it does not cancel itself, wait or fail, so a pending gate shows no red check on the
-#   release pull request, and the pending status keeps the merge out. On a pull_request event the run fails when the
-#   gate fails, when the pull request is closed, not into main or no release pull request (compared case-sensitively),
-#   and when its head moved since the event; a run that stops on an error fails as well. Its jobs take at most 9
-#   minutes one after another (resolve 2, evaluate 7), the limit of every run a pull request or a comment starts.
+#   ends normally: it does not cancel itself, wait or fail, so a pending gate shows no red check on the release pull
+#   request, and the pending status keeps the merge out. The run fails when the gate fails, when the pull request is
+#   closed, not into main or no release pull request (compared case-sensitively), and when its head moved since the
+#   event; a run that stops on an error fails as well. Its job takes at most 4 minutes and waits for at most one other
+#   run, so waiting and running stay within the 9 minutes of a run a pull request starts.
 # - No other workflow file on develop may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
@@ -46,12 +45,12 @@
 # `Release source branch`. Against a forged status only the rule that a person merges into main holds: before merging,
 # that person opens the link of the `release gate` status on the head, checks that it is a run of this file in this
 # repository, and judges the head's item statuses, lists and records themselves. A same-repository branch named like
-# staging in another case (`Staging`) runs the jobs (the job conditions compare case-insensitively), and the job
-# evaluate, which compares case-sensitively, fails that run and sets no status.
+# staging in another case (`Staging`) runs the job (its condition compares case-insensitively), whose script compares
+# case-sensitively, fails that run and sets no status.
 #
 # What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
 # - scripts/test-runs/check.js passes docs/test-results.csv for the runs of scripts/test-runs/runs.json at that SHA
-#   (CONTRIBUTING.md, "Heavy tests and response times"). Time alone can turn this item red, on the next judgement;
+#   (CONTRIBUTING.md, "Heavy tests and response times"). The 72 hours count at the moment of the run;
 # - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
 #   for that SHA, each with exactly one line
 #   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
@@ -71,96 +70,41 @@
 #   with issues write leaves no trace in the API, so any pass then counts; and an edit within the same second as the
 #   comment's creation is invisible (updated_at has a resolution of one second);
 # - scripts/response-times/check.js passes docs/response-times.csv and the router at that SHA (CONTRIBUTING.md, "Heavy
-#   tests and response times"). Time alone can turn this item red, on the next judgement.
+#   tests and response times"). The 72 hours count at the moment of the run.
 #
-# When it judges (the job resolve finds the release pull request; the job evaluate judges each one, one run at a time
-# per pull request number, in a job-level group without cancel-in-progress: a waiting run replaced by a newer one loses
-# nothing, because each run reads the whole state again; a run that judges nothing gets a group of its own):
-# - the release pull request staging -> main is opened, gets a new head, is reopened or edited;
-# - a comment whose text holds `A38-RELEASE-RECORD:v1`, or held it before an edit, is created, edited or deleted on a
-#   pull request titled `Release: staging -> main` (the title auto-release-pr.yaml gives it) by a poster that is no bot
-#   with the association OWNER, MEMBER, COLLABORATOR or CONTRIBUTOR, or by `dfx-agent[bot]`; every other comment gives a
-#   run whose jobs are skipped (no runner);
-# - every 15 minutes, a sweep of the open release pull request (it also catches every other change of the records);
-# - by hand from the default branch: `gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop
-#   [-f pr=<number>]`; a dispatch on any other ref judges nothing.
-# On a comment and the sweep the workflow runs from the default branch, so a change to it acts
-# there only after its merge.
+# When it judges (the job evaluate, one run at a time for all release pull requests, in a job-level group without
+# cancel-in-progress):
+# - the release pull request staging -> main is opened or reopened, or gets a new head;
+# - a person re-runs the newest run of that head on GitHub, as with every other check. The two reviews are recorded after
+#   the push, so the first run of a head ends pending: whoever merges re-runs it after the records, and also when the
+#   lists or a record changed since the last run.
+# Nothing else starts it: no timer, no comment and no start by hand.
+#
+# A pull_request run takes this file from the merge of staging into main, so from reviewed commits of staging, and what
+# judges the lists (the scripts and the lock file) from the default branch. The content of the pull request is data to it.
 
 name: release gate
 
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
-  issue_comment:
-    types: [created, edited, deleted]
-  schedule:
-    - cron: '4,19,34,49 * * * *'
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: Release pull request number (empty = every open release pull request staging -> main)
-        required: false
-        type: string
+    types: [opened, synchronize, reopened]
 
 permissions: {}
 
 jobs:
-  resolve:
-    name: Find the release pull request
-    # Double-quoted: the title `Release: staging -> main` holds a colon and a blank, which a plain YAML value may not.
-    if: "(github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) || github.event_name == 'schedule' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging') || (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.title == 'Release: staging -> main' && (contains(github.event.comment.body, 'A38-RELEASE-RECORD:v1') || contains(github.event.changes.body.from, 'A38-RELEASE-RECORD:v1')) && ((github.event.comment.user.type != 'Bot' && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR' || github.event.comment.author_association == 'CONTRIBUTOR')) || (github.event.comment.user.type == 'Bot' && github.event.comment.user.login == 'dfx-agent[bot]')))"
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      pull-requests: read
-    outputs:
-      numbers: ${{ steps.find.outputs.numbers }}
-    steps:
-      - name: Find the release pull request to judge
-        id: find
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
-        run: |
-          set -euo pipefail
-          if [ -n "${PR:-}" ]; then
-            numbers="$PR"
-          else
-            numbers="$(gh api "repos/${REPO}/pulls?state=open&base=main&per_page=100" |
-              jq -r --arg repo "$REPO" '.[] | select(.head.ref == "staging" and .head.repo.full_name == $repo) | .number')"
-          fi
-          for number in $numbers; do
-            if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error::Not a pull request number: '${number}'."
-              exit 1
-            fi
-          done
-          # shellcheck disable=SC2086 # one argument per number
-          list="$(jq -cn '$ARGS.positional | map(tonumber) | unique' --args $numbers)"
-          if [ "$list" = '[]' ]; then
-            echo '::notice::No open release pull request staging -> main; nothing to judge.'
-          fi
-          echo "numbers=${list}" >> "$GITHUB_OUTPUT"
-
   evaluate:
     name: Judge the release pull request
-    needs: resolve
-    if: needs.resolve.outputs.numbers != '' && needs.resolve.outputs.numbers != '[]'
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && github.head_ref == 'staging'
     runs-on: ubuntu-latest
-    # With resolve's 2 minutes the 9 that a run started by a pull request or a comment may take (CONTRIBUTING.md).
-    timeout-minutes: 7
-    strategy:
-      fail-fast: false
-      matrix:
-        number: ${{ fromJSON(needs.resolve.outputs.numbers || '[]') }}
-    # One judgement at a time per pull request number, for every trigger: no workflow-level group (a skipped run of
-    # another comment would enter it), and no cancel-in-progress (a running judgement ends and sets its statuses; a
-    # newer one replaces only a waiting one and reads the state again). A run without a number gets a group of its own.
+    # It judges in seconds. A run may wait for the one before it, so both together stay within 8 of the 9 minutes that a
+    # run started by a pull request may take (CONTRIBUTING.md).
+    timeout-minutes: 4
+    # One judgement at a time, also of two release pull requests (one closed, the next one at the same head), so the
+    # statuses of a commit are set in order: no workflow-level group (a skipped run would enter it), and no
+    # cancel-in-progress (a running judgement ends and sets its statuses).
     concurrency:
-      group: ${{ matrix.number && format('release-gate-main-pr-{0}', matrix.number) || format('release-gate-main-none-{0}', github.run_id) }}
+      group: release-gate-main
       cancel-in-progress: false
     # Reads, and writes commit statuses only: the script starts, re-runs and cancels no run, its own included.
     permissions:
@@ -173,8 +117,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          NUMBER: ${{ matrix.number }}
-          EVENT: ${{ github.event_name }}
+          NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           RECORDERS: ${{ vars.A38_RELEASE_RECORDERS }}
           RUN_ID: ${{ github.run_id }}
@@ -199,20 +142,10 @@ jobs:
             exit 1
           fi
 
-          # Sets the status of a context unless the newest status of that context on the commit already has that state
-          # and that exact text: a sweep every 15 minutes must not re-post the same verdict until the commit reaches
-          # GitHub's cap of 1000 statuses. Its link is this run, so it is not compared. Every text is fixed here or the
-          # checked verdict of a script, and fits the 140 characters GitHub keeps.
+          # Sets the status of a context. Every text is fixed here or the checked verdict of a script, and fits the 140
+          # characters GitHub keeps.
           post() {
-            local sha=$1 name=$2 state=$3 description=$4 same
-            # The combined status lists the newest status of each context.
-            same="$(gh api "repos/${REPO}/commits/${sha}/status?per_page=100" |
-              jq -r --arg context "$name" --arg state "$state" --arg description "$description" \
-                '[(.statuses // [])[] | select(.context == $context)][0] // {} | .state == $state and .description == $description')"
-            if [ "$same" = 'true' ]; then
-              echo "${sha} ${name}: already ${state} with this text; not posted again."
-              return 0
-            fi
+            local sha=$1 name=$2 state=$3 description=$4
             gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$name" \
               -f description="$description" -f target_url="$RUN_URL" > /dev/null
           }
@@ -230,8 +163,8 @@ jobs:
             esac
           }
 
-          # A run that stops on an error while it judges a head sets the overall status error (once; compared like
-          # every status), so no earlier verdict of that head stays as it was.
+          # A run that stops on an error while it judges a head sets the overall status error, so no earlier verdict of
+          # that head stays as it was.
           judging=''
           on_exit() {
             local code=$?
@@ -269,27 +202,24 @@ jobs:
           head="$(jq -r '.head.sha' <<< "$pull")"
           if [ "$state" != 'open' ] || [ "$base_ref" != 'main' ] || [ "$head_ref" != 'staging' ] || [ "$head_repo" != "$REPO" ]; then
             echo "::notice::#${NUMBER} is no open release pull request staging -> main of ${REPO} (compared case-sensitively); it gets no status, so it cannot be merged into main."
-            # The job condition compares case-insensitively, so a same-repository branch `Staging` into main gets here
-            # on its pull_request event: that run, which a ruleset may require, must not end green.
-            if [ "$EVENT" = 'pull_request' ]; then
-              echo "::error::#${NUMBER}: a pull request into main from ${head_repo}:${head_ref} is no release pull request; the release gate fails its run."
-              exit 1
-            fi
-            exit 0
+            # The job condition compares case-insensitively, so a same-repository branch `Staging` into main gets here:
+            # that run, which a ruleset may require, must not end green.
+            echo "::error::#${NUMBER}: a pull request into main from ${head_repo}:${head_ref} is no release pull request; the release gate fails its run."
+            exit 1
           fi
           if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::#${NUMBER}: the head '${head}' is no commit SHA."
             exit 1
           fi
-          # On a pull_request event the judged head is the event's head: a newer head gets its own run.
-          if [ "$EVENT" = 'pull_request' ] && [ "$head" != "${PR_HEAD:-}" ]; then
+          # The judged head is the event's head: a newer head gets its own run.
+          if [ "$head" != "${PR_HEAD:-}" ]; then
             echo "::error::#${NUMBER}: the head moved from ${PR_HEAD:-<none>} to ${head}; the run of the new head judges it."
             exit 1
           fi
           judging="$head"
 
           # 0. The old status `Release gate (main)`: no rule may require it any more, but a success of it set on this head
-          #    before could still read as a pass whatever this gate judges now, so only a success of it is set once to
+          #    before could still read as a pass whatever this gate judges now, so only a success of it is set to
           #    error. Any other state of it stays as it is: a pending or failed legacy status is never turned red.
           old_context='Release gate (main)'
           old_state="$(gh api "repos/${REPO}/commits/${head}/status?per_page=100" |
@@ -453,13 +383,13 @@ jobs:
           judging=''
           echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."
 
-          # The release pull request's own pull_request run fails on a real failure of the gate. Pending and success end
-          # the run normally: the statuses above carry the verdict, and the required status `release gate` keeps a
-          # pending head out of main. No run cancels itself or waits.
-          if [ "$EVENT" = 'pull_request' ] && [ "$overall" = 'failure' ]; then
+          # The run fails on a real failure of the gate. Pending and success end it normally: the statuses above carry
+          # the verdict, and the required status `release gate` keeps a pending head out of main. No run cancels itself or
+          # waits.
+          if [ "$overall" = 'failure' ]; then
             echo "::error::#${NUMBER}: the release gate failed on ${head} (failed: ${failed}); this run fails."
             exit 1
           fi
           if [ "$overall" = 'pending' ]; then
-            echo "::notice::#${NUMBER}: the release gate is pending on ${head}; its statuses name what it waits for, and it judges again on the next record or sweep."
+            echo "::notice::#${NUMBER}: the release gate is pending on ${head}; its statuses name what it waits for. After the records, re-run this run."
           fi

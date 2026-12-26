@@ -38,7 +38,7 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { FieldPath, FieldPathValue, useForm, useWatch } from 'react-hook-form';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-buy';
 import { useWindowContext } from 'src/contexts/window.context';
@@ -306,19 +306,19 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   // Live-input generation: bumps immediately when form inputs or selector change so stale
   // debounced responses and confirm actions never commit against a newer form state (B4).
   const quoteGeneration = useRef(0);
-  const lastQuoteRequestSignature = useRef<string>();
-  const pendingFormSynchronization = useRef<string>();
+  const lastQuoteRequestSignature = useRef<string | undefined>(undefined);
+  const pendingFormSynchronization = useRef<string | undefined>(undefined);
   const customerIdentityRef = useRef(customerIdentity);
   customerIdentityRef.current = customerIdentity;
-  const activePaymentInfoIdRef = useRef<number>();
+  const activePaymentInfoIdRef = useRef<number | undefined>(undefined);
   activePaymentInfoIdRef.current = paymentInfo?.id;
   const isMountedRef = useRef(true);
   // A field the user emptied stays an edit in progress until they type again. The one-frame
   // non-empty → empty edge is not enough: a later currency/asset effect would otherwise take
   // the cross-side fallback and the exact-price echo would write back into the empty field.
   // Never-set fields (deep links, first render) still resolve over the fallbacks.
-  const previousAmountRef = useRef<string>();
-  const previousTargetAmountRef = useRef<string>();
+  const previousAmountRef = useRef<string | undefined>(undefined);
+  const previousTargetAmountRef = useRef<string | undefined>(undefined);
   const spendClearedByUserRef = useRef(false);
   const targetClearedByUserRef = useRef(false);
 
@@ -950,6 +950,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
         setKycError(buy.error);
         return;
     }
