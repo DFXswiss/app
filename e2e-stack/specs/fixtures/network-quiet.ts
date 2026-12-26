@@ -1,8 +1,10 @@
 /**
  * The request tracking and the wait for a quiet page of the shared spec files (specs/shared/): `networkidle` without
- * the long polls of a pending payment, and with a limit that names every request still open. Moved here unchanged from
- * the eleven shared files that held a copy each, so the limit has one implementation and a unit test
- * (network-quiet.unit.spec.ts); payment-links.spec.ts, a ci-only file, keeps its own wait without a limit.
+ * the long polls of a pending payment, and with a limit that names every request still open. Moved here from the
+ * eleven shared files that held a copy each, so the limit has one implementation and a unit test
+ * (network-quiet.unit.spec.ts). The logic is unchanged; only the page type is narrowed to QuietPage and the limit is a
+ * parameter (QUIET_LIMIT_MS by default), so the unit test can use a stand-in page and a short limit.
+ * payment-links.spec.ts, a ci-only file, keeps its own wait without a limit.
  *
  * A listed module (ALLOWED_LOCAL_MODULES of test-environments.ts): it only listens to the events of the page it is
  * given and waits; it sends no request, routes nothing and imports types only.
