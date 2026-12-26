@@ -36,6 +36,7 @@
   "passkey-imports-password.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-imports.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-invitation.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "passkey-kyc.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-last-passkey.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-load-reload-pages.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "passkey-offline-kept.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
