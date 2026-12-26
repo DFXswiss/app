@@ -761,6 +761,18 @@ build with the switch off has them; the routes of the support pages follow the s
   When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
   `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
   the request.
+- The list of every history API key on the CoinTracking screen of `/tx` has no switch in this app: it follows the DFX
+  API switch `historyApiKeyList` (DFXswiss/backend#7225) through the capability `canManageHistoryApiKeys` of
+  `GET /v2/user` (`src/util/cointracking-key-list-capability.util.ts`), read like `canViewPartnerCustomerOverview`.
+  While the API reports it `true`, the screen lists the account key and each old key of a wallet address
+  (`GET /v1/user/apiKeys/CT`), with its wallet, filter and last use, and a delete per key that asks for a confirmation
+  and deletes exactly that key (`DELETE /v1/user/apiKeys/CT/account` or
+  `DELETE /v1/user/apiKeys/CT/addresses/:address`); a key of a wallet can only be viewed and deleted, and generating a key and the import filter stay as before. While
+  the user has not arrived or failed to load, or the capability is `false`, missing (an older API) or no boolean, the
+  screen shows the one key of `keyCT` with its delete (`DELETE /v1/user/apiKey/CT`) as before and makes no request to
+  the list. `src/__tests__/cointracking-key-list-capability.util.test.ts` and `src/__tests__/cointracking.test.tsx` test
+  every position, and `e2e-stack/specs/transactions.spec.ts` the list and the delete while the harness's API reports
+  it on.
 - `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
