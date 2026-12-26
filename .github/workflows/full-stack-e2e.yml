@@ -31,8 +31,9 @@
 #
 # A partial run (the input `specs`, file names of e2e-stack/specs/ separated by spaces or commas) runs only these files
 # on one stack in one job, `Partial run`, instead of the shards; without the input everything runs as described above.
-# "Resolve heads" checks every name (scripts/test-runs/specs.js of the resolved app commit: a bare *.spec.ts name, a
-# file of e2e-stack/specs/, a spec of the browser project) before any image is built, and passes the checked names on
+# "Resolve heads" checks every name (scripts/test-runs/specs.js of the resolved app commit: a bare *.spec.ts name or
+# shared/<bare name> for a file of e2e-stack/specs/shared/, no other folder or path form; a regular file there, no
+# symlink; a spec of the browser project) before any image is built, and passes the checked names on
 # as its output `specs`; the input itself never reaches a shell script. A partial run is never a full run:
 # - its run name starts with `Full-stack E2E (partial: <specs>; ` instead of `Full-stack E2E (branch `;
 # - no shard runs, and the summary job "Full-stack E2E (…)" with the route gate over the whole suite is skipped and
@@ -73,7 +74,7 @@ on:
         required: false
         type: string
       specs:
-        description: 'Partial run: only these spec files of e2e-stack/specs/, separated by spaces or commas, on one stack (empty: the whole suite in shards)'
+        description: 'Partial run: only these spec files of e2e-stack/specs/ (bare names, or shared/<name>), separated by spaces or commas, on one stack (empty: the whole suite in shards)'
         required: false
         type: string
 
@@ -661,7 +662,8 @@ jobs:
             exit 1
           fi
 
-      # Only the checked names (heads output specs), checked once more here, each as one argument specs/<name>.
+      # Only the checked names (heads output specs), checked once more here with the pattern of scripts/test-runs/specs.js
+      # (a bare name or shared/<bare name>, a regular file, no symlink), each as one argument specs/<name>.
       - name: Run the named spec files
         env:
           SPECS: ${{ needs.heads.outputs.specs }}
@@ -674,7 +676,7 @@ jobs:
           fi
           args=()
           for name in "${files[@]}"; do
-            if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.ts$ ]] || [[ "$name" == *..* ]] || [ ! -f "e2e-stack/specs/${name}" ]; then
+            if ! [[ "$name" =~ ^(shared/)?[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.ts$ ]] || [[ "$name" == *..* ]] || [ -L "e2e-stack/specs/${name}" ] || [ ! -f "e2e-stack/specs/${name}" ]; then
               echo "::error::Refused spec file name from Resolve heads."
               exit 1
             fi

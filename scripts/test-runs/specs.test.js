@@ -11,6 +11,7 @@ const test = require('node:test');
 const { main, parseSpecs } = require('./specs');
 
 const SPECS = path.join(__dirname, 'specs.js');
+const NO_NAME = `is no spec file name (a bare name of letters, digits, '.', '_' and '-', ending in .spec.ts, or shared/ and such a name)`;
 
 // An app checkout with these spec files, and a file and a directory outside of e2e-stack/specs/.
 function checkout(t, files) {
@@ -46,7 +47,67 @@ test('names separated by spaces or commas give the list and the output lines of 
   });
 });
 
-test('a name that is no bare spec file name is refused before the files are looked at', (t) => {
+test('a file of specs/shared/ is named shared/<name> and runs together with bare names', (t) => {
+  const root = checkout(t, ['buy.spec.ts', 'shared/bank-transfer.spec.ts', 'shared/buy-signed-out.spec.ts']);
+  assert.deepEqual(parseSpecs('buy.spec.ts,shared/bank-transfer.spec.ts shared/buy-signed-out.spec.ts', root), {
+    names: ['buy.spec.ts', 'shared/bank-transfer.spec.ts', 'shared/buy-signed-out.spec.ts'],
+  });
+  assert.deepEqual(call('--root', root, 'shared/bank-transfer.spec.ts buy.spec.ts'), {
+    code: 0,
+    out: ['specs=["shared/bank-transfer.spec.ts","buy.spec.ts"]', 'files=shared/bank-transfer.spec.ts buy.spec.ts'],
+    err: [],
+  });
+});
+
+test('shared/ is the only folder, one level deep, and no other path form is taken', (t) => {
+  const root = checkout(t, ['buy.spec.ts', 'shared/x.spec.ts']);
+  fs.mkdirSync(path.join(root, 'e2e-stack/specs/shared/sub'));
+  fs.writeFileSync(path.join(root, 'e2e-stack/specs/shared/sub/x.spec.ts'), '');
+  fs.mkdirSync(path.join(root, 'e2e-stack/specs/other'));
+  fs.writeFileSync(path.join(root, 'e2e-stack/specs/other/x.spec.ts'), '');
+  for (const name of [
+    'shared/sub/x.spec.ts',
+    'other/x.spec.ts',
+    '../x.spec.ts',
+    'shared/../buy.spec.ts',
+    'shared/..x.spec.ts',
+    '/shared/x.spec.ts',
+    'shared//x.spec.ts',
+    'shared\\x.spec.ts',
+    'shared/x.ts',
+    'shared/',
+    'shared',
+    'Shared/x.spec.ts',
+    './shared/x.spec.ts',
+    'shared/.x.spec.ts',
+  ]) {
+    assert.deepEqual(parseSpecs(name, root).errors, [`${JSON.stringify(name)} ${NO_NAME}`], name);
+  }
+});
+
+test('a shared/<name> that is missing, a directory or a symlink, and a gate spec of specs/shared/ are refused', (t) => {
+  const root = checkout(t, ['shared/x.spec.ts']);
+  fs.mkdirSync(path.join(root, 'e2e-stack/specs/shared/folder.spec.ts'));
+  fs.symlinkSync(
+    path.join(root, 'e2e-stack/specs/shared/x.spec.ts'),
+    path.join(root, 'e2e-stack/specs/shared/link.spec.ts'),
+  );
+  fs.writeFileSync(path.join(root, 'e2e-stack/specs/shared/route-coverage.spec.ts'), '');
+  fs.writeFileSync(path.join(root, 'e2e-stack/specs/shared/a.unit.spec.ts'), '');
+  const { errors } = parseSpecs(
+    'shared/x.spec.ts shared/missing.spec.ts shared/folder.spec.ts shared/link.spec.ts shared/route-coverage.spec.ts shared/a.unit.spec.ts',
+    root,
+  );
+  assert.deepEqual(errors, [
+    '"shared/missing.spec.ts" is no file in e2e-stack/specs/ of this app commit',
+    '"shared/folder.spec.ts" is no file in e2e-stack/specs/ of this app commit',
+    '"shared/link.spec.ts" is no file in e2e-stack/specs/ of this app commit',
+    '"shared/route-coverage.spec.ts" is no spec of the browser project (route coverage and unit specs are not run alone)',
+    '"shared/a.unit.spec.ts" is no spec of the browser project (route coverage and unit specs are not run alone)',
+  ]);
+});
+
+test('a name that is no spec file name is refused before the files are looked at', (t) => {
   const root = checkout(t, ['buy.spec.ts']);
   for (const name of [
     'x.spec.ts;',
@@ -57,7 +118,7 @@ test('a name that is no bare spec file name is refused before the files are look
     'a..b.spec.ts',
     '.hidden.spec.ts',
     '-x.spec.ts',
-    'shared/a.spec.ts',
+    'e2e-stack/specs/buy.spec.ts',
     '/etc/passwd',
     'buy.spec.js',
     'buy.spec.ts.bak',
@@ -67,11 +128,7 @@ test('a name that is no bare spec file name is refused before the files are look
     'a|b.spec.ts',
   ]) {
     const { errors } = parseSpecs(name, root);
-    assert.deepEqual(
-      errors,
-      [`${JSON.stringify(name)} is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`],
-      name,
-    );
+    assert.deepEqual(errors, [`${JSON.stringify(name)} ${NO_NAME}`], name);
   }
 });
 
@@ -81,10 +138,10 @@ test('a shell command in the input is split and every piece is refused, none is 
   assert.equal(code, 1);
   assert.deepEqual(out, []);
   assert.deepEqual(err, [
-    `::error::specs: "x.spec.ts;" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
-    `::error::specs: "rm" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
-    `::error::specs: "-rf" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
-    `::error::specs: "/" is no bare spec file name (letters, digits, '.', '_' and '-', ending in .spec.ts)`,
+    `::error::specs: "x.spec.ts;" ${NO_NAME}`,
+    `::error::specs: "rm" ${NO_NAME}`,
+    `::error::specs: "-rf" ${NO_NAME}`,
+    `::error::specs: "/" ${NO_NAME}`,
   ]);
 });
 
@@ -138,6 +195,6 @@ test('started as a program it prints the output lines and ends with the code of 
   const bad = spawnSync(process.execPath, [SPECS, '--root', root, '$(id).spec.ts'], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.equal(bad.stdout, '');
-  assert.match(bad.stderr, /^::error::specs: "\$\(id\)\.spec\.ts" is no bare spec file name/);
+  assert.match(bad.stderr, /^::error::specs: "\$\(id\)\.spec\.ts" is no spec file name/);
   assert.equal(spawnSync(process.execPath, [SPECS]).status, 2);
 });

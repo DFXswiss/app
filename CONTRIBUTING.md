@@ -4276,7 +4276,8 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
 ```
 
 The optional input `specs` makes it a partial run: only the named files of
-`e2e-stack/specs/` (bare file names, separated by spaces or commas) run, on one
+`e2e-stack/specs/` (bare file names, or `shared/<name>` for a file of
+`e2e-stack/specs/shared/`, separated by spaces or commas) run, on one
 stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
 checks every name with `scripts/test-runs/specs.js` of the resolved app commit
 before any image is built and fails on a name that is not a file there. A
