@@ -626,7 +626,7 @@ build with the switch off has them; the routes of the support pages follow the s
 - The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
   feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
-  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's
+  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's
   features). While that answer has it
   off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
@@ -979,7 +979,7 @@ also when the backend offered it before the feature. A feature that only changes
 has anyway, for example an icon, lives entirely in the app.
 
 For wallet-api the state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
-`src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
+`src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's features, where only a switch
 the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
 full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
 Where a switch of the DFX API decides what the API hands out (a KYC step, an error, review entries), that data is the
