@@ -8,13 +8,30 @@ on:
 permissions:
   contents: read
 
-env:
-  NODE_VERSION: '20.x'
+# Newest push wins: a push to develop cancels the run of an older push instead of queueing behind
+# it, so no run waits and an older deploy can never go live after a newer one. A Pages deployment
+# only exists once its upload completed, so a cancelled run leaves the previous deployment live
+# until the newer run deploys.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: true
 
+env:
+  NODE_VERSION: '24.x'
+
+# Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job lints and builds the push, so the packages are
+# installed once (without install scripts, which a browser build and eslint do not need), and the deploy job publishes
+# its two builds only when both builds and eslint passed. The push of develop is the only automatic run of its commit
+# besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not run on it, and the
+# release pull request shows the checks of this run. Jest does not run here: the change passed Jest in its scope on its
+# pull request's head. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
+# 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
+# the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
   build:
-    name: Build and deploy to DEV
+    name: Lint and build
     runs-on: ubuntu-latest
+    timeout-minutes: 9
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,27 +42,72 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
+      # No install scripts: eslint and the browser builds use no native module.
       - name: Install packages
-        run: npm ci
-
-      - name: Read version
-        id: package_version
-        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run linter
         run: npm run lint
-
-      - name: Run tests
-        run: npm run test
 
       - name: Build code
         env:
           REACT_APP_BUILD_ID: ${{ github.run_number }}-${{ github.run_id }}
         run: npm run build:dev
 
+      - name: Upload app build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-app
+          path: build
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Build widget
-        run: |
-          npm run widget:dev
+        run: npm run widget:dev
+
+      - name: Upload widget build
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev-widget
+          path: widget
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy to DEV
+    needs: [build]
+    # Deploy only develop (also on workflow_dispatch); the deploy secrets live in the environment.
+    if: github.ref == 'refs/heads/develop'
+    environment: development
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # functions/ (the Pages Functions) is deployed from the checkout.
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download app build
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-app
+          path: build
+
+      - name: Download widget build
+        uses: actions/download-artifact@v4
+        with:
+          name: dev-widget
+          path: widget
+
+      - name: Read version
+        id: package_version
+        run: echo "current-version=$(jq -r .version package.json)" >> $GITHUB_OUTPUT
 
       - name: Copy widget
         run: |
@@ -58,7 +120,7 @@ jobs:
           cp ./widget/$version-chunks/*.chunk.css ./build/widget/$version-chunks
           cp ./widget/$version-chunks/*.wasm ./build/widget/$version-chunks
 
-          sed -i "s|main-widget.css|https://dev.app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
+          sed -i "s|main-widget.css|https://dev-app.dfx.swiss/widget/$version.css|g" "./build/widget/$version"
 
       - name: Install Wrangler
         run: npm install -g wrangler@4

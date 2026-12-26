@@ -1,8 +1,8 @@
 import { Transaction } from '@dfx.swiss/react';
 import { MrosStatus } from 'src/dto/mros.dto';
-import { KycStepInfo } from 'src/hooks/compliance.hook';
+import { KycStepInfo, TransactionAmlHold } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
-import { hasScorechainHighRisk, scorechainHighlightValue } from 'src/util/scorechain.util';
+import { scorechainHighlightValue } from 'src/util/scorechain.util';
 import { formatSwissDate, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export function DetailRow({
@@ -46,6 +46,7 @@ export function TransactionDetailRows({
   comment,
   chargebackAllowedDate,
   chargebackAllowedDateUser,
+  amlHolds,
   scorechainLink,
 }: {
   tx: Transaction;
@@ -54,22 +55,22 @@ export function TransactionDetailRows({
   comment?: string;
   chargebackAllowedDate?: string;
   chargebackAllowedDateUser?: string;
-  // When set AND `comment` carries the ScorechainHighRisk token, the Comment value deep-links into the
+  amlHolds?: TransactionAmlHold[];
+  // When set AND the API reports the ScorechainHighRisk hold, the Comment value deep-links into the
   // customer's Scorechain screenings. Omit it and this component renders exactly as before.
   scorechainLink?: { userDataId: number; buyCryptoId?: number; buyFiatId?: number };
 }): JSX.Element {
   const { navigate } = useNavigation();
 
-  const showScorechainLink = scorechainLink != null && hasScorechainHighRisk(comment);
-  function goToScorechain(): void {
-    if (scorechainLink == null) return;
+  const scorechainTarget = amlHolds?.includes('ScorechainHighRisk') === true ? scorechainLink : undefined;
+  function goToScorechain(target: NonNullable<typeof scorechainLink>): void {
     const value = scorechainHighlightValue({
-      buyCryptoId: scorechainLink.buyCryptoId,
-      buyFiatId: scorechainLink.buyFiatId,
+      buyCryptoId: target.buyCryptoId,
+      buyFiatId: target.buyFiatId,
     });
     navigate(
       {
-        pathname: `/compliance/scorechain/user/${scorechainLink.userDataId}`,
+        pathname: `/compliance/scorechain/user/${target.userDataId}`,
         search: value ? `?highlight=${value}` : '',
       },
       { clearParams: ['status', 'search'] },
@@ -83,11 +84,14 @@ export function TransactionDetailRows({
         <DetailRow label="Type" value={tx.type} />
         <DetailRow label="AmlCheck" value={amlCheck} />
         <DetailRow label="AmlReason" value={amlReason} />
-        {showScorechainLink ? (
+        {scorechainTarget ? (
           <tr>
             <td className="pr-3 py-0.5 font-medium whitespace-nowrap">Comment:</td>
             <td className="py-0.5">
-              <button className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-left" onClick={goToScorechain}>
+              <button
+                className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-left"
+                onClick={() => goToScorechain(scorechainTarget)}
+              >
                 {comment}
               </button>
             </td>
@@ -134,17 +138,13 @@ export function TransactionDetailRows({
         )}
         {tx.chargebackAmount != null && (
           <>
-            {tx.chargebackAmount != null && (
-              <>
-                <DetailRow label="Chargeback Amount" value={`${tx.chargebackAmount} ${tx.chargebackAsset ?? ''}`} />
-                <DetailRow label="Chargeback Target" value={tx.chargebackTarget} />
-                <DetailRow label="Chargeback TX" value={tx.chargeBackTxId} url={tx.chargeBackTxUrl} mono />
-                <DetailRow
-                  label="Chargeback Date"
-                  value={tx.chargebackDate ? formatSwissDateTimeWithSeconds(tx.chargebackDate) : undefined}
-                />
-              </>
-            )}
+            <DetailRow label="Chargeback Amount" value={`${tx.chargebackAmount} ${tx.chargebackAsset ?? ''}`} />
+            <DetailRow label="Chargeback Target" value={tx.chargebackTarget} />
+            <DetailRow label="Chargeback TX" value={tx.chargeBackTxId} url={tx.chargeBackTxUrl} mono />
+            <DetailRow
+              label="Chargeback Date"
+              value={tx.chargebackDate ? formatSwissDateTimeWithSeconds(tx.chargebackDate) : undefined}
+            />
             <DetailRow
               label="Chargeback Allowed Date Compliance"
               value={chargebackAllowedDate ? formatSwissDateTimeWithSeconds(chargebackAllowedDate) : undefined}
@@ -199,7 +199,7 @@ export function todayAsString(): string {
   return new Date().toISOString().split('T')[0];
 }
 
-// Mirrors `BankTxUnassignedTypes` in DFXswiss/api (bank-tx.entity.ts).
+// Mirrors `BankTxUnassignedTypes` in DFXswiss/backend (bank-tx.entity.ts).
 // Only these types still allow a manual Return via compliance.
 export const BankTxUnassignedTypes = ['GSheet', 'Unknown', 'Pending'];
 

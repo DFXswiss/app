@@ -1,191 +1,166 @@
-import { renderHook } from '@testing-library/react';
+// useSupportDashboard is a thin layer of guarded API calls; each function is checked for the URL,
+// method and body it sends and for the shape it hands back.
 
-// `call` comes from useGuardedApi (→ useApi); the hook itself is a thin, typed map of the staff
-// support endpoints, so what these tests pin is the request each function makes and the shape it
-// hands back.
 const mockCall = jest.fn();
 
+jest.mock('src/hooks/guarded-api.hook', () => ({
+  useGuardedApi: () => ({ call: mockCall }),
+}));
+
 jest.mock('@dfx.swiss/react', () => ({
-  useApi: () => ({ call: mockCall }),
   Department: { SUPPORT: 'Support', COMPLIANCE: 'Compliance', MARKETING: 'Marketing' },
-  TfaLevel: { STRICT: 'Strict' },
 }));
 
-// useGuardedApi calls useNavigation (react-router hooks); stub it so renderHook works without a Router.
-jest.mock('../hooks/navigation.hook', () => ({
-  useNavigation: () => ({ navigate: jest.fn() }),
-}));
+import { renderHook } from '@testing-library/react';
+import { useSupportDashboard } from 'src/hooks/support-dashboard.hook';
 
-import { ASSIGNABLE_DEPARTMENTS, CustomerAuthor, useSupportDashboard } from '../hooks/support-dashboard.hook';
-
-const request = (): { url: string; method: string; data?: unknown } => mockCall.mock.calls[0][0];
-
-const hook = (): ReturnType<typeof useSupportDashboard> => renderHook(() => useSupportDashboard()).result.current;
+function hook(): ReturnType<typeof useSupportDashboard> {
+  return renderHook(() => useSupportDashboard()).result.current;
+}
 
 describe('useSupportDashboard', () => {
   beforeEach(() => {
-    mockCall.mockReset();
-    mockCall.mockResolvedValue({});
+    mockCall.mockReset().mockResolvedValue(undefined);
   });
 
-  it('exposes the departments a ticket can be assigned to, and the customer author', () => {
-    expect(ASSIGNABLE_DEPARTMENTS).toEqual(['Support', 'Compliance']);
-    expect(CustomerAuthor).toEqual('Customer');
-  });
-
-  describe('getIssueList', () => {
-    it('drops empty filters and encodes the rest', async () => {
-      await hook().getIssueList({ department: 'Support', states: '', type: undefined, take: 25, query: 'a b' });
-
-      expect(request()).toEqual({ url: 'support/issue/list?department=Support&take=25&query=a%20b', method: 'GET' });
+  it('getIssueList encodes the given filters and drops empty ones', async () => {
+    await hook().getIssueList({ department: 'Compliance', states: 'Open,Pending', query: 'a b', take: 20, skip: 0 });
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'support/issue/list?department=Compliance&states=Open%2CPending&query=a%20b&take=20&skip=0',
+      method: 'GET',
     });
 
-    it('asks without a query string when there is no filter', async () => {
-      await hook().getIssueList();
+    mockCall.mockClear();
+    await hook().getIssueList({ department: '', type: undefined });
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/list', method: 'GET' });
 
-      expect(request()).toEqual({ url: 'support/issue/list', method: 'GET' });
-    });
+    mockCall.mockClear();
+    await hook().getIssueList();
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/list', method: 'GET' });
   });
 
-  it('getIssueCounts asks for the counts', async () => {
+  it('getIssueCounts, getClerks and getIssueStatistics are plain GETs', async () => {
     await hook().getIssueCounts();
-
-    expect(request()).toEqual({ url: 'support/issue/counts', method: 'GET' });
-  });
-
-  describe('getIssueActivity', () => {
-    it('passes the timestamp to compare against', async () => {
-      await hook().getIssueActivity(new Date('2026-08-08T10:00:00.000Z'));
-
-      expect(request().url).toEqual('support/issue/activity?since=2026-08-08T10%3A00%3A00.000Z');
-    });
-
-    it('asks for the full activity without one', async () => {
-      await hook().getIssueActivity();
-
-      expect(request().url).toEqual('support/issue/activity');
-    });
-  });
-
-  it('getIssueStatistics passes the period', async () => {
-    await hook().getIssueStatistics(30);
-
-    expect(request()).toEqual({ url: 'support/issue/statistics?days=30', method: 'GET' });
-  });
-
-  it('getClerks asks for the clerk list', async () => {
     await hook().getClerks();
-
-    expect(request()).toEqual({ url: 'support/issue/clerks', method: 'GET' });
+    await hook().getIssueStatistics(30);
+    await hook().getIssueStatistics();
+    expect(mockCall.mock.calls).toEqual([
+      [{ url: 'support/issue/counts', method: 'GET' }],
+      [{ url: 'support/issue/clerks', method: 'GET' }],
+      [{ url: 'support/issue/statistics?days=30', method: 'GET' }],
+      // without a period the API answers its default period
+      [{ url: 'support/issue/statistics', method: 'GET' }],
+    ]);
   });
 
-  describe('getMyClerk', () => {
-    it('returns the clerk mapped to the session', async () => {
-      mockCall.mockResolvedValue({ clerk: 'Alex' });
-
-      await expect(hook().getMyClerk()).resolves.toEqual('Alex');
-      expect(request()).toEqual({ url: 'support/issue/clerk', method: 'GET' });
+  it('getIssueActivity passes the since timestamp only when given', async () => {
+    await hook().getIssueActivity(new Date('2026-09-15T10:00:00.000Z'));
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'support/issue/activity?since=2026-09-15T10%3A00%3A00.000Z',
+      method: 'GET',
     });
 
-    it('returns nothing for an unmapped account', async () => {
-      mockCall.mockResolvedValue({ clerk: null });
-
-      await expect(hook().getMyClerk()).resolves.toBeUndefined();
-    });
+    mockCall.mockClear();
+    await hook().getIssueActivity();
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/activity', method: 'GET' });
   });
 
-  it('getIssueData asks for the internal data of an issue', async () => {
+  it.each([
+    ['  Fixture Clerk  ', 'Fixture Clerk'],
+    ['', undefined],
+    ['   ', undefined],
+    [null, undefined],
+  ])('getMyClerk trims %p to %p', async (clerk, expected) => {
+    mockCall.mockResolvedValue({ clerk });
+    await expect(hook().getMyClerk()).resolves.toBe(expected);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/clerk', method: 'GET' });
+  });
+
+  it('getIssueData, updateIssue, sendMessage and createIssue address the issue routes', async () => {
     await hook().getIssueData(42);
-
-    expect(request()).toEqual({ url: 'support/issue/42/data', method: 'GET' });
+    await hook().updateIssue(42, { state: 'Closed', clerk: 'Fixture Clerk' });
+    await hook().sendMessage(42, { author: 'Fixture Clerk', message: 'Hallo' });
+    await hook().createIssue(7, { type: 'GenericIssue', reason: 'Other', name: 'Frage', author: 'Fixture Clerk' });
+    expect(mockCall.mock.calls).toEqual([
+      [{ url: 'support/issue/42/data', method: 'GET' }],
+      [{ url: 'support/issue/42', method: 'PUT', data: { state: 'Closed', clerk: 'Fixture Clerk' } }],
+      [{ url: 'support/issue/42/message', method: 'POST', data: { author: 'Fixture Clerk', message: 'Hallo' } }],
+      [
+        {
+          url: 'support/issue/support?userDataId=7',
+          method: 'POST',
+          data: { type: 'GenericIssue', reason: 'Other', name: 'Frage', author: 'Fixture Clerk' },
+        },
+      ],
+    ]);
   });
 
-  it('updateIssue sends the changed fields', async () => {
-    await hook().updateIssue(42, { state: 'InProgress' });
+  it('searchUsers encodes the key and answers an empty list when the API has none', async () => {
+    mockCall.mockResolvedValue({ userDatas: [{ id: 1, kycStatus: 'Completed' }] });
+    await expect(hook().searchUsers('a b')).resolves.toEqual([{ id: 1, kycStatus: 'Completed' }]);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support?key=a%20b', method: 'GET' });
 
-    expect(request()).toEqual({ url: 'support/issue/42', method: 'PUT', data: { state: 'InProgress' } });
+    mockCall.mockResolvedValue({});
+    await expect(hook().searchUsers('x')).resolves.toEqual([]);
   });
 
-  it('sendMessage posts the reply', async () => {
-    await hook().sendMessage(42, { author: 'Alex', message: 'Hi' });
+  it('getIssueMessages unwraps the messages and passes fromMessageId only when given', async () => {
+    const messages = [{ id: 1, author: 'Customer', created: '2026-09-01' }];
+    mockCall.mockResolvedValue({ messages });
+    await expect(hook().getIssueMessages('I123', 5)).resolves.toBe(messages);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/I123?fromMessageId=5', method: 'GET' });
 
-    expect(request()).toEqual({
-      url: 'support/issue/42/message',
-      method: 'POST',
-      data: { author: 'Alex', message: 'Hi' },
-    });
+    mockCall.mockClear();
+    await hook().getIssueMessages('I123');
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/I123', method: 'GET' });
   });
 
-  it('createIssue opens a ticket for a customer', async () => {
-    const data = { type: 'GenericIssue', reason: 'Other', name: 'Max', author: 'Alex' };
-
-    await hook().createIssue(11, data);
-
-    expect(request()).toEqual({ url: 'support/issue/support?userDataId=11', method: 'POST', data });
+  it('getReplySuggestion unwraps the suggestion awaiting a decision', async () => {
+    const suggestion = { messageId: 100, text: 'Hi', isStale: false, created: '2026-09-01' };
+    mockCall.mockResolvedValue({ suggestion });
+    await expect(hook().getReplySuggestion(42)).resolves.toBe(suggestion);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/42/suggestion', method: 'GET' });
   });
 
-  describe('searchUsers', () => {
-    it('returns the matches', async () => {
-      mockCall.mockResolvedValue({ userDatas: [{ id: 1, kycStatus: 'Completed' }] });
-
-      await expect(hook().searchUsers('a b')).resolves.toEqual([{ id: 1, kycStatus: 'Completed' }]);
-      expect(request().url).toEqual('support?key=a%20b');
-    });
-
-    it('returns an empty list when the response carries none', async () => {
-      mockCall.mockResolvedValue({});
-
-      await expect(hook().searchUsers('x')).resolves.toEqual([]);
-    });
+  it('getReplySuggestion answers undefined when none awaits a decision', async () => {
+    mockCall.mockResolvedValue({ suggestion: null });
+    await expect(hook().getReplySuggestion(42)).resolves.toBeUndefined();
   });
 
-  describe('getIssueMessages', () => {
-    it('asks only for what is newer than the last known message', async () => {
-      mockCall.mockResolvedValue({ messages: [] });
+  it('acceptReplySuggestion PUTs the decision', async () => {
+    await hook().acceptReplySuggestion(42, 100);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/42/suggestion/100/accept', method: 'PUT' });
+  });
 
-      await hook().getIssueMessages('issue-uid', 7);
+  it('rejectReplySuggestion PUTs the decision', async () => {
+    await hook().rejectReplySuggestion(42, 100);
+    expect(mockCall).toHaveBeenCalledWith({ url: 'support/issue/42/suggestion/100/reject', method: 'PUT' });
+  });
 
-      expect(request().url).toEqual('support/issue/issue-uid?fromMessageId=7');
-    });
-
-    it('asks for the whole thread otherwise', async () => {
-      mockCall.mockResolvedValue({ messages: [{ id: 1 }] });
-
-      await expect(hook().getIssueMessages('issue-uid')).resolves.toEqual([{ id: 1 }]);
-      expect(request().url).toEqual('support/issue/issue-uid');
+  it('getMessageFile defaults to access=View', async () => {
+    await hook().getMessageFile('issue-uid', 7);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'support/issue/issue-uid/message/7/file?access=View',
+      method: 'GET',
     });
   });
 
-  it('getMessageFile asks for the attachment', async () => {
-    await hook().getMessageFile('issue-uid', 3);
-
-    expect(request()).toEqual({ url: 'support/issue/issue-uid/message/3/file', method: 'GET' });
+  it('getMessageFile requests access=Download when asked', async () => {
+    await hook().getMessageFile('issue-uid', 7, 'Download');
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'support/issue/issue-uid/message/7/file?access=Download',
+      method: 'GET',
+    });
   });
 
-  describe('reply suggestions', () => {
-    it('returns the suggestion awaiting a decision', async () => {
-      mockCall.mockResolvedValue({ suggestion: { messageId: 100, text: 'Answer' } });
-
-      await expect(hook().getReplySuggestion(42)).resolves.toEqual({ messageId: 100, text: 'Answer' });
-      expect(request()).toEqual({ url: 'support/issue/42/suggestion', method: 'GET' });
-    });
-
-    it('returns nothing when none awaits a decision', async () => {
-      mockCall.mockResolvedValue({ suggestion: null });
-
-      await expect(hook().getReplySuggestion(42)).resolves.toBeUndefined();
-    });
-
-    it('accepts a suggestion', async () => {
-      await hook().acceptReplySuggestion(42, 100);
-
-      expect(request()).toEqual({ url: 'support/issue/42/suggestion/100/accept', method: 'PUT' });
-    });
-
-    it('rejects a suggestion', async () => {
-      await hook().rejectReplySuggestion(42, 100);
-
-      expect(request()).toEqual({ url: 'support/issue/42/suggestion/100/reject', method: 'PUT' });
+  it('transferMessageFileToKycFile PUTs the title and returns the updated message', async () => {
+    const updated = { id: 7, author: 'Customer', created: '2026-09-01', kycFileId: 9 };
+    mockCall.mockResolvedValue(updated);
+    await expect(hook().transferMessageFileToKycFile('I123', 7, 'Gesellschafterliste')).resolves.toBe(updated);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'support/issue/I123/message/7/kycFile',
+      method: 'PUT',
+      data: { title: 'Gesellschafterliste' },
     });
   });
 });

@@ -13,7 +13,9 @@ import {
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
+import { useMailPrefill } from '../../hooks/kyc-prefill.hook';
 import { useMergedAccount } from '../../hooks/merged-account.hook';
+import { AccountErrorCode } from '../../util/account-error-code';
 import { ErrorHint } from '../error-hint';
 
 interface MailEditProps {
@@ -46,11 +48,13 @@ export function MailEdit({
   infoTextIconColor = IconColor.RED,
   infoTextPlacement = MailEditInfoTextPlacement.ABOVE_INPUT,
 }: MailEditProps): JSX.Element {
+  // the mail of a link only pre-fills the field; the customer saves it (SEC-082)
+  const mail = useMailPrefill();
   const {
     control,
     handleSubmit,
     formState: { isValid, errors },
-  } = useForm<FormData>({ mode: 'onTouched' });
+  } = useForm<FormData>({ mode: 'onTouched', defaultValues: { email: mail } });
   const { updateMail, isUserUpdating } = useUserContext();
   const { translate, translateError } = useSettingsContext();
   const { handleMergedError } = useMergedAccount();
@@ -81,8 +85,7 @@ export function MailEdit({
         if (handleMergedError(e)) return;
 
         // the merge mail is already out; retrying only sends another one
-        if (e.statusCode === 409 && e.message?.includes('exists') && e.message.includes('merge'))
-          return setShowLinkHint(true);
+        if (e.code === AccountErrorCode.ACCOUNT_MERGE_REQUESTED) return setShowLinkHint(true);
 
         // This step can only set a FIRST address: changing one needs 2FA plus a code this component
         // cannot collect. Its own screen, not ErrorHint, because retrying can never succeed.

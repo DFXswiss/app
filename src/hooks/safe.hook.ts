@@ -18,6 +18,7 @@ import { CustodyAccount, CustodyAsset, CustodyBalance, CustodyHistory, CustodyHi
 import { canActOn, isOwnAccount } from 'src/util/safe-account';
 import { downloadPdfFromString } from 'src/util/utils';
 import { OrderFormData } from './order.hook';
+import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
 
 const DEPOSIT_PAIRS: Record<string, string> = {
   EUR: 'dEURO',
@@ -97,8 +98,12 @@ export function useSafe(): UseSafeResult {
   const { getAssets } = useAssetContext();
   const { user, isUserLoading, reloadUser, custodyAddresses } = useUserContext();
   const { isLoggedIn, tokenStore } = useSessionContext();
+  // A pending staff session gets neither a custody address nor a switch to it before its hardware-key proof: both mint
+  // a token from the pending one (POST custody, POST /v1/user/change). It goes to the staff sign-in instead
+  // (usePendingHardwareKeyRedirect); until then the Safe stays uninitialised.
+  const pendingProof = usePendingHardwareKeySession();
 
-  const currentOrderId = useRef<number>();
+  const currentOrderId = useRef<number | undefined>(undefined);
 
   const [error, setError] = useState<string>();
   const [isInitialized, setIsInitialized] = useState(false);
@@ -145,12 +150,12 @@ export function useSafe(): UseSafeResult {
       }
     }
 
-    if (!isUserLoading && session && user && isLoggedIn) {
+    if (!pendingProof && !isUserLoading && session && user && isLoggedIn) {
       createCustodyOrSwitch()
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
         .finally(() => setIsInitialized(true));
     }
-  }, [isUserLoading, user, isLoggedIn, session, reloadUser, changeUserAddress, tokenStore]);
+  }, [isUserLoading, user, isLoggedIn, session, reloadUser, changeUserAddress, tokenStore, pendingProof]);
 
   useEffect(() => {
     if (!isInitialized || !user || !isLoggedIn) return;
@@ -293,7 +298,7 @@ export function useSafe(): UseSafeResult {
   const swappableTargetAssets = useMemo(() => {
     const targetAssets =
       custodyBlockchains.length > 0 ? getAssets(custodyBlockchains, { buyable: true, comingSoon: false }) : [];
-    return targetAssets?.filter((a) => a.name !== selectedSourceAsset);
+    return targetAssets.filter((a) => a.name !== selectedSourceAsset);
   }, [getAssets, custodyBlockchains, selectedSourceAsset]);
 
   const sendableAssets = useMemo(() => {
@@ -304,7 +309,7 @@ export function useSafe(): UseSafeResult {
 
   const pairMap = useCallback(
     (asset: string) =>
-      availableAssets?.find((a) => a.name === DEPOSIT_PAIRS[asset]) ||
+      availableAssets.find((a) => a.name === DEPOSIT_PAIRS[asset]) ||
       availableCurrencies?.find((c) => c.name === WITHDRAW_PAIRS[asset]),
     [availableAssets, availableCurrencies],
   );
@@ -357,7 +362,7 @@ export function useSafe(): UseSafeResult {
 
   async function fetchPaymentInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
     const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
+      url: accountPath(selectedAccount, 'order', 'custody/order'),
       method: 'POST',
       data: {
         type: CustodyOrderType.DEPOSIT,
@@ -375,7 +380,7 @@ export function useSafe(): UseSafeResult {
 
   async function fetchReceiveInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
     const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
+      url: accountPath(selectedAccount, 'order', 'custody/order'),
       method: 'POST',
       data: {
         type: CustodyOrderType.RECEIVE,
@@ -392,7 +397,7 @@ export function useSafe(): UseSafeResult {
 
   async function fetchSwapInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
     const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
+      url: accountPath(selectedAccount, 'order', 'custody/order'),
       method: 'POST',
       data: {
         type: CustodyOrderType.SWAP,
@@ -410,7 +415,7 @@ export function useSafe(): UseSafeResult {
 
   async function fetchWithdrawInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
     const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
+      url: accountPath(selectedAccount, 'order', 'custody/order'),
       method: 'POST',
       data: {
         type: CustodyOrderType.WITHDRAWAL,
@@ -429,7 +434,7 @@ export function useSafe(): UseSafeResult {
 
   async function fetchSendInfo(data: SendOrderFormData): Promise<OrderPaymentInfo> {
     const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
+      url: accountPath(selectedAccount, 'order', 'custody/order'),
       method: 'POST',
       data: {
         type: CustodyOrderType.SEND,

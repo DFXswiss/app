@@ -1,0 +1,39 @@
+/*
+ * The display classes of the Tailwind 3 build, in its order. Where an element carries two of them, the later one wins:
+ * in v3 `flex` came after `inline-block` and `hidden` came last, v4 sorts them alphabetically. The buttons of
+ * @dfx.swiss/react-components carry `inline-block flex` and, when hidden, also `hidden`; with the v4 order they lost
+ * their flex layout and hidden buttons showed. src/index.css imports this file before the generated utilities, in the
+ * same layer, so variants such as `md:flex` still come later and win, as in v3. The v4 utilities of these classes are not
+ * generated; a display class that is not listed here keeps its v4 rule and position.
+ */
+@source not inline("block inline-block inline flex inline-flex table grid contents hidden");
+
+@layer utilities {
+  .block {
+    display: block;
+  }
+  .inline-block {
+    display: inline-block;
+  }
+  .inline {
+    display: inline;
+  }
+  .flex {
+    display: flex;
+  }
+  .inline-flex {
+    display: inline-flex;
+  }
+  .table {
+    display: table;
+  }
+  .grid {
+    display: grid;
+  }
+  .contents {
+    display: contents;
+  }
+  .hidden {
+    display: none;
+  }
+}

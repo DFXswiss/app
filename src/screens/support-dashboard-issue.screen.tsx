@@ -1,14 +1,16 @@
-import { Department, SupportIssueInternalState, useAuthContext, UserRole } from '@dfx.swiss/react';
+import { Department, SupportIssueInternalState } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { LimitRequestDecisionForm } from 'src/components/compliance/limit-request-decision-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/info-panel';
 import { ReplySuggestionPanel } from 'src/components/support/reply-suggestion-panel';
+import { TicketNotePanel } from 'src/components/support/ticket-note-panel';
 import { TemplateArrayPickerModal } from 'src/components/support-templates/template-array-picker-modal';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { LimitRequestFinalDecisions, TransactionInfo, UserDataDetail, useCompliance } from 'src/hooks/compliance.hook';
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
@@ -22,18 +24,33 @@ import {
   SupportReplySuggestion,
   useSupportDashboard,
 } from 'src/hooks/support-dashboard.hook';
+import { useSupportDraft } from 'src/hooks/support-draft.hook';
+import { TemplatePlaceholder, useTemplates } from 'src/hooks/support-templates.hook';
+import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
+import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
+import { isSendShortcut } from 'src/util/message-composer';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
-import { detectPlaceholders, requiresArraySelection, resolvePlaceholders } from 'src/util/template-placeholders';
-import { toBase64 } from 'src/util/utils';
+import { readDraft, writeDraft } from 'src/util/support-draft';
+import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
+import { saveBufferedFile, toBase64 } from 'src/util/utils';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
+
+const PLACEHOLDER_CHECK_DEBOUNCE_MS = 300;
+
+interface MessageCheck {
+  text: string;
+  placeholders: TemplatePlaceholder[];
+  error?: string;
+}
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();
 
   const { id } = useParams();
   const { translate } = useSettingsContext();
-  const { session } = useAuthContext();
-  const canAccessCompliance = session?.role === UserRole.ADMIN || session?.role === UserRole.COMPLIANCE;
+  const { user: staffUser } = useSessionUser();
+  const canAccessCompliance = staffSessionCapabilities(staffUser).canOpenComplianceArea;
   const {
     getIssueData,
     updateIssue,
@@ -46,10 +63,12 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     rejectReplySuggestion,
   } = useSupportDashboard();
   const { getUserData } = useCompliance();
+  const { resolveTemplate, checkPlaceholders } = useTemplates();
   const { navigate } = useNavigation();
 
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>();
+  const loadErrorTicketIdRef = useRef<string>();
   const [actionError, setActionError] = useState<string>();
   const [issueData, setIssueData] = useState<SupportIssueInternalData>();
   const [messages, setMessages] = useState<SupportMessageInfo[]>([]);
@@ -62,59 +81,29 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const [updateDepartment, setUpdateDepartment] = useState('');
   const [updateClerk, setUpdateClerk] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
-
-  // Reply suggestion state: only the newest suggestion awaiting a decision is offered
-  const [suggestion, setSuggestion] = useState<SupportReplySuggestion>();
-  const [isSuggestionBusy, setIsSuggestionBusy] = useState(false);
-  // the same state twice, on purpose: the buttons render from the state, the poll reads the ref.
-  // As a dependency of the poll effect it would tear the interval down and set it up again on every
-  // decision, which delays the message poll the interval also carries.
-  const isSuggestionBusyRef = useRef(false);
-  // Answers to a request the screen has moved past must not be applied: a decision taken or another
-  // ticket opened while a fetch was in flight would otherwise put the suggestion back on screen. The
-  // counter is raised on both, and a response whose token no longer matches is dropped — a check of
-  // the busy flag alone cannot do this, because that flag is false again by the time such an answer
-  // arrives.
-  const suggestionEpochRef = useRef(0);
-  // Two fetches of the same ticket carry the same epoch, so the epoch cannot order them against each
-  // other: a poll that outlives the 15-second interval would let the next one start, and whichever
-  // answered last would win. Every fetch takes a number, and only the newest one may write.
-  const suggestionFetchRef = useRef(0);
-  // The ticket itself needs the same protection as its suggestion. The component stays mounted
-  // across a change of the route parameter, so two ticket loads can be in flight at once, and a
-  // slow answer for the ticket that was left would otherwise replace the one on screen — silently,
-  // because the spinner is long gone by then.
-  const ticketEpochRef = useRef(0);
-
-  /**
-   * Everything tied to the ticket is qualified the same way: take the token when the work starts,
-   * and let only work that still belongs to the ticket on screen write. A request cannot be recalled
-   * once it is out, so this is what keeps an answer for the ticket that was left from landing on the
-   * one the clerk moved to.
-   */
-  function ticketGuard(): () => boolean {
-    const epoch = ticketEpochRef.current;
-    return () => ticketEpochRef.current === epoch;
-  }
-
-  function setSuggestionBusy(value: boolean): void {
-    isSuggestionBusyRef.current = value;
-    setIsSuggestionBusy(value);
-  }
+  const updatingIssueIdsRef = useRef(new Set<string>());
+  const messageLoadSeqRef = useRef(0);
+  const issueLoadSeqRef = useRef(0);
+  const filePreviewSeqRef = useRef(0);
 
   // Message form state
-  const [messageText, setMessageText] = useState('');
-  const [messageAuthor, setMessageAuthor] = useState<string>('');
-  // a ref, not state: the effect below may already be scheduled when the clerk picks an author, and
-  // would then run with the state of the render it was scheduled in and overwrite the pick
-  const isAuthorPickedRef = useRef(false);
+  // Draft persisted per ticket, so a detour to the customer profile does not lose the text.
+  const [messageText, setMessageText, clearDraft] = useSupportDraft(id);
+  // Live ticket id for in-flight send catch: the closure's `id` stays the send-start id.
+  const idRef = useRef(id);
+  idRef.current = id;
+  const { name: messageAuthor, isLoading: isLoadingAuthor, error: authorError } = useStaffVerifiedName();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isSending, setIsSending] = useState(false);
+  const sendingIssueIdsRef = useRef(new Set<string>());
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // Clearing the selection remounts the input rather than writing to the DOM node: the ref is only
-  // ever null before the first render, so a guard around that write can never be false in practice.
-  const [fileInputKey, setFileInputKey] = useState(0);
+
+  // Reply suggestion state. The sequence drops every answer that a later load or a decision has overtaken.
+  const [suggestion, setSuggestion] = useState<SupportReplySuggestion>();
+  const [isDeciding, setIsDeciding] = useState(false);
+  const suggestionLoadSeqRef = useRef(0);
+  const decidingIssueIdsRef = useRef(new Set<string>());
 
   // Template state
   const [userDataDetail, setUserDataDetail] = useState<UserDataDetail>();
@@ -122,9 +111,22 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const [isUserDataLoading, setIsUserDataLoading] = useState(false);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [pendingTemplateContent, setPendingTemplateContent] = useState<string>();
+  // Template inserts whose fill the API has not answered yet. Send waits for them, so a filled template never lands in
+  // a composer whose text is already on its way.
+  const insertsInFlightRef = useRef(0);
+  const [isInsertingTemplate, setIsInsertingTemplate] = useState(false);
 
   // File preview state
-  const [filePreview, setFilePreview] = useState<{ url: string; contentType: string; name: string }>();
+  const [filePreview, setFilePreview] = useState<FilePreviewSource & { name: string; messageId: number }>();
+  // Internal customer note in progress (undefined = composer closed). Screen-level so it survives the
+  // reload spinner after Update. noteGenRef invalidates an in-flight create after a ticket change
+  // (including A→B→A) without blocking onCreated for a same-ticket reload spinner.
+  const [noteDraft, setNoteDraft] = useState<{ text: string }>();
+  const noteGenRef = useRef(0);
+  // Same generation gate for in-flight issue/message/file/update/send work. idRef.current = id on
+  // every render cannot ignore a first-A request after A→B→A.
+  const requestGenRef = useRef(0);
+  const noteGenAtRender = noteGenRef.current;
   const { containerRef, splitPercent, handleSplitDrag } = useSplitPane();
 
   const isComplianceDept = issueData?.department === Department.COMPLIANCE;
@@ -138,139 +140,132 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
   useEffect(() => {
     getClerks()
-      .then(setClerks)
+      .then((list) => {
+        setClerks(list);
+      })
       .catch(() => undefined);
   }, [getClerks]);
 
-  // Everything tied to one ticket is dropped when another one is opened: react-router keeps this
-  // component mounted across a change of the route parameter, so a suggestion of the previous
-  // ticket would stay on screen, and the author picked there would keep the default from ever
-  // applying again. Declared before every effect that reacts to it, so that
-  // raising the token happens ahead of the fetch it is meant to qualify rather than invalidating it,
-  // and so that the default author applies again before the effect that would re-apply it runs.
-  useEffect(() => {
-    suggestionEpochRef.current++;
-    ticketEpochRef.current++;
-    setSuggestion(undefined);
-    // the busy state belongs to the decision of the ticket that was left; carried over it would
-    // disable this ticket's buttons and pause its poll until that request finally settles
-    setSuggestionBusy(false);
-    isAuthorPickedRef.current = false;
-    // and the author itself: kept as the fallback the default falls back to, the clerk of the ticket
-    // that was left would stay selected on a ticket that has no clerk of its own
-    setMessageAuthor('');
-    // A draft is written for one customer, about one ticket — an accepted suggestion most of all.
-    // Carried into the next ticket it would be sent to someone it was never meant for, so it goes
-    // with the ticket it belongs to, attachment included.
-    setMessageText('');
-    setSelectedFiles([]);
-    setFileInputKey((key) => key + 1);
-    // an open document belongs to the customer whose ticket it was opened from, and the panel is
-    // sticky: left standing it would be read as this ticket's attachment. The effect that watches
-    // this state revokes the url it held.
-    setFilePreview(undefined);
-    // The thread belongs to the ticket that was left just as much. The new one takes a moment
-    // longer than the ticket itself — its fetch only starts once the ticket brings the uid — and
-    // for that moment the conversation of one customer would sit under the ticket of another.
-    setMessages([]);
-    setPendingCount(0);
-    // and what the ticket that was left had to report: a failure of its load blocks this screen
-    // entirely, and its action error would be read as this ticket's
-    setLoadError(undefined);
-    setActionError(undefined);
-    // the picker stands on the account of the ticket it was opened from, and reopens itself on the
-    // next one as long as nothing closes it
-    setTemplatePickerOpen(false);
-    setPendingTemplateContent(undefined);
-    setIsUserDataLoading(false);
-    // both belong to a request of the ticket that was left; carried over they would disable this
-    // ticket's controls until that request settles
-    setIsUpdating(false);
-    setIsSending(false);
-  }, [id]);
-
   const loadIssue = useCallback((): void => {
-    if (!id) return;
-    const isCurrent = ticketGuard();
+    if (!id || idRef.current !== id) return;
+    const requestId = id;
+    const gen = requestGenRef.current;
+    const seq = ++issueLoadSeqRef.current;
+    setLoadError(undefined);
     setIsLoading(true);
-    getIssueData(+id)
+    getIssueData(+requestId)
       .then((data) => {
-        if (!isCurrent()) return;
+        if (idRef.current !== requestId || requestGenRef.current !== gen || issueLoadSeqRef.current !== seq) return;
         setIssueData(data);
         setUpdateState(data.state);
         setUpdateDepartment(data.department ?? '');
         setUpdateClerk(data.clerk ?? '');
       })
       .catch((e: Error) => {
-        if (isCurrent()) setLoadError(e.message ?? 'Unknown error');
+        if (idRef.current !== requestId || requestGenRef.current !== gen || issueLoadSeqRef.current !== seq) return;
+        loadErrorTicketIdRef.current = requestId;
+        setLoadError(e.message ?? 'Unknown error');
       })
       .finally(() => {
-        if (isCurrent()) setIsLoading(false);
+        if (idRef.current === requestId && requestGenRef.current === gen && issueLoadSeqRef.current === seq) {
+          setIsLoading(false);
+        }
       });
   }, [id, getIssueData]);
 
-  // The clerk who last answered is the default author, otherwise the first of the list. Resolved in
-  // its own effect rather than inside the load: as part of the load it made `loadIssue` depend on the
-  // clerk list, so the list arriving a moment later reloaded the whole ticket and put the screen back
-  // behind its loading spinner — a second request and a visible flash on every ticket that was opened.
-  // Once the clerk has picked an author themselves, the default stops applying: ticket and clerk list
-  // arrive independently, so a late arrival would otherwise overwrite a selection already made.
-  useEffect(() => {
-    if (isAuthorPickedRef.current) return;
-    // the ticket on screen is the previous one until its replacement arrives, and its clerk would
-    // otherwise become the default author of a ticket it has nothing to do with
-    if (String(issueData?.id) !== id) return;
-    setMessageAuthor((prev) =>
-      issueData?.clerk && clerks.includes(issueData.clerk) ? issueData.clerk : prev || clerks[0] || '',
-    );
-    // `id` belongs in here even though it is not read: the pick is reset when the ticket changes, and
-    // two tickets with the same clerk would otherwise leave this effect nothing to react to — the
-    // author picked on the previous ticket would stay selected.
-  }, [id, issueData, clerks]);
-
   const loadMessages = useCallback((): void => {
-    if (!issueData?.uid) return;
-    const isCurrent = ticketGuard();
+    if (!issueData?.uid || !id || issueData.id !== +id) return;
+    const requestId = id;
+    const gen = requestGenRef.current;
+    const seq = ++messageLoadSeqRef.current;
     getIssueMessages(issueData.uid)
       .then((fetched) => {
-        if (!isCurrent()) return;
+        if (idRef.current !== requestId || requestGenRef.current !== gen || messageLoadSeqRef.current !== seq) return;
         setMessages(fetched);
         setPendingCount(0);
       })
       .catch((e: Error) => {
-        if (isCurrent()) setActionError(e.message ?? 'Failed to load messages');
+        if (idRef.current !== requestId || requestGenRef.current !== gen || messageLoadSeqRef.current !== seq) return;
+        setActionError(e.message ?? 'Failed to load messages');
       });
-  }, [issueData?.uid, getIssueMessages]);
+  }, [issueData?.uid, issueData?.id, id, getIssueMessages]);
 
   const pollForNewMessages = useCallback((): void => {
-    if (!issueData?.uid) return;
-    const isCurrent = ticketGuard();
+    if (!issueData?.uid || !id || issueData.id !== +id) return;
+    const requestId = id;
+    const gen = requestGenRef.current;
+    const seq = messageLoadSeqRef.current;
     getIssueMessages(issueData.uid)
       .then((fetched) => {
+        if (idRef.current !== requestId || requestGenRef.current !== gen || messageLoadSeqRef.current !== seq) {
+          return;
+        }
         const newCount = fetched.filter((m) => !visibleIdsRef.current.has(m.id)).length;
-        if (isCurrent() && newCount > 0) setPendingCount(newCount);
+        if (newCount > 0) setPendingCount(newCount);
       })
       .catch((e: Error) => {
-        if (isCurrent()) setActionError(e.message ?? 'Failed to load messages');
+        if (idRef.current !== requestId || requestGenRef.current !== gen || messageLoadSeqRef.current !== seq) {
+          return;
+        }
+        setActionError(e.message ?? 'Failed to load messages');
       });
-  }, [issueData?.uid, getIssueMessages]);
+  }, [issueData?.uid, issueData?.id, id, getIssueMessages]);
 
-  /** Resolves to whether the server was read — a reconciliation needs to know that it worked. */
+  // Loads the suggestion that awaits a decision. Answers whether the server was read for the ticket still on screen.
   const loadSuggestion = useCallback(async (): Promise<boolean> => {
     if (!id) return false;
-    const epoch = suggestionEpochRef.current;
-    const fetchNo = ++suggestionFetchRef.current;
-    const isCurrent = (): boolean => suggestionEpochRef.current === epoch && suggestionFetchRef.current === fetchNo;
-    return getReplySuggestion(+id)
-      .then((loaded) => {
-        if (isCurrent()) setSuggestion(loaded);
-        return true;
-      })
-      .catch((e: Error) => {
-        if (isCurrent()) setActionError(e.message ?? 'Failed to load reply suggestion');
-        return false;
-      });
+    const seq = ++suggestionLoadSeqRef.current;
+    try {
+      const loaded = await getReplySuggestion(+id);
+      if (suggestionLoadSeqRef.current !== seq) return false;
+      setSuggestion(loaded);
+      return true;
+    } catch (e: unknown) {
+      if (suggestionLoadSeqRef.current === seq) {
+        setActionError(e instanceof Error ? e.message : 'Failed to load reply suggestion');
+      }
+      return false;
+    }
   }, [id, getReplySuggestion]);
+
+  // Clear send UI, an in-progress note draft, the previous ticket's messages, issueData, and
+  // template-picker state when navigating to a different ticket. The screen does not remount on
+  // :id change; leaving `messages` in place would paint ticket A's thread on route B until
+  // loadMessages returns (or forever if it fails). Leaving `issueData` would keep
+  // `issueData.id !== +id` true, so the mismatch spinner outranks ErrorHint if B's load fails.
+  // Leaving the picker open (or its in-flight user-data load) would reopen it on B with A's
+  // customer data after B's spinner. Runs before loadIssue so the new generation is captured by
+  // the in-flight started for this id.
+  useEffect(() => {
+    setIsSending(id != null && sendingIssueIdsRef.current.has(id));
+    setIsUpdating(id != null && updatingIssueIdsRef.current.has(id));
+    setIsDeciding(id != null && decidingIssueIdsRef.current.has(id));
+    setSuggestion(undefined);
+    suggestionLoadSeqRef.current += 1;
+    messageLoadSeqRef.current += 1;
+    issueLoadSeqRef.current += 1;
+    filePreviewSeqRef.current += 1;
+    setSelectedFiles([]);
+    setActionError(undefined);
+    setLoadError(undefined);
+    setIssueData(undefined);
+    setNoteDraft(undefined);
+    noteGenRef.current += 1;
+    requestGenRef.current += 1;
+    setMessages([]);
+    setPendingCount(0);
+    setTemplatePickerOpen(false);
+    setPendingTemplateContent(undefined);
+    insertsInFlightRef.current = 0;
+    setIsInsertingTemplate(false);
+    setIsUserDataLoading(false);
+    setUserDataDetail(undefined);
+    setUserTransactions([]);
+    setFilePreview((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return undefined;
+    });
+  }, [id]);
 
   useEffect(() => {
     loadIssue();
@@ -281,7 +276,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   }, [loadMessages]);
 
   useEffect(() => {
-    loadSuggestion();
+    void loadSuggestion();
   }, [loadSuggestion]);
 
   // Reset cached UserData when the issue (and thus the account) changes
@@ -291,24 +286,23 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   }, [issueData?.account.id]);
 
   async function openTemplatePicker(accountId: number): Promise<void> {
+    const gen = requestGenRef.current;
     if (userDataDetail) {
       setTemplatePickerOpen(true);
       return;
     }
-    const isCurrent = ticketGuard();
     setIsUserDataLoading(true);
     try {
       const data = await getUserData(accountId);
-      // the account these templates are filled from is the one of the ticket the picker was opened
-      // on: answering onto another ticket would put one customer's figures into another's reply
-      if (!isCurrent()) return;
+      if (requestGenRef.current !== gen) return;
       setUserDataDetail(data.userData);
       setUserTransactions(data.transactions ?? []);
       setTemplatePickerOpen(true);
     } catch (e: unknown) {
-      if (isCurrent()) setActionError(e instanceof Error ? e.message : 'Failed to load user data for templates');
+      if (requestGenRef.current !== gen) return;
+      setActionError(e instanceof Error ? e.message : 'Failed to load user data for templates');
     } finally {
-      if (isCurrent()) setIsUserDataLoading(false);
+      if (requestGenRef.current === gen) setIsUserDataLoading(false);
     }
   }
 
@@ -317,18 +311,15 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     visibleIdsRef.current = new Set(messages.map((m) => m.id));
   }, [messages]);
 
-  // Polling for new messages (non-intrusive, sets pendingCount) and for a suggestion that arrived
-  // while the ticket was open — a clerk sitting on the screen must not have to reload to see one.
-  // The suggestion is skipped while a decision is in flight: the answer would carry the state from
-  // before that decision, and putting it back on screen invites a second click, which the API then
-  // refuses as a conflict.
+  // Polling for new messages (non-intrusive, sets pendingCount) and for a suggestion that arrived meanwhile. While a
+  // decision on this ticket is in flight, its outcome decides what the panel shows.
   useEffect(() => {
     const interval = setInterval(() => {
       pollForNewMessages();
-      if (!isSuggestionBusyRef.current) loadSuggestion();
+      if (id && !decidingIssueIdsRef.current.has(id)) void loadSuggestion();
     }, 15000);
     return () => clearInterval(interval);
-  }, [pollForNewMessages, loadSuggestion]);
+  }, [id, pollForNewMessages, loadSuggestion]);
 
   // Scroll messages container to bottom when messages change (initial load, send, manual reload)
   useEffect(() => {
@@ -336,166 +327,276 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
-  /**
-   * `issueId` comes from the route rather than from the loaded ticket. The load is guarded against a
-   * late answer of the ticket that was left, but a write is the wrong place to depend on that being
-   * right: what the clerk is looking at is the ticket in the address bar.
-   */
-  async function handleUpdate(issueId: number): Promise<void> {
-    const isCurrent = ticketGuard();
+  // The Update button is disabled while this ticket's update is in flight, also after A→B→A.
+  async function handleUpdate(requestId: string): Promise<void> {
+    updatingIssueIdsRef.current.add(requestId);
     setIsUpdating(true);
     setActionError(undefined);
     try {
-      await updateIssue(issueId, {
+      await updateIssue(+requestId, {
         state: updateState || undefined,
         department: updateDepartment || undefined,
         clerk: updateClerk || undefined,
       });
-      // the reload belongs to the ticket that was updated: run from a ticket the clerk has since
-      // left, it would fetch that one and put it back on screen in place of the one they opened
-      if (isCurrent()) loadIssue();
+      if (idRef.current !== requestId) return;
+      loadIssue();
     } catch (e: unknown) {
-      if (isCurrent()) setActionError(e instanceof Error ? e.message : 'Update failed');
+      if (idRef.current !== requestId) return;
+      setActionError(e instanceof Error ? e.message : 'Update failed');
     } finally {
-      if (isCurrent()) setIsUpdating(false);
+      updatingIssueIdsRef.current.delete(requestId);
+      if (idRef.current === requestId) setIsUpdating(false);
+    }
+  }
+
+  // Accept hands the text to the composer of its own ticket, also when the clerk has moved on; Discard only records
+  // the decision. A refused decision may still have been stored, so the server is read again before the buttons open;
+  // when that fails too, the panel goes, since what it shows can no longer be trusted.
+  async function decideSuggestion(ticketId: string, item: SupportReplySuggestion, accept: boolean): Promise<void> {
+    decidingIssueIdsRef.current.add(ticketId);
+    suggestionLoadSeqRef.current += 1;
+    setIsDeciding(true);
+    setActionError(undefined);
+    try {
+      if (accept) {
+        await acceptReplySuggestion(+ticketId, item.messageId);
+        const append = (prev: string): string => (prev ? `${prev}\n${item.text}` : item.text);
+        if (idRef.current === ticketId) setMessageText(append);
+        else writeDraft(ticketId, append(readDraft(ticketId)));
+      } else {
+        await rejectReplySuggestion(+ticketId, item.messageId);
+      }
+      if (idRef.current !== ticketId) return;
+      suggestionLoadSeqRef.current += 1;
+      setSuggestion(undefined);
+    } catch (e: unknown) {
+      if (idRef.current !== ticketId) return;
+      const isRead = await loadSuggestion();
+      if (idRef.current !== ticketId) return;
+      if (!isRead) setSuggestion(undefined);
+      setActionError(e instanceof Error ? e.message : 'Suggestion update failed');
+    } finally {
+      decidingIssueIdsRef.current.delete(ticketId);
+      if (idRef.current === ticketId) setIsDeciding(false);
     }
   }
 
   async function handleSendMessage(): Promise<void> {
-    if (!id || (!messageText.trim() && selectedFiles.length === 0)) return;
-    const remainingPlaceholders = detectPlaceholders(messageText);
-    if (remainingPlaceholders.length > 0) {
-      const keys = remainingPlaceholders.map((t) => `$${t.fullKey}`).join(', ');
-      setActionError(
-        `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
-      );
+    if (!id || sendingIssueIdsRef.current.has(id) || decidingIssueIdsRef.current.has(id)) return;
+    if (insertsInFlightRef.current > 0) return;
+    if (!messageText.trim() && selectedFiles.length === 0) return;
+    // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
+    if (messageCheck && !messageCheck.error && blockedByPlaceholders(messageCheck.placeholders)) return;
+    if (isLoadingAuthor) return;
+    if (!messageAuthor) {
+      setActionError(authorError ? staffNameLoadError(authorError) : STAFF_NAME_MISSING);
       return;
     }
-    const isCurrent = ticketGuard();
+    const sendIssueId = id;
+    const draft = messageText;
+    const files = selectedFiles;
+    const author = messageAuthor;
+    // The send is in flight from here on, also during a check again: a second Send or shortcut does nothing, and the
+    // composer is disabled, so the text that is checked is exactly the text that is sent. Every early return below
+    // releases the send for this ticket.
+    sendingIssueIdsRef.current.add(sendIssueId);
     setIsSending(true);
     setActionError(undefined);
+    const releaseSend = (): void => {
+      sendingIssueIdsRef.current.delete(sendIssueId);
+      if (idRef.current === sendIssueId) setIsSending(false);
+    };
+    // While the composer check is still pending (Send or the shortcut right after typing) and after a failed check, the
+    // send checks exactly this text itself; a ticket switch during that check sends nothing.
+    if (!messageCheck || messageCheck.error) {
+      let placeholders: TemplatePlaceholder[];
+      try {
+        placeholders = await checkPlaceholders(draft);
+      } catch (e: unknown) {
+        releaseSend();
+        if (idRef.current !== sendIssueId) return;
+        const error = e instanceof Error ? e.message : 'Placeholder check failed';
+        setCheckedMessage({ text: draft, placeholders: [], error });
+        setActionError(error);
+        return;
+      }
+      if (idRef.current !== sendIssueId) {
+        releaseSend();
+        return;
+      }
+      setCheckedMessage({ text: draft, placeholders });
+      if (blockedByPlaceholders(placeholders)) {
+        releaseSend();
+        return;
+      }
+    }
+    // The draft is dropped before the request, so a detour during the send cannot bring back text
+    // that is already on its way. On failure, storage is always restored for this ticket; the
+    // composer and error are restored only if the clerk is still on it.
+    clearDraft();
+    let sent = 0;
     try {
-      const author = messageAuthor;
-      const text = messageText.trim() || undefined;
+      const text = draft.trim() || undefined;
 
-      if (selectedFiles.length > 0) {
-        for (let i = 0; i < selectedFiles.length; i++) {
-          const fileData = await toBase64(selectedFiles[i]);
-          const isLast = i === selectedFiles.length - 1;
-          await sendMessage(+id, {
+      if (files.length > 0) {
+        for (let i = 0; i < files.length; i++) {
+          const fileData = await toBase64(files[i]);
+          const isLast = i === files.length - 1;
+          await sendMessage(+sendIssueId, {
             author,
             message: isLast ? text : undefined,
             file: fileData,
-            fileName: selectedFiles[i].name,
+            fileName: files[i].name,
           });
+          sent += 1;
         }
       } else {
-        await sendMessage(+id, { author, message: text });
+        await sendMessage(+sendIssueId, { author, message: text });
       }
 
-      // what follows a send belongs to the ticket it was sent from — clearing the composer of the
-      // ticket the clerk moved to would take a draft they are in the middle of writing
-      if (!isCurrent()) return;
-      setMessageText('');
+      if (idRef.current !== sendIssueId) return;
       setSelectedFiles([]);
-      setFileInputKey((key) => key + 1);
+      clearFileInput();
       loadMessages();
     } catch (e: unknown) {
-      if (isCurrent()) setActionError(e instanceof Error ? e.message : 'Send failed');
+      writeDraft(sendIssueId, draft);
+      if (idRef.current !== sendIssueId) return;
+      if (files.length > 0) setSelectedFiles(files.slice(sent));
+      setMessageText(draft);
+      setActionError(e instanceof Error ? e.message : 'Send failed');
     } finally {
-      if (isCurrent()) setIsSending(false);
+      releaseSend();
     }
   }
 
-  /**
-   * Accepting turns the suggestion into the clerk's own draft: the text lands in the composer,
-   * where it is edited and sent like any other message. Discarding only records the decision.
-   * Either way the suggestion stops being offered, and stays on record on the server. A refused
-   * decision is reconciled with the server rather than left standing.
-   */
-  async function decideSuggestion(issueId: number, item: SupportReplySuggestion, accept: boolean): Promise<void> {
-    // The decision qualifies itself the same way a fetch does. Opening another ticket while it is
-    // still running raises the token, and what comes back then belongs to a ticket that is no longer
-    // on screen: its text must not land in the composer of the new one, its clearing must not remove
-    // the new one's suggestion, and its error is not about the ticket the clerk is looking at.
-    const epoch = ++suggestionEpochRef.current;
-    const isCurrent = (): boolean => suggestionEpochRef.current === epoch;
-
-    setSuggestionBusy(true);
-    setActionError(undefined);
-    try {
-      if (accept) {
-        await acceptReplySuggestion(issueId, item.messageId);
-        if (isCurrent()) setMessageText((prev) => (prev ? `${prev}\n${item.text}` : item.text));
-      } else {
-        await rejectReplySuggestion(issueId, item.messageId);
-      }
-      if (isCurrent()) setSuggestion(undefined);
-    } catch (e: unknown) {
-      // The server refuses a decision it has already taken — by another clerk, or in another tab.
-      // Leaving the panel as it stands would offer that same decision again, and it would be refused
-      // again, so the buttons stay disabled until what the server actually holds is on screen. The
-      // error is set after that, because the reload reports its own failures the same way and the
-      // refusal is the one the clerk needs to read.
-      const reconciled = isCurrent() ? await loadSuggestion() : false;
-      // A reload that failed too leaves the screen with the suggestion the server has just refused a
-      // decision on. Offering it again would only earn the same refusal, so it goes; the next poll
-      // brings back whatever is really there.
-      if (isCurrent() && !reconciled) setSuggestion(undefined);
-      if (isCurrent()) setActionError(e instanceof Error ? e.message : 'Suggestion update failed');
-    } finally {
-      // only the decision the screen is still on may clear the flag: a late answer from the ticket
-      // that was left would otherwise unblock the buttons while this ticket's decision is running
-      if (isCurrent()) setSuggestionBusy(false);
-    }
+  // Names the placeholders the API found and blocks the send while there are any.
+  function blockedByPlaceholders(placeholders: TemplatePlaceholder[]): boolean {
+    if (placeholders.length === 0) return false;
+    const keys = placeholders.map((t) => `$${t.key}`).join(', ');
+    setActionError(
+      `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
+    );
+    return true;
   }
 
-  function handleTemplateInsert(content: string): void {
-    const ctx = { userData: userDataDetail, transactions: userTransactions, issue: issueData };
-    if (requiresArraySelection(content, ctx)) {
-      setPendingTemplateContent(content);
+  // Lets the same file be chosen again. The input is gone when a send finishes after the screen unmounted.
+  function clearFileInput(): void {
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  }
+
+  // The API fills the template for this issue; when it needs a transaction of the customer, the clerk chooses one
+  // first. A late answer for a ticket the clerk has left is dropped. While a send of this ticket is under way nothing
+  // is inserted, and while an insert is under way Send waits, so a filled template is never lost behind a send.
+  async function insertTemplate(ticketId: string, content: string, transactionId?: number): Promise<void> {
+    const gen = requestGenRef.current;
+    const issueId = +ticketId;
+    setPendingTemplateContent(undefined);
+    if (sendingIssueIdsRef.current.has(ticketId)) {
+      setActionError('Vorlage nicht eingefügt – die Nachricht wird gerade gesendet. Bitte danach erneut einfügen.');
       return;
     }
-    insertTemplate(content, {});
-  }
-
-  function insertTemplate(content: string, selections: { transactionId?: number }): void {
-    setPendingTemplateContent(undefined);
-    const ctx = { userData: userDataDetail, transactions: userTransactions, issue: issueData };
-    const resolved = resolvePlaceholders(content, ctx, selections);
-    setMessageText((prev) => (prev ? `${prev}\n${resolved}` : resolved));
-  }
-
-  async function openFile(uid: string, msg: SupportMessageInfo & { fileName: string }): Promise<void> {
-    const isCurrent = ticketGuard();
+    insertsInFlightRef.current += 1;
+    setIsInsertingTemplate(true);
     try {
-      const { data, contentType } = await getMessageFile(uid, msg.id);
-      // the document belongs to the ticket it was opened from: shown on the next one it would be
-      // read as that customer's, and the ticket change has already cleared the panel once
-      if (!isCurrent()) return;
+      const resolved = await resolveTemplate(content, { issueId }, transactionId);
+      if (requestGenRef.current !== gen) return;
+      if (resolved.requiresTransactionSelection) {
+        setPendingTemplateContent(content);
+        return;
+      }
+      setMessageText((prev) => (prev ? `${prev}\n${resolved.content}` : resolved.content));
+    } catch (e: unknown) {
+      if (requestGenRef.current !== gen) return;
+      setActionError(e instanceof Error ? e.message : 'Failed to fill template');
+    } finally {
+      if (requestGenRef.current === gen) {
+        insertsInFlightRef.current -= 1;
+        setIsInsertingTemplate(insertsInFlightRef.current > 0);
+      }
+    }
+  }
+
+  async function openFile(uid: string, msg: SupportMessageInfo): Promise<void> {
+    if (!msg.fileName) return;
+    const gen = requestGenRef.current;
+    const seq = ++filePreviewSeqRef.current;
+    try {
+      const { data } = await getMessageFile(uid, msg.id, 'View');
+      if (requestGenRef.current !== gen || filePreviewSeqRef.current !== seq) return;
       if (!data || data.type !== 'Buffer' || !Array.isArray(data.data)) {
         setActionError('Invalid file type');
         return;
       }
-      if (filePreview) URL.revokeObjectURL(filePreview.url);
-      const blob = new Blob([new Uint8Array(data.data)], { type: contentType });
-      const url = URL.createObjectURL(blob);
-      setFilePreview({ url, contentType, name: msg.fileName });
+      setFilePreview((prev) => {
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        return undefined;
+      });
+      // The attachment is customer content: its bytes, not the declared type, decide the preview (SEC-073)
+      setFilePreview({ ...createFilePreview(data.data), name: msg.fileName, messageId: msg.id });
     } catch (e: unknown) {
-      if (isCurrent()) setActionError(e instanceof Error ? e.message : 'Error loading file');
+      if (requestGenRef.current !== gen || filePreviewSeqRef.current !== seq) return;
+      setActionError(e instanceof Error ? e.message : 'Error loading file');
+    }
+  }
+
+  async function downloadPreview(uid: string): Promise<void> {
+    if (!filePreview) return;
+    const gen = requestGenRef.current;
+    try {
+      const { data, contentType } = await getMessageFile(uid, filePreview.messageId, 'Download');
+      if (requestGenRef.current !== gen) return;
+      if (!data || data.type !== 'Buffer' || !Array.isArray(data.data)) {
+        setActionError('Invalid file type');
+        return;
+      }
+      saveBufferedFile(data, contentType, filePreview.name);
+    } catch (e: unknown) {
+      if (requestGenRef.current !== gen) return;
+      setActionError(e instanceof Error ? e.message : 'Error downloading file');
     }
   }
 
   useEffect(() => {
     return () => {
-      if (filePreview) URL.revokeObjectURL(filePreview.url);
+      if (filePreview?.url) URL.revokeObjectURL(filePreview.url);
     };
   }, [filePreview]);
 
-  const unresolvedInMessage = useMemo(() => detectPlaceholders(messageText), [messageText]);
+  // The placeholders the API finds in the composer text, checked after a short pause for every text the clerk could
+  // send. A blank text sends no message text, so there is nothing to check; a send while the check of the current text
+  // is pending checks that text itself before it sends.
+  const [checkedMessage, setCheckedMessage] = useState<MessageCheck>();
+  useEffect(() => {
+    if (!messageText.trim()) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      checkPlaceholders(messageText)
+        .then((placeholders) => current && setCheckedMessage({ text: messageText, placeholders }))
+        .catch(
+          (e: unknown) =>
+            current &&
+            setCheckedMessage({
+              text: messageText,
+              placeholders: [],
+              error: e instanceof Error ? e.message : 'Placeholder check failed',
+            }),
+        );
+    }, PLACEHOLDER_CHECK_DEBOUNCE_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [messageText, checkPlaceholders]);
+  const messageCheck: MessageCheck | undefined = !messageText.trim()
+    ? { text: messageText, placeholders: [] }
+    : checkedMessage?.text === messageText
+      ? checkedMessage
+      : undefined;
+  const unresolvedInMessage = messageCheck?.placeholders ?? [];
 
-  if (loadError) return <ErrorHint message={loadError} />;
-  if (isLoading || !issueData) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  if (id && issueData && issueData.id !== +id) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
+  if (loadError && loadErrorTicketIdRef.current === id) return <ErrorHint message={loadError} />;
+  if (isLoading || !issueData || !id) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   return (
     <div ref={containerRef} className="w-full flex text-left">
@@ -621,6 +722,9 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                   <InfoRow label="Accepted" value={`${issueData.limitRequest.acceptedLimit.toLocaleString()} CHF`} />
                 )}
                 <InfoRow label="Fund Origin" value={issueData.limitRequest.fundOrigin} />
+                {issueData.limitRequest.fundOriginText && (
+                  <InfoRow label="Fund Origin Details" value={issueData.limitRequest.fundOriginText} />
+                )}
                 <InfoRow label="Investment Date" value={issueData.limitRequest.investmentDate} />
                 {issueData.limitRequest.decision && (
                   <InfoRow label="Decision" value={statusBadge(issueData.limitRequest.decision)} />
@@ -649,8 +753,6 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                   ? issueData.limitRequest.decision
                   : undefined
               }
-              clerks={clerks}
-              defaultClerk={updateClerk || undefined}
               onDecided={loadIssue}
             />
           </div>
@@ -681,7 +783,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                 value={updateDepartment}
                 onChange={(e) => setUpdateDepartment(e.target.value)}
               >
-                {!issueData?.department && <option value="">-</option>}
+                {!issueData.department && <option value="">-</option>}
                 {ASSIGNABLE_DEPARTMENTS.map((d) => (
                   <option key={d} value={d}>
                     {d}
@@ -696,7 +798,12 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                 value={updateClerk}
                 onChange={(e) => setUpdateClerk(e.target.value)}
               >
-                {!issueData?.clerk && <option value="">-</option>}
+                {!issueData.clerk && <option value="">-</option>}
+                {updateClerk && !clerks.includes(updateClerk) && (
+                  <option key={updateClerk} value={updateClerk}>
+                    {updateClerk}
+                  </option>
+                )}
                 {clerks.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -706,11 +813,22 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             </div>
             <button
               className="px-4 py-1.5 bg-dfxBlue-400 text-white rounded text-xs hover:bg-dfxBlue-800 transition-colors disabled:opacity-50"
-              onClick={() => handleUpdate(Number(id))}
+              onClick={() => handleUpdate(id)}
               disabled={isUpdating}
             >
               {isUpdating ? 'Updating...' : 'Update'}
             </button>
+            <TicketNotePanel
+              key={id}
+              userDataId={issueData.account.id}
+              issueId={+id}
+              draft={noteDraft}
+              onDraftChange={(next) => {
+                // Stale onCreated from another ticket (or an A→B→A round-trip) must not wipe a newer draft.
+                if (next === undefined && noteGenRef.current !== noteGenAtRender) return;
+                setNoteDraft(next);
+              }}
+            />
           </div>
         </div>
 
@@ -731,16 +849,19 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             ref={messagesContainerRef}
             className="flex flex-col gap-2 max-h-[40vh] overflow-auto mb-4 p-2 scroll-shadow"
           >
-            <SupportMessageList messages={messages} onOpenFile={(msg) => openFile(issueData.uid, msg)} />
+            <SupportMessageList
+              key={id}
+              messages={messages}
+              onOpenFile={(msg) => openFile(issueData.uid, msg as SupportMessageInfo)}
+            />
           </div>
 
-          {/* Reply suggestion — offered above the composer, decided before the reply is written */}
-          {suggestion && (
+          {id && suggestion && (
             <ReplySuggestionPanel
               suggestion={suggestion}
-              isBusy={isSuggestionBusy}
-              onAccept={() => decideSuggestion(Number(id), suggestion, true)}
-              onDiscard={() => decideSuggestion(Number(id), suggestion, false)}
+              isBusy={isDeciding || isSending}
+              onAccept={() => void decideSuggestion(id, suggestion, true)}
+              onDiscard={() => void decideSuggestion(id, suggestion, false)}
             />
           )}
 
@@ -757,7 +878,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
                     className="text-dfxGray-700 hover:text-dfxRed-100"
                     onClick={() => {
                       setSelectedFiles((prev) => prev.filter((_, idx) => idx !== i));
-                      setFileInputKey((key) => key + 1);
+                      clearFileInput();
                     }}
                   >
                     &times;
@@ -766,9 +887,11 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               ))}
             </div>
           )}
+          {!isLoadingAuthor && !messageAuthor && (
+            <ErrorHint message={authorError ? staffNameLoadError(authorError) : STAFF_NAME_MISSING} />
+          )}
           <div className="flex gap-2 items-start">
             <input
-              key={fileInputKey}
               type="file"
               multiple
               ref={fileInputRef}
@@ -779,13 +902,14 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               className="px-2 py-2 text-dfxGray-700 hover:text-dfxBlue-800 transition-colors"
               onClick={() => fileInputRef.current?.click()}
               title="Attach file"
+              disabled={isSending}
             >
               &#128206;
             </button>
             <button
               className="px-2 py-2 text-dfxGray-700 hover:text-dfxBlue-800 transition-colors disabled:opacity-30"
               onClick={() => void openTemplatePicker(issueData.account.id)}
-              disabled={isUserDataLoading}
+              disabled={isUserDataLoading || isSending}
               title={isUserDataLoading ? 'Lade Userdaten...' : 'Vorlage einfügen'}
             >
               <svg
@@ -809,38 +933,33 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               value={messageText}
               rows={Math.min(8, Math.max(1, messageText.split('\n').length))}
               onChange={(e) => setMessageText(e.target.value)}
-              placeholder="Type a message... (Shift+Enter = neue Zeile, Enter = senden)"
+              placeholder="Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)"
+              disabled={isSending}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (isSendShortcut(e)) {
                   e.preventDefault();
                   handleSendMessage();
                 }
               }}
             />
-            <select
-              className="px-2 py-2 text-xs border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
-              value={messageAuthor}
-              onChange={(e) => {
-                isAuthorPickedRef.current = true;
-                setMessageAuthor(e.target.value);
-              }}
-              title="Author"
-            >
-              {clerks.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            <span className="px-2 py-2 text-xs text-dfxBlue-800 whitespace-nowrap" title="Author">
+              {isLoadingAuthor ? '…' : (messageAuthor ?? '—')}
+            </span>
             <button
               className="px-4 py-2 bg-dfxBlue-400 text-white rounded text-sm hover:bg-dfxBlue-800 transition-colors disabled:opacity-50"
               onClick={() => handleSendMessage()}
               disabled={
-                isSending || (!messageText.trim() && selectedFiles.length === 0) || unresolvedInMessage.length > 0
+                isSending ||
+                isDeciding ||
+                isInsertingTemplate ||
+                isLoadingAuthor ||
+                !messageAuthor ||
+                (!messageText.trim() && selectedFiles.length === 0) ||
+                unresolvedInMessage.length > 0
               }
               title={
                 unresolvedInMessage.length > 0
-                  ? `Text enthält noch Platzhalter: ${unresolvedInMessage.map((t) => `$${t.fullKey}`).join(', ')} – bitte manuell korrigieren.`
+                  ? `Text enthält noch Platzhalter: ${unresolvedInMessage.map((t) => `$${t.key}`).join(', ')} – bitte manuell korrigieren.`
                   : undefined
               }
             >
@@ -851,8 +970,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             <div className="text-xs text-dfxRed-150 mt-1">
               Der Text enthält noch Platzhalter:{' '}
               {unresolvedInMessage.map((t) => (
-                <span key={t.fullKey} className="font-mono">
-                  ${t.fullKey}{' '}
+                <span key={t.key} className="font-mono">
+                  ${t.key}{' '}
                 </span>
               ))}
               – bitte mit konkreten Werten ersetzen, bevor du sendest.
@@ -876,24 +995,29 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
           preview={filePreview}
           label="File Preview"
           onClose={() => {
-            if (filePreview) URL.revokeObjectURL(filePreview.url);
+            if (filePreview?.url) URL.revokeObjectURL(filePreview.url);
             setFilePreview(undefined);
           }}
+          onDownload={() => downloadPreview(issueData.uid)}
         />
       </div>
 
       <TemplatePickerModal
         isOpen={templatePickerOpen}
-        context={{ userData: userDataDetail, transactions: userTransactions, issue: issueData }}
+        context={{
+          target: { issueId: issueData.id },
+          transactions: userTransactions,
+          languageSymbol: issueData.account.language?.symbol,
+        }}
         onClose={() => setTemplatePickerOpen(false)}
-        onInsert={handleTemplateInsert}
+        onInsert={(content) => void insertTemplate(id, content)}
       />
 
       <TemplateArrayPickerModal
         isOpen={pendingTemplateContent != null}
         transactions={userTransactions}
         onSelect={(transactionId) =>
-          pendingTemplateContent != null && insertTemplate(pendingTemplateContent, { transactionId })
+          pendingTemplateContent != null && void insertTemplate(id, pendingTemplateContent, transactionId)
         }
         onCancel={() => setPendingTemplateContent(undefined)}
       />

@@ -8,12 +8,14 @@ jest.mock('@dfx.swiss/react-components', () => ({
   StyledLoadingSpinner: () => null,
 }));
 jest.mock('src/components/error-hint', () => ({ ErrorHint: () => null }));
+jest.mock('src/components/confirm-dialog', () => ({
+  ConfirmDialog: () => null,
+}));
 jest.mock('src/components/support/info-panel', () => ({
   InfoPanel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   InfoRow: () => null,
   SupportMessageList: () => null,
 }));
-jest.mock('src/hooks/guard.hook', () => ({ useRealunitGuard: () => undefined }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));
@@ -31,6 +33,7 @@ jest.mock('src/hooks/realunit-compliance.hook', () => ({
     getCustomer: mockGetCustomer,
     downloadFile: jest.fn(),
     downloadDossier: jest.fn(),
+    setInsider: jest.fn(),
   }),
 }));
 
@@ -46,6 +49,7 @@ const DOSSIER: RealUnitCustomerDetailDto = {
   id: 7101,
   created: new Date(2024, 0, 1).toISOString(),
   kycStatus: 'Completed',
+  realUnitInsider: false,
   checks: {},
   kycFiles: [
     { uid: 'file-1', type: 'Identification', name: 'passport.pdf', created: FILE_DATE.toISOString() },
@@ -55,6 +59,7 @@ const DOSSIER: RealUnitCustomerDetailDto = {
   kycSteps: [],
   transactions: [],
   bankDatas: [],
+  addresses: [],
   buyRoutes: [],
   sellRoutes: [],
   swapRoutes: [],

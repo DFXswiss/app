@@ -1,0 +1,7 @@
+test-results/
+playwright-report/
+environment-results/
+*.log
+.env
+.env.generated
+node_modules/

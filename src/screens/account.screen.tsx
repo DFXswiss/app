@@ -34,7 +34,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { RecommendationsSection } from 'src/components/account/recommendations-section';
 import { KycStatus } from 'src/components/kyc-status';
@@ -44,23 +44,20 @@ import { Urls } from 'src/config/urls';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { useAnchor } from 'src/hooks/anchor.hook';
+import { useCustomerUser } from 'src/hooks/customer-user.hook';
 import { useUserGuard } from 'src/hooks/guard.hook';
 import { useKycHelper } from 'src/hooks/kyc-helper.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
-import {
-  blankedAddress,
-  downloadPdfFromString,
-  formatSwissDateTimeWithSeconds,
-  sortAddressesByBlockchain,
-  url,
-} from 'src/util/utils';
+import { usePendingHardwareKeySession } from 'src/hooks/pending-hardware-key-session.hook';
+import { customerKycCapabilities } from 'src/util/customer-kyc-capability.util';
+import { displayWalletAddress } from 'src/util/lnurl';
+import { downloadPdfFromString, formatSwissDateTimeWithSeconds, sortAddressesByBlockchain, url } from 'src/util/utils';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
 
-function formatAddress(address: UserProfile['address']): string {
-  if (!address) return '';
+function formatAddress(address: NonNullable<UserProfile['address']>): string {
   return [
     [address.street, address.houseNumber].filter(Boolean).join(' '),
     [address.zip, address.city].filter(Boolean).join(' '),
@@ -94,9 +91,11 @@ export default function AccountScreen(): JSX.Element {
   const { user, isUserLoading, userAddresses } = useUserContext();
   const { getRef, getProfile } = useUser();
   const { width } = useWindowContext();
-  const { canClose, isEmbedded } = useAppHandlingContext();
+  const { isEmbedded } = useAppHandlingContext();
   const { isInitialized, setWallet } = useWalletContext();
   const { changeAddress } = useUserContext();
+  // a pending staff session switches to no address before its hardware-key proof (no POST /v1/user/change)
+  const pendingProof = usePendingHardwareKeySession();
   const { startStep } = useKycHelper();
   const { rootRef } = useLayoutContext();
   const { call } = useApi();
@@ -114,7 +113,10 @@ export default function AccountScreen(): JSX.Element {
   const recommendationsRef = useRef<HTMLHeadingElement>(null);
   useAnchor('recommendation', recommendationsRef, !isUserLoading && !isDataLoading);
 
-  const isKycLevel50 = user && user.kyc.level >= 50;
+  // the API decides whether the account may recommend (capability canRecommend of /v2/user), read only from the user of
+  // the current session's account (useCustomerUser), never from a user the SDK still holds from another account
+  const { user: customer } = useCustomerUser();
+  const canRecommend = customerKycCapabilities(customer).canRecommend;
 
   useUserGuard('/login');
 
@@ -158,14 +160,15 @@ export default function AccountScreen(): JSX.Element {
   }, []);
 
   useEffect(() => {
-    if (selectedAddress?.address && user?.activeAddress?.address !== selectedAddress?.address && !isUserLoading) {
-      changeAddress(selectedAddress.address)
+    const nextAddress = selectedAddress?.address;
+    if (nextAddress && user?.activeAddress?.address !== nextAddress && !isUserLoading && !pendingProof) {
+      changeAddress(nextAddress)
         .then(() => setWallet())
         .catch(() => {
           // ignore errors
         });
     }
-  }, [selectedAddress, user?.activeAddress, !isUserLoading]);
+  }, [selectedAddress, user?.activeAddress, !isUserLoading, pendingProof]);
 
   async function loadPdfBlockchains(): Promise<void> {
     return call<Blockchain[]>({ url: 'balance/pdf/blockchains', method: 'GET' })
@@ -228,8 +231,7 @@ export default function AccountScreen(): JSX.Element {
   function openPdfModal(): void {
     setPdfError(undefined);
 
-    // Set defaults
-    if (supportedBlockchains.length > 0) setPdfValue('blockchain', supportedBlockchains[0]);
+    setPdfValue('blockchain', supportedBlockchains[0]);
     setPdfValue('currency', FiatCurrency.CHF);
     setPdfValue('date', new Date().toISOString().split('T')[0]);
 
@@ -284,6 +286,7 @@ export default function AccountScreen(): JSX.Element {
     onClick: () => navigate(`/tx/${t.id ?? t.uid}`),
   }));
 
+  const referralCode = referral?.code ?? '';
   const referralItems = referral?.code
     ? [
         { label: translate('screens/home', 'Volume'), text: Utils.formatAmount(referral.volume) + ' EUR' },
@@ -325,9 +328,8 @@ export default function AccountScreen(): JSX.Element {
       : showRecommendationModal
         ? translate('screens/recommendation', 'Create Invitation')
         : isEmbedded
-          ? translate('screens/home', 'DFX services')
+          ? translate('screens/home', 'DFX')
           : translate('screens/home', 'Account');
-  const hasBackButton = (canClose && !isEmbedded) || showPdfModal || showRecommendationModal || !!confirmEditStep;
   const onBack = confirmEditStep
     ? () => setConfirmEditStep(undefined)
     : showPdfModal
@@ -337,7 +339,7 @@ export default function AccountScreen(): JSX.Element {
         : undefined;
   const image = 'https://dfx.swiss/images/app/berge.jpg';
 
-  useLayoutOptions({ title, backButton: hasBackButton, onBack });
+  useLayoutOptions({ title, backButton: true, onBack });
 
   const confirmEditStepMessages: Record<string, string> = {
     [KycStepName.PHONE_CHANGE]: translate('screens/home', 'Do you really want to change your phone number?'),
@@ -476,7 +478,7 @@ export default function AccountScreen(): JSX.Element {
                   rootRef={rootRef}
                   placeholder={translate('general/actions', 'Select') + '...'}
                   items={userAddresses.sort(sortAddressesByBlockchain)}
-                  labelFunc={(item) => blankedAddress(addressLabel(item), { width })}
+                  labelFunc={(item) => displayWalletAddress(addressLabel(item), { width })}
                   descriptionFunc={(item) => item.label ?? item.wallet}
                   forceEnable={user?.activeAddress === undefined}
                 />
@@ -505,7 +507,7 @@ export default function AccountScreen(): JSX.Element {
                         copy(
                           url({
                             base: Urls.referral,
-                            params: new URLSearchParams({ code: referral.code ?? '' }),
+                            params: new URLSearchParams({ code: referralCode }),
                           }),
                         )
                       }
@@ -516,14 +518,14 @@ export default function AccountScreen(): JSX.Element {
                   </StyledDataTableRow>
                   <StyledDataTableExpandableRow
                     label={translate('screens/home', 'Your referral stats')}
-                    expansionItems={referralItems ?? []}
+                    expansionItems={referralItems}
                   />
                 </StyledDataTable>
               )}
             </>
           )}
 
-          {isKycLevel50 && (
+          {canRecommend && (
             <>
               <div className="border-b my-2.5 border-dfxGray-400 w-full"></div>
 
@@ -542,14 +544,16 @@ export default function AccountScreen(): JSX.Element {
           <div className="h-32" />
         </StyledVerticalStack>
       )}
-      {image && (
-        <div className="absolute bottom-0 w-full pointer-events-none">
-          <img src={image} className="w-full" />
-        </div>
-      )}
+      <div className="absolute bottom-0 w-full pointer-events-none">
+        <img src={image} className="w-full" />
+      </div>
 
       {/* PDF Download Modal */}
-      <Modal isOpen={showPdfModal} onClose={closePdfModal}>
+      <Modal
+        isOpen={showPdfModal}
+        onClose={closePdfModal}
+        label={translate('screens/home', 'PDF Download Address Report')}
+      >
         <StyledVerticalStack gap={6} full>
           <Form control={pdfControl} errors={pdfErrors} onSubmit={handlePdfSubmit(downloadBalancePdf)}>
             <StyledVerticalStack gap={4} full>

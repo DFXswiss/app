@@ -23,9 +23,13 @@ import { electronicFormatIBAN, isValidIBAN } from 'ibantools';
 import { useMemo } from 'react';
 import { CreateMrosDto, MrosListEntry, UpdateMrosDto } from 'src/dto/mros.dto';
 import { CustodyOrderListEntry } from 'src/dto/order.dto';
+import { PendingChargebackEntry } from 'src/dto/chargeback.dto';
+import { PendingMergeEntry } from 'src/dto/account-merge.dto';
 import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
 import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
+import { DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
+import { requireUserDataId } from 'src/util/user-data-id';
 import { useGuardedApi } from './guarded-api.hook';
 
 export interface RefundFeeData {
@@ -82,6 +86,7 @@ export enum ComplianceSearchType {
   IP = 'IP',
   PHONE = 'Phone',
   NAME = 'Name',
+  TAG = 'Tag',
 }
 
 export interface ComplianceSearchResult {
@@ -93,6 +98,7 @@ export interface ComplianceSearchResult {
 export interface UserSearchResult {
   id: number;
   kycStatus: KycStatus;
+  kycLevel?: number;
   accountType?: AccountType;
   mail?: string;
   name?: string;
@@ -133,10 +139,11 @@ export type CallOutcomeContext =
       buyCryptoResetEligible?: undefined;
     };
 
+// Suspicious was dropped as an outcome (21.09.2026): a doubtful call is either failed in the reason
+// queue or repeated; the account status it wrote had no effect on any AML decision.
 export enum CallOutcome {
   COMPLETED = 'Completed',
   UNAVAILABLE = 'Unavailable',
-  SUSPICIOUS = 'Suspicious',
   FAILED = 'Failed',
   REPEAT = 'Repeat',
 }
@@ -275,10 +282,6 @@ export interface LanguageRef {
   symbol?: string;
 }
 
-export interface WalletRef {
-  name?: string;
-}
-
 export interface OrganizationDetail {
   id?: number;
   name?: string;
@@ -306,7 +309,6 @@ export interface UserDataDetail {
   kycStatus?: string;
   kycLevel?: number;
   depositLimit?: number;
-  wallet?: WalletRef;
 
   // Personal Data
   accountType?: string;
@@ -366,6 +368,7 @@ export interface UserDataDetail {
   // Other
   isTrustedReferrer?: boolean;
   tradeApprovalDate?: string;
+  provisionalApprovalDate?: string;
   deactivationDate?: string;
   lastNameCheckDate?: string;
   letterSentDate?: string;
@@ -380,6 +383,17 @@ export interface SupportPermissions {
   canRequestLimit: boolean;
   canPerformTransactionActions: boolean;
   viewRecommendation: boolean;
+  // The staff actions on the account the API grants the session; an older API leaves them out (read them through
+  // staffAccountPermissions of src/util/staff-action-capability.util.ts, which fails closed).
+  canManageAccountAccess?: boolean;
+  accountAccessApplies?: boolean;
+  canMergeAccounts?: boolean;
+  canReactivateAccount?: boolean;
+  canEditUsedRef?: boolean;
+  canManageRiskStatus?: boolean;
+  editableUserDataFields?: string[];
+  editableOrganizationFields?: string[];
+  canShowResetRecommendation?: boolean;
 }
 
 export interface SupportNoteInfo {
@@ -387,7 +401,9 @@ export interface SupportNoteInfo {
   department: Department;
   authorMail: string;
   subject?: string;
-  content: string;
+  // The notes list (`support/note`) does not return the text; a single note (`support/note/:id`) and the notes of an
+  // account record do.
+  content?: string;
   userDataId?: number;
   userName?: string;
   isOwn: boolean;
@@ -514,6 +530,37 @@ export interface UserInfo {
   created: string;
 }
 
+export interface BankInfo {
+  id: number;
+  name?: string;
+  iban?: string;
+}
+
+export interface FiatOutputInfo {
+  id: number;
+  valutaDate?: string;
+  currency?: string;
+  amount?: number;
+  name?: string;
+  address?: string;
+  houseNumber?: string;
+  zip?: string;
+  city?: string;
+  country?: string;
+  iban?: string;
+  bic?: string;
+  isReadyDate?: string;
+  isTransmittedDate?: string;
+  isConfirmedDate?: string;
+  isApprovedDate?: string;
+  isComplete?: boolean;
+  outputDate?: string;
+  originEntityId?: number;
+  type?: string;
+  bank?: BankInfo;
+  bankTxId?: number;
+}
+
 export interface TransactionInfo {
   id: number;
   uid: string;
@@ -524,6 +571,7 @@ export interface TransactionInfo {
   buyCryptoHasChargeback?: boolean;
   buyCryptoReviewResetBlocked?: boolean;
   buyFiatId?: number;
+  buyFiatReviewResetBlocked?: boolean;
   bankDataId?: number;
   type?: string;
   sourceType: string;
@@ -533,6 +581,8 @@ export interface TransactionInfo {
   outputAmount?: number;
   outputAsset?: string;
   comment?: string;
+  // The AML holds the API reads from the comment; absent from an API without the field, then no hold is shown.
+  amlHolds?: TransactionAmlHold[];
   amountInChf?: number;
   amountInEur?: number;
   amlCheck?: string;
@@ -540,9 +590,20 @@ export interface TransactionInfo {
   chargebackAllowedDateUser?: string;
   chargebackDate?: string;
   amlReason?: string;
+  fiatOutput?: FiatOutputInfo;
   isCompleted: boolean;
+  // completed by sending the input back to its sender, not by delivering the output
+  isReturned?: boolean;
   created: string;
 }
+
+// Mirrors the API enum TransactionAmlHold of GET /support/:id.
+export type TransactionAmlHold =
+  | 'ScorechainHighRisk'
+  | 'ScorechainUnavailable'
+  | 'MonthlyLimitReached'
+  | 'NameCheckUnavailable'
+  | 'InvalidKycStatusRefUser';
 
 export interface BankDataAlternative {
   id: number;
@@ -717,21 +778,30 @@ function normalizeSearchKey(key: string): string {
 const callOutcomeToPhoneStatus: Record<CallOutcome, PhoneCallStatus | undefined> = {
   [CallOutcome.COMPLETED]: PhoneCallStatus.COMPLETED,
   [CallOutcome.UNAVAILABLE]: PhoneCallStatus.UNAVAILABLE,
-  [CallOutcome.SUSPICIOUS]: PhoneCallStatus.SUSPICIOUS,
   [CallOutcome.FAILED]: PhoneCallStatus.FAILED,
   [CallOutcome.REPEAT]: PhoneCallStatus.REPEAT,
 };
 
-const checkDateFieldByQueue: Record<CallQueue, string> = {
+const checkDateFieldByQueue: Record<DecisionQueue, string> = {
   [CallQueue.MANUAL_CHECK_PHONE]: 'phoneCallCheckDate',
   [CallQueue.MANUAL_CHECK_IP_PHONE]: 'phoneCallIpCheckDate',
   [CallQueue.MANUAL_CHECK_IP_COUNTRY_PHONE]: 'phoneCallIpCountryCheckDate',
   [CallQueue.MANUAL_CHECK_EXTERNAL_ACCOUNT_PHONE]: 'phoneCallExternalAccountCheckDate',
-  [CallQueue.UNAVAILABLE_SUSPICIOUS]: 'phoneCallCheckDate',
 };
 
-function checkDateFieldForQueue(queue: CallQueue): string {
+function checkDateFieldForQueue(queue: DecisionQueue): string {
   return checkDateFieldByQueue[queue];
+}
+
+// Queues whose AML reason the API keeps out of the recheck cron (`BlockAmlReasons`, which of the
+// call queues covers only ManualCheckIpCountryPhone): a pending transaction there is never
+// re-evaluated on its own, so a saved call outcome has to clear it explicitly. Every other queue is
+// re-run by the cron, which then passes the transaction on a written check date and fails it on a
+// failed call (`UserDataFailedCall`) — in both cases without the tool touching it.
+const cronBlockedQueues: CallQueue[] = [CallQueue.MANUAL_CHECK_IP_COUNTRY_PHONE];
+
+export function needsExplicitAmlReset(queue: CallQueue): boolean {
+  return cronBlockedQueues.includes(queue);
 }
 
 export type AmlAction = 'Pass' | 'Fail' | 'Reset';
@@ -747,9 +817,16 @@ export function useCompliance() {
     });
   }
 
+  async function getTaggedUsers(tag: string): Promise<ComplianceSearchResult> {
+    return call<ComplianceSearchResult>({
+      url: `support/tag/${encodeURIComponent(tag)}`,
+      method: 'GET',
+    });
+  }
+
   async function getUserData(userDataId: number): Promise<ComplianceUserData> {
     return call<ComplianceUserData>({
-      url: `support/${userDataId}`,
+      url: `support/${requireUserDataId(userDataId)}`,
       method: 'GET',
     });
   }
@@ -838,7 +915,7 @@ export function useCompliance() {
 
   async function downloadIpLogPdf(userDataId: number): Promise<void> {
     const response = await call<{ pdfData: string }>({
-      url: `support/${userDataId}/ip-log-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/ip-log-pdf`,
       method: 'GET',
     });
     downloadPdfFromString(response.pdfData, `DFX_IP_Logs_${userDataId}_${filenameDateFormat()}.pdf`);
@@ -846,7 +923,7 @@ export function useCompliance() {
 
   async function downloadTransactionPdf(userDataId: number): Promise<void> {
     const response = await call<{ pdfData: string }>({
-      url: `support/${userDataId}/transaction-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/transaction-pdf`,
       method: 'GET',
     });
     downloadPdfFromString(response.pdfData, `DFX_Transactions_${userDataId}_${filenameDateFormat()}.pdf`);
@@ -867,7 +944,7 @@ export function useCompliance() {
     },
   ): Promise<{ pdfData: string; fileName: string }> {
     return call<{ pdfData: string; fileName: string }>({
-      url: `support/${userDataId}/onboarding-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/onboarding-pdf`,
       method: 'POST',
       data,
     });
@@ -887,7 +964,7 @@ export function useCompliance() {
     },
   ): Promise<{ pdfData: string; fileName: string }> {
     return call<{ pdfData: string; fileName: string }>({
-      url: `support/${userDataId}/limit-request-pdf`,
+      url: `support/${requireUserDataId(userDataId)}/limit-request-pdf`,
       method: 'POST',
       data,
     });
@@ -957,6 +1034,20 @@ export function useCompliance() {
     });
   }
 
+  async function getPendingChargebacks(): Promise<PendingChargebackEntry[]> {
+    return call<PendingChargebackEntry[]>({
+      url: 'support/pending-chargebacks',
+      method: 'GET',
+    });
+  }
+
+  async function getPendingMerges(): Promise<PendingMergeEntry[]> {
+    return call<PendingMergeEntry[]>({
+      url: 'support/pending-merges',
+      method: 'GET',
+    });
+  }
+
   async function createRecall(dto: CreateRecallDto): Promise<void> {
     return call<void>({
       url: 'recall',
@@ -975,13 +1066,6 @@ export function useCompliance() {
   async function getCallQueueItems(queue: CallQueue): Promise<CallQueueItem[]> {
     return call<CallQueueItem[]>({
       url: `support/call-queues/${queue}/items`,
-      method: 'GET',
-    });
-  }
-
-  async function getCallQueueClerks(): Promise<string[]> {
-    return call<string[]>({
-      url: 'support/call-queues/clerks',
       method: 'GET',
     });
   }
@@ -1033,7 +1117,8 @@ export function useCompliance() {
         const udData: Record<string, unknown> = { phoneCallStatus: phoneStatus };
         results.push({ table: 'userData', column: 'phoneCallStatus', value: phoneStatus });
         if (outcome === CallOutcome.COMPLETED) {
-          const checkDateField = checkDateFieldForQueue(context.queue);
+          // A Callback item is decided as the reason queue it was parked from (see effectiveCallQueue).
+          const checkDateField = checkDateFieldForQueue(effectiveCallQueue(context.queue, context.amlReason));
           const checkDateValue = new Date().toISOString();
           udData[checkDateField] = checkDateValue;
           results.push({ table: 'userData', column: checkDateField, value: checkDateValue });
@@ -1047,10 +1132,25 @@ export function useCompliance() {
 
     // 2) Transaction update (if applicable)
     try {
+      // Repeat releases THIS transaction while the account stays in the queue: no check date was written
+      // above, so the AML re-run would otherwise hold it for the very same reason again. The API clears
+      // only the call-queue errors for this transaction and still decides the verdict itself. Runs before
+      // any reset, because it is only accepted while the transaction still carries its queue reason.
+      if (tx && outcome === CallOutcome.REPEAT) {
+        if (tx.sourceType === 'BuyCrypto') await clearBuyCryptoPhoneCall(tx.id);
+        else await clearBuyFiatPhoneCall(tx.id);
+        results.push({
+          table: tx.sourceType === 'BuyCrypto' ? 'buyCrypto' : 'buyFiat',
+          column: 'phoneCallClearedDate',
+          value: 'released for this transaction',
+        });
+        completedSteps.push('transaction');
+      }
       if (tx && options.amlAction) {
         const signature = options.signature.trim();
         const txTable = tx.sourceType === 'BuyCrypto' ? 'buyCrypto' : 'buyFiat';
         if (options.amlAction === 'Pass') {
+          // Admin-only; API rejects Pass for Compliance. Prefer Reset so automatic AML decides.
           const passData = { amlCheck: CheckStatus.PASS, responsible: signature };
           if (tx.sourceType === 'BuyCrypto') await updateBuyCryptoAmlCheck(tx.id, passData);
           else await updateBuyFiatAmlCheck(tx.id, passData);
@@ -1069,7 +1169,7 @@ export function useCompliance() {
           if (tx.sourceType === 'BuyCrypto') {
             if (!context.buyCryptoResetEligible)
               throw new Error(
-                'BuyCrypto AML reset is unavailable; set KYC to Check and reload an eligible transaction',
+                'BuyCrypto AML reset is unavailable; reload an eligible incomplete transaction (no batch/payout/refund)',
               );
             if (!context.amlCheck) throw new Error('Current BuyCrypto AML status is missing; reload the transaction');
             await resetBuyCryptoReviewAml(tx.id, {
@@ -1079,7 +1179,7 @@ export function useCompliance() {
           } else await resetBuyFiatAml(tx.id);
           results.push({ table: txTable, column: 'amlCheck', value: 'Reset' });
         }
-        completedSteps.push('transaction');
+        if (!completedSteps.includes('transaction')) completedSteps.push('transaction');
       }
     } catch (e) {
       return fail('transaction', e);
@@ -1423,6 +1523,22 @@ export function useCompliance() {
     });
   }
 
+  // Releases a single transaction from its call queue without writing a check date on the account, so
+  // the account is called again on its next transaction. Sets no verdict — the API's AML run decides.
+  async function clearBuyCryptoPhoneCall(id: number): Promise<void> {
+    return call<void>({
+      url: `buyCrypto/${id}/phoneCallCleared`,
+      method: 'PUT',
+    });
+  }
+
+  async function clearBuyFiatPhoneCall(id: number): Promise<void> {
+    return call<void>({
+      url: `buyFiat/${id}/phoneCallCleared`,
+      method: 'PUT',
+    });
+  }
+
   async function updateBuyCryptoAmlCheck(
     id: number,
     data: { amlCheck: CheckStatus; amlReason?: AmlReason; responsible: string },
@@ -1458,6 +1574,13 @@ export function useCompliance() {
     const suffix = query ? `?${query}` : '';
     return call<SupportNoteInfo[]>({
       url: `support/note${suffix}`,
+      method: 'GET',
+    });
+  }
+
+  async function getSupportNote(id: number): Promise<SupportNoteInfo> {
+    return call<SupportNoteInfo>({
+      url: `support/note/${id}`,
       method: 'GET',
     });
   }
@@ -1504,9 +1627,21 @@ export function useCompliance() {
     });
   }
 
+  async function getKycFile(
+    uid: string,
+    access: 'View' | 'Download',
+  ): Promise<{ content: { type: string; data: number[] }; contentType: string }> {
+    return call<{ content: { type: string; data: number[] }; contentType: string }>({
+      url: `kyc/file/${encodeURIComponent(uid)}?access=${access}`,
+      method: 'GET',
+      version: 'v2',
+    });
+  }
+
   return useMemo(
     () => ({
       search,
+      getTaggedUsers,
       getUserData,
       setKycStatusCheck,
       getPendingTransactions,
@@ -1514,7 +1649,6 @@ export function useCompliance() {
       getPendingReviewItems,
       getCallQueues,
       getCallQueueItems,
-      getCallQueueClerks,
       saveCallOutcome,
       createKycLog,
       downloadUserFiles,
@@ -1534,6 +1668,8 @@ export function useCompliance() {
       createMros,
       updateMros,
       getRecalls,
+      getPendingChargebacks,
+      getPendingMerges,
       createRecall,
       updateKycStep,
       updateUserData,
@@ -1551,10 +1687,12 @@ export function useCompliance() {
       resetBuyCryptoReviewAml,
       resetBuyFiatAml,
       listSupportNotes,
+      getSupportNote,
       listSupportNoteUsers,
       createSupportNote,
       updateSupportNote,
       deleteSupportNote,
+      getKycFile,
     }),
     [call],
   );

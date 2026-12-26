@@ -8,6 +8,7 @@ import {
   PaymentLinkPayRequest,
 } from 'src/dto/payment-link.dto';
 import { Lnurl } from 'src/util/lnurl';
+import { InvalidPaymentLink, isDfxPaymentUrl } from 'src/util/payment-link-origin';
 import { fetchJson, url } from 'src/util/utils';
 
 interface PaymentPosContextType {
@@ -187,7 +188,9 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
   // Initialization
   useEffect(() => {
     if (!lightning) return;
-    const decodedUrl = Lnurl.decode(lightning) as string;
+    const decodedUrl = Lnurl.decode(lightning);
+    // every later load and the QR code use this address, so only a DFX one is kept
+    if (!decodedUrl || !isDfxPaymentUrl(decodedUrl)) return setError(InvalidPaymentLink);
 
     fetchPayRequest(decodedUrl).catch((e) => setError(e.message ?? 'Unknown Error'));
     setApiUrl(decodedUrl);

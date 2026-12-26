@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Handbook assembly for DFXswiss/services.
+ * Handbook assembly for DFXswiss/app.
  *
  * Auto-discovers screenshot baselines, design tokens, logos and markdown
  * docs; generates a single deterministic index.html + manifest.json.
@@ -17,6 +17,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const { sortStrings, listPngFiles, parseBadges, resolveGroupKeys } = require('./groups');
+const { installDocLinks, renderDocument } = require('./doc-links');
 
 // --- Floor guards (today's counts minus a small buffer; never exact) ---
 const MIN_SCREENSHOTS = 170;
@@ -25,12 +27,6 @@ const MIN_PNG_BYTES = 1000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MARKED_INSTALL =
   'npm install --prefix ./_handbook-deps --no-save --no-audit --no-fund marked@15.0.7';
-
-const SORT_LOCALE = 'en';
-
-function sortStrings(a, b) {
-  return a.localeCompare(b, SORT_LOCALE);
-}
 
 function fail(message) {
   console.error(message);
@@ -102,8 +98,8 @@ function createHeadingRenderer() {
       seen.set(slug, n + 1);
       candidate = slug + '-' + n;
     }
+    // The loop only runs while slug is already in seen, so slug is always registered here.
     seen.set(candidate, 1);
-    if (!seen.has(slug)) seen.set(slug, 1);
     slug = candidate;
     return (
       '<h' +
@@ -121,8 +117,12 @@ function createHeadingRenderer() {
 }
 
 // Renderer is created per call so heading-id counters never leak across documents.
-function markedParse(md) {
-  return markedParseImpl(md, { renderer: createHeadingRenderer() });
+// linkContext ({ fromSrc, fromOutDir, docOutBySrc }) points links between markdown
+// documents to their rendered pages, relative to the HTML file that shows them
+// (doc-links.js); every other link is left as written.
+function markedParse(md, linkContext) {
+  const renderer = installDocLinks(createHeadingRenderer(), linkContext);
+  return markedParseImpl(md, { renderer });
 }
 
 function escapeHtml(str) {
@@ -180,15 +180,6 @@ function ensureDir(dir) {
 function copyFile(src, dest) {
   ensureDir(path.dirname(dest));
   fs.copyFileSync(src, dest);
-}
-
-function listPngFiles(dir) {
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.toLowerCase().endsWith('.png'))
-    .map((d) => d.name)
-    .sort(sortStrings);
 }
 
 function listSvgFiles(dir) {
@@ -280,81 +271,6 @@ function assertValidPng(filePath) {
   }
 }
 
-/**
- * Round-1 candidate group key from filename:
- * - Playwright snapshots: part before ".spec.ts-"
- * - Manual screenshots: shared prefix before a numeric step, else first segment
- */
-function candidateKeyFromFilename(filename) {
-  const base = filename.replace(/\.png$/i, '');
-  const specMatch = base.match(/^(.+?)\.spec\.ts-/);
-  if (specMatch) return specMatch[1];
-  const stepMatch = base.match(/^(.+?)-\d+(?:-|$)/);
-  if (stepMatch) return stepMatch[1];
-  const dash = base.indexOf('-');
-  if (dash > 0) return base.slice(0, dash);
-  return base;
-}
-
-/**
- * Comparison base for round-2 longest-prefix matching.
- * Playwright: full raw name before ".spec.ts-"; manual: full basename.
- */
-function comparisonBaseFromFilename(filename) {
-  const base = filename.replace(/\.png$/i, '');
-  const specMatch = base.match(/^(.+?)\.spec\.ts-/);
-  if (specMatch) return specMatch[1];
-  return base;
-}
-
-/**
- * Two-pass deterministic group assignment.
- * Round 1: collect candidate keys (spec / numbered step / first dash).
- * Round 2: assign each file the longest candidate that equals its base or
- * is a `<key>-` prefix; equal length → alphabetical (smaller string wins).
- */
-function resolveGroupKeys(filenames) {
-  const candidates = new Set();
-  for (const name of filenames) {
-    candidates.add(candidateKeyFromFilename(name));
-  }
-  // Longer first; equal length → locale-stable ascending so first match wins.
-  const sortedCandidates = Array.from(candidates).sort((a, b) => {
-    if (b.length !== a.length) return b.length - a.length;
-    return sortStrings(a, b);
-  });
-
-  const groupsByName = new Map();
-  for (const name of filenames) {
-    const base = comparisonBaseFromFilename(name);
-    let best = null;
-    for (const key of sortedCandidates) {
-      if (base === key || base.startsWith(key + '-')) {
-        best = key;
-        break;
-      }
-    }
-    groupsByName.set(
-      name,
-      best !== null ? best : candidateKeyFromFilename(name),
-    );
-  }
-  return groupsByName;
-}
-
-/**
- * Project / platform badges from Playwright naming conventions.
- *
- * The platform is read from the name rather than matched against a fixed list: the snapshot path
- * template is `{projectName}-{platform}`, so it is whatever the machine that took the baseline
- * reported. Recognising only `darwin` silently dropped both badges for a baseline taken anywhere
- * else — the very case where the badge carries information. The project half stays pinned to the
- * two this repository configures.
- */
-function parseBadges(filename) {
-  const match = filename.match(/-(chromium(?:-metamask)?)-([a-z0-9]+)\.png$/i);
-  return match ? { project: match[1], platform: match[2] } : { project: null, platform: null };
-}
 
 function titleFromFilename(filename) {
   return filename.replace(/\.png$/i, '');
@@ -623,6 +539,7 @@ function main() {
         '.git, _handbook-deps, build, dist, coverage, e2e, docs/handbook, dot-dirs).',
     );
   }
+  const docOutBySrc = new Map(docSpecs.map((d) => [d.src, d.out]));
   const renderedDocs = [];
   for (const d of docSpecs) {
     const src = path.join(repoRoot, d.src);
@@ -630,7 +547,8 @@ function main() {
       fail(`handbook: missing markdown source ${d.src}`);
     }
     const md = fs.readFileSync(src, 'utf8');
-    const body = markedParse(md);
+    // The full page lives at d.out; the preview in index.html at the handbook root.
+    const { page: body, preview: previewBody } = renderDocument(markedParse, md, d, docOutBySrc);
     const page =
       '<!DOCTYPE html>\n<html lang="de">\n<head>\n<meta charset="utf-8">\n' +
       `<meta name="viewport" content="width=device-width, initial-scale=1">\n` +
@@ -645,7 +563,7 @@ function main() {
     const dest = path.join(outDir, d.out);
     ensureDir(path.dirname(dest));
     fs.writeFileSync(dest, page, 'utf8');
-    renderedDocs.push({ ...d, body });
+    renderedDocs.push({ ...d, body: previewBody });
     artifacts.push({
       category: 'doc',
       outputPath: d.out,
@@ -901,10 +819,21 @@ function main() {
         overflow: hidden;
         scroll-margin-top: 20px;
       }
-      .test:target {
-        outline: 2px solid var(--brand);
-        outline-offset: -1px;
+      .test:target,
+      .test.handbook-target,
+      details.spec.handbook-target {
+        outline: 3px solid var(--brand);
+        outline-offset: 4px;
       }
+      .permalink {
+        margin-left: auto;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--brand);
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .permalink:hover { text-decoration: underline; }
       .test .head {
         display: flex;
         flex-wrap: wrap;
@@ -1067,23 +996,19 @@ function main() {
       .doc-preview img { max-width: 100%; height: auto; }
   `;
 
+  const deepLinkJs = fs.readFileSync(path.join(scriptDir, 'deep-link.js'), 'utf8');
   const script = `
+    ${deepLinkJs}
     (function () {
-      function openTargetFromHash() {
-        var hash = location.hash ? location.hash.slice(1) : '';
-        if (!hash) return;
-        // IDs may start with a digit — use getElementById, not querySelector('#'+…).
-        var el = document.getElementById(hash);
-        if (!el) return;
-        var details = el.closest ? el.closest('details.spec') : null;
-        if (!details && el.tagName === 'DETAILS') details = el;
-        if (details) details.open = true;
-        if (typeof el.scrollIntoView === 'function') {
-          el.scrollIntoView({ block: 'start' });
+      function run() {
+        if (globalThis.handbookDeepLink) {
+          globalThis.handbookDeepLink.revealTarget(document, location);
         }
       }
-      document.addEventListener('DOMContentLoaded', openTargetFromHash);
-      window.addEventListener('hashchange', openTargetFromHash);
+      document.addEventListener('DOMContentLoaded', run);
+      window.addEventListener('load', run);
+      window.addEventListener('hashchange', run);
+      window.addEventListener('popstate', run);
 
       document.addEventListener('click', function (ev) {
         var t = ev.target;
@@ -1103,6 +1028,7 @@ function main() {
   let sectionsHtml = '';
   let sectionNum = 0;
 
+  // Every caller passes a count label and an intro; a screenshot group may have an empty key.
   function pushSection(id, numLabel, title, fileHint, countLabel, intro, bodyHtml) {
     sectionNum += 1;
     const n = String(sectionNum).padStart(2, '0');
@@ -1115,10 +1041,10 @@ function main() {
               <h2><span class="num">${escapeHtml(numLabel || n)}</span>${escapeHtml(title)}</h2>
               ${fileHint ? `<div class="file">${escapeHtml(fileHint)}</div>` : ''}
             </div>
-            <div class="rhs">${countLabel ? `<b>${escapeHtml(countLabel)}</b>` : ''}</div>
+            <div class="rhs"><b>${escapeHtml(countLabel)}</b></div>
           </div>
         </summary>
-        ${intro ? `<p class="spec-intro">${intro}</p>` : ''}
+        <p class="spec-intro">${intro}</p>
         ${bodyHtml}
       </details>`;
   }
@@ -1195,10 +1121,12 @@ function main() {
         badges += `<span class="badge platform">${escapeHtml(e.platform)}</span>`;
       }
       const shotHref = escapeHtml(encodeHtmlPath(e.outputPath));
+      const shotLink = `?shot=${encodeURIComponent(cardId)}`;
       cards +=
         `<div class="test" id="${escapeHtml(cardId)}">` +
-        `<div class="head"><span class="name">${escapeHtml(e.title)}</span>${badges}</div>` +
-        `<div class="img"><a href="${shotHref}">` +
+        `<div class="head"><span class="name">${escapeHtml(e.title)}</span>${badges}` +
+        `<a class="permalink" href="${escapeHtml(shotLink)}">Direktlink</a></div>` +
+        `<div class="img"><a href="${escapeHtml(shotLink)}">` +
         `<img src="${shotHref}" alt="${escapeHtml(e.title)}" loading="lazy"></a></div>` +
         `</div>`;
     }
@@ -1239,7 +1167,7 @@ function main() {
   let tocHtml = '<ol>';
   for (const t of tocItems) {
     tocHtml +=
-      `<li><a href="#${escapeHtml(t.id)}"><span class="spec-num">${escapeHtml(t.n)}</span>` +
+      `<li><a href="?group=${encodeURIComponent(t.id)}"><span class="spec-num">${escapeHtml(t.n)}</span>` +
       `${escapeHtml(t.title.replace(/&amp;/g, '&'))}</a></li>`;
   }
   tocHtml += '</ol>';
@@ -1343,4 +1271,9 @@ function main() {
   );
 }
 
-main();
+// Run as a script; required by build.node-test.cjs, which calls main itself.
+if (require.main === module) {
+  main();
+}
+
+module.exports = { main };

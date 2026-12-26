@@ -12,7 +12,12 @@
 #   curl -sI https://app.dfx.swiss/static/js/999.deadbeef.chunk.js  -> 404
 #
 # A 404 cannot be expressed in this file: _redirects supports redirects (301, 302, 303, 307, 308)
-# and rewrites with 200, and a rule written with 404 is rejected as invalid. Narrowing the rule
-# below is not an option either: Cloudflare documents that redirects apply whether or not an asset
+# and rewrites with 200, and a rule written with 404 is rejected as invalid. Narrowing the catch-all
+# /* rule (last line) is not an option either: Cloudflare documents that redirects apply whether or not an asset
 # matches the request, so an explicit /static/* rule would shadow the assets themselves.
+# Pages serves wallet.html (built by config-overrides.js) at /wallet; this rule serves it for
+# every wallet sub-route too, so a wallet document carries the wallet manifest from its first
+# byte (Safari reads the manifest at load). A rewrite to /wallet.html would be answered with
+# a 308 to /wallet (measured with wrangler pages dev).
+/wallet/*    /wallet    200
 /*    /index.html    200

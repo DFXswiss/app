@@ -17,14 +17,17 @@ import { CloseType, useAppHandlingContext } from '../../contexts/app-handling.co
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useClipboard } from '../../hooks/clipboard.hook';
 import { blankedAddress } from '../../util/utils';
+import { SimulatePayout } from './test-simulation';
 
 interface SellCompletionProps {
   paymentInfo: Sell;
   navigateOnClose: boolean;
   txId?: string;
+  // Close on the passkey wallet's own sell page: back into the wallet, never to the app's account screen.
+  onClose?: () => void;
 }
 
-export function SellCompletion({ paymentInfo, navigateOnClose, txId }: SellCompletionProps): JSX.Element {
+export function SellCompletion({ paymentInfo, navigateOnClose, txId, onClose }: SellCompletionProps): JSX.Element {
   const { copy } = useClipboard();
   const { translate } = useSettingsContext();
   const { closeServices } = useAppHandlingContext();
@@ -33,6 +36,7 @@ export function SellCompletion({ paymentInfo, navigateOnClose, txId }: SellCompl
   const [isClosed, setIsClosed] = useState(false);
 
   function close() {
+    if (onClose) return onClose();
     closeServices({ type: CloseType.SELL, isComplete: true, sell: paymentInfo }, navigateOnClose);
     setIsClosed(true);
   }
@@ -65,6 +69,8 @@ export function SellCompletion({ paymentInfo, navigateOnClose, txId }: SellCompl
           )}{' '}
         {translate('screens/payment', 'We will inform you by email about the progress of your transactions.')}
       </p>
+
+      <SimulatePayout sell={paymentInfo} />
 
       <StyledButton
         label={translate('general/actions', 'Close')}
