@@ -104,6 +104,11 @@
     }
   }
 
+  /* A message of support in the chat keeps its bubble and stands out from the glass ground. */
+  .dfx-wallet-glass [data-testid='wallet-support-messages'] .bg-dfxGray-300 {
+    background-color: var(--glass-surface);
+  }
+
   /* Grouped rows, facts, neutral notices and form cards. A message of the support chat keeps its bubble. */
   .dfx-wallet-glass
     :is(
@@ -402,7 +407,7 @@
       button.bg-dfxRedBlue-400.text-white,
       .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
       .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white,
-      button[class~='bg-[#1e6ef7]' i]:not([aria-pressed], [aria-checked])
+      button[class~='bg-[#1e6ef7]' i]:not([aria-pressed], [aria-checked], [aria-busy='true'])
     ):disabled {
     --glass-fill: #e8edf4;
     --glass-control-shadow: 0 0 transparent;
