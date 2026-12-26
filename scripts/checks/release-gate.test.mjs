@@ -1278,16 +1278,17 @@ test('release gate: the run name and the summary job of the full-stack run stay 
     'Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})' +
       SWITCH_SUFFIX,
   );
-  // A run of the switch set test keeps the names the gate counts; a run of the set prd is named apart, so the gate
-  // never counts it as the run of the set test.
-  assert.equal(render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.switch_set': 'test' }), stackTitle());
+  // A run of the switch set test keeps the names those gates count; a run of the set prd is named apart, so none of them
+  // counts it as a run of the set test.
+  const title = (app) => `Full-stack E2E (branch staging, app ${app}, wallet-api -, front-api -, backend -)`;
+  assert.equal(render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.switch_set': 'test' }), title('-'));
   assert.equal(
     render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.switch_set': 'prd' }),
-    `${stackTitle()} switch set prd`,
+    `${title('-')} switch set prd`,
   );
   assert.equal(
     render(stack['run-name'], { 'inputs.branch': 'staging', 'inputs.app': HEAD, 'inputs.switch_set': 'prd' }),
-    `${stackTitle({ app: HEAD })} switch set prd`,
+    `${title(HEAD)} switch set prd`,
   );
   assert.equal(
     render(stack.jobs.result.name, {
@@ -1298,7 +1299,7 @@ test('release gate: the run name and the summary job of the full-stack run stay 
       'needs.heads.outputs.front_api': 'e'.repeat(40),
       'inputs.switch_set': 'prd',
     }),
-    `${stackJob()} switch set prd`,
+    `Full-stack E2E (branch staging, app ${HEAD}, api ${'a'.repeat(40)}, wallet-api ${'b'.repeat(40)}, front-api ${'e'.repeat(40)}) switch set prd`,
   );
   assert.deepEqual(stack.on.workflow_dispatch.inputs.switch_set.options, ['test', 'prd']);
   assert.equal(stack.on.workflow_dispatch.inputs.switch_set.default, 'test');
