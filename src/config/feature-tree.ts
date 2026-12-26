@@ -1671,7 +1671,7 @@ export const FeatureTree: Page[] = [
     tiles: [
       {
         // The passkey wallet: with the switch walletEntryPoints on for every visitor; with it off on DEV/STG/localhost
-        // always and on PRD only with ?feature=Passkey.
+        // always and on PRD only with ?feature=Passkey; never in the login's wallet choice (home.screen.tsx).
         id: 'dfx-passkey-wallet',
         img: '/images/wallet.jpg',
         title: 'DFX Wallet',
