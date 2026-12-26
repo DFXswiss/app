@@ -636,10 +636,12 @@ in STG and PRD.
 - The two prepare routes, outgoing for an outgoing payment, incoming for a child that pays for an incoming payment:
   once per click on the page's Speed up (the review opens; none when its opening account answer no longer offers the
   speed-up), once per Apply, and on the review's confirmation the SDK's own prepare plus one more only when its details
-  differ from the shown ones or the device refuses it (`speed-up-mismatch`), to show them for a new confirmation. The
-  review never asks again after a refusal that asks to wait.
+  differ from the shown ones or the device refuses it (`speed-up-mismatch`, or `prepare-changed` of `@dfx.swiss/wallet`
+  2.0.0-beta.10), to show them for a new confirmation. The review never asks again after a refusal that asks to wait.
 - `POST prepare/:prepareId/cancel`: the release of a prepared speed-up the review no longer shows, before the next
-  prepare, when the review closes or ends, and after a declined confirmation.
+  prepare, when the review closes or ends, after a declined confirmation, and after a refusal of the device before the
+  signature (`prepare-expired`, `prepare-changed`, `sign-check-refused` of 2.0.0-beta.10; the app's own check,
+  `openSessionCheck`, reads only the device and makes no call).
 - `POST prepare/:prepareId/confirm/begin`: the confirmation, before the passkey ceremony, while wallet-api's switch
   `transactionPasskeyConfirmation` is on.
 - `POST submit`: the confirmation, after the signature, and Try again (also as the outcome of a kept payment, the same

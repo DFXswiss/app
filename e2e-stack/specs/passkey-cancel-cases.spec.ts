@@ -8,9 +8,10 @@
  * wallet-api keeps it. Every Cancel payment passes the app's passkey gate before the device signs
  * (src/components/home/wallet/passkey-transaction-gate.ts), whose only switch is wallet-api's feature
  * `transactionPasskeyConfirmation`: while it is on a ceremony of the virtual authenticator confirms the cancellation,
- * and one wallet-api no longer keeps is refused at the begin of that ceremony (410 PrepareExpired), so the review shows
+ * and one a newer cancellation ended is refused at the begin of that ceremony (410 PrepareExpired), so the review shows
  * the gate's text and nothing is signed or submitted; while it is off the device signs, wallet-api refuses the submit
- * (410 PrepareExpired) and the review says that the cancellation has expired (confirmEndedCancellation).
+ * (410 PrepareExpired) and the review says that the cancellation has expired. One whose validity ran out the device
+ * refuses itself before the gate (prepare-expired), with the expired text either way (confirmEndedCancellation).
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest) on
  * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml,
@@ -158,24 +159,29 @@ function cancellationsOf(accountId: string, txid: string) {
 }
 
 /**
- * Cancel payment on a review whose cancellation wallet-api no longer keeps (`ended`: ended by a newer one, or expired),
- * following wallet-api's feature transactionPasskeyConfirmation. On: the app's passkey gate runs before the device
- * signs (passkey-transaction-gate.ts); wallet-api refuses the begin of the confirmation of that prepared cancellation
- * with 410 PrepareExpired (bitcoin-send.service.ts, confirmationTarget: it is not live), the gate answers its own text,
- * and nothing is signed or submitted. Off: the gate begins nothing, the device signs, wallet-api refuses the submit
- * with 410 PrepareExpired, and the review says that the cancellation has expired. Either way the review offers no Try
- * again and the ended cancellation stays unsubmitted. wallet-api builds a cancellation of the same payment at the same
- * fee as the same transaction, so when another device sent one (`sentTxid`) the ended one may have its txid: then the
- * proof is that the outbox holds that one replacement only; otherwise the node never saw the ended cancellation.
+ * Cancel payment on a review whose cancellation wallet-api no longer keeps (`ended`). `expired`: its validity ran out
+ * (`expiresAt`), which the device sees on its own clock (@dfx.swiss/wallet 2.0.0-beta.10, `signRefusal` right after the
+ * review and before the passkey gate): it refuses with `prepare-expired`, begins no passkey confirmation, signs nothing,
+ * and the review says that the cancellation has expired, whatever wallet-api's feature transactionPasskeyConfirmation
+ * says. `replaced`: a newer cancellation ended it before its time, which only wallet-api knows, so the case follows that
+ * feature. On: the app's passkey gate runs before the device signs (passkey-transaction-gate.ts); wallet-api refuses
+ * the begin of the confirmation of that prepared cancellation with 410 PrepareExpired (bitcoin-send.service.ts,
+ * confirmationTarget: it is not live), the gate answers its own text, and nothing is signed or submitted. Off: the gate
+ * begins nothing, the device signs, wallet-api refuses the submit with 410 PrepareExpired, and the review says that the
+ * cancellation has expired. Either way the review offers no Try again and the ended cancellation stays unsubmitted.
+ * wallet-api builds a cancellation of the same payment at the same fee as the same transaction, so when another device
+ * sent one (`sentTxid`) the ended one may have its txid: then the proof is that the outbox holds that one replacement
+ * only; otherwise the node never saw the ended cancellation.
  */
 async function confirmEndedCancellation(
   page: Page,
   review: Locator,
   accountId: string,
   ended: Prepared,
+  how: 'expired' | 'replaced',
   sentTxid?: string,
 ): Promise<void> {
-  const gateOn = await walletApiFeatureOn('transactionPasskeyConfirmation');
+  const gateOn = how === 'replaced' && (await walletApiFeatureOn('transactionPasskeyConfirmation'));
   let begins = 0;
   let submits = 0;
   const count = (request: Request) => {
@@ -206,6 +212,7 @@ async function confirmEndedCancellation(
     } else {
       await expect(review.getByRole('alert')).toHaveText(CANCEL_EXPIRED, { timeout: 60_000 });
       expect(begins, 'begins of a passkey confirmation').toBe(0);
+      if (how === 'expired') expect(submits, 'submits of a cancellation the device refused').toBe(0);
     }
   } finally {
     page.off('request', count);
@@ -492,7 +499,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
 
       // The first device confirms its own, ended one: nothing is sent. With transactionPasskeyConfirmation on, the
       // passkey gate stops it before signing (410 PrepareExpired at the begin); off, wallet-api refuses the submit.
-      await confirmEndedCancellation(page, review, accountId, prepared[0], prepared[1].txid);
+      await confirmEndedCancellation(page, review, accountId, prepared[0], 'replaced', prepared[1].txid);
       await review.getByRole('button', { name: 'Close' }).click();
       await expect(review).toHaveCount(0);
 
@@ -639,9 +646,9 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       (row) => row?.live === false,
       11 * 60_000,
     );
-    // Cancel payment on the expired one: nothing is sent (with transactionPasskeyConfirmation on, the passkey gate
-    // stops it before signing; off, wallet-api refuses the submit).
-    await confirmEndedCancellation(page, review, accountId, prepared);
+    // Cancel payment on the expired one: the device sees the expiry on its own clock before the passkey gate and
+    // refuses it (prepare-expired); nothing is confirmed, signed or sent.
+    await confirmEndedCancellation(page, review, accountId, prepared, 'expired');
     expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
     await review.getByRole('button', { name: 'Close' }).click();
     await expect(review).toHaveCount(0);

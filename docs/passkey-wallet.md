@@ -562,7 +562,8 @@ payment of this wallet is being prepared. Please try again in a moment.** (eine 
 Bitte fragt die Prüfung nie von selbst noch einmal (CONTRIBUTING.md, «Where the logic lives»). Wie oft sie wallet-api
 um eine Vorbereitung bittet, folgt allein den Klicks: eine beim Klick auf **Speed up** der Seite (das Öffnen), eine je
 **Apply**, und beim Bestätigen (**Speed up** der Prüfung) die eigene Vorbereitung des Wallet-Pakets und nur dann eine
-weitere, wenn deren Angaben von den gezeigten abweichen oder das Gerät sie ablehnt (`speed-up-mismatch`); diese zeigt die
+weitere, wenn deren Angaben von den gezeigten abweichen oder das Gerät sie ablehnt (`speed-up-mismatch`, oder
+`prepare-changed`, siehe «Prüfung vor der Signatur»); diese zeigt die
 neuen Angaben zur erneuten Bestätigung und ist keine Wiederholung nach einer Bitte zu warten. Bei einer eingehenden
 Zahlung steht der Hinweis, dass der Betrag nicht beschleunigt werden muss, um verwendet zu werden, erst, wenn wallet-api ein Weitersenden vorbereitet hat
 (siehe oben), und nur, solange er wahr ist: nicht mehr, während die Beschleunigung gesendet wird, und nicht nach einem
@@ -574,8 +575,9 @@ offline. Sending, receiving and changes need a connection.**; **Keep as it is** 
 von wallet-api neu und ist `bitcoinSpeedUp` danach aus (oder schlägt das Lesen fehl), endet eine offene Prüfung, in der
 noch nichts signiert ist, mit **Speeding up is not available right now. Nothing was sent.** (bis die Seite **Speed up**
 wieder anbietet, siehe die Regel oben), und ihre Vorbereitung wird freigegeben; eine Bestätigung, die gerade vorbereitet wird, lehnt das Gerät vor der Passkey- oder Passwortabfrage ab.
-Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (das Wallet-Paket signiert direkt nach
-der Abfrage); wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
+Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (zwischen der Abfrage und der Signatur
+prüft das Gerät nur die Vorbereitung selbst und ob die Sitzung noch offen ist, siehe «Prüfung vor der Signatur»);
+wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
 es steht **The speed-up was not sent. Nothing changed for this transaction.** Eine schon signierte und eingereichte
 Beschleunigung behält **Try again**.
 
@@ -1376,6 +1378,50 @@ Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bl
 **Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 Passkey-Wallet nicht bezahlt.
+
+### Prüfung vor der Signatur
+
+Zwischen deiner Bestätigung (der Prüfung und, mit `transactionPasskeyConfirmation`, dem Passkey oder dem Passwort) und
+der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.swiss/wallet` 2.0.0-beta.10,
+DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
+der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX (auch auf der Seite **/sell-info**), eine Zahlung einer
+importierten Wallet, die Stornierung einer Zahlung und ihre Beschleunigung, für eine PRF- und eine Passwort-Wallet
+gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
+bei wallet-api freigegeben oder läuft mit ihrer Gültigkeit ab, wenn
+
+- ihre Gültigkeit nach der Uhr des Geräts abgelaufen ist: **This payment has expired. Nothing was sent. Please start it
+  again.** Geht die Uhr des Geräts der von wallet-api um mehr als die Gültigkeit einer Vorbereitung voraus, endet so
+  jede Zahlung, bis die Uhr stimmt;
+- sie sich nach deiner Prüfung geändert hat: **The payment no longer matches what you confirmed. Nothing was sent.
+  Please start the payment again.**;
+- die Prüfung der App ablehnt: Die App fragt nichts bei wallet-api nach und entscheidet nichts von wallet-api. Sie
+  prüft nur, was das Gerät selbst weiss: dass die Sitzung, für die die Zahlung gebaut wurde, in diesem Tab noch offen
+  ist und ihr Schlüsselbund nicht gelöscht wurde. Wurde die Wallet während der Passkey-Abfrage gesperrt oder
+  abgemeldet, zeigt die Wallet ihre Anmeldung statt des Desks; eine Seite, die dann noch offen ist (die Aufträge der
+  EUR- und CHF-Guthaben, die Seite **/sell-info** eines Verkaufs), sagt **This payment can no longer be signed. Nothing
+  was sent. Please start it again.**
+
+Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet
+und die Aufträge der EUR- und CHF-Guthaben zeigen den übersetzten Satz der App (die Aufträge der Guthaben für eine in der
+Zwischenzeit freigegebene Zahlung **The payment was cancelled. Nothing was sent.**). Auf **/sell-info** steht er unter
+dem Button, der Auftrag und sein Kurs bleiben; ein neuer Klick bereitet eine neue Zahlung vor. Blieb das Einreichen
+einer signierten Zahlung dort ohne Antwort, steht **The payment may have been sent.**, und der Button bleibt weg, damit
+keine zweite Zahlung entsteht, und der Auftrag bleibt ohne neuen Kurs; kommt die Zahlung bei DFX an, zeigt die Seite den
+Abschluss. Eine andere Wallet als die Passkey-Wallet zeigt dort nach einem Fehler **Transaction failed. Click Retry to
+see the deposit address for manual transfer.** mit **Retry**, wie **/sell**.
+
+Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation has expired. Nothing
+was sent. Cancel payment prepares a new one.**, **This cancellation no longer matches what you confirmed. Nothing was
+sent. Cancel payment prepares a new one.** und **The cancellation was not sent. The payment is still waiting for
+confirmation.**; bei einem Verkauf mit **Cancel sale** statt **Cancel payment** und **The sale is still waiting for
+confirmation.** In keinem dieser Fälle gibt es **Try again**: nichts wurde signiert.
+
+Bei **Speed up** stehen sie in den Worten der Beschleunigung: Ist die Vorbereitung abgelaufen, endet die Prüfung mit
+**This speed-up has expired. Nothing was sent.** (darunter **Speed up prepares a new one.**, solange die Seite **Speed
+up** anbietet); hat sie sich geändert, bereitet die Prüfung die Beschleunigung zur selben Rate neu vor und zeigt sie mit
+**The details of the speed-up changed. Check them and confirm again.**, signiert wird erst nach deiner neuen Bestätigung;
+lehnt die Prüfung der App ab, steht **This speed-up can no longer be signed. Nothing was sent, and this transaction stays
+as it is. Please start the speed-up again.** Auch hier gibt es kein **Try again**.
 
 ## Waystone (nur DEV)
 

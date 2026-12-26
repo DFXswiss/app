@@ -2742,6 +2742,33 @@ describe('PasskeySendPanel', () => {
     expect(screen.queryByText(/sat\/vB/)).not.toBeInTheDocument();
   });
 
+  // @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): after the review and the passkey ceremony the device
+  // re-checks the prepared payment (expired, changed) and runs the app's check (the session still open); each refusal
+  // signed nothing and released the payment. The send shows its text, never the general sentence, and offers no Try again
+  // of a payment that was never signed.
+  it.each<[string, string]>([
+    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    [
+      'prepare-changed',
+      'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+    ],
+    ['sign-check-refused', 'This payment can no longer be signed. Nothing was sent. Please start it again.'],
+  ])('shows the refusal %s of the device before the signature after a confirmed send', async (code, text) => {
+    await renderSend(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw Object.assign(new Error(`internal detail of ${code}`), { code });
+    });
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const alert = await screen.findByTestId('passkey-send-confirmed-error');
+    expect(alert).toHaveTextContent(text);
+    expect(alert).not.toHaveTextContent('Something went wrong');
+    expect(alert).not.toHaveTextContent('internal detail');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('declines an open review and drops fee results on unmount', async () => {
     const accepted = deferred<boolean>();
     const fees = deferred<SendFees>();

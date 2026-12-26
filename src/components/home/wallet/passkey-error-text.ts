@@ -250,6 +250,11 @@ export const PASSKEY_ERROR_SIGN_REFUSED =
   'Your wallet refused a signature it does not give. Nothing was sent. Please try again.';
 export const PASSKEY_ERROR_SEND_UNCONFIRMED =
   'This payment is not confirmed by you. Nothing was sent. Please try again.';
+// The app's check between the passkey confirmation and the signature refused (`sign-check-refused` of @dfx.swiss/wallet,
+// DFXswiss/packages#405; wallet-client.ts openSessionCheck): the wallet was locked or signed out, or another session
+// opened, while the passkey was asked. Nothing was signed, and the package released the prepared payment.
+export const PASSKEY_ERROR_SIGN_CHECK_REFUSED =
+  'This payment can no longer be signed. Nothing was sent. Please start it again.';
 export const PASSKEY_ERROR_RECEIVE_MISMATCH =
   "This payment request is not your wallet's own. Do not use it. Please create a new one.";
 export const PASSKEY_ERROR_CLAIM_PENDING =
@@ -645,7 +650,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 2.0.0-beta.5 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 2.0.0-beta.10 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -909,6 +914,15 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'passkey-challenge-expired': PASSKEY_ERROR_PASSKEY_EXPIRED,
   'passkey-challenge-used': PASSKEY_ERROR_PASSKEY_EXPIRED,
   'passkey-not-started': PASSKEY_ERROR_PASSKEY_NOT_STARTED,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): BitcoinSend re-checks the prepared transaction
+  // after the review and again right before the signature, and runs the app's check after the passkey ceremony. Each
+  // refusal signs nothing and releases the prepared transaction. A prepare whose lifetime ran out on this device's clock
+  // (also a clock ahead of wallet-api's) has the expired text of wallet-api's PrepareExpired; one that changed after its
+  // review the text of a payment that no longer matches what was confirmed. Cancel payment names the three in the words
+  // of the cancellation (passkey-cancel-payment.tsx).
+  'prepare-expired': PASSKEY_ERROR_EXPIRED,
+  'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
+  'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example

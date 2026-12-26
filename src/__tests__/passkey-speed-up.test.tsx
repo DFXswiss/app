@@ -190,6 +190,7 @@ import PasskeySpeedUp, {
   SPEED_UP_RETRY,
   SPEED_UP_SENDING,
   SPEED_UP_SENT,
+  SPEED_UP_SIGN_CHECK_REFUSED,
   SPEED_UP_TITLE_INCOMING,
   SPEED_UP_TITLE_OUTGOING,
   SPEED_UP_TOTAL_FEE,
@@ -1271,6 +1272,79 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP }));
     await settle();
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+  });
+
+  // @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405) re-checks the prepare after the review and in the tick of the
+  // signature, and runs the app's check that the session is still open after the passkey ceremony (beforeSign of the
+  // page's send, wallet-client.ts openSessionCheck): each refusal signs nothing and releases the speed-up. The mock raises
+  // them where the package does, after the confirmation and before the signature. The payment's texts of these codes
+  // (start the payment again) are not shown: they are not true for a speed-up.
+  describe('the device refusals before the signature (wallet 2.0.0-beta.10)', () => {
+    const refusal = (code: string) => Object.assign(new Error(`internal detail of ${code}`), { code });
+    const PAYMENT_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
+    const PAYMENT_SIGN_CHECK = 'This payment can no longer be signed. Nothing was sent. Please start it again.';
+
+    it('ends with the expiry of the speed-up for prepare-expired, signs nothing and offers no Try again', async () => {
+      await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockGate.mockRejectedValueOnce(refusal('prepare-expired'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledWith('su-2');
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_EXPIRED);
+      expect(screen.getByTestId('passkey-speed-up-end-new')).toHaveTextContent(SPEED_UP_EXPIRED_NEW);
+      expect(screen.queryByText(PAYMENT_EXPIRED)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+      expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends with its own sentence for sign-check-refused, signs nothing and offers no Try again', async () => {
+      await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockGate.mockRejectedValueOnce(refusal('sign-check-refused'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledWith('su-2');
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_SIGN_CHECK_REFUSED);
+      expect(screen.queryByTestId('passkey-speed-up-end-new')).not.toBeInTheDocument();
+      expect(screen.queryByText(PAYMENT_SIGN_CHECK)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+      expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the speed-up prepared again for prepare-changed and signs only after it is confirmed again', async () => {
+      await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2')).mockResolvedValueOnce(prepared({}, 'su-3'));
+      mockGate.mockRejectedValueOnce(refusal('prepare-changed'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledWith('su-2');
+      expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ feeRateSatPerVb: 10 }),
+      );
+      expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+
+      // Confirmed again, the newly shown speed-up is signed.
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-4'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockSign).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(SPEED_UP_CHANGED)).not.toBeInTheDocument();
+    });
   });
 
   it('puts the next rate wallet-api names into the field when the fast rate is too low, and prepares it only on Apply', async () => {
@@ -5773,6 +5847,9 @@ describe('the helpers of the review', () => {
     pin(SPEED_UP_EXPIRED).toBe('This speed-up has expired. Nothing was sent.');
     pin(SPEED_UP_EXPIRED_NEW).toBe('Speed up prepares a new one.');
     pin(SPEED_UP_CHANGED).toBe('The details of the speed-up changed. Check them and confirm again.');
+    pin(SPEED_UP_SIGN_CHECK_REFUSED).toBe(
+      'This speed-up can no longer be signed. Nothing was sent, and this transaction stays as it is. Please start the speed-up again.',
+    );
     pin(SPEED_UP_RATE_FUNDS).toBe(
       'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
     );
