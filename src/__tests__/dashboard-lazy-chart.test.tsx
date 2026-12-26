@@ -88,10 +88,27 @@ describe('LazyChart', () => {
     expect(screen.getByTestId('apex-chart').parentElement).not.toHaveAttribute('data-drawing');
   });
 
+  it('draws without animation, so the chart is complete when ApexCharts reports it drawn', () => {
+    delete (global as { IntersectionObserver?: unknown }).IntersectionObserver;
+
+    render(
+      <LazyChart
+        type="area"
+        height={250}
+        series={[]}
+        options={{ chart: { animations: { enabled: true, speed: 800, dynamicAnimation: { enabled: true } } } }}
+      />,
+    );
+
+    expect(drawn[0].chart?.animations).toEqual({ enabled: false, speed: 800, dynamicAnimation: { enabled: true } });
+  });
+
   it('draws a chart without options', () => {
     delete (global as { IntersectionObserver?: unknown }).IntersectionObserver;
 
     render(<LazyChart type="bar" height={100} series={[]} />);
+
+    expect(drawn[0].chart?.animations).toEqual({ enabled: false });
 
     mount(drawn[0]);
     expect(screen.getByTestId('apex-chart').parentElement).not.toHaveAttribute('data-drawing');
