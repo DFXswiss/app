@@ -155,7 +155,7 @@ interface RenderOptions {
 function renderTable({
   rows: initialRows = [pendingTx],
   buyRoutes = routes,
-  canPerformActions,
+  canPerformActions = true,
   reload,
 }: RenderOptions = {}) {
   function Wrapper() {
@@ -367,6 +367,7 @@ function renderSwitchableTable(reload: (setRows: SetRows) => Promise<boolean | v
             buyRoutes={routes}
             userData={{ id: 1 } as any}
             userDataId={1}
+            canPerformActions
             onExpandBankTx={jest.fn()}
             onExpandCryptoInput={jest.fn()}
             onExpandBankData={jest.fn()}
@@ -668,6 +669,7 @@ describe('TransactionsTable route change', () => {
           bankDatas={[]}
           userData={{ id: 1 } as any}
           userDataId={1}
+          canPerformActions
           onExpandBankTx={jest.fn()}
           onExpandCryptoInput={jest.fn()}
           onExpandBankData={jest.fn()}

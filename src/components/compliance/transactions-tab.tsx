@@ -41,7 +41,8 @@ interface TransactionsTableProps {
   expandedBankDataId?: number;
   expandedFiatOutputId?: number;
   expandedTxUid?: string;
-  canPerformActions?: boolean;
+  /** The API permits transaction actions. There is no default: without the permission the table offers none. */
+  canPerformActions: boolean;
   onExpandBankTx: (id: number | undefined) => void;
   onExpandCryptoInput: (id: number | undefined) => void;
   onExpandBankData: (id: number | undefined) => void;
@@ -69,7 +70,7 @@ export function TransactionsTable({
   expandedBankDataId,
   expandedFiatOutputId,
   expandedTxUid,
-  canPerformActions = true,
+  canPerformActions,
   onExpandBankTx,
   onExpandCryptoInput,
   onExpandBankData,

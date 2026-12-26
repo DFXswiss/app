@@ -130,6 +130,7 @@ function renderTable(onStatusChanged?: () => void, rows: TransactionInfo[] = [tx
         bankDatas={[]}
         userData={{ id: 1 } as any}
         userDataId={1}
+        canPerformActions
         onExpandBankTx={jest.fn()}
         onExpandCryptoInput={jest.fn()}
         onExpandBankData={jest.fn()}

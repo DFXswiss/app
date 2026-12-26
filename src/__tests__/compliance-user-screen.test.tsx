@@ -782,6 +782,19 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByTestId('notes-tab')).toBeInTheDocument();
   });
 
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+    ['false', false],
+  ])('permits transaction actions only when the API says exactly true (%p)', async (permission, isPermitted) => {
+    const { permissions } = dossier();
+
+    await renderDossier(dossier({ permissions: { ...permissions, canPerformTransactionActions: permission } }));
+
+    expect(mockTransactionsTableProps.canPerformActions).toBe(isPermitted);
+  });
+
   it('hides the right side when Compliance has no KYC-file permission', async () => {
     const data = dossier({
       permissions: {

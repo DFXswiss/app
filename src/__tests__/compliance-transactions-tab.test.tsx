@@ -173,7 +173,7 @@ function renderTable({
   bankTxs = [],
   cryptoInputs = [],
   bankDatas = [],
-  canPerformActions,
+  canPerformActions = true,
   onStatusChanged,
   initialExpandedTxUid,
 }: TableProps) {

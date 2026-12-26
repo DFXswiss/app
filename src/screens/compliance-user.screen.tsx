@@ -396,7 +396,7 @@ export default function ComplianceUserScreen(): JSX.Element {
               expandedBankDataId={expandedBankDataId}
               expandedFiatOutputId={expandedFiatOutputId}
               expandedTxUid={expandedTxUid}
-              canPerformActions={data.permissions.canPerformTransactionActions}
+              canPerformActions={data.permissions.canPerformTransactionActions === true}
               onExpandBankTx={handleExpandBankTx}
               onExpandCryptoInput={handleExpandCryptoInput}
               onExpandBankData={handleExpandBankData}

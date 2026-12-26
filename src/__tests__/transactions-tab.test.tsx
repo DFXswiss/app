@@ -142,7 +142,7 @@ function Wrapper({
   cryptoInputs = [],
   bankDatas = [],
   onStatusChanged,
-  canPerformActions,
+  canPerformActions = true,
   initialTxUid,
 }: WrapperProps): JSX.Element {
   const [bankTxId, setBankTxId] = useState<number>();
@@ -163,7 +163,7 @@ function Wrapper({
       expandedBankDataId={bankDataId}
       expandedFiatOutputId={fiatOutputId}
       expandedTxUid={txUid}
-      {...(canPerformActions === undefined ? {} : { canPerformActions })}
+      canPerformActions={canPerformActions}
       onExpandBankTx={setBankTxId}
       onExpandCryptoInput={setCryptoInputId}
       onExpandBankData={setBankDataId}
