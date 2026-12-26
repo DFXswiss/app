@@ -1,5 +1,6 @@
 // useSafe: the custody address of the Safe (created or switched to once), the account list with its loads, the derived
-// asset lists and the order calls. The SDK hooks are replaced; every request goes through the replaced useApi().call.
+// asset lists and the order calls. The SDK hooks are replaced; useCustody sends each call to
+// mockCall, with the paths and account ids of the SDK.
 // A pending staff session (its token waits for the hardware-key proof) gets no custody address and no switch: both
 // would mint a token from the pending one.
 
@@ -39,28 +40,60 @@ const mockState: {
   currencies?: { name: string }[];
 } = { isUserLoading: false, isLoggedIn: true, custodyAddresses: [] };
 
-jest.mock('@dfx.swiss/react', () => ({
-  Blockchain: { ETHEREUM: 'Ethereum', CITREA: 'Citrea' },
-  useApi: () => ({ call: mockCall }),
-  useBuy: () => ({ currencies: mockState.currencies }),
-  useAuthContext: () => ({ session: mockState.session, getAuthToken: () => mockState.token }),
-  useUser: () => ({ changeUserAddress: mockChangeUserAddress }),
-  useAssetContext: () => ({ getAssets: mockGetAssets }),
-  useUserContext: () => ({
-    user: mockState.user,
-    isUserLoading: mockState.isUserLoading,
-    reloadUser: mockReloadUser,
-    custodyAddresses: mockState.custodyAddresses,
-  }),
-  useSessionContext: () => ({ isLoggedIn: mockState.isLoggedIn, tokenStore: mockTokenStore }),
-}));
+const mockGet = (url: string) => mockCall({ url, method: 'GET' });
+const mockPost = (url: string, data: unknown, token: string) => mockCall({ url, method: 'POST', data, token });
+const mockPdf = (url: string, { currency, date }: { currency: string; date: Date }) =>
+  mockGet(`${url}?currency=${currency}&date=${date.toISOString()}`);
+
+jest.mock('@dfx.swiss/react', () => {
+  const { CustodyAccessLevel, CustodyAddressType, CustodyOrderType, CustodyUrl, CustodyValueCurrency, ...actual } =
+    jest.requireActual('@dfx.swiss/react');
+  const mockCustody = {
+    signup: (data: unknown) => mockCall({ url: CustodyUrl.signup, method: 'POST', data }),
+    getAccounts: () => mockGet(CustodyUrl.account),
+    getBalance: () => mockGet(CustodyUrl.balance),
+    getAccountBalance: (id: unknown) => mockGet(CustodyUrl.accountBalance(id)),
+    getHistory: () => mockGet(CustodyUrl.history),
+    getAccountHistory: (id: unknown) => mockGet(CustodyUrl.accountHistory(id)),
+    getOrders: () => mockGet(CustodyUrl.order),
+    getAccountOrders: (id: unknown) => mockGet(CustodyUrl.accountOrder(id)),
+    createOrder: (data: unknown, token: string) => mockPost(CustodyUrl.order, data, token),
+    createAccountOrder: (id: unknown, data: unknown, token: string) =>
+      mockPost(CustodyUrl.accountOrder(id), data, token),
+    confirmOrder: (id: number, token: string) => mockCall({ url: CustodyUrl.confirmOrder(id), method: 'POST', token }),
+    getPdf: (query: never) => mockPdf(CustodyUrl.pdf, query),
+    getAccountPdf: (id: unknown, query: never) => mockPdf(CustodyUrl.accountPdf(id), query),
+  };
+
+  return {
+    Blockchain: { ETHEREUM: 'Ethereum', CITREA: 'Citrea' },
+    CustodyAccessLevel,
+    CustodyAddressType,
+    CustodyOrderType,
+    CustodyValueCurrency,
+    LegacyCustodyAccountId: actual.LegacyCustodyAccountId,
+    toCustodyAccountId: actual.toCustodyAccountId,
+    useCustody: () => mockCustody,
+    useBuy: () => ({ currencies: mockState.currencies }),
+    useAuthContext: () => ({ session: mockState.session, getAuthToken: () => mockState.token }),
+    useUser: () => ({ changeUserAddress: mockChangeUserAddress }),
+    useAssetContext: () => ({ getAssets: mockGetAssets }),
+    useUserContext: () => ({
+      user: mockState.user,
+      isUserLoading: mockState.isUserLoading,
+      reloadUser: mockReloadUser,
+      custodyAddresses: mockState.custodyAddresses,
+    }),
+    useSessionContext: () => ({ isLoggedIn: mockState.isLoggedIn, tokenStore: mockTokenStore }),
+  };
+});
 
 jest.mock('src/util/utils', () => ({
   downloadPdfFromString: (...args: unknown[]) => mockDownloadPdf(...args),
 }));
 
+import { CustodyAccessLevel, CustodyAccount, CustodyValueCurrency } from '@dfx.swiss/react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { CustodyAccount } from 'src/dto/safe.dto';
 import { useSafe } from 'src/hooks/safe.hook';
 
 function jwt(claims: Record<string, unknown>): string {
@@ -81,14 +114,20 @@ const BALANCE = {
 const HISTORY = [{ date: '2026-12-01', value: { chf: 1, eur: 1, usd: 1 } }];
 const ORDERS = [{ orderId: 1 }];
 
-const OWN: CustodyAccount = { id: 6, title: 'Own', isLegacy: false, accessLevel: 'Write', isOwner: true };
+const OWN: CustodyAccount = {
+  id: 6,
+  title: 'Own',
+  isLegacy: false,
+  accessLevel: CustodyAccessLevel.WRITE,
+  isOwner: true,
+};
 // The API sends the owner on the caller's own accounts as well; only isOwner tells them apart.
 const OWN_WITH_OWNER: CustodyAccount = { ...OWN, id: 9, title: 'Own with owner', owner: { id: 100 } };
 const FOREIGN_READ = {
   id: 5,
   title: 'Foreign',
   isLegacy: false,
-  accessLevel: 'Read',
+  accessLevel: CustodyAccessLevel.READ,
   isOwner: false,
   owner: { id: 1, name: 'Other' },
 } as unknown as CustodyAccount;
@@ -96,11 +135,23 @@ const FOREIGN_WRITE: CustodyAccount = {
   id: 4,
   title: 'Mandate',
   isLegacy: false,
-  accessLevel: 'Write',
+  accessLevel: CustodyAccessLevel.WRITE,
   isOwner: false,
 };
-const LEGACY: CustodyAccount = { id: null, title: 'Legacy', isLegacy: true, accessLevel: 'Write', isOwner: true };
-const NULL_ID: CustodyAccount = { id: null, title: 'No id', isLegacy: false, accessLevel: 'Write', isOwner: true };
+const LEGACY: CustodyAccount = {
+  id: null,
+  title: 'Legacy',
+  isLegacy: true,
+  accessLevel: CustodyAccessLevel.WRITE,
+  isOwner: true,
+};
+const NULL_ID: CustodyAccount = {
+  id: null,
+  title: 'No id',
+  isLegacy: false,
+  accessLevel: CustodyAccessLevel.WRITE,
+  isOwner: true,
+};
 
 let mockAccounts: CustodyAccount[] = [OWN];
 // answers a test sets for one request ("METHOD url"), else the defaults of route()
@@ -313,17 +364,28 @@ describe('useSafe accounts and loads', () => {
     expect(result.current.canTransact).toBe(false);
   });
 
-  it.each([
-    ['no account', [] as CustodyAccount[]],
-    ['the legacy Safe', [LEGACY]],
-    ['an account without id', [NULL_ID]],
-  ])('reads %s through the plain routes', async (_name, accounts) => {
-    mockAccounts = accounts;
+  it('reads the own Safe through the plain routes while no account is listed', async () => {
+    mockAccounts = [];
     const { result } = await renderLoaded();
 
     expect(urls('GET')).toEqual(expect.arrayContaining(['custody', 'custody/history', 'custody/order']));
     expect(urls('GET').filter((u) => u.startsWith('custody/account/'))).toEqual([]);
-    expect(result.current.canTransact).toBe(accounts.length > 0);
+    expect(result.current.canTransact).toBe(false);
+  });
+
+  it.each([
+    ['the legacy Safe', LEGACY],
+    ['an account without id', NULL_ID],
+  ])('reads %s through the legacy marker, never through a null id', async (_name, account) => {
+    mockAccounts = [account];
+    const { result } = await renderLoaded();
+
+    expect(urls('GET').filter((u) => u !== 'custody/account')).toEqual([
+      'custody/account/legacy/balance',
+      'custody/account/legacy/history',
+      'custody/account/legacy/order',
+    ]);
+    expect(result.current.canTransact).toBe(true);
   });
 
   it.each([
@@ -545,7 +607,7 @@ describe('useSafe orders', () => {
     expect(mockCall.mock.calls.length).toBe(calls);
   });
 
-  it('places receive, swap, withdrawal and send orders with and without amounts', async () => {
+  it('places receive, swap, withdrawal and send orders with the one amount given', async () => {
     const { result } = await renderLoaded();
     const confirms: (() => Promise<void>)[] = [
       result.current.confirmReceive,
@@ -565,10 +627,9 @@ describe('useSafe orders', () => {
       sourceAsset: 'ZCHF',
       targetAsset: 'EUR',
       sourceAmount: 3,
-      targetAmount: undefined,
     });
     await act(() => result.current.fetchSwapInfo({ sourceAsset: zchf, targetAsset: eur, targetAmount: '4' }));
-    expect(lastCall().data).toEqual(expect.objectContaining({ sourceAmount: undefined, targetAmount: 4 }));
+    expect(lastCall().data).toEqual({ type: 'Swap', sourceAsset: 'ZCHF', targetAsset: 'EUR', targetAmount: 4 });
     await act(() => confirms[1]());
     expect(lastCall().url).toBe('custody/order/9/confirm');
 
@@ -585,13 +646,23 @@ describe('useSafe orders', () => {
       sourceAsset: 'ZCHF',
       targetAsset: 'CHF',
       sourceAmount: 5,
-      targetAmount: undefined,
       targetIban: 'CH00',
     });
-    await act(() => result.current.fetchWithdrawInfo({ sourceAsset: zchf, targetAsset: eur, targetAmount: '6' }));
-    expect(lastCall().data).toEqual(
-      expect.objectContaining({ sourceAmount: undefined, targetAmount: 6, targetIban: undefined }),
+    await act(() =>
+      result.current.fetchWithdrawInfo({
+        sourceAsset: zchf,
+        targetAsset: eur,
+        targetAmount: '6',
+        bankAccount: { iban: 'CH00' } as never,
+      }),
     );
+    expect(lastCall().data).toEqual({
+      type: 'Withdrawal',
+      sourceAsset: 'ZCHF',
+      targetAsset: 'CHF',
+      targetAmount: 6,
+      targetIban: 'CH00',
+    });
     await act(() => confirms[2]());
     expect(lastCall().url).toBe('custody/order/9/confirm');
 
@@ -601,31 +672,93 @@ describe('useSafe orders', () => {
       sourceAsset: 'ZCHF',
       targetAsset: 'ZCHF',
       sourceAmount: 7,
-      targetAmount: undefined,
       targetAddress: '0xTarget',
       targetBlockchain: 'Ethereum',
     });
     await act(() => result.current.fetchSendInfo({ asset: zchf, targetAmount: '8', address: '0xTarget' }));
-    expect(lastCall().data).toEqual(expect.objectContaining({ sourceAmount: undefined, targetAmount: 8 }));
+    expect(lastCall().data).toEqual({
+      type: 'Send',
+      sourceAsset: 'ZCHF',
+      targetAsset: 'ZCHF',
+      targetAmount: 8,
+      targetAddress: '0xTarget',
+      targetBlockchain: 'Ethereum',
+    });
     await act(() => confirms[3]());
     expect(lastCall().url).toBe('custody/order/9/confirm');
+  });
+
+  const swap = { sourceAsset: zchf, targetAsset: eur, sourceAmount: '3' };
+
+  it.each([
+    ['a foreign Safe under a write mandate', FOREIGN_WRITE, 'custody/account/4/order'],
+    ['the legacy Safe', LEGACY, 'custody/order'],
+  ])('books an order on %s through its route', async (_name, account, url) => {
+    mockAccounts = [account];
+    const { result } = await renderLoaded();
+
+    await act(() => result.current.fetchSwapInfo(swap));
+    expect(lastCall()).toEqual(expect.objectContaining({ url, method: 'POST', token: 'switched-token' }));
+  });
+
+  it('books an order on the own Safe while no account is listed', async () => {
+    mockAccounts = [];
+    const { result } = await renderLoaded();
+
+    await act(() => result.current.fetchSwapInfo(swap));
+    expect(lastCall().url).toBe('custody/order');
+  });
+
+  it('orders with the session token when the session is on the custody address', async () => {
+    mockState.session = { address: '0xCustody' };
+    const { result } = await renderLoaded();
+
+    await act(() => result.current.fetchSwapInfo(swap));
+    expect(lastCall().token).toBe(USER_TOKEN);
+    await act(() => result.current.confirmSwap());
+    expect(lastCall()).toEqual({ url: 'custody/order/9/confirm', method: 'POST', token: USER_TOKEN });
+  });
+
+  it('sends no order without a custody token, an amount or the bank account of a withdrawal', async () => {
+    const { result } = await renderLoaded();
+    const calls = mockCall.mock.calls.length;
+
+    await expect(result.current.fetchSwapInfo({ sourceAsset: zchf, targetAsset: eur })).rejects.toThrow(
+      'Order needs an amount',
+    );
+    await expect(result.current.fetchWithdrawInfo(swap)).rejects.toThrow('Withdrawal needs a bank account');
+    delete mockStore.custody;
+    await expect(result.current.fetchSwapInfo(swap)).rejects.toThrow('Custody session is not available');
+    expect(mockCall.mock.calls.length).toBe(calls);
   });
 
   it('refuses the balance report before the account list arrived', async () => {
     mockState.isUserLoading = true;
     const { result } = renderHook(() => useSafe());
 
-    await expect(result.current.downloadPdf({ date: '2026-12-01', currency: 'CHF' })).rejects.toThrow(
-      'Accounts are still loading',
-    );
+    await expect(
+      result.current.downloadPdf({ date: '2026-12-01', currency: CustodyValueCurrency.CHF }),
+    ).rejects.toThrow('Accounts are still loading');
   });
 
   it('downloads the balance report of the selected account', async () => {
     const { result } = await renderLoaded();
 
-    await act(() => result.current.downloadPdf({ date: '2026-12-01', currency: 'EUR' }));
+    await act(() => result.current.downloadPdf({ date: '2026-12-01', currency: CustodyValueCurrency.EUR }));
 
-    expect(lastCall()).toEqual({ url: 'custody/account/6/pdf?currency=EUR&date=2026-12-01', method: 'GET' });
+    expect(lastCall()).toEqual({
+      url: 'custody/account/6/pdf?currency=EUR&date=2026-12-01T00:00:00.000Z',
+      method: 'GET',
+    });
     expect(mockDownloadPdf).toHaveBeenCalledWith('pdf-data', '2026-12-01_DFX_Safe_Balance_Report.pdf');
+  });
+
+  it('downloads the balance report of the own Safe while no account is listed', async () => {
+    mockAccounts = [];
+    const { result } = await renderLoaded();
+
+    await act(() => result.current.downloadPdf({ date: '2026-12-01', currency: CustodyValueCurrency.EUR }));
+
+    expect(lastCall().url).toBe('custody/pdf?currency=EUR&date=2026-12-01T00:00:00.000Z');
   });
 });

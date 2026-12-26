@@ -1,9 +1,10 @@
+import { CustodyAccount } from '@dfx.swiss/react';
 import { Form, StyledDropdown } from '@dfx.swiss/react-components';
 import { useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { CustodyAccount } from 'src/dto/safe.dto';
 import { canActOn } from 'src/util/safe-account';
+import { deepEqual } from 'src/util/utils';
 
 interface AccountSelectorFormData {
   account: CustodyAccount;
@@ -29,7 +30,8 @@ export function AccountSelector({ accounts, selected, onSelect }: AccountSelecto
   }, [selected, setValue]);
 
   useEffect(() => {
-    if (selectedValue && selectedValue !== selected) onSelect(selectedValue);
+    // by content: the form hands out copies of its values, never the account object itself
+    if (!deepEqual(selectedValue, selected)) onSelect(selectedValue);
   }, [selectedValue, selected, onSelect]);
 
   if (accounts.length <= 1) return null;
