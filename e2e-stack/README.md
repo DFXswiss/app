@@ -21,10 +21,10 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
   API's schema has since DFXswiss/backend#6927; with an API from before it, `/v1/country` answers `503` here. The
   kyc case `/kyc without session loads countries and languages from front-api database routes` checks both routes.
   front-api forwards `/v1/wallet/*` to wallet-api and every other request to the API
-- wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
+- wallet-api, the DFX Web Wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
-  sends to; regtest is the network the passkey wallet uses on the `localhost` relying party
+  sends to; regtest is the network the DFX Web Wallet uses on the `localhost` relying party
 
 **Mocked**
 
@@ -180,7 +180,7 @@ Rejected carry none.
 
 ## api-dev-login
 
-The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
+The DEV build's DFX Web Wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
 login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
 `POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fifth process of the same image on the same database
 (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
@@ -193,7 +193,7 @@ processes of the API image it is not in `public-log-services.txt`.
 
 ## wallet-api
 
-The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
+The DFX Web Wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
 `<api>/v1/wallet/` (`src/components/home/wallet/wallet-client.ts`). The harness runs it the way it runs in
 the deployed environments, with every outside party replaced inside the `sandbox` network:
 
@@ -438,7 +438,7 @@ with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the e
 
 ### Lightning and Spark on the Spark simulator
 
-`specs/spark-lightning.spec.ts` runs Lightning and Spark of the passkey wallet on the DEV pair, whose sync service runs
+`specs/spark-lightning.spec.ts` runs Lightning and Spark of the DFX Web Wallet on the DEV pair, whose sync service runs
 wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets
 (and a third for the wrong key of the passkey confirmation), the camera of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
 describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
@@ -451,7 +451,7 @@ out is in the reality declaration of `docs/test-architecture.md`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 
-`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
+`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the DFX Web Wallet with two real wallets on the
 official public test network of waystone.info.
 
 It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
@@ -489,7 +489,7 @@ Because it reaches a public service, it belongs to no default run and to no CI j
 
 What the run does:
 
-1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
+1. It creates two fresh DFX Web Wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
    again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by

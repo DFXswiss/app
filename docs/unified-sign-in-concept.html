@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Concept: one sign-in for the DFX account and the DFX Wallet</title>
+    <title>Concept: one sign-in for the DFX account and the DFX Web Wallet</title>
     <meta
       name="description"
-      content="Investigation and concept for one sign-in across the DFX account and the DFX Wallet, covering every login method, migration, threats, rollout and tests."
+      content="Investigation and concept for one sign-in across the DFX account and the DFX Web Wallet, covering every login method, migration, threats, rollout and tests."
     />
     <style>
       :root {
@@ -169,7 +169,7 @@
   <body>
     <a class="skip" href="#main">Skip to the content</a>
     <header>
-      <h1>Concept: one sign-in for the DFX account and the DFX Wallet</h1>
+      <h1>Concept: one sign-in for the DFX account and the DFX Web Wallet</h1>
       <p>
         Investigation and concept for <a href="https://github.com/DFXswiss/app/pull/2313">DFXswiss/app#2313</a>, base
         <code>develop</code>. Status: <strong>concept for review, nothing implemented</strong>. Written on 2026-12-20.
@@ -193,7 +193,7 @@
             <td><code>develop</code></td>
             <td><code>8969f16f98dae8d9035a09a7051d864919e6c637</code></td>
             <td>
-              the DFX account screens (<code>/login</code>, <code>/account</code>) and the DFX Wallet
+              the DFX account screens (<code>/login</code>, <code>/account</code>) and the DFX Web Wallet
               (<code>/wallet</code>)
             </td>
           </tr>
@@ -251,7 +251,7 @@
             <td>DFXswiss/app</td>
             <td><code>d810bd6dfba661b7e13871b59ae190adc4bd7fa7</code></td>
             <td>
-              the passkey wallet with its DFX login and history grant (<code>passkey-dfx-account.ts</code>), reload, the
+              the DFX Web Wallet with its DFX login and history grant (<code>passkey-dfx-account.ts</code>), reload, the
               e-mail account screens, the transaction gate, <code>LOGIN_RETURN_PATHS</code>, the lock on a DFX logout
             </td>
             <td>nothing this concept relies on</td>
@@ -314,9 +314,9 @@
       <section id="summary" aria-labelledby="summary-title">
         <h2 id="summary-title">1. Summary and recommendation</h2>
         <p>
-          Today the DFX account and the DFX Wallet are two separate identities with two separate sign-ins. The DFX
+          Today the DFX account and the DFX Web Wallet are two separate identities with two separate sign-ins. The DFX
           account is a <code>user_data</code> row of the DFX API, reached by an address signature or a mail link. The
-          DFX Wallet is a <code>wallet_account</code> of wallet-api, reached by a passkey or by its own e-mail and
+          DFX Web Wallet is a <code>wallet_account</code> of wallet-api, reached by a passkey or by its own e-mail and
           password. The wallet becomes a DFX customer only when buy, sell or an invitation needs it: it then signs the
           static DFX login text with its Bitcoin address at BIP-84 index 0/0. No stored mapping joins the two, and no
           token of one system is accepted by the other (<a href="#today">section 3</a>).
@@ -324,7 +324,7 @@
         <p><strong>Recommendation: “one ceremony, two sessions, the wallet key as the bridge”.</strong></p>
         <ol>
           <li>
-            <strong>One identity.</strong> The person is the DFX account. A DFX Wallet belongs to it through its DFX
+            <strong>One identity.</strong> The person is the DFX account. A DFX Web Wallet belongs to it through its DFX
             login address, which is a <code>user</code> of that account, proven only by a signature of the wallet key
             over a single-use challenge. wallet-api keeps no DFX identity, and the DFX API keeps no wallet credential:
             the product boundary decided on 2026-11-04 stays as it is.
@@ -346,7 +346,7 @@
           <li>
             <strong>Every other login method signs in to the DFX account and finds its wallet.</strong> Mail, external
             wallets, hardware wallets, the command line, Lightning and the proposed agent key pair sign in to the
-            account as today. If the account has a DFX Wallet, <code>/wallet</code> offers “Unlock your wallet” with the
+            account as today. If the account has a DFX Web Wallet, <code>/wallet</code> offers “Unlock your wallet” with the
             wallet's own factor; after the unlock the app checks that the wallet's login address belongs to the
             signed-in account and refuses to continue otherwise.
           </li>
@@ -391,7 +391,7 @@
           </dd>
           <dt><strong>DFX login address</strong></dt>
           <dd>
-            The address of the DFX Wallet that signs its DFX login: BIP-84 receive chain 0, index 0 of the ring's
+            The address of the DFX Web Wallet that signs its DFX login: BIP-84 receive chain 0, index 0 of the ring's
             network (<code>bc1q…</code> on PRD, <code>bcrt1q…</code> on DEV and STG,
             <a
               href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-dfx-account.ts#L7-L10"
@@ -533,7 +533,7 @@
               <tr>
                 <th scope="col">Aspect</th>
                 <th scope="col">DFX API (DFX account)</th>
-                <th scope="col">wallet-api (DFX Wallet)</th>
+                <th scope="col">wallet-api (DFX Web Wallet)</th>
               </tr>
             </thead>
             <tbody>
@@ -808,7 +808,7 @@
         <h2 id="inventory-title">4. Inventory of every login method</h2>
         <p>
           Each method was traced from the screen to the server. “Signs” says whether the method can sign a payment of
-          the DFX Wallet; a DFX sign-in by an external wallet signs only for that external wallet.
+          the DFX Web Wallet; a DFX sign-in by an external wallet signs only for that external wallet.
         </p>
         <div class="wide">
           <table>
@@ -822,7 +822,7 @@
                 <th scope="col">State</th>
                 <th scope="col">Where (app → server)</th>
                 <th scope="col">Session it creates</th>
-                <th scope="col">Signs for the DFX Wallet</th>
+                <th scope="col">Signs for the DFX Web Wallet</th>
               </tr>
             </thead>
             <tbody>
@@ -924,7 +924,7 @@
               </tr>
               <tr>
                 <td>M8</td>
-                <th scope="row">Hardware wallet inside the DFX Wallet</th>
+                <th scope="row">Hardware wallet inside the DFX Web Wallet</th>
                 <td>
                   <span class="tag released">released</span>; switch <code>hardwareWallets</code> (app and wallet-api
                   configuration files)
@@ -1069,7 +1069,7 @@
                   >: it signs only the login text or a well-formed single-use challenge)
                 </td>
                 <td>DFX USER token</td>
-                <td>no; it states that the passkey wallet stays a separate product</td>
+                <td>no; it states that the DFX Web Wallet stays a separate product</td>
               </tr>
               <tr>
                 <td>M18</td>
@@ -1268,7 +1268,7 @@
         <h3 id="journey-first">6.1 First use</h3>
         <ol>
           <li>
-            <strong>At <code>/wallet</code> or the Passkey tile, no wallet yet.</strong> “Create your DFX Wallet”: the
+            <strong>At <code>/wallet</code> or the Passkey tile, no wallet yet.</strong> “Create your DFX Web Wallet”: the
             passkey is created on the fixed RP ID; with PRF the seed is derived, without PRF the user sets a wallet
             password; where wallet-api offers it, “Use e-mail and password” creates an e-mail wallet account. One screen
             then asks once for consent to use DFX services with this wallet (terms, data use). With consent, the same
@@ -1279,7 +1279,7 @@
           <li>
             <strong>At <code>/login</code> with another method, no account yet.</strong> Mail, crypto wallet, hardware
             wallet, command line, Lightning and the agent key pair create the DFX account as today. The account page
-            then offers “Create your DFX Wallet”, which runs the wallet creation and links the new DFX login address
+            then offers “Create your DFX Web Wallet”, which runs the wallet creation and links the new DFX login address
             into the signed-in account (<a href="#sessions-link">9.4</a>).
           </li>
           <li>
@@ -1425,7 +1425,7 @@
       <section id="matrix" aria-labelledby="matrix-title">
         <h2 id="matrix-title">8. Per-method matrix</h2>
         <p>
-          The recommended behaviour per method. “Wallet” means the DFX Wallet; “factor” means the wallet's own unlock
+          The recommended behaviour per method. “Wallet” means the DFX Web Wallet; “factor” means the wallet's own unlock
           factor. No row gives signing authority from a DFX sign-in alone.
         </p>
         <div class="wide">
@@ -1439,7 +1439,7 @@
                 <th scope="col">First use</th>
                 <th scope="col">Sign-in</th>
                 <th scope="col">DFX account</th>
-                <th scope="col">DFX Wallet</th>
+                <th scope="col">DFX Web Wallet</th>
                 <th scope="col">Recovery</th>
                 <th scope="col">Signing</th>
               </tr>
@@ -1474,7 +1474,7 @@
               </tr>
               <tr>
                 <th scope="row">M4 DFX mail link or code</th>
-                <td>creates the account (as today); offer “Create your DFX Wallet”</td>
+                <td>creates the account (as today); offer “Create your DFX Web Wallet”</td>
                 <td>ACCOUNT token</td>
                 <td>yes</td>
                 <td>unlock with the factor; account check</td>
@@ -1549,7 +1549,7 @@
                 <td>creates the account where its switch allows (its text asks for DEV only)</td>
                 <td>USER token; must use the single-use challenge before it leaves DEV</td>
                 <td>yes</td>
-                <td>not offered (an agent has no DFX Wallet; <a href="#d9">D9</a>)</td>
+                <td>not offered (an agent has no DFX Web Wallet; <a href="#d9">D9</a>)</td>
                 <td>the key file and its password</td>
                 <td>only for its own key</td>
               </tr>
@@ -1662,7 +1662,7 @@
           </li>
           <li>
             A DFX token minted by the ceremony carries <code>signedAddress</code> = the DFX login address; the app
-            treats the pair as joint only while <code>activeWallet</code> is the passkey wallet and the token's address
+            treats the pair as joint only while <code>activeWallet</code> is the DFX Web Wallet and the token's address
             equals the derived login address (as <code>isOwnSession</code> does today).
           </li>
           <li>
@@ -1688,7 +1688,7 @@
 
         <h3 id="sessions-link">9.4 Explicit linking of a wallet to an account</h3>
         <ol>
-          <li>The user is signed in to account A and asks “Use my DFX Wallet with this account”.</li>
+          <li>The user is signed in to account A and asks “Use my DFX Web Wallet with this account”.</li>
           <li>
             The account proves itself freshly: a mail code or 2FA within the last minutes (step-up,
             <a href="#d6">D6</a>).
@@ -1854,7 +1854,7 @@
             sign-in and would inherit both.
           </li>
           <li>
-            Recommended: a token minted from a DFX Wallet's login address carries a customer role only
+            Recommended: a token minted from a DFX Web Wallet's login address carries a customer role only
             (<code>USER</code>,
             <code>VIP</code>, <code>BETA</code>); a login address whose <code>user</code> holds any other role gets the
             customer-role token or none, never its staff or tier 2 role (backend change, <a href="#d13">D13</a>, test
@@ -1863,7 +1863,7 @@
           </li>
           <li>wallet-api never receives a DFX JWT; the history grant stays read-only and revocable.</li>
           <li>
-            <code>/v1/user/change</code> should not mint a token for a DFX login address of a DFX Wallet without that
+            <code>/v1/user/change</code> should not mint a token for a DFX login address of a DFX Web Wallet without that
             address's signature, as it already refuses wallet-only roles (<a href="#d7">D7</a>).
           </li>
           <li>WalletPartner and embedded flows get no wallet and no joint session.</li>
@@ -2049,14 +2049,14 @@
                 </td>
               </tr>
               <tr>
-                <td>Launch state, static message of the passkey wallet</td>
+                <td>Launch state, static message of the DFX Web Wallet</td>
                 <td>
                   <a
                     href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/CONTRIBUTING.md#L2039-L2046"
                     >app CONTRIBUTING.md:2039-2046</a
                   >
                 </td>
-                <td>superseded: the passkey wallet signs the single-use challenge (exception removed)</td>
+                <td>superseded: the DFX Web Wallet signs the single-use challenge (exception removed)</td>
               </tr>
               <tr>
                 <td>The Passkey tile of <code>/login</code> is a link</td>
@@ -2164,9 +2164,9 @@
               </tr>
               <tr>
                 <th scope="row">Account-only</th>
-                <td>DFX account without a DFX Wallet address</td>
+                <td>DFX account without a DFX Web Wallet address</td>
                 <td>
-                  keeps every method; offered “Create your DFX Wallet” with explicit linking (<a href="#sessions-link"
+                  keeps every method; offered “Create your DFX Web Wallet” with explicit linking (<a href="#sessions-link"
                     >9.4</a
                   >)
                 </td>
@@ -2324,7 +2324,7 @@
                   >)
                 </td>
                 <td>
-                  until D13 is built, a tier 2 role whose address is a DFX Wallet login address signs in with the wallet
+                  until D13 is built, a tier 2 role whose address is a DFX Web Wallet login address signs in with the wallet
                   as with any wallet today
                 </td>
               </tr>
@@ -2370,8 +2370,8 @@
                   merge and enforce the single-use challenge (#6214) with a store shared by every API process, with a
                   purpose (<code>sign-in</code> or <code>link to account &lt;id&gt;</code>) bound to its route;
                   server-side logout and revocation by address; lifetime of a ceremony token; step-up for linking
-                  addresses; restriction of <code>/v1/user/change</code> for DFX Wallet login addresses; customer roles
-                  only for tokens of a DFX Wallet login address (<a href="#d13">D13</a>); tier 3 text of the login
+                  addresses; restriction of <code>/v1/user/change</code> for DFX Web Wallet login addresses; customer roles
+                  only for tokens of a DFX Web Wallet login address (<a href="#d13">D13</a>); tier 3 text of the login
                   factor policy
                 </td>
                 <td>phases 1, 3, 4</td>
@@ -2691,7 +2691,7 @@
               </tr>
               <tr>
                 <td>USI-S06</td>
-                <td><code>/v1/user/change</code> into a DFX Wallet login address without its signature</td>
+                <td><code>/v1/user/change</code> into a DFX Web Wallet login address without its signature</td>
                 <td>refused</td>
                 <td>unit (backend)</td>
               </tr>
@@ -2833,7 +2833,7 @@
             </tr>
             <tr id="d7">
               <td>D7</td>
-              <td>Restrict <code>/v1/user/change</code> for DFX Wallet login addresses</td>
+              <td>Restrict <code>/v1/user/change</code> for DFX Web Wallet login addresses</td>
               <td>yes</td>
             </tr>
             <tr id="d8">
@@ -2843,7 +2843,7 @@
             </tr>
             <tr id="d9">
               <td>D9</td>
-              <td>The agent key pair stays a DFX-account method without a DFX Wallet</td>
+              <td>The agent key pair stays a DFX-account method without a DFX Web Wallet</td>
               <td>yes; challenge before it leaves DEV</td>
             </tr>
             <tr id="d10">
@@ -2864,7 +2864,7 @@
             <tr id="d13">
               <td>D13</td>
               <td>
-                Tokens minted from a DFX Wallet's login address carry customer roles only (no tier 2 role from the
+                Tokens minted from a DFX Web Wallet's login address carry customer roles only (no tier 2 role from the
                 wallet signature)
               </td>
               <td>yes</td>

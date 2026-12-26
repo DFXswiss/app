@@ -59,7 +59,7 @@ npm install
 npm run start:stg        # or REACT_APP_API_URL=https://stg.api.dfx.swiss in .env, then npm start
 ```
 
-The passkey wallet (`/wallet`) works there as well. On localhost the app takes its wallet environment from the API it
+The DFX Web Wallet (`/wallet`) works there as well. On localhost the app takes its wallet environment from the API it
 runs against (`stg`: STG login message, STG networks) and uses the WebAuthn relying party `localhost`; the STG
 wallet-api accepts `http://localhost:3001` as a second relying party for exactly this (its setting
 `PASSKEY_LOCAL_ORIGIN`). What that means for you:
@@ -118,7 +118,7 @@ DFX services can be integrated using a browser redirect to [app.dfx.swiss](https
 
 DFX services can be integrated by opening [app.dfx.swiss](https://app.dfx.swiss/) with the desired parameters (see [below](#query-parameters)) in an Iframe. See the [code example](#iframe-example) below. The `allow="clipboard-write"` attribute should be set on the Iframe, as Chromium-based browsers reject `navigator.clipboard.writeText` in cross-origin Iframes without it.
 
-The DFX Wallet (`/wallet` and its subpages) does not run in an Iframe. Loaded directly, these pages are served with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: DENY`, so the browser refuses to frame them. Inside a framed app (reached by in-app navigation from another page), the app hides the wallet entries and shows on the wallet pages only a link that opens the DFX Wallet in its own tab; it never starts the passkey login or shows the wallet there. Open the DFX Wallet in its own tab or window.
+The DFX Web Wallet (`/wallet` and its subpages) does not run in an Iframe. Loaded directly, these pages are served with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: DENY`, so the browser refuses to frame them. Inside a framed app (reached by in-app navigation from another page), the app hides the wallet entries and shows on the wallet pages only a link that opens the DFX Web Wallet in its own tab; it never starts the passkey login or shows the wallet there. Open the DFX Web Wallet in its own tab or window.
 
 The settings (`/settings`) stay embeddable: they are served without a frame restriction, both after in-app navigation and when loaded directly, so reloading a framed app that stands on the settings keeps working. In an Iframe or the widget, however, the settings do not offer deleting the account, an address or a bank account; renaming, editing, language, currency and the other settings stay available. Instead of the Delete account button, the Danger Zone shows a note with a link that opens the settings in their own tab, where these actions are available.
 
@@ -158,7 +158,7 @@ For selling or swapping, the integrator should provide the available asset balan
 
 If no credentials are provided during opening, the user will be presented with a guided tour. He will be asked to connect a wallet of his choice, which will be used to log in to DFX. The following wallets are currently supported (depending on the crypto asset the user selects).
 
-- DFX Wallet: the passkey wallet of this app (`/wallet`); in the wallet selection it is offered to every visitor
+- DFX Web Wallet: the browser wallet of this app (`/wallet`), opened with a passkey or with e-mail and password; in the wallet selection it is offered to every visitor
   with the switch `walletEntryPoints` (its value per environment is in `src/config/features/`); with the switch off it
   is offered on dev/stg and only with `?feature=Passkey` on [app.dfx.swiss](https://app.dfx.swiss/); opening
   `/wallet` (or one of its subpages) directly needs neither. The passkey ceremony runs only on a host that the installed
@@ -193,14 +193,14 @@ DFX services supports the following parameters. Note that for the React componen
   - Wallet (`wallet`): wallet/client identifier (name or ID), used for sign up, see [API documentation](https://github.com/DFXswiss/backend#initial-wallet-setup-optional) (optional, but recommended)
   - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at the next DFX sign-in,
     also of a `wallet` that a later link brings, is kept for later visits and launches until another invitation
-    replaces it (an empty `invite` changes nothing), and makes the passkey wallet sign in to DFX as soon as it is open,
+    replaces it (an empty `invite` changes nothing), and makes the DFX Web Wallet sign in to DFX as soon as it is open,
     also over an open DFX session of another account (DFX API switch for invitation links, reported as `invitation` by
     `GET /v1/auth/invite/config`). It belongs to the browser, never to an account: every change of the DFX session ends
     it - the sign-in that carried it (it is used once), a switch to another account or address, and a logout (SEC-275).
     With the DFX API's switch `pendingInvite` as well, the DFX API keeps the invitation instead
     (`POST /v1/auth/invite`): the app sends it there at once and keeps only the returned key (`localStorage`
     `dfx.srv.inviteKey`) and the invite of the current visit in memory; the first sign-in, also a mail sign-in, sends
-    the key as `inviteKey`, the API redeems the invitation and the app deletes the key. The passkey wallet signs in for the invitation while the
+    the key as `inviteKey`, the API redeems the invitation and the app deletes the key. The DFX Web Wallet signs in for the invitation while the
     API reports it as pending (`GET /v1/auth/invite`)
   - Referral code (`refcode`): sign-up referral code
   - Special code (`special-code`): special/promo code; a logged-in user sees the code and adds it to the account only by confirming it (the login itself does not send it)
