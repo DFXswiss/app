@@ -252,10 +252,10 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     StyledInfoTextSize: { XS: 'xs' },
-    StyledInput: ({ label, name }: { label?: string; name?: string }) => (
+    StyledInput: ({ label, name, placeholder }: { label?: string; name?: string; placeholder?: string }) => (
       <label>
         {label}
-        <input name={name} />
+        <input name={name} placeholder={placeholder} />
       </label>
     ),
     StyledLink: ({ label, url }: { label: string; url: string }) => <a href={url}>{label}</a>,
@@ -439,7 +439,9 @@ function terminalPayRequest(overrides: Record<string, unknown> = {}): Record<str
   return {
     id: 'pl-1',
     externalId: 'ext-1',
-    tag: 'tag-1',
+    statusCode: 404,
+    error: 'Not Found',
+    message: 'No pending payment found',
     displayName: 'Cafe',
     standard: PaymentStandardType.OPEN_CRYPTO_PAY,
     possibleStandards: [PaymentStandardType.OPEN_CRYPTO_PAY],
@@ -830,6 +832,17 @@ describe('PaymentLinkScreen', () => {
       });
     });
 
+    it('sends no route when the pay request names none', async () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ route: undefined });
+
+      renderScreen();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+      await waitFor(() =>
+        expect(mockCall).toHaveBeenCalledWith({ url: 'paymentLink/payment?externalLinkId=ext-1', method: 'DELETE' }),
+      );
+    });
+
     it('does not show the edit form when status is COMPLETED', () => {
       mockPaymentLinkContext.payRequest = quotedPayRequest();
       mockPaymentLinkContext.paymentStatus = PaymentLinkPaymentStatus.COMPLETED;
@@ -892,6 +905,19 @@ describe('PaymentLinkScreen', () => {
       });
 
       randomSpy.mockRestore();
+    });
+
+    it.each([
+      ['CHF', 'CHF'],
+      [undefined, ''],
+    ])('labels the amount with the currency %s', (currency, currencyName) => {
+      mockPaymentLinkContext.payRequest = terminalPayRequest({ currency });
+      mockPaymentLinkContext.paymentStatus = NoPaymentLinkPaymentStatus.NO_PAYMENT;
+
+      renderScreen();
+
+      expect(mockTranslate).toHaveBeenCalledWith('screens/payment', 'Amount in {{currencyName}}', { currencyName });
+      expect(screen.getByPlaceholderText(`10 ${currencyName}`.trim())).toBeInTheDocument();
     });
 
     it('shows the create form rejection message when POST rejects with a message', async () => {
@@ -1068,6 +1094,16 @@ describe('PaymentLinkScreen', () => {
 
       expect(screen.getByTestId('expand-External ID')).toBeInTheDocument();
       expect(screen.queryByTestId('expand-item-Callback')).not.toBeInTheDocument();
+    });
+
+    it('shows no tag for a request without a quote', () => {
+      mockPaymentLinkContext.payRequest = terminalPayRequest();
+      mockPaymentLinkContext.paymentStatus = NoPaymentLinkPaymentStatus.NO_PAYMENT;
+
+      renderScreen();
+
+      expect(screen.getByTestId('expand-item-Route')).toHaveTextContent('route-1');
+      expect(screen.queryByTestId('expand-item-Tag')).not.toBeInTheDocument();
     });
 
     it('hides the external id row when external id is missing', () => {
@@ -1458,7 +1494,7 @@ describe('PaymentLinkScreen', () => {
   describe('exchange rate', () => {
     function setupRate(
       overrides: {
-        amount?: number | null;
+        amount?: number | string | null;
         asset?: string;
         requested?: number;
         minutes?: number;
@@ -1485,8 +1521,9 @@ describe('PaymentLinkScreen', () => {
       };
     }
 
-    it('formats the rate when the transfer amount is greater than 0', () => {
-      setupRate({ amount: 10 });
+    // the API sends the amount of a quoted request as a decimal string
+    it.each([[10], ['10.00000000']])('formats the rate for the transfer amount %j', (amount) => {
+      setupRate({ amount });
 
       renderScreen();
 

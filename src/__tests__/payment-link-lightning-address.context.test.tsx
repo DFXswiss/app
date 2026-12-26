@@ -17,7 +17,10 @@ let mockSearchParams = new URLSearchParams();
 // the wallet environment of the page host (walletEnvForHost of passkey-host.ts)
 let mockEnv = 'prd';
 
+const mockGetPaymentStandards = jest.fn();
+
 jest.mock('@dfx.swiss/react', () => ({
+  hasPaymentQuote: jest.requireActual('@dfx.swiss/react').hasPaymentQuote,
   Blockchain: { ETHEREUM: 'Ethereum', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: { PENDING: 'Pending', COMPLETED: 'Completed' },
   PaymentStandardType: {
@@ -26,7 +29,11 @@ jest.mock('@dfx.swiss/react', () => ({
     PAY_TO_ADDRESS: 'PayToAddress',
   },
   useAssetContext: () => ({ assets: new Map(), assetsLoading: false }),
-  usePaymentRoutes: () => ({ assignPaymentLink: jest.fn(), getPaymentMerchantInfo: mockGetMerchantInfo }),
+  usePaymentRoutes: () => ({
+    assignPaymentLink: jest.fn(),
+    getPaymentMerchantInfo: mockGetMerchantInfo,
+    getPaymentStandards: mockGetPaymentStandards,
+  }),
 }));
 
 jest.mock('react-router-dom', () => ({
@@ -118,7 +125,8 @@ describe('PaymentLinkProvider with the Lightning address of a passkey wallet', (
     mockEnv = 'prd';
     mockStoreGet.mockReturnValue(undefined);
     mockReportStore.get.mockReturnValue(undefined);
-    fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => [] });
+    mockGetPaymentStandards.mockResolvedValue([]);
+    fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
   });
 
@@ -128,6 +136,7 @@ describe('PaymentLinkProvider with the Lightning address of a passkey wallet', (
 
   function expectNothingLoadedOrStored(): void {
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockGetPaymentStandards).not.toHaveBeenCalled();
     expect(mockFetchJson).not.toHaveBeenCalled();
     expect(mockPaymentPolling.init).not.toHaveBeenCalled();
     expect(mockWaitPolling.init).not.toHaveBeenCalled();
@@ -200,9 +209,8 @@ describe('PaymentLinkProvider with the Lightning address of a passkey wallet', (
     expect(context.current().payRequest).toBeUndefined();
     expect(mockFetchJson).not.toHaveBeenCalled();
     // only the payment standards of the API, as for every payment link; nothing of the link's host
-    for (const [requested] of fetchMock.mock.calls) {
-      expect(new URL(String(requested)).origin).toBe('https://api.example.com');
-    }
+    expect(mockGetPaymentStandards).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([['stg'], ['loc']])(
