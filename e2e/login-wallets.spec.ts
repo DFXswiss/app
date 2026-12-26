@@ -458,7 +458,7 @@ test.describe('Login wallet selection', () => {
     // /connect keeps the DFX Wallet tile, which the login's selection does not offer.
     await page.goto('/connect?feature=Passkey&lang=en');
 
-    await page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true }).click();
+    await page.getByRole('button', { name: 'DFX Web Wallet', exact: true }).click();
 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');

@@ -1,6 +1,6 @@
 # Hardware wallets in the wallet
 
-Ledger, Trezor and BitBox02 accounts sit beside the passkey wallet under `/wallet/hardware`. The feature switch
+Ledger, Trezor and BitBox02 accounts sit beside the DFX Web Wallet under `/wallet/hardware`. The feature switch
 `hardwareWallets` turns it on (its value per environment is in `src/config/features/`). While it is off
 the route answers 404 like an unknown path, the wallet settings show no entry, and no device SDK and no wallet-api call
 is loaded.
@@ -93,7 +93,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
   `1.12.0-beta.5`. DFXswiss/packages#322 (merged): `getWallets` sends the filter by `kind` and `blockchain`, released in
   `@dfx.swiss/react` `1.12.0-beta.10` with `@dfx.swiss/core` `1.0.0-beta.8`; the app pins later versions that keep
-  them (`@dfx.swiss/react` `2.0.0-beta.10`, `@dfx.swiss/core` `2.0.0-beta.8`); the page asks for the
+  them (`@dfx.swiss/react` `2.0.0-beta.11`, `@dfx.swiss/core` `2.0.0-beta.9`); the page asks for the
   `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them while its switch
   `walletManagement` is on; while it is off it refuses them with 403 `WalletFeatureDisabled` and the page says that the
   accounts could not be loaded.
@@ -101,7 +101,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   wallet-api#95.
 - wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
   account key the account holds as one with the same descriptor, so a device registered before connects again and its
-  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the passkey wallet,
+  address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the DFX Web Wallet,
   an imported seed, an `xpub` wallet with another descriptor); the page shows it as "This account is already in your
   wallet." and closes the device. The app looks nothing up itself.
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
