@@ -320,9 +320,8 @@ test.describe('Passkey wallet support', () => {
       await openWallet(page, { mail: 'name@example.com', tickets: [CLOSED, OPEN] }, size);
       const support = await openSupport(page);
       await expect(support.getByRole('button', { name: /Generic issue/ })).toBeVisible();
-      // The back button keeps the page gutter of the glass design, and a closed ticket's badge the colour of a surface.
+      // The back button keeps the page gutter of the glass design.
       expect((await support.getByRole('button', { name: 'Back' }).boundingBox())?.x).toBe(16);
-      await expect(support.getByText('Completed', { exact: true })).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await shot(page, name);
     });
   }
@@ -529,6 +528,8 @@ test.describe('Passkey wallet support', () => {
     await support.getByRole('button', { name: /Bug report/ }).click();
     const chat = region(page, 'Bug report');
     await expect(chat.getByText(/This ticket is closed/)).toBeVisible();
+    // The badge stands out from the ground of the title bar.
+    await expect(page.getByText('Completed', { exact: true })).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await shot(page, 'passkey-support-closed.png');
     await chat.getByRole('textbox', { name: 'Message' }).fill('It happens again.');
     await chat.getByRole('button', { name: 'Send' }).click();

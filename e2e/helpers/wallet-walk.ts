@@ -319,7 +319,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
 
   'Sell below the minimum': async (page, look) => {
     await openWalletSell(page, 'min');
-    await expect(page.getByTestId('wallet-sell-limit')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-sell-limit')).toHaveText(/^Minimum amount/, { timeout: 30_000 });
     await look('sell minimum');
   },
 
