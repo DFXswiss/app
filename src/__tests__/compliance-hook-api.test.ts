@@ -217,11 +217,15 @@ const REQUESTS: [string, (a: Api) => Promise<unknown>, { url: string; method: st
     { url: 'buyFiat/3/amlCheck', method: 'DELETE', data: { note: 'n' } },
   ],
   ['resetBuyFiatAml without a note', (a) => a.resetBuyFiatAml(3), { url: 'buyFiat/3/amlCheck', method: 'DELETE' }],
-  ['listSupportNotes without params', (a) => a.listSupportNotes({}), { url: 'support/note', method: 'GET' }],
+  [
+    'listSupportNotes without params',
+    (a) => a.listSupportNotes({}),
+    { url: 'support/note?withText=false', method: 'GET' },
+  ],
   [
     'listSupportNotes with all params',
     (a) => a.listSupportNotes({ search: 'abc', scope: 'Own' as never, userDataId: 7 }),
-    { url: 'support/note?search=abc&scope=Own&userDataId=7', method: 'GET' },
+    { url: 'support/note?search=abc&scope=Own&userDataId=7&withText=false', method: 'GET' },
   ],
   ['getSupportNote', (a) => a.getSupportNote(2), { url: 'support/note/2', method: 'GET' }],
   ['listSupportNoteUsers', (a) => a.listSupportNoteUsers(), { url: 'support/note/users', method: 'GET' }],

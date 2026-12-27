@@ -1610,10 +1610,11 @@ export function useCompliance() {
     if (params.search) qs.set('search', params.search);
     if (params.scope) qs.set('scope', params.scope);
     if (params.userDataId != null) qs.set('userDataId', String(params.userDataId));
-    const query = qs.toString();
-    const suffix = query ? `?${query}` : '';
+    // The list without the note texts counts nobody toward the daily read limit; a text comes from the single note
+    // (getSupportNote). An API without the parameter ignores it and sends the texts, which the notes list shows as well.
+    qs.set('withText', 'false');
     return call<SupportNoteInfo[]>({
-      url: `support/note${suffix}`,
+      url: `support/note?${qs.toString()}`,
       method: 'GET',
     });
   }
