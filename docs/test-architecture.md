@@ -260,6 +260,20 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   also intercepts `PUT /v1/userData/1005/riskStatus` and answers HTTP 400 with
   `Risk status change refused`. A green run proves how the form renders those values, not that the API
   resolves that clerk or that it refuses a real change.
+- **The route-change visuals answer or hold the change and rewrite the fetched dossier themselves.**
+  `e2e/compliance.spec.ts` (`compliance-user-28-change-route-error`, `-29-change-route-no-route`, `-30`, `-31` and
+  `-35`; the numbers 25 to 29 also name views of the organization data): `-28` intercepts `PUT /v1/buyCrypto/:id` and
+  answers HTTP 400 with `Cannot update route: payout already in progress or completed`; `-29` sets the
+  pending transaction's `buyCryptoRouteChangeBuyIds` to `[]` in the fetched dossier `/v1/support/1005`; `-30`
+  and `-31` set its `buyCryptoRouteChangeResetsMail` to `true` in that dossier, and `-31` never answers the
+  `PUT /v1/buyCrypto/:id`; `-35` answers that `PUT` with the same HTTP 400 and, after it, sets the
+  pending transaction's `buyCryptoRouteChangeAllowed` to `false` with `buyCryptoRouteChangeRefusal`
+  `PayoutStarted` in every reloaded dossier. A green run proves how the dialog renders the refusal, the missing
+  target, the mail note, the running change and the change that the reloaded transaction no longer allows, not
+  that the API refuses that change, that the customer has no other route to choose, that the change resets the
+  mail send date, that the API is slow, or that a payout started. `-36` and `-37` answer that `PUT` with the
+  same HTTP 400 and, after it, answer every reload of `/v1/support/1005` with HTTP 500 `Internal server error`; a
+  green run proves how the dialog and the dossier render a failed reload, not that the API fails.
 - **The Compliance-role visual gives the browser an unsigned session and the Admin token to the API.**
   `e2e/compliance.spec.ts` (`compliance-user-23`) gives the browser an unsigned session with role
   Compliance and rewrites the Authorization header of every API request to the Admin token. A green
@@ -854,6 +868,35 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
+- **The Stop and Resume refusal visuals answer the call themselves.** `e2e/compliance.spec.ts`
+  (`compliance-user-33`, `-34`): `-33` intercepts `POST /v1/transaction/admin/:id/resume` and answers HTTP 400
+  with `Only transactions with passed AML check can be resumed`; `-34` intercepts
+  `POST /v1/transaction/admin/:id/stop` and answers HTTP 400 with `Transaction is already stopped`. A green
+  run proves how the dialogs render the refusal, not that the API refuses the stop or the resume.
+- **The full-stack route change, resume and chargeback specs SQL-seed a pending buy and batch it by SQL.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (the `/compliance/user/:id` route change cases, the
+  stop-and-resume case and the transactions-tab chargeback case) writes, through `createTransaction` with
+  state `pending_buy`, a `transaction`, a `bank_tx` and a `buy_crypto` row with status `Created` on the
+  customer's first buy route as the starting state, with AML check `Pending` (`Pass` for the resume case,
+  because the API resumes only a passed transaction); the API decides from these rows whether the route may
+  change; the refusal case then sets that `buy_crypto.status` to `Batched` by SQL while the dialog is open, the
+  stop-refusal case sets it to `Stopped` by SQL while the Stop dialog is open (another clerk's stop), and the
+  payout-batch case inserts a `buy_crypto_batch` row and links the buy to it with status `PendingLiquidity` by
+  SQL before the screen opens. A green run does **not** prove that the bank-tx cron creates such a buy, that the
+  AML pipeline passes or holds it, that the payout pipeline batches it, that the customer mail is sent again
+  after a route change, or any payout or refund transfer, because those processes are off during the run.
+- **The full-stack AML note specs SQL-seed the purchase.**
+  `e2e-stack/specs/compliance-cases.spec.ts`
+  (`resets a failed BuyCrypto AML check with a note via UI and logs it`,
+  `fails a pending ManualCheck with a note via UI and logs it` and
+  `fails the AML check with the note of the call`) writes, through `createTransaction` with state `pending_buy`, a
+  `buy_crypto` row with `amlCheck` `Fail` and `amlReason` `HighRiskKycNeeded`, or `Pending` with `ManualCheck` or
+  `ManualCheckPhone`. For the two manual Fail cases `setOutputAssetOfRoute` also SQL-writes `outputAssetId` from the
+  buy route, which the API sets when it creates the purchase. A green run proves that the decision is stored and
+  its note is in the KYC log exactly once, on the path the API's `canSendAmlNote` selects: written by the API where it
+  is on, else by the app. It does **not** prove the other path (the unit tests cover both), that the AML pipeline
+  creates these states, that the API sets that asset, or that the pipeline re-runs the check after the reset, because
+  the AML processes are off during the run.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,
@@ -1040,11 +1083,21 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the swap routes; while it is off, the process `Swap` stays off whatever `DISABLED_PROCESSES` says) and `!Swap` in
   `DISABLED_PROCESSES` of the api service; the flags are in `src/config/feature-flags.ts` and
   `src/config/environments/` of DFXswiss/backend. A skipped case checks nothing, so `/swap` has no executed case of
-  the hint until a run with such an API. Two further cases do the same on the DFX Web Wallet's own
-  pages `/wallet/buy` and `/wallet/sell`: each registers a wallet with a virtual passkey, lets its tile sign in to the
+  the hint until a run with such an API. Three further cases check the same refusal on the DFX Web Wallet's own
+  pages, one on `/wallet/buy` and two on `/wallet/sell`. They depend on the app switches `walletBuyFlow` and
+  `walletSellFlow`: while the switch of the page is on, the wallet's own purchase or sale names the missing tax
+  residence in a notice without a button or link, keeps its main button disabled and opens no step; while it is off,
+  the page holds the app's form and its hint opens the step. The sale has a case for each position: the one with the
+  switch off turns it off in the page, the one with the switch on is skipped while the test switch set
+  (`src/config/features/test.json`) has it off. For the purchase a run proves only the position that set selects. Each
+  case registers a wallet with a virtual passkey, lets its tile sign in to the
   API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
   mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
-  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. Three cases are written for
+  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. A third case
+  (PW-TR-022) runs `/wallet/buy` with the app switch `walletBuyFlow` off, which no build of the harness has: it sets
+  `window.__dfxWalletBuyFlowOff` before the app starts (`walletBuyFlowOn` of `src/config/feature-flags.ts` reads it
+  only in a development build and a build of the test switch set), and the page then holds the app's buy form in the
+  wallet's page, gets a quote of the real API for the wallet's own account and places its order. Three cases are written for
   the order forms of the Safe (deposit, withdrawal, swap) and do **not** run in this harness either. The Safe sends an
   order with the token of its custody user (`POST /v1/custody/order`, a route of the role Custody), so they need an
   API with the feature flag `custody` on (which mounts the custody routes), with the feature flag `custodyWalletLogin`
@@ -1132,6 +1185,14 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `ManualReview` on a synthetic account at KYC level 0 whose `accountType` stays null. A green run
   does **not** prove how such a step reaches review; the customer KYC flow only offers `Statutes` to
   association accounts.
+- **The video-ident review case SQL-inserts two Ident steps beside each other.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id/kyc accepts a new video ident in ManualReview
+beside a completed auto ident`) inserts, through `createKycStep` in `e2e-stack/specs/fixtures/factories.ts`, two
+  `kyc_step` rows named `Ident` on a synthetic account at KYC level 30: a `SumsubAuto` step in status `Completed`
+  with sequence number 1 and a newer `SumsubVideo` step in status `ManualReview` with sequence number 0. A green run
+  proves which of the two the review shows on the Ident tab and that accepting it completes the video ident and
+  leaves the auto ident untouched; it does **not** prove how the customer KYC flow creates these two idents or
+  their sequence numbers.
 - **Full-stack compliance specs SQL-insert an open account merge request.**
   `e2e-stack/specs/compliance.spec.ts` (`/compliance/pending-merges lists an open merge request …`)
   inserts an `account_merge` row between two synthetic accounts with reason `Iban` and a 30-day
@@ -3299,7 +3360,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   does not prove a quote, a fee, a QR bill or bank details of the real API, nor that the confirmation sets the order to
   waiting for the payment; a `401` of the fixture shows only that the app locks the wallet. The real tests are the buy
   cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-password-wallet.spec.ts` below; no
-  real bank transfer is part of either.
+  real bank transfer is part of either. One more case shows the page with the switch `walletBuyFlow` off
+  (`wallet-buy-app-form-390`): it sets `window.__dfxWalletBuyFlowOff`, the runtime switch-off that only a development
+  build and a build of the test switch set read (`walletBuyFlowOn` of `src/config/feature-flags.ts`), and opens
+  `/wallet/buy` with the same fixtures (the scenario of an offer, an account of KYC level 30). The page then holds the
+  app's buy form in the wallet's page, with the amount it starts with and the payment details of the fixture's quote;
+  the case also checks that the wallet's two steps and their fitted page are absent and that the style sheet of
+  `wallet-trade-kit` is not in the document. It has one screenshot at 390×844 and no size check, because the app's form
+  scrolls like every other wallet page. The gate builds with the switch on, so the shot does not prove a build whose
+  switch set has it off; the real case is PW-TR-022 of `e2e-stack/specs/passkey-wallet.spec.ts`, which uses the same
+  override on the harness build.
 - **The full-stack wallet buy plants the starting state of a purchase.** The buy cases of
   `e2e-stack/specs/passkey-wallet.spec.ts` (a PRF session) and `e2e-stack/specs/passkey-password-wallet.spec.ts` (a
   password session) share `e2e-stack/specs/fixtures/wallet-buy.ts`. The account the wallet's sign-in opened starts

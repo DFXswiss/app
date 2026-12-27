@@ -129,6 +129,23 @@ export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(
 // /wallet/buy is the wallet's own two-step bank purchase: walletBuyFlow counts only with walletTradePages, without
 // which the wallet hands the purchase off to /buy. The one predicate for the fitted page (passkey-desk.tsx), the frame
 // of its sign-in states and its form (wallet-trade.tsx).
-export function walletBuyFlowOn(): boolean {
-  return FeatureFlags.walletTradePages && FeatureFlags.walletBuyFlow;
+//
+// `window.__dfxWalletBuyFlowOff` switches `walletBuyFlow` off at runtime, never on: it is read only in a development
+// build and in a build of the test switch set (test.json), which no deploy builds, so the visual gate and the
+// full-stack harness can show /wallet/buy as it is with the switch off (the app's buy form in the wallet's page), as
+// `window.__dfxWalletEntryPointsOff` does for `walletEntryPoints` (src/hooks/feature-flag.hook.ts). A shipped build
+// (dev, stg, prd) ignores it.
+declare global {
+  interface Window {
+    __dfxWalletBuyFlowOff?: boolean;
+  }
+}
+
+export function walletBuyFlowOn(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  environment: string = FEATURE_ENVIRONMENT,
+): boolean {
+  if (!FeatureFlags.walletTradePages || !FeatureFlags.walletBuyFlow) return false;
+  const overridable = nodeEnv !== 'production' || environment === 'test';
+  return !(overridable && typeof window !== 'undefined' && window.__dfxWalletBuyFlowOff === true);
 }

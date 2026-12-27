@@ -4751,6 +4751,90 @@ describe('PasskeyDesk', () => {
       await renderDesk({ kyc: mockKycSlot, kycCode }, '/wallet/receive');
       expect(kycCode).not.toHaveBeenCalled();
     });
+
+    // The desk's own switch adapter (walletSwitchOn of passkey-desk.tsx), with the switch of the return page set by the
+    // case in both positions: a return page whose switch is off is never the way back, Back and Done go to /wallet.
+    describe('a return page behind a switch (DFX Ultra, switch ultra)', () => {
+      const ultra = FeatureFlags.ultra;
+      afterEach(() => {
+        FeatureFlags.ultra = ultra;
+      });
+
+      // The page opened from DFX Ultra: the parent entry of its history names /wallet/ultra.
+      async function renderFromUltra(): Promise<() => void> {
+        const view = render(
+          <MemoryRouter
+            initialEntries={[
+              '/wallet/ultra',
+              { pathname: '/wallet/kyc', search: '?return=ultra', state: { walletParent: '/wallet/ultra' } },
+            ]}
+            initialIndex={1}
+          >
+            <RouterProbe />
+            <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} kyc={mockKycSlot} />
+          </MemoryRouter>,
+        );
+        await act(async () => undefined);
+        return () => view.unmount();
+      }
+
+      for (const action of ['Back', 'Verification done'] as const) {
+        it(`returns with ${action} to /wallet while the switch is off`, async () => {
+          FeatureFlags.ultra = false;
+          mockOwnSession = true;
+          open();
+          await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=ultra');
+          expect(mockKycCalls).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: 'home' }));
+          await click(action, page('Verify identity'));
+          expect(mockNavigate).toHaveBeenLastCalledWith(
+            { pathname: '/wallet' },
+            { replace: true, clearParams: ['return'] },
+          );
+          expect(pathname()).toBe('/wallet');
+        });
+
+        it(`returns with ${action} to the page while the switch is on`, async () => {
+          FeatureFlags.ultra = true;
+          mockOwnSession = true;
+          open();
+          await renderDesk({ kyc: mockKycSlot }, '/wallet/kyc?return=ultra');
+          expect(mockKycCalls).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: 'ultra' }));
+          await click(action, page('Verify identity'));
+          expect(mockNavigate).toHaveBeenLastCalledWith(
+            { pathname: '/wallet/ultra' },
+            { replace: true, clearParams: ['return'] },
+          );
+          expect(pathname()).toBe('/wallet/ultra');
+        });
+
+        it(`does not walk back with ${action} into a stale parent entry whose switch is off`, async () => {
+          FeatureFlags.ultra = false;
+          mockOwnSession = true;
+          open();
+          const unmount = await renderFromUltra();
+          expect(mockKycCalls).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: 'home' }));
+          await click(action, page('Verify identity'));
+          expect(mockNavigate).not.toHaveBeenCalledWith(-1);
+          expect(mockNavigate).toHaveBeenLastCalledWith(
+            { pathname: '/wallet' },
+            { replace: true, clearParams: ['return'] },
+          );
+          expect(pathname()).toBe('/wallet');
+          unmount();
+        });
+
+        it(`walks back with ${action} into the parent entry while its switch is on`, async () => {
+          FeatureFlags.ultra = true;
+          mockOwnSession = true;
+          open();
+          const unmount = await renderFromUltra();
+          await click(action, page('Verify identity'));
+          expect(mockNavigate).toHaveBeenLastCalledWith(-1);
+          expect(pathname()).toBe('/wallet/ultra');
+          unmount();
+        });
+      }
+    });
   });
 
   it('omits the send balance until the Bitcoin account has loaded', async () => {

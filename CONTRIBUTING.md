@@ -350,7 +350,7 @@ In this app the model covers the switches in the files; a feature that depends o
 feature switch exists only once](#a-feature-switch-exists-only-once)).
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-eight runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+nine runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -361,6 +361,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
 switches `walletPasskeyTilePrompt` off under the same condition; `window.__dfxWalletExpertModeOff` (`expertModeOn`
 in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition;
+`window.__dfxWalletBuyFlowOff` (`walletBuyFlowOn` in `src/config/feature-flags.ts`) switches `walletBuyFlow` off under
+the same condition, so the visual gate and a full-stack case show `/wallet/buy` as a build with the switch off has it;
 `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
 takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
 build with the switch off has them; the routes of the support pages follow the switch alone;
@@ -566,11 +568,18 @@ build with the switch off has it.
   targets the API answers, among them the collection account a quote names next to a personal IBAN ("Show collection
   IBAN", kept over Back and Continue to transfer), no collection IBAN of its own. The code of the page loads as
   soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
-  `src/components/home/wallet-trade.tsx`). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
+  `src/components/home/wallet-trade.tsx`). The frame of the page's sign-in states comes with that code, so the wallet
+  requests neither the flow nor `wallet-trade-kit` (its fit code and style sheet) while the switch is off; the sale's
+  frame comes with the sale's code the same way (`walletSellFlow`). When that code cannot be loaded, the page stays
+  in the wallet: a sign-in state shows without its frame, the flow's place says that DFX could not be reached, and Try
+  again requests the code again (`src/__tests__/wallet-trade-code-failed.test.tsx`). When it is
+  off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
-  `src/__tests__/passkey-desk.test.tsx` test both positions.
+  `src/__tests__/passkey-desk.test.tsx` test both positions. The position off is switched off at runtime with
+  `window.__dfxWalletBuyFlowOff` (above) for its visual case (`e2e/wallet-buy-flow.spec.ts`, "wallet buy page with
+  walletBuyFlow off") and its full-stack case (`e2e-stack/specs/passkey-wallet.spec.ts`, PW-TR-022).
 - `walletSellFlow` (only together with `walletTradePages`): when it is on, `/wallet/sell` shows the wallet's own bank
   sale (`src/components/home/wallet-sell/`) in two steps and a confirmation: the amount with what the wallet can spend,
   the payout currency, the payout account, whose menu opens at its row, and the exchange rate, whose details open in
@@ -984,7 +993,9 @@ build with the switch off has it.
   second one. The page that opens it names itself as the return target in the URL (`?return=buy`, `walletKycPath` and
   `walletKycReturn` of `passkey-wallet-routes.ts`; only the names of the wallet pages count, anything else returns to
   `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
-  return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
+  return page of the merge confirmation mail. A return page whose own switch is off (`/wallet/ultra` while `ultra` is
+  off) is never the way back: Back and the completion return to `/wallet` instead, also when the browser history holds
+  that page as the one that opened this one (`WALLET_PAGE_SWITCHES` of `passkey-wallet-routes.ts`). Inside the page nothing leads into the main app: see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
   authentication before it continues past the identification (the financial data). The product owner decided on
   2026-12-17 that the mail address the customer gives in the contact step is that second factor, with no change of the
@@ -995,7 +1006,9 @@ build with the switch off has it.
   first in the API's order of steps. The authenticator app is the factor of staff accounts only; the wallet does not
   set it up and shows a hint without a way out instead (`WALLET_TFA_APP_HINT`). Back inside a step, the mail hint or
   the consent returns to the overview of the page, as on `/kyc`, and only then leaves it: the flow registers that Back
-  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. Every step of the flow
+  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. The consent of a client that
+  Back left stays dismissed for the rest of the visit, so the page can be left without granting it; the next visit of
+  the page asks again. Every step of the flow
   works there, the tax residence declaration included. The page shows in every mode of the wallet, Testnet included,
   like `/wallet/referral` and `/wallet/support`, because it holds the DFX account and no chain data. The code of the
   flow is requested beside the sign-in on arrival (`kycCode`, `preloadWalletKyc`), as the support code is, so no load
@@ -1530,10 +1543,10 @@ nothing left to say.
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
-| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                            |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, the shell of container jobs, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
+| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                                                         |
 
 They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
 checked by its deploy workflow, and a release pull request shows the checks of that push run (see
@@ -3546,6 +3559,10 @@ request. The digest names a multi-architecture image; the runner uses its
 (`docker run --platform linux/arm64 …`). The workflows install with
 `npm ci --ignore-scripts`: the image has no compiler for the native modules
 without an arm64 build, and the dev server needs none of their install scripts.
+In a job container a `run` step defaults to `sh`, not Bash: a step with Bash-only
+syntax needs `shell: bash` (on the step or in the job's `defaults`), and
+`node scripts/checks/container-shell.mjs` (lint job) fails on such a step
+without it.
 
 `playwright.config.ts` fixes everything else a screenshot depends on: viewport
 1280×720 at device scale 1, locale `en-US`, time zone `Europe/Zurich`, light

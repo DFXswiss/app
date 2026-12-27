@@ -4419,6 +4419,12 @@
       "description": "/wallet/buy when the wallet's config read failed: the wallet could not be loaded, in the fitted screen of the buy, Try again pinned as the main button"
     },
     {
+      "id": "wallet-buy-app-form-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-app-form-390",
+      "description": "/wallet/buy with the switch walletBuyFlow off (runtime switch-off __dfxWalletBuyFlowOff): the app's buy form in the wallet's page with its amount and the quote's payment details, not the wallet's two steps"
+    },
+    {
       "id": "wallet-buy-personal-iban-unverified-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-personal-iban-unverified-390",
