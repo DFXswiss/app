@@ -2960,6 +2960,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   inside a `MemoryRouter`. A green run proves that a menu click on `/wallet` keeps the current
   query string (e.g. `?feature=Passkey`) and that an absolute URL only closes the menu. It does
   not prove the published link component, a browser address bar or the `/wallet` screen.
+- **The key pair login visuals answer the login's three API calls themselves.** `e2e/login-wallets.spec.ts` ("shows the
+  key pair login on a phone") fulfils `GET /v1/auth/invite/config` without and then with `keyPairLogin`,
+  `POST /v1/auth/keyPair/challenge` with a numbered test challenge and `POST /v1/auth/keyPair` with a 401, on top of the
+  bootstrap of the entry below. The routes only bring `/login/key-pair` into the four photographed states. A green run
+  proves how these states look; it does not prove that the DFX API offers the login, issues such a challenge, checks a
+  signature or refuses one. `e2e-stack/specs/auth.spec.ts` tests the login against the real API.
+- **The key pair login unit test replaces the SDK and the app contexts.** `src/__tests__/connect-key-pair.test.tsx`
+  stubs `useApi`, `useSessionContext` and the settings and wallet contexts (translation returns the key) and answers the
+  three calls itself. A green run proves the requests the page sends, its messages and that a left page changes nothing,
+  against that harness. It does not prove the API's answers, a real signature or a real session.
 - **The login wallet selection visual spec answers the bootstrap itself and runs on a test host.**
   `e2e/login-wallets.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with fixtures
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
@@ -3502,12 +3512,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   and no `accessToken` (a confirmation from a mail app where nobody is signed in) or with a `409` or one of two
   `400` answers, `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no user, KYC or bank accounts. A green run
-  proves how `/account-merge` renders each of those answers (one baseline per visual state), that opening the link
+  proves how `/account-merge` renders each of those answers (one baseline per visual state, one of them the open
+  preview with `loginKey`, which adds the line about a login key), that opening the link
   calls neither confirm nor reject, that "Add wallet address" sends one confirm and shows "Wallet address added" with the
   "My account" button, that "Reject wallet address" sends one reject and shows that nothing was merged, and that the final
   states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
   where "My account" leads; the full-stack merge cases in `e2e-stack/specs/auth.spec.ts` and
-  `e2e-stack/specs/sell-swap.spec.ts` cover that.
+  `e2e-stack/specs/sell-swap.spec.ts` cover that. The case with a login key writes the `key_pair` row of the added
+  account in SQL, because through the product a key opens an account of its own only, and is skipped while the DFX API
+  does not have the key pair login; it proves the line in the preview, the merge and that the key then opens the
+  remaining account.
 - **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
   passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
   `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,
