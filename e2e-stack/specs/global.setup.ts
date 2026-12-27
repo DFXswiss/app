@@ -12,6 +12,7 @@ import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
 import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
 import { runSwitchSet } from './fixtures/feature-switches';
+import { checkSwitchSetOfTheBuilds } from './fixtures/switch-set-of-builds';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
 
@@ -320,34 +321,19 @@ async function seedFreshPrices(): Promise<void> {
  * for every build of frontend-pages, so the live one answers). A prebuilt image of another set (E2E_FRONTEND_IMAGE,
  * E2E_WIDGET_IMAGE) would test other positions than the run names, so the run stops here instead.
  */
-async function checkSwitchSetOfTheBuilds(): Promise<void> {
-  const expected = runSwitchSet();
-  const builds: Record<string, string> = {
-    frontend: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
-    'frontend-widget': process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',
-    'frontend-stg': 'http://frontend-stg',
-    'frontend-dev': 'http://frontend-dev',
-    'frontend-locdev': 'http://frontend-locdev',
-    'frontend-locstg': 'http://frontend-locstg',
-    'frontend-pages': 'http://frontend-pages',
-  };
-  for (const [service, base] of Object.entries(builds)) {
-    const response = await fetch(`${base}/e2e-switch-set.txt`);
-    const built = response.ok ? (await response.text()).trim() : `HTTP ${response.status}`;
-    if (built.startsWith('<')) {
-      throw new Error(`${service} serves no /e2e-switch-set.txt: its image is older than E2E_SWITCH_SET`);
-    }
-    if (built !== expected) {
-      throw new Error(
-        `${service} was built with the switch set '${built}', the run follows '${expected}' (E2E_SWITCH_SET)`,
-      );
-    }
-  }
-}
+const APP_BUILDS: Readonly<Record<string, string>> = {
+  frontend: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
+  'frontend-widget': process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',
+  'frontend-stg': 'http://frontend-stg',
+  'frontend-dev': 'http://frontend-dev',
+  'frontend-locdev': 'http://frontend-locdev',
+  'frontend-locstg': 'http://frontend-locstg',
+  'frontend-pages': 'http://frontend-pages',
+};
 
 setup('every app image built with the switch set of the run', async () => {
   setup.skip(!!process.env.E2E_MEASURE_PAGES, 'scripts/page-stack.sh serves one build, always the set test');
-  await checkSwitchSetOfTheBuilds();
+  await checkSwitchSetOfTheBuilds(APP_BUILDS, runSwitchSet());
 });
 
 setup('seed deposit addresses for e2e stack', async () => {

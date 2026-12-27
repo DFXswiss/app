@@ -4572,8 +4572,8 @@ The input `switch_set` chooses the feature switches the app is built with:
 
 A build with `prd` takes more from Production than the switches, because the app reads the name of the chosen file as its
 environment: it ignores the runtime switch-offs of the tests (`window.__dfxWallet…Off`), offers no key pair login of DEV
-and treats regtest as a hosted build does. front-api keeps its own test set in both sets (`FEATURE_ENV=test`, below), so
-its features `dbMasterData` and `walletLoginMetrics` are on in a run with `prd` although its `prd.json` has them off.
+and treats regtest as a hosted build does. front-api runs with its own test set in both sets (`FEATURE_ENV=test`, below),
+whatever its `prd.json` holds.
 
 The setup of the tests stops a run whose app images were built with another set. Locally `E2E_SWITCH_SET=prd` chooses the
 set for `e2e-stack/scripts/run.sh`. A row of `docs/test-results.csv` is a result with the set `test`: a run with `prd` is

@@ -11,6 +11,8 @@ import test from 'node:test';
 import './e2e-stack-app-builds.test.mjs';
 // The --no-deps starts of the same harness (every dependency started and healthy before), run by the same step.
 import './e2e-stack-no-deps-starts.test.mjs';
+// The build of the same harness with one switch off (images/frontend-pages/switch-off.mjs), run by the same step.
+import './e2e-stack-switch-off.test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');

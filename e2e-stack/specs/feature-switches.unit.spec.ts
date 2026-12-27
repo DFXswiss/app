@@ -4,9 +4,12 @@
  * runs in the project `coverage-gate` with the light checks (playwright.config.ts) as well as in a full run.
  */
 
+import * as http from 'http';
+import type { AddressInfo } from 'net';
 import { test, expect } from '@playwright/test';
 import { runSwitchSet, switchSet, testSwitch, testSwitches } from './fixtures/feature-switches';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
+import { checkSwitchSetOfTheBuilds } from './fixtures/switch-set-of-builds';
 
 const SET = process.env.E2E_SWITCH_SET;
 
@@ -49,4 +52,34 @@ test('a case that follows a switch records its position', () => {
   ]);
   expect(() => followWalletApiFeature({}, 'dfxHistory')).toThrow('wallet-api names no feature dfxHistory');
   expect(recorded()).toHaveLength(3);
+});
+
+test('a run stops at an app image built with another switch set, and at one that names none', async () => {
+  // One server plays every image: the first part of the path chooses what its /e2e-switch-set.txt answers.
+  const answers: Record<string, [number, string]> = {
+    '/test/e2e-switch-set.txt': [200, 'test\n'],
+    '/prd/e2e-switch-set.txt': [200, 'prd\n'],
+    '/old/e2e-switch-set.txt': [200, '<!doctype html><html></html>'],
+  };
+  const server = http.createServer((request, response) => {
+    const [status, body] = answers[request.url ?? ''] ?? [404, 'not found'];
+    response.writeHead(status).end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const good = { frontend: `${base}/test` };
+    await checkSwitchSetOfTheBuilds({ ...good, 'frontend-stg': `${base}/test` }, 'test');
+    await expect(checkSwitchSetOfTheBuilds({ ...good, 'frontend-stg': `${base}/prd` }, 'test')).rejects.toThrow(
+      "frontend-stg was built with the switch set 'prd', the run follows 'test' (E2E_SWITCH_SET)",
+    );
+    await expect(checkSwitchSetOfTheBuilds({ ...good, 'frontend-dev': `${base}/old` }, 'test')).rejects.toThrow(
+      'frontend-dev serves no /e2e-switch-set.txt: its image is older than E2E_SWITCH_SET',
+    );
+    await expect(checkSwitchSetOfTheBuilds({ ...good, 'frontend-pages': `${base}/gone` }, 'test')).rejects.toThrow(
+      "frontend-pages was built with the switch set 'HTTP 404'",
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
