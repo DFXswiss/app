@@ -3,6 +3,8 @@
 // (artifacts/visual-baselines-<n>/{sha,branch,written}.txt and files/), compares them with the baselines of
 // the rendered commit (checked out read-only under branch/), and commits through the GraphQL API
 // (createCommitOnBranch), so GitHub signs every commit. It moves the branch only from the rendered commit.
+// A run with a single shard (a partial run of at most three specs) uploads one artifact, which
+// actions/download-artifact unpacks without a directory of its own: its files then lie directly in artifacts/.
 //
 // - Every rendered `*-chromium-linux.png` that is new or differs is added.
 // - A committed `*-chromium-linux.png` that no shard rendered is removed (its test is gone).
@@ -92,12 +94,21 @@ export function checkPartial(rendered, named) {
   }
 }
 
+/**
+ * The directories of the shards' uploads below `artifactsDir`. actions/download-artifact unpacks a single matching
+ * artifact directly into its path, so when one shard is expected and there is no directory of a shard, the artifacts
+ * directory itself (`.`) is that shard, provided it holds the text files of one.
+ */
+function shardDirs(artifactsDir, shards) {
+  const names = fs.readdirSync(artifactsDir);
+  const dirs = names.filter((name) => name.startsWith('visual-baselines-')).sort();
+  const flat = ['sha.txt', 'branch.txt', 'written.txt'].every((name) => names.includes(name));
+  return shards === 1 && dirs.length === 0 && flat ? ['.'] : dirs;
+}
+
 /** Reads and checks the shards' uploads. Returns the rendered commit, branch and files. */
 export function readShards(artifactsDir, shards = SHARDS, maxFile = MAX_FILE) {
-  const dirs = fs
-    .readdirSync(artifactsDir)
-    .filter((name) => name.startsWith('visual-baselines-'))
-    .sort();
+  const dirs = shardDirs(artifactsDir, shards);
   if (dirs.length !== shards) throw new Error(`expected ${shards} shards, got ${dirs.length}`);
   const read = (dir, file) => fs.readFileSync(path.join(artifactsDir, dir, file), 'utf8').trim();
   const sha = read(dirs[0], 'sha.txt');
