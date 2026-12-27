@@ -158,8 +158,8 @@ passkey icon of the wallet's sign-in as a blue line icon in the same light field
 which replaces the order of 2026-12-17 for the tile); `?feature=Passkey` stays in the URL. The page signs in to the DFX
 account and shows no wallet. Its passkey prompt opens by itself, once per opening, also after a lock or a sign-out of
 this tab and with an invitation; a wallet that is open in this tab signs in without a prompt, and an e-mail account of
-this tab gets its e-mail step first. A dismissed or refused prompt (the browser's `NotAllowedError`, or
-`user-activation-missing` of `@dfx.swiss/wallet`) and Cancel end on the choice "Do you already have a DFX Web Wallet?"
+this tab gets its e-mail step first. A dismissed or refused prompt (the browser's `NotAllowedError`, its
+`NotSupportedError` where it has no passkey support, or `user-activation-missing` of `@dfx.swiss/wallet`) and Cancel end on the choice "Do you already have a DFX Web Wallet?"
 with Log in with existing wallet and Create a new wallet; every other failure shows its own card with Try again. None of
 these leaves the page or opens a second prompt by itself; a reload is a new opening and asks once more. The arrow of the
 app header at the top left leads back to `/login`.

@@ -2980,7 +2980,7 @@
     "Address copied": "Adresse copiée",
     "Wallet address": "Adresse du wallet"
   },
-  "screens/partner-wallets": {
+  "screens/wallet-partner-dashboard": {
     "Non-Custodial WalletPartner Program": "Programme WalletPartner non dépositaire",
     "Language": "Langue",
     "Currency": "Devise",
@@ -2992,6 +2992,7 @@
     "Sign in with wallet": "Se connecter avec le portefeuille",
     "No browser wallet found. Install MetaMask or a compatible wallet.": "Aucun portefeuille de navigateur trouvé. Installez MetaMask ou un portefeuille compatible.",
     "This address is not linked to a WalletPartner account.": "Cette adresse n’est associée à aucun compte WalletPartner.",
+    "Wallet connection rejected. Approve the connection in your wallet to sign in.": "Connexion au portefeuille refusée. Confirmez la connexion dans votre portefeuille pour vous connecter.",
     "Signature rejected.": "Signature refusée.",
     "Sign-in failed. Please try again.": "Échec de la connexion. Veuillez réessayer.",
     "Session expired. Please sign in again.": "Session expirée. Veuillez vous reconnecter.",

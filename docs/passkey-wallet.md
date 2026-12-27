@@ -23,7 +23,9 @@ dem Passkey, meldet dich bei deinem DFX-Konto an und führt weiter wie die ander
 
 Lehnst du die Abfrage ab, weist der Browser sie zurück oder wählst du **Cancel**, erscheint die Auswahl **Do you already
 have a DFX Web Wallet?** mit **Log in with existing wallet** und **Create a new wallet** und, wo angeboten, **Use e-mail and
-password**; **Back to DFX** führt aus der Wallet hinaus. Scheitert die Abfrage (etwa ohne Verbindung oder mit einem
+password**; **Back to DFX** führt aus der Wallet hinaus. Die Auswahl erscheint auch, wenn der Browser erst bei der
+Abfrage meldet, dass er keine Passkeys kann. Meldet er es schon vorher, steht dort **This browser has no passkey
+support** und, wo angeboten, **Use e-mail and password**. Scheitert die Abfrage (etwa ohne Verbindung oder mit einem
 unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder die Karte zum unbekannten Passkey;
 **Back** führt von dort zur Auswahl. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch nicht mit
 **Zurück** und **Vorwärts** im Browser. Lädst du die Seite neu oder öffnest du `/wallet` erneut, ist das ein neues

@@ -1,4 +1,6 @@
 import i18n from 'i18next';
+import { useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { ChartLabels, Granularity, Language, Period } from './types';
 
 export interface DashboardCopy {
@@ -13,6 +15,7 @@ export interface DashboardCopy {
   signIn: string;
   noWallet: string;
   addressNotRegistered: string;
+  connectionRejected: string;
   signatureRejected: string;
   signInFailed: string;
   sessionExpired: string;
@@ -42,7 +45,7 @@ export const LOCALES: Record<Language, string> = {
   it: 'it-IT',
 };
 
-const NAMESPACE = 'screens/partner-wallets';
+const NAMESPACE = 'screens/wallet-partner-dashboard';
 
 export function dashboardCopy(language: Language): DashboardCopy {
   const fixedT = i18n.getFixedT(language);
@@ -58,10 +61,13 @@ export function dashboardCopy(language: Language): DashboardCopy {
       'Amounts are exact in the selected currency and include only payments in that currency. Crypto swaps count without an amount.',
     ),
     signOut: translate('Sign out'),
-    signInIntro: translate('Sign in with the company address in your browser wallet to open the WalletPartner statistics.'),
+    signInIntro: translate(
+      'Sign in with the company address in your browser wallet to open the WalletPartner statistics.',
+    ),
     signIn: translate('Sign in with wallet'),
     noWallet: translate('No browser wallet found. Install MetaMask or a compatible wallet.'),
     addressNotRegistered: translate('This address is not linked to a WalletPartner account.'),
+    connectionRejected: translate('Wallet connection rejected. Approve the connection in your wallet to sign in.'),
     signatureRejected: translate('Signature rejected.'),
     signInFailed: translate('Sign-in failed. Please try again.'),
     sessionExpired: translate('Session expired. Please sign in again.'),
@@ -108,4 +114,11 @@ export function dashboardCopy(language: Language): DashboardCopy {
       card: translate('Card'),
     },
   };
+}
+
+// The catalogs load on demand: a language's texts can arrive after the first render. useTranslation gives a new t once
+// they are there, so the texts are made again then, as the settings context does for translate.
+export function useDashboardCopy(language: Language): DashboardCopy {
+  const { t } = useTranslation();
+  return useMemo(() => dashboardCopy(language), [language, t]);
 }

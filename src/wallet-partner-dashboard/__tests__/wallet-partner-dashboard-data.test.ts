@@ -1,6 +1,6 @@
 import type { PaymentSummary } from '@dfx.swiss/react';
 import { LOCALES } from '../copy';
-import { barPercent, formatMoney, formatNumber, hasDisplayData } from '../data';
+import { barPercent, formatMoney, formatNumber, hasDisplayData, hasValidMoneyValues, isDecimalMoney } from '../data';
 
 function summary(transactions = 0): PaymentSummary {
   return {
@@ -20,7 +20,7 @@ function summary(transactions = 0): PaymentSummary {
   };
 }
 
-describe('Partner Wallets dashboard data helpers', () => {
+describe('WalletPartner dashboard data helpers', () => {
   it('formats API decimal strings only for display', () => {
     expect(formatNumber(1234, LOCALES.de)).toMatch(/^1[’']234$/);
     const deExpectations = [
@@ -88,6 +88,61 @@ describe('Partner Wallets dashboard data helpers', () => {
     }
     expect(formatMoney('+0001.239', 'CHF', LOCALES.en)).toBe('+1.239 CHF');
     expect(() => formatMoney('not-a-decimal', 'CHF', LOCALES.en)).toThrow('Invalid decimal money value');
+  });
+
+  it('accepts only plain decimal strings as money values', () => {
+    for (const value of ['0', '1234.5', '-0.50', '+0001.239', '12.', '90071992547409.93']) {
+      expect(isDecimalMoney(value)).toBe(true);
+    }
+    for (const value of ['', '1.2e3', '1,234.00', '.5', 'NaN', '12 CHF', ' 1.00', 1200, null, undefined, {}]) {
+      expect(isDecimalMoney(value)).toBe(false);
+    }
+  });
+
+  it('checks every money value the dashboard formats before it is shown', () => {
+    const filled: PaymentSummary = {
+      ...summary(3),
+      volume: '1200.00',
+      averageVolume: '400.00',
+      assets: [{ key: 'BTC', volume: '1200.00', transactions: 3 }],
+      fiats: [{ key: 'CHF', volume: '1200.00', transactions: 3, currency: 'CHF' }],
+      blockchains: [{ key: 'Bitcoin', volume: '1200.00', transactions: 3 }],
+      paymentMethods: [{ key: 'card', volume: '1200.00', transactions: 3 }],
+      buckets: [
+        {
+          from: '2026-12-01T00:00:00.000Z',
+          to: '2026-12-01T23:59:59.999Z',
+          volume: { buy: '1000.00', sell: '200.00', total: '1200.00' },
+          transactions: { buy: 2, sell: 1, swap: 0, total: 3 },
+        },
+      ],
+    };
+    expect(hasValidMoneyValues(summary())).toBe(true);
+    expect(hasValidMoneyValues(filled)).toBe(true);
+
+    // a copy of the filled summary with one value replaced, named by its path
+    const broken = (path: Array<string | number>, value: unknown): PaymentSummary => {
+      const copy = JSON.parse(JSON.stringify(filled)) as Record<string | number, unknown>;
+      let parent = copy;
+      for (const key of path.slice(0, -1)) parent = parent[key] as Record<string | number, unknown>;
+      parent[path[path.length - 1]] = value;
+      return copy as unknown as PaymentSummary;
+    };
+    const malformed: Array<[Array<string | number>, unknown]> = [
+      [['volume'], '1.2e3'],
+      [['averageVolume'], 400],
+      [['assets', 0, 'volume'], 'NaN'],
+      [['fiats', 0, 'volume'], ''],
+      [['blockchains', 0, 'volume'], '1,200.00'],
+      [['paymentMethods', 0, 'volume'], null],
+      [['buckets', 0, 'volume', 'buy'], '1000 CHF'],
+      [['buckets', 0, 'volume', 'sell'], undefined],
+      [['buckets', 0, 'volume', 'total'], '-'],
+      [['buckets', 0, 'volume'], undefined],
+      [['assets'], undefined],
+      [['buckets'], null],
+    ];
+    for (const [path, value] of malformed) expect(hasValidMoneyValues(broken(path, value))).toBe(false);
   });
 
   it('uses the API transaction count to distinguish empty periods', () => {

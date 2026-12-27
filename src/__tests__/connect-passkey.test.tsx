@@ -5408,6 +5408,27 @@ describe('ConnectPasskey: the passkey prompt /wallet opens by itself', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
   });
 
+  // The browser names WebAuthn but cannot run it: the visitor asked for nothing yet, so the choice shows, not an error
+  // whose Try again cannot help. After a click of their own the error card names the reason.
+  it.each([
+    ['NotSupportedError', () => namedError('NotSupportedError')],
+    ['platform-unsupported', () => Object.assign(new Error('no WebAuthn'), { code: 'platform-unsupported' })],
+  ])('ends a prompt of a browser without passkey support on the choice (%s)', async (_name, error) => {
+    mockLogin.mockRejectedValueOnce(error());
+    await renderReady();
+    expectRestingChoice();
+    expect(screen.queryByText('This browser has no passkey support')).not.toBeInTheDocument();
+    await act(async () => undefined);
+    expect(mockLogin).toHaveBeenCalledTimes(1);
+
+    mockLogin.mockRejectedValueOnce(error());
+    await click('Log in with existing wallet');
+    expect(screen.getByText('This browser has no passkey support')).toBeInTheDocument();
+    await flowBack();
+    expectRestingChoice();
+    expect(mockLogin).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the error card for a Log in without user activation', async () => {
     setWalletLockReason('signed-out');
     mockLogin.mockRejectedValueOnce(activationMissing());

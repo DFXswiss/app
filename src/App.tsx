@@ -150,7 +150,7 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
-const PartnerDashboardScreen = lazyScreen(() => import('./screens/partner-dashboard.screen'));
+const WalletPartnerDashboardScreen = lazyScreen(() => import('./screens/wallet-partner-dashboard.screen'));
 
 setupLanguages();
 
@@ -663,8 +663,8 @@ export const Routes = [
       {
         path: 'partner-dashboard',
         // no app switch: the statistics open only on the API's signal of the company sign-in, and without it the screen
-        // answers like an unknown path (src/screens/partner-dashboard.screen.tsx)
-        element: withSuspense(<PartnerDashboardScreen />),
+        // answers like an unknown path (src/screens/wallet-partner-dashboard.screen.tsx)
+        element: withSuspense(<WalletPartnerDashboardScreen />),
       },
       {
         path: 'sitemap',

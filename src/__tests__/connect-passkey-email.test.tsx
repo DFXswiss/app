@@ -142,8 +142,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function renderReady() {
-  mockCheckPasskeyPlatform.mockResolvedValue(READY);
+async function renderReady(report: unknown = READY) {
+  mockCheckPasskeyPlatform.mockResolvedValue(report);
   const view = render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
@@ -292,6 +292,50 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       await click('Use a passkey instead');
       expect(screen.getByRole('button', { name: 'Log in with existing wallet' })).toBeInTheDocument();
       expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    // A browser that names WebAuthn but cannot run it (no authenticator): the platform check reports passkeys, and only the
+    // request answers NotSupportedError, at once and with nothing shown.
+    it('offers the e-mail sign-in on the choice when the browser turns out to have no passkey support', async () => {
+      mockPathname = '/wallet';
+      mockLogin.mockRejectedValue(Object.assign(new Error('not supported'), { name: 'NotSupportedError' }));
+      await renderReady();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('This browser has no passkey support')).not.toBeInTheDocument();
+      expect(buttonNames()).toEqual([
+        'Back to DFX',
+        'Log in with existing wallet',
+        'Create a new wallet',
+        'Use e-mail and password',
+      ]);
+      await click('Use e-mail and password');
+      expect(screen.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['no-webauthn', 'no-prf'])(
+      'starts no passkey prompt and offers the e-mail sign-in in a browser the platform check refuses (%s)',
+      async (reason) => {
+        mockPathname = '/wallet';
+        const opened = emailSession();
+        mockEmailLogin.mockResolvedValue(opened);
+        await renderReady({ available: false, reason, prf: 'unknown' });
+        expect(screen.getByText('This browser has no passkey support')).toBeInTheDocument();
+        expect(buttonNames()).toEqual(['Back to DFX', 'Use e-mail and password']);
+        await click('Use e-mail and password');
+        await logIn();
+        expect(getOpenPasskey()).toBe(opened);
+        expect(mockLogin).not.toHaveBeenCalled();
+      },
+    );
+
+    it('offers no e-mail sign-in in a frame of another site or on a host that is not the passkey host', async () => {
+      mockPathname = '/wallet';
+      const framed = await renderReady({ available: false, reason: 'embedded', prf: 'unknown' });
+      expect(buttonNames()).toEqual(['Back to DFX']);
+      framed.unmount();
+      await renderReady({ available: false, reason: 'wrong-origin', prf: 'unknown' });
+      expect(buttonNames()).toEqual(['Back to DFX']);
     });
 
     it('offers the e-mail sign-in beside the passkey login and opens the wallet with it', async () => {

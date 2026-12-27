@@ -2980,7 +2980,7 @@
     "Address copied": "Adresse kopiert",
     "Wallet address": "Wallet-Adresse"
   },
-  "screens/partner-wallets": {
+  "screens/wallet-partner-dashboard": {
     "Non-Custodial WalletPartner Program": "Non-Custodial WalletPartner-Programm",
     "Language": "Sprache",
     "Currency": "Währung",
@@ -2992,6 +2992,7 @@
     "Sign in with wallet": "Mit Wallet anmelden",
     "No browser wallet found. Install MetaMask or a compatible wallet.": "Keine Browser-Wallet gefunden. Installiere MetaMask oder eine kompatible Wallet.",
     "This address is not linked to a WalletPartner account.": "Diese Adresse ist keinem WalletPartner-Konto zugeordnet.",
+    "Wallet connection rejected. Approve the connection in your wallet to sign in.": "Wallet-Verbindung abgelehnt. Bestätige die Verbindung in deiner Wallet, um dich anzumelden.",
     "Signature rejected.": "Signatur abgelehnt.",
     "Sign-in failed. Please try again.": "Anmeldung fehlgeschlagen. Bitte versuche es erneut.",
     "Session expired. Please sign in again.": "Sitzung abgelaufen. Bitte erneut anmelden.",
@@ -3026,7 +3027,7 @@
     "Date": "Datum",
     "Buy": "Kauf",
     "Sell": "Verkauf",
-    "Swap": "Swap",
+    "Swap": "Tausch",
     "Total": "Gesamt",
     "Bank transfer": "Banküberweisung",
     "Instant transfer": "Sofortüberweisung",

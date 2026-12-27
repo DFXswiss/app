@@ -1229,8 +1229,8 @@ follows the API. A dependency by which the app may be merged only once the backe
   version yet. The app treats both the same way, as not available. It does not guess the reason, does not report it and
   shows no error for it: no load error, no broken page, no change of existing behaviour.
 - An API that does not know a feature sends no signal for it. A missing signal means not available, exactly like a
-  signal that says off (the same as in [A feature switch exists only once](#a-feature-switch-exists-only-once): a
-  missing or unknown state means off). The API side signals every new feature that the app uses.
+  signal that says off (the same as for a switch, see the A38 method,
+  [Feature switches](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The API side signals every new feature that the app uses.
 - The backend changes its API for the app in use only additively: a new backend works with the old app, and a removal
   or a breaking change comes only once no app in use needs the old form. A backend pull request therefore never waits
   for an app pull request either.
@@ -1293,16 +1293,17 @@ How the workflows of this repository keep it:
 
 1. On a pull request no run takes a runner before a Review 1 record for its **current** head exists for it: no light
    check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the
-   platform's CI controller. The label `ci` does not lift this. A new commit voids it until a Review 1 record names the
-   new head. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
-   its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
+   platform's CI controller. The label `ci` does not lift this. The Hub of agent.dfx.swiss reads the review
+   records without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light
+   checks (see [The gate](#the-gate)).
 2. Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically. The label
    `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
    agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
-4. A newer commit cancels everything of the older one at once. The limits of this (skip instructions in a commit
-   message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request
-   that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
+4. That a newer commit cancels the runs of the older one says the A38 method,
+   [Full suite after Review 1](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#full-suite-after-review-1). The
+   limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included;
+   the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
    listed under [The gate](#the-gate) and [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
@@ -1361,17 +1362,14 @@ A person with write access may still start them by hand with the `gh workflow ru
 
 A light job on a dispatch fails closed when the branch moved: when a newer commit reached the branch between the
 gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the first step of every light job, the summary
-job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
-It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
-for seconds; the new commit needs its own Review 1 record.
+job included, fails before any checkout ("the branch moved after the gate's check; the new head needs its own
+dispatch"). It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race
+is a runner for seconds.
 
-**A head that only takes `develop` in** keeps both review records when the pull request's own change is the same as at
-the reviewed head: the Hub proves that and carries the records over to the new head, which then name it
-([the rule](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/2930-a-review-stays-valid-when-the-head-only-takes-develop-in.md)).
-No new review is needed there; the light checks must run and be green, and what this file asks for beside the reviews
-stays. A conflict resolved in a code file needs new reviews; one that keeps
-both sides of a list or a Markdown file does not. A row of `docs/test-results.csv` or `docs/response-times.csv` the
-branch renewed before it took `develop` in stays renewed when the newer row of `develop` replaced it.
+Whether a review stays valid at a new head is decided only by
+[the central rule of DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#review-records).
+A row of `docs/test-results.csv` or `docs/response-times.csv` the branch renewed before it took `develop` in stays
+renewed when the newer row of `develop` replaced it.
 
 The Hub also judges A38 with its check run `agent/approval` (see [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
 `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule
@@ -1419,7 +1417,7 @@ light run is dispatched for such a head. Check runs belong to the commit, not to
 commit from elsewhere (a push of `develop`, another pull request) can show on it. For this rule only a run dispatched
 by the Hub or started by a person for that head counts. The remedy, by the owner's order for such branches, is to merge
 `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new
-`pr.yml`, and its next Review 1 record starts the light checks.
+`pr.yml`.
 
 **Fork pull requests:** GitHub cannot dispatch a workflow on a branch of another repository, so the Hub starts nothing
 for them. Never push a fork's head to a branch of this repository and dispatch it: that would run
@@ -1603,7 +1601,7 @@ Review 1 record for that head, draft or not, or a light run a person started by 
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
 - this file lacks a pinned sentence: the rule items 1 to 5 (no runner before Review 1 for the current head, the label
-  `ci` does not lift it, a new commit voids it, `ci` is no condition, heavy suites only by hand, a newer commit
+  `ci` does not lift it, `ci` is no condition, heavy suites only by hand, a newer commit
   cancels the older one, deploys keep their serialization), the release exception, the bot rule (a bot's association
   counts for nothing), the draft rule (no label `ci` needed by the gate), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on comments of the review process before
@@ -1669,11 +1667,13 @@ pull request waits for the backend](#no-app-pull-request-waits-for-the-backend))
 
 ### Releases into main
 
-Open feature pull requests against `develop`. `main` receives only the release
+Which branch a pull request targets says the A38 method,
+[Branch flow](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#branch-flow). `main` receives only the release
 pull request `staging` -> `main` that the release automation opens (see
 [Branches and environments](#branches-and-environments)). Any other pull
 request into `main` is not allowed; its `Release source branch` job is skipped
-under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
+under the [CI start rule](#ci-start-rule). Who merges into `main` says the A38 method,
+[Ready and who merges](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#ready-and-who-merges)
 (see [Who merges](#who-merges)). The merge is not the production rollout, which needs two valid approvals from
 whitelisted keys (see [Production rollout](#production-rollout)).
 
@@ -2628,12 +2628,18 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   offered, Use e-mail and password; its way back is "Back to DFX". A browser does not say whether the visitor dismissed
   the prompt or it refused one without a click, so both end alike. Other errors show their own card, whose Back leads
   to the choice.
+- A browser without passkey support gets no error of a start it did not ask for. Where the platform check names it
+  (`no-webauthn`, `no-prf`) no start runs, and the notice "This browser has no passkey support" offers Use e-mail and
+  password where wallet-api offers it. A browser that reports passkeys but has no authenticator it can use answers the
+  request at once with `NotSupportedError` and shows nothing: this start then ends on the choice too. The capabilities
+  of the browser cannot tell it beforehand, since a device without a passkey of its own may still take a security key.
 - No prompt opens by itself after a lock (inactivity, another tab) or a sign-out of the wallet in this tab, while a
   session is restored or the wallet is open, in this tab or another, for an e-mail account of this tab, on a platform
   view (no passkey support, in-app browser, system too old, wrong host), on `/wallet/new` and the pages below
   `/wallet`, and for a page that came with an invitation. A background tab waits until it is visible.
-- The login card shows only in those cases, with Log in or Unlock and no "Create a new wallet"; a new wallet starts on
-  the choice, on the error card or on `/wallet/new`.
+- The login card shows in those cases, after Use another passkey and Block passkey, and when a passkey did not unlock
+  the wallet, with Log in or Unlock and no "Create a new wallet"; a new wallet starts on the choice, on the error card
+  or on `/wallet/new`.
 
 `src/__tests__/connect-passkey.test.tsx` tests each case, `e2e/passkey-login.spec.ts` opens `/wallet` directly.
 
@@ -4529,6 +4535,14 @@ A person may start a heavy suite by hand. An agent starts one only as the
 [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. This includes `visual.yml` and
 `visual-update.yml`. The Review 1, draft, release, deployment, merge, secrets
 and feature switch rules still apply.
+
+Before a heavy suite is started by hand, or a person is asked to start one, the
+newest run of the same suite without the change is checked. If that run is red,
+the suite starts only when the fixes for its failures are in the exact commit to
+be tested: a fix merged into `develop` that the branch does not contain is no
+fix, and neither is an open draft. Otherwise the run does not start; the fixes
+go into the branch first. A run whose red result is known in advance proves
+nothing and holds runners that other pull requests wait for.
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
