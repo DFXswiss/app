@@ -348,8 +348,8 @@ Every other page measured stayed at or below 19.0 ms: `/`, `/2fa` (User), `/buy`
 `/sell/info`, `/sepa`, `/settings`, `/sitemap`, `/stickers`, `/support`, `/support/dashboard/all`, `/support/debug`,
 `/swap`, `/templates` and `/wallet`, for both roles where both opened them.
 
-`/login/key-pair` (the key pair login) is newer than that run; its last load time is its row in
-[response-times.csv](response-times.csv). Its form waits for `GET /v1/auth/invite/config` (table of the cold load of
+`/login/key-pair` (the key pair login) and `/login/passkey` (the passkey sign-in) are newer than that run; their last
+load times are their rows in [response-times.csv](response-times.csv). The form of `/login/key-pair` waits for `GET /v1/auth/invite/config` (table of the cold load of
 `/support/issue` below). A public key then sends `POST /v1/auth/keyPair/challenge` and the login button
 `POST /v1/auth/keyPair`; DFXswiss/backend#7243 adds both, and their times, to the DFX API's own
 `docs/response-times.csv`.

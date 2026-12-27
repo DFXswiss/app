@@ -274,7 +274,12 @@ import {
   passkeyUnknownCredential,
   walletEnvForHost,
 } from '../components/home/wallet/passkey-host';
-import { getWalletLockReason, lockOfflineView, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import {
+  getWalletLockReason,
+  lockOfflineView,
+  markWalletClosed,
+  setWalletLockReason,
+} from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { rememberEmailAccount } from '../components/home/wallet/passkey-email';
 import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
@@ -4974,6 +4979,15 @@ describe('ConnectPasskey: the passkey prompt /wallet opens by itself', () => {
     expect(mockLogin).not.toHaveBeenCalled();
     expect(buttonNames()).toEqual(['Back to DFX', label]);
     expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent(text);
+  });
+
+  // A DFX logout, "Use another passkey" and a blocked passkey close the wallet without a sentence on the card.
+  it('opens no prompt after a lock of this tab without a reason, and shows the login card', async () => {
+    markWalletClosed();
+    await renderReady();
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(buttonNames()).toEqual(['Back to DFX', 'Log in']);
+    expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
   });
 
   // The click on the tile is the visitor's own choice of the passkey sign-in.

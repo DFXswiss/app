@@ -2686,7 +2686,8 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   password where wallet-api offers it. A browser that reports passkeys but has no authenticator it can use answers the
   request at once with `NotSupportedError` and shows nothing: this start then ends on the choice too. The capabilities
   of the browser cannot tell it beforehand, since a device without a passkey of its own may still take a security key.
-- No prompt opens by itself after a lock (inactivity, another tab) or a sign-out of the wallet in this tab, while a
+- No prompt opens by itself after a lock (inactivity, another tab) or a sign-out of the wallet in this tab, also one
+  without a sentence on the card (a DFX logout, Use another passkey, Block passkey; `walletClosedInTab`), while a
   session is restored or the wallet is open, in this tab or another, for an e-mail account of this tab, on a platform
   view (no passkey support, in-app browser, system too old, wrong host), on `/wallet/new` and the pages below
   `/wallet`, and for a page that came with an invitation. A background tab waits until it is visible.
@@ -2712,7 +2713,9 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   opens the prompt.
 - **After the passkey.** The page shows no wallet, only the DFX sign-in with the wallet's login address
   (`passkey-login-account.tsx`). Over the DFX session of another account it asks first. Then the tab goes on where every
-  login leads: the page that sent the visitor to sign in, else `/buy` (`loginTarget`). An expired target counts as none.
+  login leads: the page that sent the visitor to sign in, else `/buy` (`loginTarget`). An expired target counts as none,
+  also one that expires while the page asks or signs in. Like the DFX login of the open wallet it links the DFX account
+  to the wallet once (`linkAfterDfxLogin` of `passkey-login-link.ts`), without holding up the way on.
 - **Staying on the page.** A dismissed or refused prompt and Cancel end on the choice "Do you already have a DFX Web
   Wallet?", other failures on their card with Try again. The arrow of the app header, at the top left of every view, leads to
   `/login`; the sign-in target stays. No step of the page draws a second arrow in its card.

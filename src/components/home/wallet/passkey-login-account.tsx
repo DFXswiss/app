@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import { LOGIN_DEFAULT_TARGET } from '../../../util/login-redirect';
+import { freshRedirectPath } from '../../../util/login-return';
+import { useBusinessClient } from './passkey-business-history';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
 import { passkeyMessage, PASSKEY_LOGIN_HEADING, PASSKEY_RETRY } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice } from './passkey-login-frame';
+import { linkAfterDfxLogin } from './passkey-login-link';
 import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import { getOpenPasskey, type OpenPasskey } from './passkey-session';
 
@@ -35,11 +39,13 @@ export default function PasskeyLoginAccount({
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const dfxAccount = usePasskeyDfxAccount(invitation);
+  // The merged history's client (none while walletBusinessHistory is off), for the history grant at this DFX login.
+  const businessClient = useBusinessClient().client;
   const [step, setStep] = useState<Step>('signing-in');
   const [error, setError] = useState(PASSKEY_ERROR_FALLBACK);
   const mounted = useRef(true);
   const running = useRef(false);
-  // The newest target, read again after the sign-in: a target may expire or be consumed by another sign-in meanwhile.
+  // The newest target, read again after the sign-in: it may change meanwhile.
   const loginReturnRef = useRef(loginReturn);
   loginReturnRef.current = loginReturn;
 
@@ -73,7 +79,12 @@ export default function PasskeyLoginAccount({
     }
     // The screen went, or the passkey was locked or replaced meanwhile: this sign-in leads nowhere.
     if (!mounted.current || getOpenPasskey()?.token !== session.token) return;
-    navigate(loginReturnRef.current, { replace: true });
+    // The same history grant as at every DFX login of the wallet; it does not hold up the way on.
+    linkAfterDfxLogin(dfxAccount, businessClient, session.token);
+    // A target of LOGIN_RETURN_PATHS may have expired since the last render (the question or the sign-in took its time):
+    // it counts as none then, as in passkeyLoginTarget of home.screen.tsx.
+    const target = freshRedirectPath(loginReturnRef.current) ?? LOGIN_DEFAULT_TARGET;
+    navigate(target, { replace: true });
   }
 
   useEffect(() => {
