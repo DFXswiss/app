@@ -805,14 +805,18 @@ describe('WalletSellFlow', () => {
   it('names an asset without description by its name, an IBAN the formatter does not take as it came, and no bank fee', () => {
     const plain = { ...BTC, description: undefined };
     const odd = { id: 4, iban: 'XX12345', label: undefined, default: true, active: true };
-    const order = sale({ asset: plain, feesTarget: { ...FEES, bank: undefined } });
+    const order = sale({
+      asset: plain,
+      feesTarget: { ...FEES, bank: undefined },
+      beneficiary: { iban: 'XX12345', name: 'Test' },
+    });
     show(
       quote({
         asset: plain,
         accounts: [odd],
         account: odd,
-        currencies: [],
-        currency: undefined,
+        currencies: [CHF],
+        currency: CHF,
         state: { kind: 'quote', sell: order, final: true },
       }),
     );
