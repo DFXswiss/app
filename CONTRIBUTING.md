@@ -48,6 +48,9 @@ alone. In this repository:
 - `node scripts/test-runs/list.js --ignore "<run>" <time>` and
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
+- `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
+  commands above; a change of their output or of what they need changes it and `scripts/measuring-setup.sh` as well.
+  CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
 
 ## Complete test coverage is mandatory
 
