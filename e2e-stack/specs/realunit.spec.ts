@@ -4,9 +4,10 @@
  * Every RealUnit route opens through RealunitAccessGate on the capabilities the API returns in GET /v2/user
  * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote, the manual
  * prize of a relation and the transfer cost limits of the treasury follow canConfirmRealUnitPayment,
- * canGrantRealUnitManualPrize and canManageRealUnitTransferCostLimits. The app holds no role list or switch for them. Every case here runs against the real answers of the e2e API; its service switch
- * realUnitStaffRoleAccess is a deploy-time setting and stays on, so the RealUnit role with that switch off is covered
- * by the API's own tests, and the denial in this app by the plain User, Support and Marketing cases below.
+ * canGrantRealUnitManualPrize and canManageRealUnitTransferCostLimits. The app holds no role list or switch for them.
+ * Every case here runs against the real answers of the e2e API; its service switch realUnitStaffRoleAccess is a
+ * deploy-time setting and stays on, so the RealUnit role with that switch off is covered by the API's own tests, and the
+ * denial in this app by the plain User, Support and Marketing cases below.
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off and the service switches
  * `realUnitStaffDashboard` and `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979): DFXswiss/backend mounts

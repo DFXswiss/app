@@ -3054,8 +3054,8 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 
 Who opens the RealUnit staff dashboard (`/realunit`), which section tabs and menu entry a session sees, where the staff
 sign-in lands and who confirms a payment, awards a manual prize or manages the transfer cost limits is decided by the
-API alone. The API returns it in the capabilities of every `GET /v2/user` answer (DFXswiss/backend `src/shared/auth/realunit-staff-capabilities.ts`,
-computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
+API alone. The API returns it in the capabilities of every `GET /v2/user` answer (DFXswiss/backend
+`src/shared/auth/realunit-staff-capabilities.ts`, computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
 `realUnitStaffRoleAccess` and the staff KYC clearance): `realUnitStaffDashboard` and `realUnitQuotes`
 (`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment`, `canGrantRealUnitManualPrize` and
 `canManageRealUnitTransferCostLimits`. This app keeps no role list, switch or prerequisite of its own for it.
