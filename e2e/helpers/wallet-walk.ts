@@ -20,7 +20,7 @@ import { openWalletBuy } from './wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './wallet-sell-fixtures';
 
 /**
- * A walk over the pages and sheets of the wallet, for checks that hold on every one of them (e2e/wallet-glass-off.spec.ts).
+ * A walk over the pages and sheets of the wallet, for checks that hold on every one of them (e2e/wallet-glass-look.spec.ts).
  * Each walk opens its pages with the fixtures of the wallet's own specs and calls `look` once a page is at rest. The
  * wallet-api and the DFX API answer fixtures: a walk proves how the pages look, not what the APIs answer.
  */

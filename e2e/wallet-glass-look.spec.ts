@@ -10,9 +10,9 @@ import { WALLET_WALKS } from './helpers/wallet-walk';
 /**
  * The glass design of the wallet (switch walletGlassDesign, on in test.json, which this gate builds with), measured in
  * the browser: with the effect off no surface has a dark line around it and everything keeps its place, where more
- * contrast is asked for the surfaces are outlined, the pages of Buy and Sell have the measures of the design, their QR
- * codes can be read, and the sliding selection keeps its times. Every API answer is a fixture. The pictures of these
- * pages are the baselines of the wallet's own specs.
+ * contrast is asked for the surfaces are outlined (with a picture of Buy each), the pages of Buy and Sell have the measures of the design, their QR
+ * codes can be read, and the sliding selection keeps its times. Every API answer is a fixture. The other pictures of
+ * these pages are the baselines of the wallet's own specs.
  */
 test.describe.configure({ mode: 'parallel', timeout: 120_000 });
 test.use({ viewport: { width: 390, height: 844 } });
@@ -80,13 +80,27 @@ test.describe('with the glass effect off', () => {
 test.describe('where more contrast is asked for', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
-  for (const media of [{ contrast: 'more' }, { forcedColors: 'active' }] as const) {
-    test(`the surfaces are outlined with ${Object.keys(media)[0]}`, async ({ page }) => {
+  for (const [name, media] of [
+    ['more contrast', { contrast: 'more' }],
+    ['forced colours', { forcedColors: 'active' }],
+  ] as const) {
+    test(`the surfaces are outlined with ${name}`, async ({ page }) => {
       await page.emulateMedia(media);
       await openWalletBuy(page, 'ok');
       await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled({ timeout: 30_000 });
       const trade = ['.wtk-card', '.wtk-ratebox', '.wtk-seg', '[data-glass="back"]'];
       expect(await outlines(page, trade)).toEqual(trade.map((selector) => `${selector} 1px solid`));
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page).toHaveScreenshot(`wallet-glass-${name.replace(' ', '-')}-buy.png`);
+      await page.getByTestId('wallet-buy-primary').click();
+      const transfer = ['.wtk-list', '.wtk-list.wtk-recipient'];
+      await expect(page.getByTestId('wallet-buy-recipient-list')).toBeVisible();
+      expect(await outlines(page, transfer)).toEqual(transfer.map((selector) => `${selector} 1px solid`));
+      await page.getByRole('button', { name: 'QR Code' }).click();
+      await expect(page.locator('.wtk-qr-square')).toBeVisible();
+      expect(await outlines(page, ['.wtk-qr-square'])).toEqual(['.wtk-qr-square 1px solid']);
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect(page.getByTestId('wallet-buy-primary')).toBeVisible();
       await page.getByRole('button', { name: 'Back' }).click();
       const home = ['.passkey-history-card', 'header [role="group"].auto-cols-fr'];
       await expect(page.locator(home[0])).toBeVisible();
@@ -111,9 +125,9 @@ async function expectText(locator: Locator, size: number, weight: number, color:
   await expect(locator).toHaveCSS('color', color);
 }
 
-async function expectCard(locator: Locator): Promise<void> {
+async function expectCard(locator: Locator, corners = '26px'): Promise<void> {
   await expect(locator).toHaveCSS('background-color', WHITE);
-  await expect(locator).toHaveCSS('border-radius', '26px');
+  await expect(locator).toHaveCSS('border-radius', corners);
   await expect(locator).toHaveCSS('outline-style', 'none');
   for (const side of ['top', 'right', 'bottom', 'left']) {
     const [width, color] = await locator.evaluate(
@@ -158,7 +172,7 @@ test.describe('Buy and Sell in the glass design', () => {
     await expectCard(cards.nth(1));
     const [first, second] = [await boxOf(cards.nth(0)), await boxOf(cards.nth(1))];
     expect(Math.round(second.y - first.y - first.height)).toBe(8);
-    await expectText(cards.nth(0).locator('.wtk-label').first(), 14, 600, LABEL);
+    await expectText(cards.nth(0).locator('.wtk-card-label').first(), 14, 600, LABEL);
     await expectText(page.locator('.wtk-amount').first(), 36, 700, INK);
     await expectText(cards.nth(1).locator('.wtk-unit').first(), 20, 700, INK);
     // The arrow sits in a round notch of the ground at the seam.
@@ -202,7 +216,9 @@ test.describe('Buy and Sell in the glass design', () => {
       await main.click();
       await expect(page.getByTestId('wallet-buy-details')).toBeVisible();
       await expectFrame(page);
-      await expectCard(page.getByTestId('wallet-buy-details'));
+      // The bank details and the recipient are one card.
+      await expectCard(page.getByTestId('wallet-buy-details'), '26px 26px 0px 0px');
+      await expectCard(page.getByTestId('wallet-buy-recipient-list'), '0px 0px 26px 26px');
       const copy = page.getByTestId('wallet-buy-details').getByRole('button').first();
       const { width, height } = await boxOf(copy);
       expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);

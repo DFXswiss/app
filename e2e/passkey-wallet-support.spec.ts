@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
+import { expectPrimaryLook } from './helpers/passkey-spec';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // Baselines of the passkey wallet's support pages (switch walletSupport, on in test.json, which this gate builds with):
@@ -319,6 +320,9 @@ test.describe('Passkey wallet support', () => {
       await openWallet(page, { mail: 'name@example.com', tickets: [CLOSED, OPEN] }, size);
       const support = await openSupport(page);
       await expect(support.getByRole('button', { name: /Generic issue/ })).toBeVisible();
+      // The back button keeps the page gutter of the glass design, and a closed ticket's badge the colour of a surface.
+      expect((await support.getByRole('button', { name: 'Back' }).boundingBox())?.x).toBe(16);
+      await expect(support.getByText('Completed', { exact: true })).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await shot(page, name);
     });
   }
@@ -391,6 +395,13 @@ test.describe('Passkey wallet support', () => {
     });
     await expect(form.getByText('screenshot.png')).toBeVisible();
     await form.getByRole('textbox', { name: 'Your message' }).fill(MESSAGE);
+    const send = form.getByRole('button', { name: 'Send' });
+    await expectPrimaryLook(send, true);
+    await expect(send).toHaveCSS('border-radius', '999px');
+    await expect(page.getByTestId('wallet-support-frame').locator(':scope > div + div')).toHaveCSS(
+      'background-color',
+      'rgb(242, 242, 247)',
+    );
     await shot(page, 'passkey-support-filled.png');
     await form.getByRole('button', { name: 'Send' }).click();
     await expect(form.getByRole('alert')).toHaveText(
@@ -405,7 +416,10 @@ test.describe('Passkey wallet support', () => {
     const form = await openNewTicket(page);
     await form.getByRole('textbox', { name: 'Your message' }).fill(MESSAGE);
     await form.getByRole('button', { name: 'Send' }).click();
-    await expect(form.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    const sending = form.getByRole('button', { name: 'Sending…' });
+    await expect(sending).toBeDisabled();
+    await expectPrimaryLook(sending, false);
+    await expect(sending).toHaveCSS('border-radius', '999px');
     await shot(page, 'passkey-support-sending-small.png');
   });
 
@@ -486,6 +500,11 @@ test.describe('Passkey wallet support', () => {
       await support.getByRole('button', { name: /Generic issue/ }).click();
       const chat = region(page, 'Generic issue');
       await expect(chat.getByText(/Your transfer arrived today/)).toBeVisible();
+      const send = chat.getByRole('button', { name: 'Send' });
+      const box = await send.boundingBox();
+      expect([box?.width, box?.height]).toEqual([48, 48]);
+      await expect(send).toHaveCSS('border-radius', '999px');
+      await expectPrimaryLook(send, false);
       await shot(page, name);
     });
   }
@@ -497,7 +516,10 @@ test.describe('Passkey wallet support', () => {
     await form.getByRole('button', { name: 'Send' }).click();
     const chat = region(page, 'Generic issue');
     await expect(chat.getByText(/Your message has arrived/)).toBeVisible();
-    await expect(chat.getByText(MESSAGE)).toBeVisible();
+    const bubble = chat.getByText(MESSAGE);
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveCSS('background-color', 'rgb(30, 110, 247)');
+    await expect(bubble).toHaveCSS('border-radius', '16px 16px 6px');
     await shot(page, 'passkey-support-sent.png');
   });
 

@@ -819,6 +819,56 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expectBuyOpen(page, ownPages);
     });
 
+    test(`a choice sheet takes no early press and gives the focus back (${session})`, async ({ page }) => {
+      if (!(await createDeskWallet(page, 'Choice wallet')) || !switchOn('walletGlassDesign')) return;
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const signIns: string[] = [];
+      page.on('request', (request) => {
+        if (new URL(request.url()).pathname === '/v1/auth/signMessage') signIns.push(request.url());
+      });
+      const actions = page.getByRole('navigation', { name: 'Actions' });
+      const sheet = page.getByRole('dialog');
+      const url = page.url();
+      // The first press reaches Buy's place in the very frame the sheet appears in, while it still opens.
+      const early = await actions.getByRole('button', { name: 'Receive or buy' }).evaluate(async (trigger) => {
+        (trigger as HTMLElement).click();
+        for (let frame = 0; frame < 60; frame++) {
+          const buy = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"] button')).find((button) =>
+            button.textContent?.startsWith('Buy'),
+          );
+          if (buy) {
+            const { x, y, width, height } = buy.getBoundingClientRect();
+            const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+            (hit as HTMLElement | null)?.click();
+            return { inert: buy.closest('[inert]') !== null, reached: buy.contains(hit) };
+          }
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        return undefined;
+      });
+      expect(early).toEqual({ inert: true, reached: false });
+      await expect(sheet.getByRole('button', { name: /^Buy / })).toBeVisible();
+      expect(page.url()).toBe(url);
+      expect(signIns).toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+
+      const send = actions.getByRole('button', { name: 'Send or sell' });
+      const closings = [
+        () => page.keyboard.press('Escape'),
+        () => page.mouse.click(4, 4),
+        () => sheet.getByRole('button', { name: 'Close', exact: true }).click(),
+      ];
+      for (const close of closings) {
+        await send.click();
+        await expect(sheet.getByRole('button', { name: /^Sell / })).toBeVisible();
+        await close();
+        await expect(sheet).toHaveCount(0);
+        await expect(send).toBeFocused();
+      }
+      expect(signIns).toEqual([]);
+    });
+
     test(`three Bitcoin payments follow the history preview switch (${session})`, async ({ page }) => {
       if (!(await createDeskWallet(page, 'History wallet'))) return;
       test.setTimeout(360_000);

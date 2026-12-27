@@ -1577,6 +1577,43 @@ test.describe('Passkey wallet design', () => {
     }
   });
 
+  test('ignores clicks on Buy until the Receive sheet finishes opening', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.clock.install();
+    await openWallet(page);
+    let signIns = 0;
+    await page.route('**/v1/auth/signMessage*', (route) => {
+      signIns += 1;
+      return route.fallback();
+    });
+    const trigger = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive or buy' });
+    await expect(trigger).toBeEnabled();
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    const url = page.url();
+    await trigger.click();
+    const sheet = page.getByRole('dialog', { name: 'Receive' });
+    await expect(sheet).toBeVisible();
+    // An option that cannot be used yet has no role: the test finds it by its text, as a finger does by its place.
+    const buy = await sheet.locator('button').filter({ hasText: /^Buy/ }).boundingBox();
+    if (!buy) throw new Error('Buy is missing');
+    const pressBuy = () => page.mouse.click(buy.x + buy.width / 2, buy.y + buy.height / 2);
+    for (const wait of [0, 429]) {
+      await page.clock.runFor(wait);
+      await pressBuy();
+      await expect(sheet).toBeVisible();
+      expect(page.url()).toBe(url);
+      expect(signIns).toBe(0);
+    }
+    await page.clock.runFor(1);
+    await pressBuy();
+    await expect(page.locator('[data-glass="choice-out"]')).toBeVisible();
+    await page.clock.runFor(330);
+    await expect(sheet).not.toBeAttached();
+    await page.clock.resume();
+    await expect.poll(() => signIns).toBeGreaterThan(0);
+  });
+
   test('blocks the next dock tap while the sheet shrinks back to its trigger', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ reducedMotion: 'no-preference' });

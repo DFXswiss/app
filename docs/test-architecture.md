@@ -3354,6 +3354,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   case of `e2e/wallet-trade-unavailable.spec.ts` and the failed sign-in of `e2e/passkey-wallet-states.spec.ts`) set
   `window.__dfxWalletSellFlowOff` before the page loads (`switchSellFlowOff`), so they show `/wallet/sell` as a build
   with the switch `walletSellFlow` off has it.
+- **The checks of the wallet's glass look answer every API themselves.** `e2e/wallet-glass-look.spec.ts` walks through
+  the pages of `/wallet` (`e2e/helpers/wallet-walk.ts`) with the fixture wallet of `e2e/helpers/passkey-wallet.ts` and
+  the fixtures of the buy, the sell, the support, the recommendations and the hardware wallets named in this list. It
+  reads computed styles, places and sizes in Chromium and takes two pictures, Buy with more contrast and with forced
+  colours. A green run proves that with the glass
+  effect off no surface of these pages has a dark edge and every element keeps the place, size and text it has with the
+  effect on, that surfaces are outlined where more contrast or forced colours are asked for, the measures of Buy, Sell
+  and the fields, that `jsqr` reads the drawn payment QR codes, and the order and times of the sliding selection on
+  Playwright's clock. It does not prove that a bank's app reads a code of the real API, how smooth the selection is on
+  a device, or how Safari on an iPhone draws the glass.
 - **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the

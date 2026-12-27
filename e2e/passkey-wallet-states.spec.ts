@@ -1100,6 +1100,20 @@ test.describe('Passkey sheet states', () => {
     await shot(page, 'passkey-glass-choice-off-desk.png');
   });
 
+  test('shows the Send choice with the glass effect off', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(() => localStorage.setItem('dfx.wallet.glass', 'off'));
+    await openLoadedWallet(page);
+    await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
+    await page.getByRole('button', { name: 'Send or sell' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Send' });
+    await expect(sheet.getByRole('button', { name: /^Sell / })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
+    await shot(page, 'passkey-glass-send-choice-off.png');
+    await page.setViewportSize(DESKTOP);
+    await shot(page, 'passkey-glass-send-choice-off-desk.png');
+  });
+
   test('shows a failed reload in the settings', async ({ page }) => {
     await openLoadedWallet(page);
     await overrideAccount(page, failAccount);
@@ -2578,6 +2592,11 @@ test.describe('Passkey speed up', () => {
     );
     await expect(review(page).getByText(SEND_DESTINATION)).toBeInViewport({ ratio: 1 });
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    // A white card of the glass design, with its facts and its field on the ground colour.
+    await expect(review(page)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    for (const inner of ['#passkey-speed-up-rate', 'dl', '[data-testid="passkey-speed-up-hint"]']) {
+      await expect(review(page).locator(inner).first()).toHaveCSS('background-color', 'rgb(242, 242, 247)');
+    }
     await shot(page, 'passkey-tx-speed-up-review.png');
 
     await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
@@ -2628,6 +2647,10 @@ test.describe('Passkey speed up', () => {
     await showReview(page, 'New fee rate', 'New total network fee');
     await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeInViewport({ ratio: 1 });
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toHaveCSS(
+      'background-color',
+      'rgb(242, 242, 247)',
+    );
     await shot(page, 'passkey-tx-speed-up-high-fee.png');
   });
 
