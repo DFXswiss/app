@@ -8,18 +8,24 @@
  * Wallet.signMessage and recovered by ethers to the signer's address; the keys 1 and N - 1 at the ends of the group
  * order; a low s and both values of v; a fresh random key is inside the group order and signs as ethers does; a
  * malformed key or address is refused; the issued challenge is signed only when the page asks for exactly it, from the
- * API of the run, at the challenge path, for the signer's account, and every other request gets no signature. Every line and branch of evm-signer.ts runs here; the branches RFC 6979 has for
- * a chance below 2^-127 the signer does not carry (see its nonce).
+ * API of the run, at the challenge path, for the signer's account, in a 200 that came without a redirect, and every
+ * other request gets no signature; issuedChallengeOf reads the first address of a redirect chain and the final address
+ * from the guard's header or the answer. Every line and branch of evm-signer.ts runs here; the branches RFC 6979 has
+ * for a chance below 2^-127 the signer does not carry (see its nonce).
  */
 
 import { test, expect } from '@playwright/test';
 import { ethers } from 'ethers';
+import { GUARD_FINAL_URL_HEADER } from './fixtures/guard-final-url';
 import {
   CHALLENGE_PATH,
+  type ChallengeAnswer,
   challengeMismatch,
+  type ChallengeRequest,
   checksumAddress,
   evmSigner,
   type IssuedChallenge,
+  issuedChallengeOf,
   keccak256,
   messageBytes,
   randomPrivateKey,
@@ -123,11 +129,16 @@ test.describe('evm-signer', () => {
     const signer = evmSigner(KEYS[1]);
     const other = evmSigner(KEYS[2]).address;
     const apiUrl = 'https://dev.api.dfx.swiss';
+    const challengeUrl = `${apiUrl}${CHALLENGE_PATH}?address=${signer.address}`;
     const issued: IssuedChallenge = {
       apiUrl: `${apiUrl}/`,
-      challengeUrl: `${apiUrl}${CHALLENGE_PATH}?address=${signer.address}`,
+      challengeUrl,
+      finalUrl: challengeUrl,
+      status: 200,
       challenge: 'Sign this challenge: 7d8a0a5f',
     };
+    // a challenge asked and answered directly at another address
+    const at = (url: string): IssuedChallenge => ({ ...issued, challengeUrl: url, finalUrl: url });
     const asked: SignRequest = { message: issued.challenge, address: signer.address };
 
     // exactly the issued challenge: signed, also when the page sends it as 0x-hex or names the account in lower case
@@ -140,18 +151,22 @@ test.describe('evm-signer', () => {
 
     // every difference: no signature, and the reason names it
     const refusals: [IssuedChallenge, SignRequest, string][] = [
+      [{ ...issued, status: 302 }, asked, 'answered 302, not 200'],
+      [{ ...issued, status: 500 }, asked, 'answered 500, not 200'],
       [
-        { ...issued, challengeUrl: `https://evil.example${CHALLENGE_PATH}?address=${signer.address}` },
+        { ...issued, finalUrl: `https://evil.example${CHALLENGE_PATH}?address=${signer.address}` },
         asked,
-        'not from the API',
+        `through a redirect to https://evil.example${CHALLENGE_PATH}`,
       ],
       [
-        { ...issued, challengeUrl: `${apiUrl}/v1/auth/other?address=${signer.address}` },
+        { ...issued, finalUrl: `${apiUrl}${CHALLENGE_PATH}?address=${other}` },
         asked,
-        `not from ${CHALLENGE_PATH}`,
+        `through a redirect to ${apiUrl}${CHALLENGE_PATH}?address=${other}`,
       ],
-      [{ ...issued, challengeUrl: `${apiUrl}${CHALLENGE_PATH}?address=${other}` }, asked, `issued for ${other}`],
-      [{ ...issued, challengeUrl: `${apiUrl}${CHALLENGE_PATH}` }, asked, 'issued for null'],
+      [at(`https://evil.example${CHALLENGE_PATH}?address=${signer.address}`), asked, 'not from the API'],
+      [at(`${apiUrl}/v1/auth/other?address=${signer.address}`), asked, `not from ${CHALLENGE_PATH}`],
+      [at(`${apiUrl}${CHALLENGE_PATH}?address=${other}`), asked, `issued for ${other}`],
+      [at(`${apiUrl}${CHALLENGE_PATH}`), asked, 'issued for null'],
       [issued, { ...asked, address: other }, `the account ${other}`],
       [issued, { ...asked, message: 'a message the page chose' }, 'another message'],
       [issued, { ...asked, message: `${issued.challenge} ` }, 'another message'],
@@ -160,6 +175,47 @@ test.describe('evm-signer', () => {
       expect(challengeMismatch(signer.address, challenge, request), reason).toContain(reason);
       expect(() => signIssuedChallenge(signer, challenge, request), reason).toThrow(`No signature: `);
     }
+  });
+
+  test('issuedChallengeOf names the first address asked and the address that actually answered', () => {
+    const apiUrl = 'https://dev.api.dfx.swiss/';
+    const asked = `https://dev.api.dfx.swiss${CHALLENGE_PATH}?address=0xabc`;
+    const elsewhere = `https://dev.api.dfx.swiss${CHALLENGE_PATH}?address=0xdef`;
+    const request = (url: string, redirectedFrom: ChallengeRequest | null = null): ChallengeRequest => ({
+      url: () => url,
+      redirectedFrom: () => redirectedFrom,
+    });
+    const answer = (
+      url: string,
+      status: number,
+      headers: Record<string, string>,
+      of: ChallengeRequest,
+    ): ChallengeAnswer => ({ url: () => url, status: () => status, headers: () => headers, request: () => of });
+
+    // a direct 200: asked and answered at the same address
+    expect(issuedChallengeOf(apiUrl, answer(asked, 200, {}, request(asked)), 'c')).toEqual({
+      apiUrl,
+      challengeUrl: asked,
+      finalUrl: asked,
+      status: 200,
+      challenge: 'c',
+    });
+    // the guard followed a redirect: the browser sees the first address, the header names the final one
+    const guarded = issuedChallengeOf(
+      apiUrl,
+      answer(asked, 200, { [GUARD_FINAL_URL_HEADER]: elsewhere }, request(asked)),
+      'c',
+    );
+    expect(guarded).toMatchObject({ challengeUrl: asked, finalUrl: elsewhere });
+    expect(challengeMismatch('0xabc', guarded, { message: 'c', address: '0xabc' })).toContain('through a redirect');
+    // the browser followed two redirects itself: the chain leads back to the first address
+    const chain = request(elsewhere, request(`${asked}&hop=1`, request(asked)));
+    expect(issuedChallengeOf(apiUrl, answer(elsewhere, 200, {}, chain), 'c')).toMatchObject({
+      challengeUrl: asked,
+      finalUrl: elsewhere,
+    });
+    // the redirect itself: its status refuses it
+    expect(issuedChallengeOf(apiUrl, answer(asked, 302, {}, request(asked)), 'c').status).toBe(302);
   });
 
   test('a malformed key is refused', () => {

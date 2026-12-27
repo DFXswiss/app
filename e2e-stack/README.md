@@ -855,7 +855,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
   `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page), `evm-signer.ts` (an
-  Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`); so no
+  Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
+  `guard-final-url.ts` (the name of the header with which the guard names the final address of a redirect); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);

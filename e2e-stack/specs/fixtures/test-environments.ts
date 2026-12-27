@@ -328,8 +328,11 @@ export const ALLOWED_LOCAL_MODULES = [
   'specs/fixtures/routes.ts',
   'specs/fixtures/url-path.ts',
   'specs/fixtures/network-quiet.ts',
-  // An Ethereum key held in the test process (keccak-256, secp256k1, personal_sign); imports only crypto.
+  // An Ethereum key held in the test process (keccak-256, secp256k1, personal_sign); imports only crypto and the header
+  // name below.
   'specs/fixtures/evm-signer.ts',
+  // The name of the header with which the guard names the final address of a redirected answer; a constant only.
+  'specs/fixtures/guard-final-url.ts',
 ];
 
 /**

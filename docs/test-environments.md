@@ -95,7 +95,8 @@ wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
 - The key reaches the run in the variable `E2E_COMPANY_WALLET_KEY` (64 hex digits). Without it the test is skipped
   with a message naming what it needs; the other tests of the file run. The test holds the key in Node
   (`specs/fixtures/evm-signer.ts`, only `crypto`) and signs the challenge for the page's wallet; the key never enters
-  the page or the log.
+  the page or the log. It signs only the challenge the API issued for its account, in a 200 answered by the address the
+  page asked (a redirect, also one the guard followed, gets no signature), and only for the one request open.
 - The test reads the position from the sign-in's answer, not from the environment, and records it as an annotation
   `switch`: with `capabilities.canViewPaymentSummary` true it expects the dashboard and a payment summary answered
   with 200; otherwise the screen of an unknown path in its layout and no summary request. The check of the summary
@@ -134,8 +135,8 @@ comes from `featureSwitch()` and `runEnvironment()`, not from a branch in the te
 ## Topics of the shared tests
 
 Each shared test is one tile of the live check's dashboard, under its area and group. `e2e-stack/live-topics.json` is
-the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API, WalletPartner) and their groups, in the order the dashboard
-shows them. Every shared test names its group and a label with two annotations in its declaration:
+the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API, WalletPartner) and their groups, in the order
+the dashboard shows them. Every shared test names its group and a label with two annotations in its declaration:
 
 ```ts
 test('…', { annotation: [

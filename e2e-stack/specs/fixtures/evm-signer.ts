@@ -8,9 +8,11 @@
  * It is no wallet for real funds: the arithmetic is not constant time.
  *
  * signIssuedChallenge signs for a spec only the company challenge the API of the run issued, for the signer's account,
- * and refuses every other request before any signature exists.
+ * in a 200 that came without a redirect, and refuses every other request before any signature exists. Besides crypto
+ * it imports only the header name of guard-final-url.ts.
  */
 import { createHmac, randomBytes } from 'crypto';
+import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // keccak-256 (the padding of Ethereum, 0x01, not that of SHA-3)
@@ -263,14 +265,53 @@ export function evmSigner(privateKey: string): EvmSigner {
 /** The path of the company challenge of the DFX API (AuthController.getChallenge of DFXswiss/backend). */
 export const CHALLENGE_PATH = '/v1/auth/challenge';
 
-/** The challenge the API issued: the API the run tests, the address the challenge came from and its text. */
+/**
+ * The challenge the API issued: the API the run tests, the address the page asked, the address and status of the
+ * answer that carried the challenge, and its text.
+ */
 export interface IssuedChallenge {
   /** The API of the run (runEnvironment().apiUrl). */
   apiUrl: string;
-  /** The address of the answer that carried the challenge. */
+  /** The address the page asked for the challenge (the first request, before any redirect). */
   challengeUrl: string;
+  /** The address that actually answered: challengeUrl itself, unless the request was redirected. */
+  finalUrl: string;
+  /** The HTTP status of the answer the challenge was read from. */
+  status: number;
   /** The `challenge` of that answer. */
   challenge: string;
+}
+
+/** The part of a Playwright request that issuedChallengeOf reads. */
+export interface ChallengeRequest {
+  url(): string;
+  redirectedFrom(): ChallengeRequest | null;
+}
+
+/** The part of a Playwright response that issuedChallengeOf reads. */
+export interface ChallengeAnswer {
+  url(): string;
+  status(): number;
+  headers(): Record<string, string>;
+  request(): ChallengeRequest;
+}
+
+/**
+ * The IssuedChallenge of the answer the page received: challengeUrl is the address of the first request of its
+ * redirect chain, finalUrl the address that answered. The guard of a real environment follows redirects itself and
+ * hands the browser the final answer under the first address, naming the final one in GUARD_FINAL_URL_HEADER; without
+ * the guard the browser's own redirect chain names it.
+ */
+export function issuedChallengeOf(apiUrl: string, answer: ChallengeAnswer, challenge: string): IssuedChallenge {
+  let first = answer.request();
+  for (let before = first.redirectedFrom(); before !== null; before = before.redirectedFrom()) first = before;
+  return {
+    apiUrl,
+    challengeUrl: first.url(),
+    finalUrl: answer.headers()[GUARD_FINAL_URL_HEADER] ?? answer.url(),
+    status: answer.status(),
+    challenge,
+  };
 }
 
 /** What the page asks the wallet to sign: the message and the account of its personal_sign request. */
@@ -285,6 +326,9 @@ export function challengeMismatch(
   issued: IssuedChallenge,
   request: SignRequest,
 ): string | undefined {
+  if (issued.status !== 200) return `the challenge answered ${issued.status}, not 200`;
+  if (issued.finalUrl !== issued.challengeUrl)
+    return `the challenge was answered through a redirect to ${issued.finalUrl}, not by ${issued.challengeUrl}`;
   const from = new URL(issued.challengeUrl);
   const api = new URL(issued.apiUrl).origin;
   if (from.origin !== api) return `the challenge came from ${from.origin}, not from the API ${api}`;
