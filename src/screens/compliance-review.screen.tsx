@@ -27,13 +27,21 @@ import {
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
-import { buildKycLogMessage, findLatestStep, KycLogResult } from 'src/util/compliance-helpers';
+import { amlDecisionLogResults, buildKycLogMessage, findLatestStep, KycLogResult } from 'src/util/compliance-helpers';
 import { formatReviewLogRecord, ReviewLogRecord } from 'src/util/review-log';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile } from 'src/util/utils';
 
 // Shown and recorded as the status of a step whose update the API took while the stored status could not be read back.
 const UNCONFIRMED_STATUS = 'Unconfirmed';
+
+// The KYC log entry of a saved AML decision that could not be written, on the account it belongs to.
+interface MissingAmlLog {
+  userDataId: string;
+  entry: string;
+  saved: string;
+  reason: string;
+}
 
 // The NameChange and AddressChange steps the Stammdaten panel shows (one per name, findLatestStep), so the dot and
 // the colour of its tab speak about the same steps as the panel and an older finished attempt does not count.
@@ -90,6 +98,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
   const [actionsInFlight, setActionsInFlight] = useState(0);
   const isSaving = actionsInFlight > 0;
   const setIsSaving = (saving: boolean): void => setActionsInFlight((count) => count + (saving ? 1 : -1));
+  // Kept across reloads and account switches until written, each shown only on its own account: the entry holds the
+  // clerk's note, and nothing else does.
+  const [missingAmlLogs, setMissingAmlLogs] = useState<MissingAmlLog[]>([]);
   const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   // Only the clerk's latest file request (view or download) may apply its answer. An account change
   // invalidates every request still in flight.
@@ -504,7 +515,8 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // note, with the clerk of the session, into the transaction and the customer's KYC log in one step, and the screen
   // sends no log of its own. Otherwise the panel names a clerk, and the screen writes the entry (log) after the decision.
   // Nothing is sent that could not be logged: without a note, without a customer to log it on, or without a transaction
-  // to decide. Resolves to whether the decision and its note were saved, so the panel keeps the typed note when not.
+  // to decide. Resolves to whether the decision was saved, so the panel keeps the typed note when not. A saved decision
+  // whose entry failed is not sent again: the screen keeps the entry and offers to write only that (missingAmlLogs).
   async function saveAmlDecision(
     tx: TransactionInfo,
     note: string,
@@ -519,7 +531,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
         : tx.buyCryptoId == null && tx.buyFiatId == null
           ? 'the transaction has no BuyCrypto or BuyFiat'
           : undefined;
-    if (refusal) {
+    if (refusal || !userDataId) {
       setError(`${messages.failed}: ${refusal}. Nothing was saved.`);
       return false;
     }
@@ -541,15 +553,13 @@ export default function ComplianceReviewScreen(): JSX.Element {
       }
 
       if (log) {
+        const { clerk, results } = log;
+        const entry = buildKycLogMessage({ description: 'AmlCheck', clerk, results, comment: note });
         try {
-          const entry = { description: 'AmlCheck', clerk: log.clerk, results: log.results, comment: note };
-          await createKycLog(Number(userDataId), buildKycLogMessage(entry));
+          await createKycLog(+userDataId, entry);
         } catch (e: unknown) {
-          // no reload: it could take the decided transaction off the panel, and the typed note with it
-          const failure = `the note could not be logged: ${e instanceof Error ? e.message : 'Unknown error'}`;
-          if (isSameAccount())
-            setError(`${messages.saved}, but ${failure}. Add the note to the KYC log by hand, then reload.`);
-          return false;
+          const reason = e instanceof Error ? e.message : 'Unknown error';
+          setMissingAmlLogs((logs) => [...logs, { userDataId, entry, saved: messages.saved, reason }]);
         }
       }
 
@@ -566,20 +576,40 @@ export default function ComplianceReviewScreen(): JSX.Element {
     }
   }
 
-  function amlLogTable(tx: TransactionInfo): string {
-    return tx.buyCryptoId != null ? 'buyCrypto' : 'buyFiat';
+  // Writes the entry a saved AML decision is missing, and nothing else: the decision is not sent again.
+  async function writeMissingAmlLog(missing: MissingAmlLog): Promise<void> {
+    const { isOnAccount } = actionScope();
+    setIsSaving(true);
+    try {
+      try {
+        await createKycLog(+missing.userDataId, missing.entry);
+      } catch (e: unknown) {
+        const reason = e instanceof Error ? e.message : 'Unknown error';
+        setMissingAmlLogs((logs) => logs.map((log) => (log === missing ? { ...log, reason } : log)));
+        return;
+      }
+      setMissingAmlLogs((logs) => logs.filter((log) => log !== missing));
+      if (isOnAccount()) await loadData();
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function amlLogResults(
+    tx: TransactionInfo,
+    decision: Pick<AmlDecision, 'amlCheck'> & Partial<AmlDecision>,
+  ): KycLogResult[] {
+    const { id: transactionId, amlCheck, amlReason } = tx;
+    const target =
+      tx.buyCryptoId != null
+        ? { table: 'buyCrypto' as const, id: tx.buyCryptoId }
+        : { table: 'buyFiat' as const, id: tx.buyFiatId as number };
+    return amlDecisionLogResults({ ...target, transactionId, amlCheck, amlReason }, decision);
   }
 
   async function handleAmlUpdate(tx: TransactionInfo, decision: AmlDecision, logClerk?: string): Promise<boolean> {
     const { note, ...withoutNote } = decision;
     const request = logClerk ? withoutNote : decision;
-    const table = amlLogTable(tx);
-    const results: KycLogResult[] = [
-      { table, column: 'amlCheck', value: decision.amlCheck },
-      { table, column: 'amlReason', value: decision.amlReason },
-    ];
-    if (decision.priceDefinitionAllowedDate)
-      results.push({ table, column: 'priceDefinitionAllowedDate', value: decision.priceDefinitionAllowedDate });
 
     return saveAmlDecision(
       tx,
@@ -589,13 +619,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
           ? updateBuyCrypto(tx.buyCryptoId, request)
           : updateBuyFiat(tx.buyFiatId as number, request),
       { failed: 'Saving the AML decision failed', saved: 'The AML decision was saved' },
-      logClerk ? { clerk: logClerk, results } : undefined,
+      logClerk ? { clerk: logClerk, results: amlLogResults(tx, decision) } : undefined,
     );
   }
 
   async function handleAmlReset(tx: TransactionInfo, note: string, logClerk?: string): Promise<boolean> {
     const sentNote = logClerk ? undefined : note;
-    const results: KycLogResult[] = [{ table: amlLogTable(tx), column: 'amlCheck', value: 'Reset' }];
     return saveAmlDecision(
       tx,
       note,
@@ -609,7 +638,7 @@ export default function ComplianceReviewScreen(): JSX.Element {
         });
       },
       { failed: 'Resetting the AML check failed', saved: 'The AML check was reset' },
-      logClerk ? { clerk: logClerk, results } : undefined,
+      logClerk ? { clerk: logClerk, results: amlLogResults(tx, { amlCheck: 'Reset' }) } : undefined,
     );
   }
 
@@ -727,6 +756,22 @@ export default function ComplianceReviewScreen(): JSX.Element {
   return (
     <div className="w-full flex flex-col gap-4">
       {error && <ErrorHint message={error} />}
+      {missingAmlLogs
+        .filter((missing) => missing.userDataId === userDataId)
+        .map((missing, index) => (
+          <div key={index} className="bg-white rounded-lg shadow-sm p-4 text-left flex flex-col items-start gap-3">
+            <ErrorHint message={`${missing.saved}, but the note could not be logged: ${missing.reason}`} />
+            <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap break-words">{missing.entry}</p>
+            <button
+              type="button"
+              className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
+              disabled={isSaving}
+              onClick={() => writeMissingAmlLog(missing)}
+            >
+              Nur den Log-Eintrag nochmals schreiben
+            </button>
+          </div>
+        ))}
 
       <div ref={containerRef} className="flex">
         {/* Left: Header + Tabs */}

@@ -809,7 +809,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   that the decision is saved; the full-stack case covers the save. The spec also answers a synthetic
   failed BuyFiat with `buyFiatReviewResetBlocked` false. A green run proves that the reset section renders
   the BuyFiat entry with its editor, not that the API returns that flag or that the reset is saved; the
-  full-stack case covers the reset.
+  full-stack case covers the reset. The spec also answers `canSendAmlNote` `false` and refuses the first
+  `POST /v1/kyc/admin/log` with 503. A green run proves that the screen keeps the missing entry and sends only it
+  again, not that the API stores it; the full-stack case covers that.
 - **The call-queue outcome spec answers staff identity and the dossier itself.**
   `e2e/compliance-call-queue-outcome.spec.ts` fulfils `GET /v1/support/issue/clerk` with
   `{ clerk }`, a differently named fallback on `GET /v1/support/{staffAccount}`,
@@ -819,7 +821,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   clerks list, not that the API returns those records or the logged-in staff member's
   `verifiedName`. The full-page snapshot is the same synthetic dossier. The session is a
   synthetic unsigned JWT, so a green run also does not
-  prove login or token verification.
+  prove login or token verification. A second case answers every write itself and refuses the first
+  `POST /v1/kyc/admin/log` with 503. A green run proves that the form then sends only that entry again, not that the
+  API stores the outcome or the entry.
 - **The call-queue list spec answers the queue items itself.**
   `e2e/compliance-call-queue-list.spec.ts` fulfils
   `GET /v1/support/call-queues/{queue}/items` for ManualCheckPhone,
@@ -909,7 +913,12 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   its note is in the KYC log exactly once, on the path the API's `canSendAmlNote` selects: written by the API where it
   is on, else by the app. It does **not** prove the other path (the unit tests cover both), that the AML pipeline
   creates these states, that the API sets that asset, or that the pipeline re-runs the check after the reset, because
-  the AML processes are off during the run.
+  the AML processes are off during the run. A fourth case
+  (`writes only the missing log entry of a saved AML reset again`) seeds the same failed purchase, sets
+  `canSendAmlNote` to `false` in the browser's `GET /v2/user` answer and answers the first `POST /v1/kyc/admin/log`
+  itself with 503. A green run proves that the reset is stored, that the button writes only the entry, and that the
+  API stores it once with the purchase and the previous reason. It does **not** prove when a real API refuses that
+  entry.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,
