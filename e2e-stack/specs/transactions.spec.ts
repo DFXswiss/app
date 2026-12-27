@@ -1309,10 +1309,10 @@ test('Cointracking generates the account key beside an old wallet key once the w
 
 // The one-key view runs while the API does not report the capability: an API that does not know the switch sends no
 // canManageHistoryApiKeys, and the app treats that like the switch off (CONTRIBUTING.md, "No app pull request waits for
-// the backend"). The harness's API runs its loc file, where historyApiKeyList is on, and none of its processes turns it
-// off: unlike hardwareKeyLogin (api-switch-off), the API honours no loc override for it (its
-// src/config/service-switches.ts). So the page receives every GET /v2/user answer of the real API without that one
-// field, and every other request reaches the real API unchanged. The routes of the one-key view, POST and
+// the backend"). The harness's API takes the position of historyApiKeyList from its loc file (the backend's
+// src/config/environments/*.ts), and unlike hardwareKeyLogin (api-switch-off) it honours no override for it (its
+// src/config/service-switches.ts). So, whatever position the API runs with, the page receives every GET /v2/user answer
+// of the real API without that one field, and every other request reaches the real API unchanged. The routes of the one-key view, POST and
 // DELETE /v1/user/apiKey/CT, are not under the switch (the API's src/config/config.ts), so they act as with it off.
 async function withoutKeyListCapability(page: Page): Promise<() => number> {
   let rewritten = 0;
