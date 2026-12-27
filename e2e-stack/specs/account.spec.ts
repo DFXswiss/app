@@ -377,7 +377,7 @@ test.describe('Account area e2e', () => {
   });
 
   // Links to /settings?a=call (KYC phone-call step) land on the Verification Call section: the screen scrolls there
-  // once the user, the bank accounts and the Emails section have loaded, and then removes a=call from the URL. A new
+  // once the user, the bank accounts and the Emails section (switch optionalMails) have loaded, then drops a=call. A new
   // account has no phoneCallStatus, so the section is shown. The viewport is short enough that the heading starts
   // below the fold; the last assertion proves it, so without the scroll the heading is never in view.
   test('/settings?a=call scrolls to the Verification Call section after every section has loaded', async ({ page }) => {
@@ -386,15 +386,19 @@ test.describe('Account area e2e', () => {
     const user = await createUser({ tag: 'settings-anchor-call', language: 'EN' });
     await createBankAccount(user.jwt, { label: 'E2E anchor bank' });
     await page.setViewportSize({ width: 1280, height: 400 });
+    const optionalMailsOn = followSwitch('optionalMails');
 
     await openScreen(page, '/settings', user.jwt);
     await page.goto('/settings?a=call');
 
-    await expect(
-      page.getByRole('checkbox', {
-        name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
-      }),
-    ).toBeVisible({ timeout: 15000 });
+    // Without the switch there is no Emails section to wait for, and the screen scrolls all the same.
+    if (optionalMailsOn) {
+      await expect(
+        page.getByRole('checkbox', {
+          name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
+        }),
+      ).toBeVisible({ timeout: 15000 });
+    }
     await expect
       .poll(() => new URL(page.url()).searchParams.get('a'), {
         message: 'the screen removes a=call once it has scrolled',
