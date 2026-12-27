@@ -4,7 +4,7 @@ export function isDeletedSessionAddress(user?: User): boolean {
   return user?.activeAddress?.status === UserStatus.DELETED;
 }
 
-const loginRoutes = new Set(['/', '/login', '/login/mail', '/login/wallet', '/connect']);
+const loginRoutes = new Set(['/', '/login', '/login/mail', '/login/wallet', '/login/key-pair', '/connect']);
 
 // Lowercased, trailing slashes removed, the way the router matches, so / stays /.
 export function normalizeRoute(pathname: string): string {

@@ -74,6 +74,7 @@
       "bitbox",
       "blockchain",
       "device-transport",
+      "key-pair-login",
       "ledger",
       "phantom",
       "platform-support",
@@ -497,7 +498,6 @@
     {
       "name": "jest/wallet connections",
       "tests": [
-        "agent-wallet",
         "blockchain",
         "connect-",
         "evm",
