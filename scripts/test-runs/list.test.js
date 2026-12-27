@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { TESTS, readList, rowsIn } = require('./entries');
 const {
   HEADER,
   OLD_HEADER,
@@ -27,6 +28,14 @@ const RAN = '2026-12-24T08:00:00Z,61.500,4,pass';
 function run(args, options) {
   const lines = [];
   return { code: main(args, { ...options, log: (line) => lines.push(line) }), lines };
+}
+
+// The list with its entries, in the order of the names.
+function listOf(file) {
+  const rows = [...rowsIn(TESTS, readList(TESTS, file))]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map((row) => row.flat().join(','));
+  return `${[HEADER, ...rows].join('\n')}\n`;
 }
 
 // A small repository with one thing of every heavy kind.
@@ -148,16 +157,13 @@ test('writes a row for every run, keeps a result and drops the row of a run that
     'visual/home',
   ];
   const rows = names.map((name) => `${name},0,0,0,,`);
-  assert.equal(fs.readFileSync(file, 'utf8'), `${[HEADER, ...rows].join('\n')}\n`);
+  assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`);
   assert.equal(run(['--check'], { root }).code, 0);
 
   fs.writeFileSync(file, `${HEADER}\ngone,0,0,0,\ncodeql,${RAN}\n`);
   assert.match(run(['--check'], { root }).lines[1], /is not current/);
   run([], { root });
-  assert.equal(
-    fs.readFileSync(file, 'utf8'),
-    `${[HEADER, ...rows].join('\n')}\n`.replace('codeql,0,0,0,,', `codeql,${RAN},`),
-  );
+  assert.equal(listOf(file), `${[HEADER, ...rows].join('\n')}\n`.replace('codeql,0,0,0,,', `codeql,${RAN},`));
 });
 
 test('names what no run holds, what a run holds in vain, and what two runs hold', (t) => {
@@ -227,6 +233,24 @@ test('refuses a list that is not in its form', () => {
   }
 });
 
+test('a change is a new entry, --show prints the list with it, and --new gives its row to the file', (t) => {
+  const { root, file } = repository(t, RUNS);
+  run([], { root });
+  const names = RUNS.map(({ name }) => name).filter((name) => name !== 'light');
+  const text = `${[HEADER, ...names.map((name) => `${name},0,0,0,,`)].join('\n')}\n`;
+  fs.rmSync(path.join(root, 'docs/test-results'), { recursive: true });
+  fs.writeFileSync(file, text);
+  run([], { root });
+  assert.equal(fs.readFileSync(file, 'utf8'), text);
+  assert.equal(fs.readdirSync(path.join(root, 'docs/test-results')).length, 1);
+  assert.deepEqual(run(['--show'], { root }), { code: 0, lines: [`${text}light,0,0,0,,`] });
+  // The new row stands last there, which is no fault of the list.
+  assert.equal(run(['--check'], { root }).code, 0);
+
+  assert.equal(run(['--new'], { root }).code, 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), `${text}light,0,0,0,,\n`);
+});
+
 test('refuses an unknown call', () => {
   for (const args of [['--all'], ['--check', 'x']]) assert.equal(run(args).code, 2);
 });
@@ -268,7 +292,7 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
     call('--ignore', 'a', '2027-01-10T00:00:00Z').lines[1],
     '- a: ignored until 2027-01-10T00:00:00Z, never run',
   );
-  const text = fs.readFileSync(file, 'utf8');
+  const text = listOf(file);
   assert.ok(text.includes(`\ncodeql,${RAN},2027-01-24T12:00:00Z\n`));
   assert.ok(text.includes('\na,0,0,0,,2027-01-10T00:00:00Z\n'));
   assert.equal(call('--check').code, 0);
@@ -283,16 +307,16 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
     assert.deepEqual(call('--ignore', name, until), { code: 2, lines: [`Nothing written: ${name}: ${reason}`] });
   }
   assert.equal(call('--unignore', 'gone').code, 2);
-  assert.equal(fs.readFileSync(file, 'utf8'), text);
+  assert.equal(listOf(file), text);
 
   assert.deepEqual(call('--unignore', 'codeql').lines.length, 2);
-  assert.ok(fs.readFileSync(file, 'utf8').includes(`\ncodeql,${RAN},\n`));
+  assert.ok(listOf(file).includes(`\ncodeql,${RAN},\n`));
 });
 
 test('--check names a wrong time and is red, and takes a list from before the column', (t) => {
   const { root, file } = repository(t, RUNS);
   run([], { root });
-  const text = fs.readFileSync(file, 'utf8');
+  const text = listOf(file);
   const check = (content) => {
     fs.writeFileSync(file, content);
     return run(['--check'], { root, now: NOW });
@@ -307,13 +331,13 @@ test('--check names a wrong time and is red, and takes a list from before the co
     });
   }
   assert.equal(run(['--unignore', 'a'], { root, now: NOW }).code, 0);
-  assert.equal(fs.readFileSync(file, 'utf8'), text);
+  assert.equal(listOf(file), text);
 
   // Every row without the column, with the header of then or of now, and one alone.
   const old = text.replaceAll(',,\n', ',\n');
   for (const content of [old.replace(HEADER, OLD_HEADER), old, text.replace('\na,0,0,0,,', '\na,0,0,0,')]) {
     assert.deepEqual(check(content), { code: 0, lines: ['9 runs, 0 ignored'] });
     run([], { root });
-    assert.equal(fs.readFileSync(file, 'utf8'), text);
+    assert.equal(listOf(file), text);
   }
 });

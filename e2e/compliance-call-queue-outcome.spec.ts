@@ -107,9 +107,15 @@ async function fulfillJson(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: string[]; seenGets: string[] }> {
+async function installSyntheticApi(
+  page: Page,
+  // How many KYC log entries the synthetic API refuses before it accepts one; without it, it takes no save at all.
+  { failedLogs }: { failedLogs?: number } = {},
+): Promise<{ unexpectedRequests: string[]; seenGets: string[]; mutations: string[] }> {
   const unexpectedRequests: string[] = [];
   const seenGets: string[] = [];
+  const mutations: string[] = [];
+  let logRefusalsLeft = failedLogs ?? 0;
 
   await page.route('**/v1/**', async (route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
@@ -141,6 +147,22 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
     }
 
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') {
+      await fulfillJson(route, null);
+      return;
+    }
+
+    if (failedLogs !== undefined && request.method() !== 'GET') {
+      // A shown error is reported to the API (useReportDisplayedError); it is no part of the save.
+      if (path !== '/v1/log/clientError') mutations.push(`${request.method()} ${path}`);
+      if (path === '/v1/kyc/admin/log' && logRefusalsLeft > 0) {
+        logRefusalsLeft -= 1;
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 503, message: 'KYC log is not available' }),
+        });
+        return;
+      }
       await fulfillJson(route, null);
       return;
     }
@@ -182,7 +204,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
     });
   });
 
-  return { unexpectedRequests, seenGets };
+  return { unexpectedRequests, seenGets, mutations };
 }
 
 test.describe('Call-queue outcome form signature', () => {
@@ -239,5 +261,34 @@ test.describe('Call-queue outcome form signature', () => {
     expect(seenGets).not.toContain(`/v1/support/${STAFF_ACCOUNT}`);
     expect(unexpectedRequests.filter((r) => r.includes('clerk'))).toEqual([]);
     expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('writes only the missing log entry of a saved outcome again', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    const { mutations } = await installSyntheticApi(page, { failedLogs: 1 });
+
+    await page.goto(`/compliance/call-queues/${QUEUE}/${USER_DATA_ID}?session=${jwt()}&txId=101`);
+    const form = page
+      .locator('label', { hasText: 'Signature' })
+      .locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]');
+    await expect(form.getByText(SIGNATURE)).toBeVisible();
+    await form
+      .getByText('Outcome', { exact: true })
+      .locator('xpath=following-sibling::select')
+      .selectOption('Unavailable');
+    await form.locator('textarea').fill('Nobody reached');
+    await form.getByRole('button', { name: 'Save Outcome', exact: true }).click();
+
+    const retry = form.getByRole('button', { name: 'Write only the log entry again' });
+    await expect(retry).toBeEnabled();
+    await expect(form.getByRole('button', { name: 'Save Outcome', exact: true })).toBeDisabled();
+    await form.scrollIntoViewIfNeeded();
+    await expect(form).toHaveScreenshot('compliance-call-queue-outcome-missing-log-entry.png', {});
+    const saved = [...mutations];
+    expect(saved.filter((m) => m === 'POST /v1/kyc/admin/log')).toHaveLength(1);
+
+    await retry.click();
+    await expect.poll(() => mutations).toEqual([...saved, 'POST /v1/kyc/admin/log']);
+    await expect(page).toHaveURL(new RegExp(`/compliance/call-queues/${QUEUE}(\\?|$)`));
   });
 });
