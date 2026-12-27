@@ -384,6 +384,13 @@
     margin-inline-start: calc(-5px - var(--dfx-auth-header-inset));
   }
 
+  /* Without glass the 18px arrow stands at the start of its touch target, moved in by the reach into the card's padding
+   (wallet-design.css, --dfx-auth-back-reach). The glass circle is the control itself, so its arrow stays in its middle. */
+  .dfx-wallet-glass .dfx-wallet-auth .dfx-wallet-auth-back > button {
+    justify-items: center;
+    padding-inline-start: 0;
+  }
+
   .dfx-wallet-glass
     :is(
       [data-glass='primary'],
