@@ -34,10 +34,15 @@ const ENGLISH = { id: 1, name: 'English', foreignName: 'English', symbol: 'EN', 
 
 // addresses, language and kyc are read as `user?.field.member`. A present user with a missing
 // field throws during boot, before the ticket screen mounts.
-const STAFF_USER = withStaffCapabilities(
+const SESSION_USER = withStaffCapabilities(
   { accountId: 8001, mail: 'rita@example.com', addresses: [], language: ENGLISH, kyc: { level: 50 } },
   STAFF_ROLE,
 );
+// The API offers the suggestions through a capability of the session; one that does not know it leaves it out.
+const STAFF_USER = {
+  ...SESSION_USER,
+  capabilities: { ...SESSION_USER.capabilities, canHandleReplySuggestions: true },
+};
 
 const ISSUE_DATA = {
   id: ISSUE_ID,

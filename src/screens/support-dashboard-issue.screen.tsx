@@ -46,8 +46,12 @@ interface MessageCheck {
 
 // The decisions on a reply suggestion that the API has not answered yet, by ticket, each with the screen it was taken
 // on. Leaving the ticket for the list or the customer profile unmounts that screen while the decision goes on, so a
-// screen opened for the ticket meanwhile finds it here.
-const decisionsInFlight = new Map<string, { screen: MutableRefObject<boolean>; end: Promise<void> }>();
+// screen opened for the ticket meanwhile finds it here. The end names the accepted text, if there is one.
+const decisionsInFlight = new Map<string, { screen: MutableRefObject<boolean>; end: Promise<string | undefined> }>();
+
+function appendText(prev: string, text: string): string {
+  return prev ? `${prev}\n${text}` : text;
+}
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();
@@ -55,7 +59,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const { id } = useParams();
   const { translate } = useSettingsContext();
   const { user: staffUser } = useSessionUser();
-  const canAccessCompliance = staffSessionCapabilities(staffUser).canOpenComplianceArea;
+  const { canOpenComplianceArea: canAccessCompliance, canHandleReplySuggestions } = staffSessionCapabilities(staffUser);
   const {
     getIssueData,
     updateIssue,
@@ -223,9 +227,10 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   }, [issueData?.uid, issueData?.id, id, getIssueMessages]);
 
   // Loads the suggestion that awaits a decision. Answers whether the server was read for the ticket still on screen. A
-  // failure is named only while no other error is, so the poll never replaces one the clerk still has to read.
+  // failure is named only while no other error is, so the poll never replaces one the clerk still has to read. An API
+  // that does not offer suggestions (an older one, or one that refuses them to the session) is never asked for one.
   const loadSuggestion = useCallback(async (): Promise<boolean> => {
-    if (!id) return false;
+    if (!id || !canHandleReplySuggestions) return false;
     const seq = ++suggestionLoadSeqRef.current;
     try {
       const loaded = await getReplySuggestion(+id);
@@ -239,7 +244,10 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       }
       return false;
     }
-  }, [id, getReplySuggestion]);
+  }, [id, canHandleReplySuggestions, getReplySuggestion]);
+  // For the effect below, which must not start over when the loader changes: it would add an accepted text twice.
+  const loadSuggestionRef = useRef(loadSuggestion);
+  loadSuggestionRef.current = loadSuggestion;
 
   // Clear send UI, an in-progress note draft, the previous ticket's messages, issueData, and
   // template-picker state when navigating to a different ticket. The screen does not remount on
@@ -292,23 +300,25 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     void loadSuggestion();
   }, [loadSuggestion]);
 
-  // A decision taken on a screen the clerk has left since: once it has ended, the composer takes over the draft it was
-  // written to, and the server is read again before the buttons open.
+  // A decision taken on a screen the clerk has left since: once it has ended, an accepted text goes below what the
+  // composer holds by now, and the server is read again before the buttons open. The composer counts, not the stored
+  // draft: when the browser refuses the storage, only the composer has the newest text.
   useEffect(() => {
     const decision = id ? decisionsInFlight.get(id) : undefined;
-    if (!id || !decision || decision.screen === isMountedRef) return;
-    const gen = requestGenRef.current;
-    const isCurrent = (): boolean => isMountedRef.current && requestGenRef.current === gen;
-    void decision.end.then(async () => {
-      if (!isCurrent()) return;
-      const draft = readDraft(id);
-      if (draft) setMessageText(draft);
-      const isRead = await loadSuggestion();
-      if (!isCurrent()) return;
+    if (!decision || decision.screen === isMountedRef) return;
+    let isCurrent = true;
+    void decision.end.then(async (accepted) => {
+      if (!isCurrent) return;
+      if (accepted) setMessageText((prev) => appendText(prev, accepted));
+      const isRead = await loadSuggestionRef.current();
+      if (!isCurrent) return;
       if (!isRead) setSuggestion(undefined);
       setIsDeciding(false);
     });
-  }, [id, loadSuggestion, setMessageText]);
+    return () => {
+      isCurrent = false;
+    };
+  }, [id, setMessageText]);
 
   // Reset cached UserData when the issue (and thus the account) changes
   useEffect(() => {
@@ -398,25 +408,32 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     return isMountedRef.current && idRef.current === ticketId;
   }
 
-  async function recordDecision(ticketId: string, item: SupportReplySuggestion, accept: boolean): Promise<void> {
+  // Answers the accepted text once the API has recorded it, undefined for every other outcome.
+  async function recordDecision(
+    ticketId: string,
+    item: SupportReplySuggestion,
+    accept: boolean,
+  ): Promise<string | undefined> {
     try {
       if (accept) {
         await acceptReplySuggestion(+ticketId, item.messageId);
-        const append = (prev: string): string => (prev ? `${prev}\n${item.text}` : item.text);
-        if (isTicketOnScreen(ticketId)) setMessageText(append);
-        else writeDraft(ticketId, append(readDraft(ticketId)));
+        if (isTicketOnScreen(ticketId)) setMessageText((prev) => appendText(prev, item.text));
+        else writeDraft(ticketId, appendText(readDraft(ticketId), item.text));
       } else {
         await rejectReplySuggestion(+ticketId, item.messageId);
       }
-      if (!isTicketOnScreen(ticketId)) return;
-      suggestionLoadSeqRef.current += 1;
-      setSuggestion(undefined);
+      if (isTicketOnScreen(ticketId)) {
+        suggestionLoadSeqRef.current += 1;
+        setSuggestion(undefined);
+      }
+      return accept ? item.text : undefined;
     } catch (e: unknown) {
-      if (!isTicketOnScreen(ticketId)) return;
+      if (!isTicketOnScreen(ticketId)) return undefined;
       const isRead = await loadSuggestion();
-      if (!isTicketOnScreen(ticketId)) return;
+      if (!isTicketOnScreen(ticketId)) return undefined;
       if (!isRead) setSuggestion(undefined);
       setActionError(e instanceof Error ? e.message : 'Suggestion update failed');
+      return undefined;
     }
   }
 
@@ -895,7 +912,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             />
           </div>
 
-          {id && suggestion && (
+          {id && canHandleReplySuggestions && suggestion && (
             <ReplySuggestionPanel
               suggestion={suggestion}
               isBusy={isDeciding || isSending}

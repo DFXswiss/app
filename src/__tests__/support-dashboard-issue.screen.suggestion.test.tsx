@@ -10,6 +10,7 @@ const mockAcceptReplySuggestion = jest.fn();
 const mockRejectReplySuggestion = jest.fn();
 
 const mockParams: { id?: string } = { id: '1' };
+let mockStaffUser: { capabilities?: Record<string, unknown> } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Department: { SUPPORT: 'Support', COMPLIANCE: 'Compliance' },
@@ -39,7 +40,7 @@ jest.mock('src/components/compliance/staff-identity', () => ({
   STAFF_NAME_MISSING: 'Staff name missing',
   staffNameLoadError: (error: string) => error,
 }));
-jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ user: undefined }) }));
+jest.mock('src/contexts/session-user.context', () => ({ useSessionUser: () => ({ user: mockStaffUser }) }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, value: string) => value }),
 }));
@@ -137,6 +138,7 @@ describe('SupportDashboardIssueScreen reply suggestion', () => {
     jest.useFakeTimers();
     sessionStorage.clear();
     mockParams.id = '1';
+    mockStaffUser = { capabilities: { canHandleReplySuggestions: true } };
     mockGetIssueData.mockReset().mockImplementation(async (id: number) => ({
       id,
       uid: `SI-${id}`,
@@ -186,6 +188,37 @@ describe('SupportDashboardIssueScreen reply suggestion', () => {
     await settle();
 
     expect(mockGetReplySuggestion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is not loaded yet', undefined],
+    ['comes from an API without the signal', { capabilities: {} }],
+    ['says off', { capabilities: { canHandleReplySuggestions: false } }],
+  ])('neither asks for a suggestion nor names an error while the session %s', async (_name, user) => {
+    mockStaffUser = user;
+    mockGetReplySuggestion.mockRejectedValue(new Error('Cannot GET /v1/support/issue/1/suggestion'));
+    await renderScreen();
+    await poll();
+
+    expect(mockGetReplySuggestion).not.toHaveBeenCalled();
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('follows the signal when it arrives and when it goes', async () => {
+    const user = mockStaffUser;
+    mockStaffUser = undefined;
+    const view = await renderScreen();
+    expect(panel()).not.toBeInTheDocument();
+
+    mockStaffUser = user;
+    view.rerender(<SupportDashboardIssueScreen />);
+    await settle();
+    expect(panel()).toBeInTheDocument();
+
+    mockStaffUser = undefined;
+    view.rerender(<SupportDashboardIssueScreen />);
+    expect(panel()).not.toBeInTheDocument();
   });
 
   it('puts an accepted suggestion below what the clerk already wrote', async () => {
@@ -370,6 +403,51 @@ describe('SupportDashboardIssueScreen reply suggestion', () => {
     expect(composer().value).toBe(`Hi Max\n${SUGGESTION.text}`);
     expect(readDraft('1')).toBe(`Hi Max\n${SUGGESTION.text}`);
     expect(panel()).not.toBeInTheDocument();
+    expect(button('Send')).toBeEnabled();
+  });
+
+  // The browser may refuse the storage (it is full): the draft then stays behind what the composer holds.
+  it.each([
+    ['an accepted', 'Accept', false, `Newer text\n${SUGGESTION.text}`],
+    ['a discarded', 'Discard', false, 'Newer text'],
+    ['a refused', 'Accept', true, 'Newer text'],
+  ])('keeps text the storage refused after %s suggestion of a left screen', async (_name, action, isRefused, text) => {
+    const decision = deferred();
+    mockAcceptReplySuggestion.mockReturnValue(decision.promise);
+    mockRejectReplySuggestion.mockReturnValue(decision.promise);
+    const view = await renderScreen();
+    fireEvent.change(composer(), { target: { value: 'Old draft' } });
+    await click(action);
+    view.unmount();
+    await renderScreen();
+
+    const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    fireEvent.change(composer(), { target: { value: 'Newer text' } });
+    await act(async () => (isRefused ? decision.reject(new Error('decision boom')) : decision.resolve()));
+    await settle();
+    setItem.mockRestore();
+
+    expect(composer().value).toBe(text);
+    expect(button('Send')).toBeEnabled();
+  });
+
+  it('adds the accepted text once when the session is read again meanwhile', async () => {
+    const decision = deferred();
+    mockAcceptReplySuggestion.mockReturnValue(decision.promise);
+    const first = await renderScreen();
+    await click('Accept');
+    first.unmount();
+    const user = mockStaffUser;
+    mockStaffUser = undefined;
+    const view = await renderScreen();
+    mockStaffUser = user;
+    view.rerender(<SupportDashboardIssueScreen />);
+    await act(async () => decision.resolve());
+    await settle();
+
+    expect(composer().value).toBe(SUGGESTION.text);
     expect(button('Send')).toBeEnabled();
   });
 
