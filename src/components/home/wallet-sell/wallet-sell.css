@@ -111,6 +111,19 @@
     font-size: 12px;
   }
 
+  /* The line under the amount to sell is the last line of its card, where the kit's round arrow reaches 12px into the
+     card's foot (.wtk-arrow) across the card's own padding (--wtk-pad): on the steps whose padding is smaller than
+     that, the line keeps the rest free below it, so the arrow never covers its end. */
+  .wtk-card > .wsf-amount-line {
+    margin-bottom: max(0px, calc(12px - var(--wtk-pad)));
+  }
+
+  /* On the kit's step 4 that room is 6px, which the form with its open fee details has not left at 320x568: the card
+     of the amount to sell gives it back from its two inner gaps (4px of the kit's cards on that step, 1px here). */
+  .wtk-fit[data-density='4'] .wtk-card:has(> .wsf-amount-line) {
+    gap: 1px;
+  }
+
   .wsf-hint-line {
     margin: 0;
     font-size: 13px;

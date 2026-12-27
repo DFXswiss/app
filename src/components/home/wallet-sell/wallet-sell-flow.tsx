@@ -68,9 +68,11 @@ export interface WalletSellFlowProps {
 // (sell-shared.hook.ts); this screen shows them in the wallet's design and never scrolls (FitScreen). It has no way
 // into the main app (owner decision of 2026-12-17): the KYC path and missing data show a notice without a button.
 export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSellFlowProps): JSX.Element {
-  const quote = useWalletSellQuote(blockchain);
   const [payError, setPayError] = useState<string>();
   const payment = useSellPayment({ wallet: true, onBusy, setErrorMessage: setPayError });
+  // While a payment is kept or went through, the page shows no offer: none is asked for behind that view.
+  const settled = payment.keptPayment !== undefined || (payment.isTxDone && payment.confirmedPaymentInfo !== undefined);
+  const quote = useWalletSellQuote(blockchain, settled);
   const [step, setStep] = useState<Step>('form');
   // What Continue took to the review: the offer with the payout account and the currency it was made for. The review
   // shows and the payment uses exactly these, whatever the lists answer later.
@@ -123,7 +125,8 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
   }
 
   // Try again of a kept payment submits exactly it again. When wallet-api then refuses it for good, nothing was sent
-  // and the review comes back with wallet-api's sentence: that quote may be paid again.
+  // and the step the person was on comes back with wallet-api's sentence (the review, or the form after the page was
+  // opened anew with the kept payment): that quote may be paid again.
   async function resubmit(kept: KeptSellPayment): Promise<void> {
     const result = await payment.resubmitKept(kept);
     if (result === 'failed') started.current = undefined;
@@ -163,6 +166,11 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
   return (
     <SellForm
       quote={quote}
+      error={payment.walletError ?? payError}
+      onAmount={() => {
+        setPayError(undefined);
+        payment.setWalletError(undefined);
+      }}
       onDone={onDone}
       onContinue={(order) => {
         started.current = undefined;
@@ -214,10 +222,16 @@ function LoadFailed({ onRetry }: { onRetry: () => void }): JSX.Element {
 // Step 1: the amount, what it pays out, the payout account, the exchange rate and its fees.
 function SellForm({
   quote,
+  error,
+  onAmount,
   onContinue,
   onDone,
 }: {
   quote: WalletSellQuote;
+  // Why the last payment sent nothing, when the form comes back from it (a kept payment refused for good after the
+  // page was opened anew); a new amount takes it away.
+  error?: string;
+  onAmount: () => void;
   onContinue: (order: Sell) => void;
   onDone: () => void;
 }): JSX.Element {
@@ -303,13 +317,23 @@ function SellForm({
     );
     primary = { label: translate('screens/home', 'Back to wallet'), onClick: onDone };
   } else {
+    // Nothing says an offer is loading while none is asked for (idle): above the balance the line under the amount
+    // names the reason and the area asks for another amount, without an account it asks to choose one, and without an
+    // amount it asks for one, as the purchase.
+    const pendingTitle =
+      state.kind !== 'idle'
+        ? b('Loading offer')
+        : quote.overBalance
+          ? translate('screens/home', 'Enter another amount')
+          : account === undefined
+            ? s('Choose an account')
+            : b('Enter an amount');
     side = (
       <RateDisclosure
         texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
         quote={order ? sellRateQuote(order, translate) : undefined}
         pending={{
-          // Without an amount that can be sold nothing is asked for (idle): the area asks for the amount, as the purchase.
-          title: state.kind === 'idle' ? b('Enter an amount') : b('Loading offer'),
+          title: pendingTitle,
           details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
         }}
         testId="wallet-sell-rate"
@@ -366,7 +390,10 @@ function SellForm({
                   aria-label={s('You sell')}
                   placeholder="0"
                   value={quote.amount}
-                  onChange={(event) => quote.setAmount(event.target.value)}
+                  onChange={(event) => {
+                    onAmount();
+                    quote.setAmount(event.target.value);
+                  }}
                 />
                 <TradeUnit
                   options={[{ value: assetName, symbol: assetName, name: assetLabel }]}
@@ -377,7 +404,7 @@ function SellForm({
               </div>
               {amountLine ? (
                 <p
-                  className={amountLine.tone === 'danger' ? 'wtk-danger-line' : 'wsf-hint-line'}
+                  className={`${amountLine.tone === 'danger' ? 'wtk-danger-line' : 'wsf-hint-line'} wsf-amount-line`}
                   role={amountLine.tone === 'danger' ? 'alert' : undefined}
                   data-testid="wallet-sell-limit"
                 >
@@ -434,6 +461,11 @@ function SellForm({
             {likelyReturn ? (
               <TradeNotice tone="danger" testId="wallet-sell-address-check">
                 <span>{s(SELL_ADDRESS_CHECK_WARNING)}</span>
+              </TradeNotice>
+            ) : null}
+            {error ? (
+              <TradeNotice tone="danger" testId="wallet-sell-send-error">
+                <span>{error}</span>
               </TradeNotice>
             ) : null}
             {side}
@@ -534,7 +566,20 @@ function AccountRow({
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
     observer?.observe(box);
-    return () => observer?.disconnect();
+    // The width is the one of the font the browser has at that moment: once the IBAN's own font is loaded the text is
+    // wider than in the fallback font, so the fit is decided again then (the row's size does not change with it).
+    const fonts = document.fonts as FontFaceSet | undefined;
+    let current = true;
+    const refit = () => {
+      if (current) measure();
+    };
+    fonts?.addEventListener?.('loadingdone', refit);
+    void fonts?.ready?.then(refit);
+    return () => {
+      current = false;
+      observer?.disconnect();
+      fonts?.removeEventListener?.('loadingdone', refit);
+    };
   }, [iban]);
 
   return (
@@ -763,8 +808,8 @@ function SellReview({
         <>
           <p className="wtk-micro">
             {emailAccount
-              ? s('Confirm with your password. The {{asset}} go to DFX at once.', { asset })
-              : s('Confirm with your passkey. The {{asset}} go to DFX at once.', { asset })}
+              ? s('Confirm with your password. Your {{asset}} is sent to DFX at once.', { asset })
+              : s('Confirm with your passkey. Your {{asset}} is sent to DFX at once.', { asset })}
           </p>
           <button
             type="button"
@@ -894,11 +939,14 @@ function SellDone({
                 {s('Payout in preparation')}
               </span>
               <p className="wtk-done-text wsf-done-text">
-                {s('Your {{amount}} {{asset}} go to DFX. As soon as they have arrived, we pay out to {{account}}.', {
-                  amount: cryptoAmount(order.amount),
-                  asset: order.asset.name,
-                  account: payoutAccount,
-                })}
+                {s(
+                  'Your {{amount}} {{asset}} is on its way to DFX. As soon as it has arrived, we pay out to {{account}}.',
+                  {
+                    amount: cryptoAmount(order.amount),
+                    asset: order.asset.name,
+                    account: payoutAccount,
+                  },
+                )}
                 {hasMail ? ` ${s('We will keep you informed about the progress by email.')}` : null}
               </p>
             </>

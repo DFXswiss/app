@@ -232,6 +232,33 @@ describe('useWalletSellQuote', () => {
     expect(mockReceiveFor).not.toHaveBeenCalled();
   });
 
+  // The page shows a kept or finished payment instead of the form: no offer is asked for behind it.
+  it('asks for no quote while it is paused, and for one again afterwards', async () => {
+    const { result, rerender } = renderHook(({ paused }) => useWalletSellQuote('BitcoinRegtest' as never, paused), {
+      initialProps: { paused: true },
+    });
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    await settle();
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    // the lists and the balance are still read: the form shows them as soon as it is back
+    expect(result.current.account).toBe(MAIN);
+    expect(result.current.balance).toBe(0.0123);
+
+    rerender({ paused: false });
+    expect(result.current.state).toEqual({ kind: 'loading' });
+    await settle();
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(result.current.state).toMatchObject({ kind: 'quote', final: true });
+
+    // paused again while an offer stands: the offer is dropped and nothing more is asked for
+    mockReceiveFor.mockClear();
+    rerender({ paused: true });
+    expect(result.current.state).toEqual({ kind: 'idle' });
+    await settle();
+    expect(mockReceiveFor).not.toHaveBeenCalled();
+  });
+
   it('checks no balance the wallet does not know', async () => {
     mockGetBalances.mockResolvedValue(undefined);
     const { result } = renderHook(() => useWalletSellQuote('BitcoinRegtest' as never));
