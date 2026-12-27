@@ -512,17 +512,20 @@ test.describe('Compliance area (cases)', () => {
 
     await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
     await page.getByRole('button', { name: /AML Pending/ }).click();
-    const amlCheck = page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select');
-    await expect(amlCheck).toBeVisible({ timeout: 20000 });
-    await amlCheck.selectOption('Fail');
-    await page
+    // The decision form: after the Fail the transaction gets a reset card with a note field of its own on the same tab.
+    const form = page
+      .getByRole('heading', { name: 'Entscheid', exact: true })
+      .locator('xpath=ancestor::div[.//textarea][1]');
+    await expect(form).toBeVisible({ timeout: 20000 });
+    await form.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Fail');
+    await form
       .getByText('AmlReason', { exact: true })
       .locator('xpath=following-sibling::select')
       .selectOption('HighRiskKycNeeded');
-    const save = page.getByRole('button', { name: 'Speichern', exact: true });
+    const save = form.getByRole('button', { name: 'Speichern', exact: true });
     const note = 'E2E decision: source of funds not proven';
     await expect(save).toBeDisabled();
-    await page.getByLabel('Notiz *').fill(note);
+    await form.getByLabel('Notiz *').fill(note);
     await expect(save).toBeEnabled();
     const answer = page.waitForResponse(
       (response) =>
@@ -530,8 +533,8 @@ test.describe('Compliance area (cases)', () => {
     );
     await save.click();
     expect((await answer).status()).toBe(200);
-    // the form leaves with the reload, after every request of the save (its button is renamed while it saves)
-    await expect(page.getByLabel('Notiz *')).toHaveCount(0);
+    // the form leaves with the reload, after every request of the save
+    await expect(form).toHaveCount(0);
 
     await waitForRow(
       `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'HighRiskKycNeeded'`,
