@@ -3,8 +3,9 @@
 The budget per push or PR update is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks);
 how this repository stays within it says [Default CI budget](../CONTRIBUTING.md#default-ci-budget).
-Count **all automatic jobs**, including follow-ups. Two jobs running side by side for three minutes each spend six
-runner-minutes. The [workflow table](ci-workflows.md) shows which workflows can start. One row can account for
+Which running time counts toward it says
+[Default CI budget](https://github.com/DFXswiss/agent/blob/develop/CONTRIBUTING.md#default-ci-budget) of
+DFXswiss/agent. The [workflow table](ci-workflows.md) shows which workflows can start. One row can account for
 several runs and each run can have several jobs.
 
 ## A push to develop with an open release PR
@@ -101,12 +102,12 @@ automatic budget.
 
 ## Reproduce the total
 
-1. Identify the push by branch, SHA and time. Include every automatic follow-up, matching the PR number, head,
+1. Identify the push by branch, SHA and time. Match its automatic follow-ups by the PR number, head,
    base and event. A SHA alone can include unrelated comments and other branches. Count a shared run only once.
 2. Fetch all pages of jobs for the first attempt of each automatic run. Count each job ID once. Include failures
-   and time spent before cancellation. Queue time, skipped jobs and cancellations without a runner contribute zero.
+   and time spent before cancellation. Skipped jobs and cancellations without a runner contribute zero.
    Report unfinished work as partial. List manual runs and retries (attempt 2 and later) separately.
-3. Sum each assigned job's `completed_at - started_at` in seconds, including overlaps. Compare the sum with the
+3. Sum each assigned job's `completed_at - started_at` in seconds. Compare the sum with the
    [budget](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks), counted here
    as 600 runner-seconds, before rounding. The following read-only example uses the first attempts of the three runs
    of 239daaf.
