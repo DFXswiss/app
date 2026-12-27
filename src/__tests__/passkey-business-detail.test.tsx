@@ -36,6 +36,7 @@ import {
   type BusinessHistoryClient,
 } from '../components/home/wallet/passkey-business';
 import PasskeyBusinessDetail, { ENTRY_LOAD_ERROR } from '../components/home/wallet/passkey-business-detail';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS } from '../components/home/wallet/passkey-sale';
 import { WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
@@ -722,10 +723,30 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(ENTRY_LOAD_ERROR);
   });
 
+  it('shows a named glass back circle on the business detail page', async () => {
+    mockUseWalletApi.mockReturnValue(client());
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyBusinessDetail id="h1" onBack={onBack} fallback={<p>Bitcoin transaction</p>} />
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    const back = screen.getByRole('button', { name: 'Back' });
+    expect(back).toHaveAttribute('data-glass', 'back');
+    expect(back).toHaveClass('h-11', 'w-11');
+    expect(back.textContent).toBe('');
+    expect(back.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
   it('leads back from an entry', async () => {
     mockUseWalletApi.mockReturnValue(client());
     await show();
-    fireEvent.click(screen.getByRole('button', { name: /Back$/ }));
+    const back = screen.getByRole('button', { name: /Back$/ });
+    expect(back).not.toHaveAttribute('data-glass');
+    expect(back).toHaveTextContent(/←\s*Back$/);
+    fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 

@@ -639,8 +639,8 @@ export type WaystoneNetwork =
 // The common history's rows of Waystone: what reached the address (wallet-api's `incoming`: received, change, the
 // welcome grant) and the payments the wallet sent, each with its transaction on the explorer of waystone.info. A welcome
 // grant that is not an incoming output yet shows with its state's sentence (pending, queued or failed). A grant wallet-api
-// names retired (DFXswiss/wallet-api#231) is no receipt of this address: one row that says only that the account's one
-// grant belongs to an earlier address, without its status, amount or link.
+// names retired (DFXswiss/wallet-api#231) is no receipt of this address. Its row shows the title and a sentence saying
+// the account's one grant belongs to an earlier address, without the grant's status, amount or link.
 export function waystoneHistory(
   account: WaystoneAccount,
   address: WaystoneAddress | undefined,
@@ -656,6 +656,7 @@ export function waystoneHistory(
     rows.push({
       type: 'receive',
       title: t(INCOMING_KIND_TEXT.welcomeGrant),
+      ownTitle: true,
       date: '',
       amount: '',
       direction: 'in',
@@ -675,6 +676,7 @@ export function waystoneHistory(
         txid: grant.txid ?? undefined,
         type: 'receive',
         title: t(INCOMING_KIND_TEXT.welcomeGrant),
+        ownTitle: true,
         date: '',
         amount: failed ? '' : sats(grant.amountSats, '+'),
         direction: 'in',
@@ -729,6 +731,7 @@ export function waystoneHistory(
       txid: row.txid,
       type: 'receive',
       title: t(INCOMING_KIND_TEXT[row.kind]),
+      ...((row.kind === 'change' || row.kind === 'welcomeGrant') && { ownTitle: true as const }),
       date: row.confirmations > 0 ? t('Block {{height}}', { height: String(row.height) }) : '',
       amount: sats(row.amountSats, '+'),
       direction: 'in',
