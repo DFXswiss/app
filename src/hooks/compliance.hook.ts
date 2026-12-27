@@ -26,7 +26,7 @@ import { CustodyOrderListEntry } from 'src/dto/order.dto';
 import { PendingChargebackEntry } from 'src/dto/chargeback.dto';
 import { PendingMergeEntry } from 'src/dto/account-merge.dto';
 import { CreateRecallDto, RecallListEntry } from 'src/dto/recall.dto';
-import { buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
+import { amlDecisionLogResults, buildKycLogMessage, KycLogResult } from 'src/util/compliance-helpers';
 import { downloadFile, downloadPdfFromString, filenameDateFormat } from 'src/util/utils';
 import { DecisionQueue, effectiveCallQueue } from 'src/util/call-queue.util';
 import { requireUserDataId } from 'src/util/user-data-id';
@@ -155,6 +155,8 @@ export interface CallOutcomeResult {
   failedStep?: CallOutcomeStep;
   completedSteps: CallOutcomeStep[];
   message?: string;
+  // Set when only the KYC log entry of the call failed: what createKycLog has to write, and nothing else, to finish it.
+  missingLog?: { userDataId: number; comment: string };
 }
 
 export interface BankTxSearchResult {
@@ -1206,12 +1208,21 @@ export function useCompliance() {
             });
           } else await resetBuyFiatAml(tx.id, noteData.note);
         }
-        if (!noteStoredByApi) {
-          const table = tx.sourceType === 'BuyCrypto' ? 'buyCrypto' : 'buyFiat';
-          results.push({ table, column: 'amlCheck', value: amlAction });
-          if (amlAction === 'Fail')
-            results.push({ table, column: 'amlReason', value: AmlReason.MANUAL_CHECK_PHONE_FAILED });
-        }
+        if (!noteStoredByApi)
+          results.push(
+            ...amlDecisionLogResults(
+              {
+                table: tx.sourceType === 'BuyCrypto' ? 'buyCrypto' : 'buyFiat',
+                id: tx.id,
+                amlCheck: context.amlCheck,
+                amlReason: context.amlReason,
+              },
+              {
+                amlCheck: amlAction,
+                amlReason: amlAction === 'Fail' ? AmlReason.MANUAL_CHECK_PHONE_FAILED : undefined,
+              },
+            ),
+          );
         if (!completedSteps.includes('transaction')) completedSteps.push('transaction');
       }
     } catch (e) {
@@ -1220,17 +1231,17 @@ export function useCompliance() {
 
     // 3) KYC log entry of the call (always). Where the API already logged an AML action together with the note, this
     // entry names only what the call itself changed; otherwise it also carries the action and the note.
+    const logMessage = buildKycLogMessage({
+      description: context.queue,
+      clerk: options.signature,
+      results,
+      comment: noteStoredByApi ? undefined : options.comment,
+    });
     try {
-      const logMessage = buildKycLogMessage({
-        description: context.queue,
-        clerk: options.signature,
-        results,
-        comment: noteStoredByApi ? undefined : options.comment,
-      });
       await createKycLog(context.userDataId, logMessage);
       completedSteps.push('log');
     } catch (e) {
-      return fail('log', e);
+      return { ...fail('log', e), missingLog: { userDataId: context.userDataId, comment: logMessage } };
     }
 
     return { success: true, completedSteps };
