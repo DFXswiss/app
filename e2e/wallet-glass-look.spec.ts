@@ -104,6 +104,9 @@ test.describe('where more contrast is asked for', () => {
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(page.getByTestId('wallet-buy-primary')).toBeVisible();
       await page.getByRole('button', { name: 'Back' }).click();
+      // The purchase belongs to the page Receive, so its way back leads there first.
+      await expect(page).toHaveURL(/\/wallet\/receive$/);
+      await page.getByRole('button', { name: 'Back' }).click();
       const home = ['.passkey-history-card', 'header [role="group"].auto-cols-fr'];
       await expect(page.locator(home[0])).toBeVisible();
       expect(await outlines(page, home)).toEqual(home.map((selector) => `${selector} 1px solid`));
@@ -126,6 +129,13 @@ async function expectText(locator: Locator, size: number, weight: number, color:
   await expect(locator).toHaveCSS('font-weight', String(weight));
   await expect(locator).toHaveCSS('color', color);
 }
+
+// The fill of a glass control lies on a layer of its own below its text.
+const fillOf = (control: Locator) =>
+  control.evaluate((element) => {
+    const { backgroundColor, backgroundImage } = getComputedStyle(element, '::after');
+    return { color: backgroundColor, image: backgroundImage };
+  });
 
 async function expectCard(locator: Locator, corners = '26px'): Promise<void> {
   await expect(locator).toHaveCSS('background-color', WHITE);
@@ -166,7 +176,7 @@ test.describe('Buy and Sell in the glass design', () => {
     await expect(main).toBeEnabled({ timeout: 30_000 });
     await expectFrame(page);
     await expect(main).toHaveCSS('color', WHITE);
-    await expect(main).toHaveCSS('background-image', /gradient/);
+    expect((await fillOf(main)).image).toContain('linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))');
     const cards = page.locator('.wtk-card');
     await expect(cards).toHaveCount(2);
     await expectCard(cards.nth(0));
@@ -200,8 +210,9 @@ test.describe('Buy and Sell in the glass design', () => {
     await expect(main).toBeDisabled();
     await expectFrame(page);
     // The disabled main button of the other glass pages, whose text keeps a contrast of 4.5:1.
-    await expect(main).toHaveCSS('background-color', 'rgb(232, 237, 244)');
-    await expect(main).toHaveCSS('background-image', 'none');
+    const fill = await fillOf(main);
+    expect(fill.color).toBe('rgb(232, 237, 244)');
+    expect(fill.image).not.toContain('linear-gradient');
     await expect(main).toHaveCSS('color', 'rgb(86, 97, 116)');
   });
 
@@ -291,9 +302,9 @@ test.describe('Fields and quiet buttons', () => {
     await expect(field).toHaveCSS('border-top-color', CLEAR);
     await expect(field).toHaveCSS('border-radius', '12px');
     expect((await boxOf(field)).height).toBe(52);
-    await field.fill('not an address');
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toBeVisible();
+    // An address of another Bitcoin network is refused while it is typed.
+    await field.fill('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
     await expect(field).toHaveCSS('border-top-color', 'rgb(174, 68, 95)');
     await field.fill(SEND_DESTINATION);
     await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
