@@ -161,7 +161,7 @@ type World = {
   transactions: ListMode | 'error';
   holders: ListMode | 'paged' | 'error' | 'mixed';
   buyLimit: 'empty' | 'set' | 'error';
-  // 'off' answers 404, as the API does while its realUnit switch is off
+  // 'off' offers no limits in GET /v2/user and answers 404, as the API does while its realUnit switch is off
   transferCostLimit: 'empty' | 'set' | 'error' | 'save-error' | 'off';
   wallet: 'ok' | 'missing' | 'error';
   alerts: 'empty' | 'one' | 'error';
@@ -388,7 +388,11 @@ async function installDashboardRoutes(page: Page): Promise<void> {
         addresses: [],
         kyc: { level: 50, status: 'Completed' },
         language: { id: 1, name: 'English', symbol: 'EN' },
-        capabilities: { ...staffCapabilitiesForRole('Admin'), ...realunitStaffCapabilities('Admin') },
+        capabilities: {
+          ...staffCapabilitiesForRole('Admin'),
+          ...realunitStaffCapabilities('Admin'),
+          canManageRealUnitTransferCostLimits: world.transferCostLimit !== 'off',
+        },
       });
     }
     await route.continue();
@@ -398,16 +402,21 @@ async function installDashboardRoutes(page: Page): Promise<void> {
 const shot = { animations: 'disabled' as const };
 const query = () => `?session=${encodeURIComponent(jwt())}&lang=en`;
 
-async function shootPage(page: Page, name: string): Promise<void> {
+// The page from its top to its last heading, table or navigation, at most maxHeight high. The screen scrolls in an
+// element of its own, so everything is scrolled to its top before the height is measured.
+async function shootPage(page: Page, name: string, maxHeight = 1500): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const height = await page.evaluate(() => {
+  const height = await page.evaluate((max) => {
+    document.querySelectorAll('*').forEach((element) => {
+      if (element.scrollTop > 0) element.scrollTop = 0;
+    });
     const nodes = document.querySelectorAll('#app-root h2, #app-root table, #app-root nav');
     let bottom = 640;
     nodes.forEach((node) => {
       bottom = Math.max(bottom, node.getBoundingClientRect().bottom);
     });
-    return Math.min(1500, Math.ceil(bottom + 28));
-  });
+    return Math.min(max, Math.ceil(bottom + 28));
+  }, maxHeight);
   await page.setViewportSize({ width: 1440, height });
   await page.waitForTimeout(200);
   await expect(page).toHaveScreenshot(name, { ...shot, fullPage: true });
@@ -462,7 +471,7 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     await expect(bonus.locator('svg').first()).toBeVisible();
     await expect(bonus).toHaveScreenshot('realunit-dashboard-06-bonus-referral.png', shot);
     await expect(page.getByTestId('payouts-panel')).toHaveScreenshot('realunit-dashboard-07-prize-payouts.png', shot);
-    await shootPage(page, 'realunit-dashboard-12-treasury.png');
+    await shootPage(page, 'realunit-dashboard-12-treasury.png', 2400);
 
     await page.goto('/realunit/insights' + query());
     await page.waitForLoadState('networkidle');

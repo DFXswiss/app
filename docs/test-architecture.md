@@ -331,12 +331,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **Loading and saving the RealUnit transfer cost limits run only while the API serves them.** The API mounts
-  `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and answers `404`
-  otherwise. `e2e-stack/specs/realunit.spec.ts` reads the position from the API and records it in the annotation
-  `switch`: `/realunit/treasury: the panel of the transfer cost limits follows whether the API serves them` runs in both
-  positions, `/realunit/treasury: saved transfer cost limits are still there after a reload` only while the limits are
-  served and is skipped with its reason otherwise. A green run in which it was skipped does not prove that the panel
+- **Loading and saving the RealUnit transfer cost limits run only while the API offers them.** The API mounts
+  `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and says so in
+  `canManageRealUnitTransferCostLimits` of `GET /v2/user`; an API without the field offers none.
+  `e2e-stack/specs/realunit.spec.ts` reads the field from the API and records it in the annotation `capability`:
+  `/realunit/treasury: the panel of the transfer cost limits follows whether the API offers them` runs either way,
+  `/realunit/treasury: saved transfer cost limits are still there after a reload` only while the limits are offered and
+  is skipped with its reason otherwise. A green run in which it was skipped does not prove that the panel
   loads or saves the two limits against the real API.
 - **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switches `realUnitStaffDashboard` and
@@ -482,7 +483,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET /v1/realunit/account/:address` and `GET /v1/realunit/account/:address/history`,
   and it answers price history, buy volume, holder count, registration, the prize wallet,
   the buy limit and the transfer cost limits with HTTP errors when a scenario asks for the error state (for the
-  transfer cost limits also the `404` of an API that does not serve them).
+  transfer cost limits also a `/v2/user` that does not offer them).
   The dashboard answers `GET /v1/realunit/admin/holders` itself. Fixture rows carry `mail`
   or null, and the spec also requests `registration=registered` and `registration=unregistered`.
   A green run proves the overview, treasury, insights, holder, transaction and account
