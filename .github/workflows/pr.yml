@@ -298,8 +298,9 @@ jobs:
           BASE: ${{ inputs.base }}
         run: node scripts/test-runs/touched.js "refs/remotes/origin/$BASE"
 
-      # Likewise the pages it touches: each has a newer row in docs/response-times.csv than the commit the branch forked
-      # from. It measures nothing.
+      # Likewise the pages it touches: each has a newer row in docs/response-times.csv than the commit where the branch
+      # last took develop in, or the row of develop that replaced an older one the branch had measured itself. It
+      # measures nothing.
       - name: Check the load times of the touched pages
         if: inputs.base == 'develop'
         env:
