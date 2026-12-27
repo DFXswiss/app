@@ -607,7 +607,7 @@
     {
       "name": "e2e/sign-in",
       "topics": ["sign-in", "account merge and second factor", "home"],
-      "files": ["auth.spec.ts"]
+      "files": ["auth.spec.ts", "shared/key-pair-login.spec.ts"]
     },
     {
       "name": "e2e/sign-in with a wallet",

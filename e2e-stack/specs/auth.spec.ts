@@ -858,44 +858,7 @@ test.describe('Auth area e2e', () => {
     return offered;
   }
 
-  test('the key pair tile opens /login/key-pair and the way back leads to /login', async ({ page }) => {
-    // The harness's page host frontend.e2e.test is no test host, so the feature tree offers the tile there only with
-    // ?feature=Agent (src/config/feature-tree.ts); without it the login card has no such tile. A frontend on a test host
-    // (E2E_FRONTEND_URL on localhost) shows the tile anyway, so the absence is checked only on another host.
-    await page.goto('/login?lang=en');
-    await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
-    if (!['localhost', '127.0.0.1'].includes(new URL(page.url()).hostname)) {
-      await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
-    }
-    await page.goto('/login?lang=en&feature=Agent');
-    if (!testSwitch('agentWalletLogin')) {
-      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
-      await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
-      await page.goto('/login/key-pair?lang=en');
-      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
-      await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
-      return;
-    }
-    await page.locator(KEY_PAIR_TILE).click();
-    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login/key-pair');
-    await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
-    await headerBackButton(page).click();
-    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.locator(KEY_PAIR_TILE)).toBeVisible();
-  });
-
-  test('/login/key-pair says only that the login is not available while the DFX API does not have it', async ({
-    page,
-  }) => {
-    test.skip(
-      !testSwitch('agentWalletLogin'),
-      'the switch agentWalletLogin is off: the address shows the login choices',
-    );
-    test.skip(await keyPairLoginOffered(), 'the DFX API of this run has the key pair login');
-    await page.goto('/login/key-pair?lang=en');
-    await expect(page.getByRole('status')).toHaveText('This login method is not available.', { timeout: 15000 });
-    await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
-  });
+  // The tile, the way back and the page without the login of the API: shared/key-pair-login.spec.ts.
 
   test('an agent logs in twice with its key pair and reaches the same account', async ({ page, browser }) => {
     test.setTimeout(90000);
