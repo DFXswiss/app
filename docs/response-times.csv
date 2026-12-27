@@ -43,7 +43,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /dashboard,9.5,2026-12-24T21:40:21.124Z,
 /dashboard/financial,24.9,2026-12-24T21:41:57.770Z,
 /dashboard/financial/history,73.2,2026-12-26T18:09:59.842Z,
-/dashboard/financial/history/expenses,65.4,2026-12-26T18:11:17.872Z,
+/dashboard/financial/history/expenses,45.3,2026-12-27T13:26:57.245Z,
 /dashboard/financial/kundengelder,126.3,2026-12-24T21:38:28.542Z,2027-01-24T00:00:00Z
 /dashboard/financial/kundengelder/lines,45.4,2026-12-24T21:39:29.238Z,
 /dashboard/financial/liquidity,29.8,2026-12-26T19:37:56.666Z,
