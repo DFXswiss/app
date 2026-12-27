@@ -93,7 +93,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await payTo(address, 50_000);
     await mineBlocks(1);
     const history = page.getByRole('region', { name: 'History' });
-    const received = history.getByText('Received Bitcoin').first();
+    const received = history.getByTestId('passkey-history-row').filter({ hasText: 'Received Bitcoin' }).first();
     await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
 
     // Switch walletOfflineView off: no offline view, nothing kept.

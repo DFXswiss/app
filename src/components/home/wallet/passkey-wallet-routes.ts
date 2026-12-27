@@ -47,7 +47,7 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
 
 // Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
 // Sell (opened from Send), /wallet for those pages. The KYC page returns to the page named in its URL (walletKycReturn)
-// and only without one to /wallet.
+// and only without one to /wallet. Buy and Sell opened from the glass dock return directly to the wallet home.
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
@@ -198,16 +198,20 @@ export interface WalletNavigationState {
   walletParent?: string;
 }
 
-// `search`: the search of the page, for the return target of the KYC page (walletParent).
+// `search`: the search of the page, for the return target of the KYC page (walletParent). `glass`: the glass design
+// reads the parent like the router (trailing slash, letter case) and takes the wallet home as a parent of Buy and Sell.
 export function openedFromParent(
   state: unknown,
   page: WalletSubpage,
   search = '',
   isOn: WalletSwitchOn = everySwitchOn,
+  glass = false,
 ): boolean {
-  return (
-    typeof state === 'object' &&
-    state !== null &&
-    (state as WalletNavigationState).walletParent === WALLET_PATHS[walletParent(page, search, isOn)]
-  );
+  if (typeof state !== 'object' || state === null) return false;
+  const parent = (state as WalletNavigationState).walletParent;
+  const target = walletParent(page, search, isOn);
+  if (!glass) return parent === WALLET_PATHS[target];
+  if (typeof parent !== 'string') return false;
+  const from = findPage(trimSlash(parent));
+  return from === target || ((page === 'buy' || page === 'sell') && from === 'home');
 }

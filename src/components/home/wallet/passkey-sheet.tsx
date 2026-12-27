@@ -1,5 +1,6 @@
-import { PropsWithChildren, useEffect, useId, useRef } from 'react';
+import { PropsWithChildren, useContext, useEffect, useId, useLayoutEffect, useRef, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { GlassDesignContext } from './passkey-glass/context';
 
 // The dialog is focused on open unless a child, such as an auto-focused field, already has the cursor.
 export function focusSheetUnlessInside(node: HTMLElement | null): void {
@@ -11,13 +12,16 @@ export default function PasskeySheet({
   onClose,
   busy,
   returnFocus,
+  choice,
   children,
 }: PropsWithChildren<{
   title: string;
   onClose: () => void;
   busy?: boolean;
   returnFocus?: HTMLElement | null;
+  choice?: { trigger: HTMLButtonElement; closing: boolean };
 }>): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const { translate } = useSettingsContext();
   const dialog = useRef<HTMLDivElement>(null);
   // An id of its own per sheet: the question before replacing another DFX login can open over another sheet, and each
@@ -26,7 +30,20 @@ export default function PasskeySheet({
   const close = useRef(onClose);
   const focusTarget = useRef(returnFocus);
   close.current = onClose;
+  const trigger = choice?.trigger;
+  const closing = choice?.closing;
+  useLayoutEffect(() => {
+    if (!trigger) return;
+    const panel = dialog.current as HTMLDivElement;
+    const from = trigger.getBoundingClientRect();
+    const to = panel.getBoundingClientRect();
+    panel.style.setProperty('--choice-x', `${from.left - to.left}px`);
+    panel.style.setProperty('--choice-y', `${from.top - to.top}px`);
+    panel.style.setProperty('--choice-width', `${from.width}px`);
+    panel.style.setProperty('--choice-height', `${from.height}px`);
+  }, [trigger]);
   useEffect(() => {
+    if (closing) return;
     const previous =
       focusTarget.current === undefined ? (document.activeElement as HTMLElement | null) : focusTarget.current;
     focusSheetUnlessInside(dialog.current);
@@ -57,24 +74,34 @@ export default function PasskeySheet({
       document.removeEventListener('keydown', keydown);
       if (previous?.isConnected) previous.focus();
     };
-  }, []);
+  }, [closing]);
   return (
     <div
+      aria-hidden={closing}
+      data-glass={choice && (choice.closing ? 'choice-out' : 'choice-in')}
       className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(7,36,64,0.5)] sm:items-center sm:p-5"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) {
+          if (choice) event.preventDefault();
+          onClose();
+        }
       }}
     >
       <div
         ref={dialog}
+        inert={closing}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         className="max-h-[92vh] w-full overflow-y-auto rounded-t-[20px] bg-white text-left text-dfxBlue-800 sm:max-h-[86vh] sm:w-[520px] sm:max-w-[calc(100%-40px)] sm:rounded-[20px]"
       >
-        <div className="sticky top-0 z-10 flex items-center gap-3 bg-white p-5">
+        <div
+          className="sticky top-0 z-10 flex items-center gap-3 bg-white p-5"
+          data-glass={glass ? 'sheet-head' : undefined}
+        >
           <button
+            data-glass={glass ? 'close' : undefined}
             className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] border-0 p-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
             aria-label={translate('screens/home', 'Close')}
             disabled={busy}

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from './visual/fixtures';
+import { chooseDeskAction } from './helpers/passkey-spec';
 import { SEND_DESTINATION, fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // The send amount in the display currency (switch walletFiatAmount, on in test.json with walletBtcAmount and
@@ -30,7 +31,7 @@ async function openSendAmount(page: Page): Promise<Locator> {
   });
   await registerThroughGuidance(page);
   await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await chooseDeskAction(page, 'Send');
   await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Enter address' });
   await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(SEND_DESTINATION);
