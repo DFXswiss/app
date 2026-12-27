@@ -4,6 +4,7 @@ jest.mock('@dfx.swiss/wallet', () => ({ RP_IDS: {} }));
 import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
+  paymentCause,
   paymentFailure,
   paymentRefusal,
   refusalDetail,
@@ -11,7 +12,11 @@ import {
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
-import { PASSKEY_ERROR_FALLBACK } from '../components/home/wallet/passkey-error-text';
+import {
+  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+} from '../components/home/wallet/passkey-error-text';
 
 // A BitcoinSubmitError of the package: its code, and wallet-api's refusal when wallet-api sent one.
 function submitError(code: string, refusal?: unknown): Error {
@@ -48,6 +53,17 @@ describe('passkey submit failure', () => {
     expect(refusalDetail(new Error('no cause'))).toBeUndefined();
     expect(refusalDetail(null)).toBeUndefined();
     expect(refusalDetail('refused')).toBeUndefined();
+  });
+
+  it("names the cause of a failure before signing: wallet-api's sentence, else the text of the code, else nothing", () => {
+    expect(paymentCause(apiAnswer({ code: 'AmountInvalid', userMessage: 'Bad amount.', retryable: false }))).toBe(
+      'Bad amount.',
+    );
+    expect(paymentCause(Object.assign(new Error('x'), { code: 'prepare-expired' }))).toBe(PASSKEY_ERROR_EXPIRED);
+    expect(paymentCause(Object.assign(new Error('x'), { code: 'sign-check-refused' }))).toBe(
+      PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+    );
+    expect(paymentCause(new Error('boom'))).toBeUndefined();
   });
 
   it("reads wallet-api's refusal from a submit error or from a refused request, only with both fields", () => {

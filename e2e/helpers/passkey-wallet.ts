@@ -42,16 +42,17 @@ export const WALLET_FEATURE_DISABLED = {
   message: 'This wallet feature is disabled',
 };
 
-export async function installLoginRoutes(page: Page): Promise<void> {
+// The fiat currencies the app loads at its start (GET /v1/fiat); a case of the wallet's bank purchase names more.
+const LOGIN_FIAT: unknown[] = [{ id: 1, name: 'CHF', buyable: true, sellable: true }];
+
+export async function installLoginRoutes(page: Page, fiat: unknown[] = LOGIN_FIAT): Promise<void> {
   await page.route('https://geolocation-db.com/**', (route) => fulfillJson(route, { country_code: 'CH' }));
 
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
-    if (request.method() === 'GET' && path === '/v1/fiat') {
-      return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
-    }
+    if (request.method() === 'GET' && path === '/v1/fiat') return fulfillJson(route, fiat);
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
     // the switches of the invitation flow, which the app takes from the DFX API: both on, as the API of the full-stack
     // harness has them (its loc environment)
@@ -735,6 +736,10 @@ export interface DeskRouteOptions {
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
   prepare?: boolean;
+  // With `prepare`: the prepared payment's `expiresAt` has passed. The review shows it as always, and after "Confirm and
+  // send" @dfx.swiss/wallet (2.0.0-beta.10, DFXswiss/packages#405) refuses to sign it (`prepare-expired`), as when the
+  // review or the passkey took longer than the prepare lives or the device clock runs ahead of wallet-api.
+  prepareExpired?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
   // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
@@ -1133,7 +1138,10 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
       return fulfillJson(route, options.prepareError, Number(options.prepareError.statusCode));
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
-      const prepared = preparedPayment(request.postData());
+      const prepared: Record<string, unknown> = {
+        ...preparedPayment(request.postData()),
+        ...(options.prepareExpired ? { expiresAt: '2020-01-01T00:00:00.000Z' } : {}),
+      };
       preparedTxid = String(prepared.txid);
       const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
       return fulfillJson(route, options.fiat ? { ...prepared, fiat } : prepared);
@@ -1242,6 +1250,8 @@ export async function openDesk(
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
   options: DeskRouteOptions = {},
+  // The fiat currencies the app loads at its start; the login routes' CHF without.
+  loginFiat?: unknown[],
 ): Promise<void> {
   await installDeskAuthenticator(
     page,
@@ -1249,7 +1259,7 @@ export async function openDesk(
     dismissFirstGet,
     options.slotKey ? DESK_PRF_SECOND_BYTES : undefined,
   );
-  await installLoginRoutes(page);
+  await installLoginRoutes(page, loginFiat);
   await installDeskRoutes(page, options);
   // The wallet's own login card with its Log in, which the cases press themselves: /wallet opened directly. The
   // Passkey tile of /login has the wallet open the passkey prompt instead while walletPasskeyTilePrompt is on

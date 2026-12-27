@@ -21,9 +21,11 @@
  * and no run is about something that is gone:
  * - `e2e`: the spec files of the full-stack harness with "ci": true in e2e-stack/test-environments.json. The unit
  *   tests of its fixtures and the ownership half of route-coverage.spec.ts run in the light checks; its navigation half
- *   follows every run, for the routes the spec files of that run claim (e2e-stack/scripts/run.sh).
+ *   follows every run, for the routes the spec files of that run claim (e2e-stack/scripts/tests.sh).
  *   response-times.spec.ts measures for docs/response-times.csv alone (scripts/response-times/measure.js) and skips
- *   every case in any other run;
+ *   every case in any other run. The e2e runs of one call of start.js share one stack, and the time of its setup (up,
+ *   checks, resets and down) is the row of a run of its own, `e2e/stack setup` (STACK_SETUP, its command), so that the row of an
+ *   e2e run holds the time of its tests alone;
  * - `visual`: the specs of the visual gate (scripts/visual/gate.cjs);
  * - `jest`: every Jest test file, so no run is the whole suite;
  * - the workflows of the heavy suites (the concurrency group `heavy:<suite>`) but those of these groups and
@@ -60,6 +62,7 @@ const GROUPS = {
   visual: { directory: 'e2e/', argument: 'e2e/', workflow: '.github/workflows/visual.yml' },
 };
 const LIGHT_CHECKS = 'node scripts/test-runs/light-checks.js';
+const STACK_SETUP = 'node scripts/test-runs/start.js "e2e/stack setup"';
 const NO_TEST = '.github/workflows/visual-update.yml';
 const NO_HEAVY_SPEC = /(^|\/)(route-coverage|response-times)\.spec\.ts$|\.unit\.spec\.ts$/;
 
@@ -148,6 +151,7 @@ function heavyParts(root) {
     ...workflows,
     ...[...fullRunSteps].map((step) => step[1]),
     LIGHT_CHECKS,
+    STACK_SETUP,
     ...jestTests(root).map((file) => GROUPS.jest.directory + file),
   ];
 }
@@ -253,6 +257,44 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   return wrong.length || (option === '--check' && !isCurrent) ? 1 : 0;
 }
 
+// The newest row of each name the branch itself entered into the list `file` since it left `base`: a row newer than the
+// one of every parent of its commit, and none the base ever had. A merge of the base keeps the newer row of the two, so
+// a branch that renewed a row before it took a newer one in has renewed it all the same. `timeAt` is the column of the
+// time and `git` runs a command of git in the repository.
+function ownRows(git, { base, head = 'HEAD', file, timeAt }) {
+  const commits = (...args) =>
+    git('log', '--full-history', '--format=%H %P', ...args, '--', file)
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.trim().split(' '));
+  const timeOf = (row = '') => row.split(',')[timeAt] ?? '0';
+  const tables = new Map();
+  const rowsAt = (commit) => {
+    if (!tables.has(commit)) {
+      const text = git('ls-tree', commit, '--', file) ? git('show', `${commit}:${file}`) : '';
+      const rows = text.split('\n').filter((row) => /^\d/.test(timeOf(row)));
+      tables.set(commit, new Map(rows.map((row) => [row.split(',')[0], row])));
+    }
+    return tables.get(commit);
+  };
+  // The first commit of a shallow clone hides its parents: nothing tells what it entered.
+  const isCut = ([commit, parent]) => !parent && /^tree .*\nparent /.test(git('cat-file', 'commit', commit));
+
+  const entered = [];
+  for (const [commit, ...parents] of commits(`${base}..${head}`).filter((line) => !isCut(line))) {
+    for (const [name, row] of rowsAt(commit)) {
+      if (parents.every((parent) => timeOf(row) > timeOf(rowsAt(parent).get(name)))) entered.push({ name, row });
+    }
+  }
+  if (!entered.length) return new Map();
+  entered.sort((a, b) => (timeOf(a.row) < timeOf(b.row) ? -1 : 1));
+  // No commit from before the oldest of these times can hold one of them.
+  const since = `--since=${timeOf(entered[0].row).slice(0, 19)}Z`;
+  const ofBase = commits(since, base).map(([commit]) => rowsAt(commit));
+  const isOfBase = ({ name, row }) => ofBase.some((rows) => timeOf(rows.get(name)) === timeOf(row));
+  return new Map(entered.filter((entry) => !isOfBase(entry)).map(({ name, row }) => [name, row]));
+}
+
 module.exports = {
   DEFINITION,
   HEADER,
@@ -270,6 +312,7 @@ module.exports = {
   isJestTest,
   loadDefinition,
   main,
+  ownRows,
   parseList,
   problemsOf,
   refusalOf,

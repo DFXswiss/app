@@ -73,6 +73,15 @@ One-shot run (bring the stack up, run the tests, tear everything down):
 npm run e2e:stack
 ```
 
+`scripts/run.sh` takes the machine's lock, runs `scripts/up.sh` (which also starts `frontend-widget` and waits for it),
+`scripts/reset.sh` (it empties the `e2e-test-results` and `e2e-playwright-report` volumes, so the route gate reads this
+run's navigations alone), then `scripts/tests.sh` (the tests and, after whole spec files, the route gate) and
+`scripts/down.sh`. The runs of `docs/test-results.csv` started together with `node scripts/test-runs/start.js` share one
+stack instead: it takes the same lock, runs `up.sh` once; before each run it checks every container of the stack with
+`scripts/healthy.sh` (one that is not running or is unhealthy brings the stack down and up again) and runs `reset.sh`,
+then `tests.sh`; and it runs `down.sh` once at the end. The time of a run is that of its `tests.sh` alone; every up,
+check, reset and down is the row `e2e/stack setup` (CONTRIBUTING.md, "Heavy tests and response times").
+
 Manual exploration (leave the stack up, poke around, then tear down):
 
 ```bash
@@ -190,6 +199,79 @@ variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `
 `loc` text of `api` through `front-api-stg`. An API image without that setting hands out the `loc` text here too.
 Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
 processes of the API image it is not in `public-log-services.txt`.
+
+## The payment chain: api-payments on db-payments
+
+`specs/buy-payment-chain.spec.ts` runs one complete buy and `specs/sell-payment-chain.spec.ts` one complete sell in
+which the API's own jobs move the transaction from the external payment to the payout. They are two files so that
+`--shard` gives each to a shard of its own; their shared helpers and time limits (20.5 minutes for the buy, 24.5 for
+the sell, each the sum of the waits of its steps, among them up to 150 seconds until the stand-in's routes admit the
+Admin session: the API's staff KYC clearance arrives asynchronously, within a minute's job and a 30-second reload; and
+up to 3 minutes until `BlockchainFeeUpdate` refreshes a stored network fee whose grid tick fell into the restart of
+`api-payments`) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
+runs with every job off (`DISABLED_PROCESSES=*,…` without a job) and the other specs insert transaction states there
+with SQL: a job running on `db` would pick those rows up, and the rows of a running job would meet the SQL of the other
+specs. So the payment cases have an API of their own:
+
+- `db-payments`: a Postgres of its own (volume `e2e-db-payments`, alias `sql-dfx-api-loc-payments`, which the API's
+  loc seed requires of its host), fresh at every `scripts/up.sh`. No other spec writes there; only
+  `specs/fixtures/payments.ts` reads it.
+- `bitcoind-payments`: a regtest node of its own (Bitcoin Core, the image of `bitcoind`; volume `e2e-bitcoind-payments`),
+  fresh at every `scripts/up.sh`, used only by `api-payments` and the two payment specs. The API prices the network fee
+  with the node's fee estimate (`estimatesmartfee 1`) and only without one with its regtest fallback of 1 sat/vB;
+  Bitcoin Core gives an estimate once it has seen enough payments confirm, which the wallet specs can cause on the
+  shared `bitcoind`. On this node `scripts/up.sh` funds the wallets with coinbase outputs only, so the estimator sees
+  just the few payments of the payment cases and has no estimate; `scripts/up.sh` and the cases check that
+  (`expectNoNodeFeeEstimate` in `specs/fixtures/payment-chain.ts`: before the quote, after the buy's payout, after the
+  sell's deposit block and at the end of each case), and a node with an estimate fails there with the rate the API would send with. It runs with
+  `-txindex=1`: the API's pay-in job reads a deposit's sender addresses with `getrawtransaction <txid> 2`
+  (`compose.yml` says why; `scripts/up.sh` waits until the index is synced).
+- `api-payments`: the same image and loc environment (`env/api.env`) with the overrides of `env/api-payments.env`: its
+  own database, `CRON_ROLE=all` as the only process there, and a `DISABLED_PROCESSES` that turns on only the processes
+  of one BitcoinRegtest buy and one BitcoinRegtest sell (the file lists the reason of each). It pays out and receives
+  on `bitcoind-payments` with two wallets of its own, `dfx-payments-in` (deposit addresses, sell pay-ins) and
+  `dfx-payments-out` (liquidity and buy payouts, a mined 50 BTC coinbase), which `scripts/up.sh` creates; the sell spec
+  pays its deposit from `e2e-payments-funding` on the same node.
+- `front-api-payments`: front-api in front of `api-payments`. The payment cases send their page's API requests there
+  (`usePaymentsApi`, the same `page.route` rewrite of `localhost:3000` as the switch-off cases use); the page itself is
+  the normal `frontend`.
+
+`scripts/up.sh` starts `bitcoind-payments` right after `bitcoind` (both fresh, see above, with `db-payments`), and
+`db-payments` and `api-payments` with the stack, so the first boot of `api-payments` (schema and
+seed) runs in parallel with the api service's. Once both are healthy and the further API processes are starting, it
+writes the starting rows (the stand-in bank's CHF account, bank 9002, linked to its own bank asset 412, the seed's
+Frick/CHF asset, with a liquidity balance of 100000 CHF on it; a constant price on every price rule, without check or sell sources, so no lookup asks a
+price provider: BTC at 100000 USDT, CHF and Frick/CHF at 0.8 CHF, EUR at 0.85 EUR and USD at 1 USD per USDT, every other
+rule at its seed price, checked by the script; the
+`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank; the
+stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, the fee at the
+fallback rate of 1.5 sat/vB of a node without estimate, which the quote reads while the jobs compute the same fee live,
+and which `BlockchainFeeUpdate` keeps fresh; each case checks before its quote that the node has no estimate and that
+the row holds that fee and stays valid for the whole case, waiting up to 3 minutes for the job's next run when it is
+too old for that) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
+`front-api-payments`. The `tests` container
+waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL`,
+`E2E_PAYMENTS_PG_HOST` and `E2E_PAYMENTS_BITCOIND_RPC_URL`.
+
+The existing specs are not affected: none of them names `api-payments`, `front-api-payments`, `db-payments` or
+`bitcoind-payments`, the api service and `db` are unchanged (same `DISABLED_PROCESSES`, same seed), and the shared
+`bitcoind` is as before: the payment cases neither pay nor mine there. The logs of `api-payments` and `db-payments`
+are never published (not in `public-log-services.txt`); `front-api-payments` is listed like `front-api`, and
+`bitcoind-payments` (upstream Bitcoin Core, play money) like `bitcoind`.
+
+The bank is the loc stand-in of the bank's API inside `api-payments` (DFXswiss/backend#7162): `env/api-payments.env`
+points the API's bank client at the bank's test address, which the loc environment answers in-process, so no request
+leaves the stack; its signing key is a throwaway RSA key `scripts/up.sh` generates per run (`E2E_PAYMENTS_FRICK_PRIVATE_KEY`
+in the generated env file, never committed). The buy's external payment is the customer's credit booked at the stand-in
+(`POST /v1/bank/frick/loc/bookedTransactions`, an Admin session of a test account on `db-payments`); the API's BankTx job
+imports it. The sell's payout is the payment order the API's fiat-output jobs send and approve; the stand-in executes it
+itself, and the case only reads it (`GET /v1/bank/frick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
+API to import the debit and complete the sale.
+
+The stand-in (DFXswiss/backend#7162) and its three loc switches (DFXswiss/backend#7168) are merged into the backend's
+`develop`, so the API image the Full-stack E2E workflow builds from backend `develop` by default carries both (locally:
+build `E2E_API_IMAGE` from backend `develop`). With an API image without the stand-in or the switches, both cases fail at
+the bank step.
 
 ## wallet-api
 
@@ -368,7 +450,9 @@ every host outside the stack with an empty 200 (`isolateFromExternalHosts`); `al
 the four hosted names through, since they resolve to `tls-edge`. `up.sh` builds both app images
 from the checkout every time; there is no prebuilt image of them.
 
-### Writing passkey wallet tests
+<a id="writing-passkey-wallet-tests"></a>
+
+### Writing DFX Web Wallet tests
 
 - `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
   platform authenticator with resident keys, user verification and PRF; with `{ prf: false }` a passkey without PRF,
@@ -671,7 +755,9 @@ assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
-  not have (#1684).
+  not have (#1684). `api-payments` has a list of its own in `env/api-payments.env` (the processes of one BitcoinRegtest
+  buy and one sell, see "The payment chain"); when you change it, update the same pull request's reality-declaration
+  entry "The payment chain runs on an API of its own" in `docs/test-architecture.md`, which names every one of them.
 - A test reaches the outcome it asserts under the switches the stack actually runs with. A test that
   ends at a paused or switched-off answer does not test what its title says: move it to a path that
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
@@ -706,7 +792,7 @@ meet (only the browser stays, in Playwright's cache). The DFX API runs with the 
 off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
 `page-stack-bank.js` for the bank that issues personal IBANs: its IBANs have a bank code no bank has, and no real one is
 ever asked. The time a stand-in saves against the real service is not in the measured time. The Docker stack is one per
-machine: a second `scripts/run.sh` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
+machine: a second `scripts/run.sh` or `scripts/test-runs/start.js` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
 needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX API, of front-api
 and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT_API_REPO` and `E2E_WALLET_API_REPO`:
 
@@ -766,9 +852,9 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
 
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
-  `routes.ts`, `url-path.ts`; so no database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`,
-  and no module the list does not know yet), or takes from `routes.ts` anything but its read-only helpers
-  (`recordVisitedRoute` writes);
+  `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page); so no database helpers,
+  test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know yet), or takes
+  from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
 - the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
   `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
   module (the listed modules may also use `fs` and `typescript` to read files);
@@ -887,6 +973,23 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.
 
+A partial run names spec files in the input `specs` (bare file names of `specs/`, or `shared/<name>` for a file of
+`specs/shared/`, separated by spaces or commas):
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy.spec.ts shared/bank-transfer.spec.ts'
+```
+
+`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the resolved app commit (a bare `*.spec.ts` name
+or `shared/` and such a name, no other folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`,
+no symlink; a spec of the `chromium` project) and fails before any image is built otherwise. Then one job
+`Partial run (<files>)` brings one stack up and runs only these files (`--project=chromium specs/<file>...`) within 75
+minutes; no shard runs. Its run name starts with `Full-stack E2E (partial: `, the job `Full-stack E2E` with the route
+gate over the whole suite is skipped, its report is the artifact `full-stack-e2e-partial-report`, and its job summary
+says that it is partial. It is no evidence of a full run: `scripts/test-runs/start.js` enters no partial run into
+`docs/test-results.csv`.
+
 ## Relationship with the other repositories
 
 The harness, the specs and the workflow live here. The three backends come in as checkouts or images
@@ -936,7 +1039,7 @@ docker compose -p dfx-e2e-stack logs
 
 Playwright writes artifacts inside the `tests` container to `/work/test-results` and `/work/playwright-report`. Those paths are backed by named Docker volumes (`e2e-test-results`, `e2e-playwright-report` in `compose.tests.yml`). Bind mounts are not used and are not supported in the environments this harness must run in.
 
-`scripts/run.sh` starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes.
+`scripts/tests.sh` (called by `run.sh`) starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes. The next run on the same stack empties them as well (`scripts/reset.sh`).
 
 Volume names include the Compose project prefix (`<project>_<name>`; default project `dfx-e2e-stack`). Confirm with `docker volume ls | grep e2e-` if unsure.
 
