@@ -14,6 +14,7 @@
   "realunitCustomerExport": true,
   "walletTradePages": true,
   "walletBuyFlow": true,
+  "walletSellFlow": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
   "walletUltraFee": true,

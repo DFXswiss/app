@@ -1573,6 +1573,10 @@ Für **Buy** gilt dieser Abschnitt, solange der Schalter `walletBuyFlow` aus ist
 Ablauf der Wallet, beschrieben unter [Buy mit dem Schalter walletBuyFlow](#buy-mit-dem-schalter-walletbuyflow). Seine
 Stellung je Umgebung steht in `src/config/features/`.
 
+Für **Sell** gilt dasselbe mit dem Schalter `walletSellFlow`: Solange er aus ist, gilt dieser Abschnitt; ist er an, ist
+/wallet/sell der eigene Ablauf der Wallet, beschrieben unter
+[Sell mit dem Schalter walletSellFlow](#sell-mit-dem-schalter-walletsellflow).
+
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen
   DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
@@ -1642,6 +1646,47 @@ Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **
 moment.** und **Try again**. Konnte die Wallet ihre Konfiguration nicht laden, steht im selben Rahmen **This wallet
 could not be loaded. Please try again.** mit **Try again** als Hauptknopf. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
 **Back** ist gesperrt; danach meldet sie sich von selbst an.
+
+### Sell mit dem Schalter walletSellFlow
+
+Mit `walletSellFlow` an ist /wallet/sell nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
+einer Bestätigung (`src/components/home/wallet-sell/`), mit denselben Bausteinen wie der Kauf
+(`src/components/home/wallet-trade-kit/`). Der Schalter zählt nur zusammen mit `walletTradePages`. Der Ablauf öffnet
+keine Seite der App: kein KYC, kein Profil, kein Support. Der einzige Weg zurück ist der Pfeil oben links in der
+Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik wie im Formular der App
+(`src/hooks/sell-shared.hook.ts`).
+
+- **Schritt 1, der Betrag (Sell):** der Betrag in Bitcoin unter **You sell**, darunter **You get about** mit dem
+  geschätzten Erlös in der Auszahlungswährung, die die DFX API für den Verkauf anbietet, das Auszahlungskonto und die
+  Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. Ohne verkaufbaren Betrag steht in
+  der Kurszeile **Enter an amount**. Das Betragsfeld nimmt nur Ziffern mit
+  einem Dezimalpunkt oder Komma und höchstens acht Nachkommastellen. Unter dem Betrag steht das verfügbare Guthaben
+  (**Available … BTC**); ein Betrag über dem Guthaben (**More than your balance of … BTC**) oder unter dem Minimum
+  sperrt **Continue to review**. Das Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
+  account**), die ein Klick daneben oder Escape schliesst; sie zeigt nur die Bankkonten des eigenen DFX-Kontos der
+  Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank
+  account yet** mit **Add bank account**. Braucht der Verkauf eine Identifizierung, Personendaten, ein höheres Limit
+  oder Ähnliches, erklärt ein Hinweis das ohne Knopf, und **Continue to review** bleibt gesperrt. Antwortet DFX auf
+  eine Anfrage nach einem Angebot nicht innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Ist die
+  DFX-Anmeldung abgelaufen, steht dort **Your login has expired. Please sign in again.** mit **Back to wallet**.
+- **Schritt 2, die Prüfung (Check the sale):** was die Wallet an DFX sendet, das Auszahlungskonto, der Kurs, die
+  Gebühren, die DFX vom Erlös abzieht (**Total fee** mit ihren Teilen), und getrennt davon die Netzwerkgebühr der
+  eigenen Zahlung (**Network fee of your wallet**), die die Wallet zusätzlich zahlt. **Sell now** zahlt aus der Wallet über dieselbe
+  Zahlungsstrecke wie ein Senden, bestätigt mit dem Passkey bzw. dem Passwort der Wallet. Schlägt die Zahlung fehl,
+  steht der Grund auf diesem Schritt; eine manuelle Überweisung, eine Einzahlungsadresse oder einen QR-Code zeigt der
+  Ablauf nie. Scheitert eine schon unterschriebene Zahlung beim Einreichen, zeigt die Seite nur noch diesen Auftrag
+  (**You send to DFX**) mit **The payment may have been sent.** bzw. **The payment was refused.** und **Try again**,
+  das genau diese Zahlung erneut einreicht; das gilt auch nach dem Verlassen und erneuten Öffnen der Seite, solange
+  die Wallet offen bleibt.
+- **Bestätigung:** der Titel nennt den Stand der Zahlung bei wallet-api, darunter der geschätzte Erlös, **Payout in
+  preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Der Hinweis auf eine
+  Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. Meldet wallet-api die Zahlung als
+  abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz. **To
+  the wallet** führt zurück zur Wallet-Startseite.
+
+Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht dort wie ohne den Schalter **Selling
+from this wallet is not available yet.** Für das Scrollen, die Anmeldung bei DFX beim direkten Öffnen der Seite und
+eine nicht geladene Konfiguration gilt dasselbe wie beim Kauf.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
