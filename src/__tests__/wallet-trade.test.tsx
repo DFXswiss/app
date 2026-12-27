@@ -21,12 +21,15 @@ jest.mock('../screens/sell.screen', () => ({
     return <div data-testid="sell-screen" />;
   },
 }));
+// The flow's module: the form as a stand-in, and the frame of its sign-in states as it is (the module hands it on from
+// wallet-trade-kit).
 jest.mock('../components/home/wallet-buy/wallet-buy-flow', () => ({
   __esModule: true,
   default: (props: unknown) => {
     mockFlowProps(props);
     return <div data-testid="wallet-buy-flow" />;
   },
+  TradeSignInFrame: jest.requireActual('../components/home/wallet-trade-kit/sign-in-frame').TradeSignInFrame,
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -106,8 +109,24 @@ describe('WalletBuyPreload', () => {
   });
 });
 
+// The frame is part of the flow's code and comes with it (TradeSignInFrame of wallet-trade.tsx): the cases wait for it.
 describe('walletTradeFrame', () => {
-  it('frames the sign-in states of the bank purchase in its fitted screen, the content on top', () => {
+  // First of the cases that render the frame: React.lazy keeps the module once it has it.
+  // The frame asks for the flow's code through the flow's one loader (the request WalletBuyPreload starts on the page).
+  it('shows nothing in the place of the frame until its code is there, never the state without its frame', async () => {
+    setSwitches(true);
+    const load = jest.spyOn(walletBuyFlowCode, 'load');
+    const view = render(<>{walletTradeFrame('buy', { content: <p>Connecting</p>, testId: 'pending' })}</>);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(view.container).toBeEmptyDOMElement();
+    expect(screen.queryByText('Connecting')).not.toBeInTheDocument();
+    const fit = await screen.findByTestId('pending');
+    expect(fit).toHaveClass('wtk-fit');
+    expect(fit).toContainElement(screen.getByText('Connecting'));
+    load.mockRestore();
+  });
+
+  it('frames the sign-in states of the bank purchase in its fitted screen, the content on top', async () => {
     setSwitches(true);
     const onClick = jest.fn();
     const failed = walletTradeFrame('buy', {
@@ -116,7 +135,7 @@ describe('walletTradeFrame', () => {
       testId: 'passkey-trade-dfx',
     });
     const view = render(<>{failed}</>);
-    const fit = screen.getByTestId('passkey-trade-dfx');
+    const fit = await screen.findByTestId('passkey-trade-dfx');
     expect(fit).toHaveClass('wtk-fit');
     expect(fit).toHaveAttribute('data-top', 'true');
     expect(fit.querySelector('.wtk-body')).toContainElement(screen.getByText('DFX could not be reached'));
@@ -129,27 +148,102 @@ describe('walletTradeFrame', () => {
 
     // Waiting and locked: the content on top, no button.
     render(<>{walletTradeFrame('buy', { content: <p>Connecting</p>, testId: 'pending' })}</>);
-    expect(screen.getByTestId('pending')).toHaveAttribute('data-top', 'true');
+    expect(await screen.findByTestId('pending')).toHaveAttribute('data-top', 'true');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.getByTestId('pending').querySelector('.wtk-actions')).toBeEmptyDOMElement();
   });
 
-  it('keeps a disabled Try again disabled', () => {
+  it('keeps a disabled Try again disabled', async () => {
     setSwitches(true);
     const onClick = jest.fn();
     render(
       <>{walletTradeFrame('buy', { content: <p>x</p>, action: { label: 'Try again', disabled: true, onClick } })}</>,
     );
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeDisabled();
+  });
+
+  // One frame for every state of the page: a state that follows another (waiting, then failed) keeps the frame.
+  it('keeps the frame when the state in it changes', async () => {
+    setSwitches(true);
+    const view = render(<>{walletTradeFrame('buy', { content: <p>Connecting</p>, testId: 'pending' })}</>);
+    const fit = await screen.findByTestId('pending');
+    view.rerender(
+      <>
+        {walletTradeFrame('buy', {
+          content: <p>DFX could not be reached</p>,
+          action: { label: 'Try again', disabled: false, onClick: jest.fn() },
+          testId: 'failed',
+        })}
+      </>,
+    );
+    expect(screen.getByTestId('failed')).toBe(fit);
+    expect(fit).toContainElement(screen.getByRole('button', { name: 'Try again' }));
   });
 
   it.each([
     ['sell', true],
     ['referral', true],
     ['buy', false],
-  ] as const)('frames nothing for %s with walletBuyFlow %p', (page, on) => {
+  ] as const)('frames nothing and requests no code for %s with walletBuyFlow %p', (page, on) => {
     setSwitches(on);
+    const load = jest.spyOn(walletBuyFlowCode, 'load');
     expect(walletTradeFrame(page, { content: <p>x</p> })).toBeUndefined();
+    expect(load).not.toHaveBeenCalled();
+    load.mockRestore();
+  });
+});
+
+// wallet-trade-kit (the fit code and its style sheet) and the flow belong to the flow's code alone: the wallet's own
+// module loads none of them, neither when it is loaded nor for a page it does not fit, so with walletBuyFlow off the
+// wallet never requests them. Read in a module registry of its own, where every module of the kit reports its loading.
+describe('the code of wallet-trade-kit', () => {
+  it('is loaded neither with the wallet module nor with walletBuyFlow off, only by the frame that shows', () => {
+    const loaded = jest.fn();
+    jest.isolateModules(() => {
+      jest.doMock('../components/home/wallet-trade-kit/wallet-trade-kit.css', () => {
+        loaded('wallet-trade-kit.css');
+        return {};
+      });
+      for (const part of ['fit-screen', 'sign-in-frame', 'trade-parts', 'trade-icons', 'rate-disclosure']) {
+        jest.doMock(`../components/home/wallet-trade-kit/${part}`, () => {
+          loaded(part);
+          return {};
+        });
+      }
+      jest.doMock('../components/home/wallet-buy/wallet-buy-flow', () => {
+        loaded('wallet-buy-flow');
+        return { __esModule: true, default: () => null, TradeSignInFrame: () => null };
+      });
+      /* eslint-disable @typescript-eslint/no-var-requires */
+      const trade = require('../components/home/wallet-trade') as typeof import('../components/home/wallet-trade');
+      const flags = (require('../config/feature-flags') as typeof import('../config/feature-flags')).FeatureFlags;
+      /* eslint-enable @typescript-eslint/no-var-requires */
+      const load = jest.spyOn(trade.walletBuyFlowCode, 'load');
+
+      // The wallet's module itself.
+      expect(loaded).not.toHaveBeenCalled();
+
+      // The flow off (walletBuyFlow, and walletTradePages without which it does not count): no frame, no request.
+      for (const [pages, flow] of [
+        [true, false],
+        [false, true],
+        [false, false],
+      ]) {
+        flags.walletTradePages = pages;
+        flags.walletBuyFlow = flow;
+        expect(trade.walletTradeFits('buy')).toBe(false);
+        expect(trade.walletTradeFrame('buy', { content: <p>x</p> })).toBeUndefined();
+      }
+      expect(load).not.toHaveBeenCalled();
+      expect(loaded).not.toHaveBeenCalled();
+
+      // The flow on: the frame is an element that requests the code only when it renders.
+      flags.walletTradePages = true;
+      flags.walletBuyFlow = true;
+      expect(trade.walletTradeFrame('buy', { content: <p>x</p> })).toBeDefined();
+      expect(load).not.toHaveBeenCalled();
+      expect(loaded).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -168,6 +262,27 @@ describe('walletTradeFits', () => {
     expect(walletTradeFits('home')).toBe(false);
     // The frame of the sign-in states follows the same predicate.
     expect(walletTradeFrame('buy', { content: <p>x</p> }) !== undefined).toBe(fits);
+  });
+
+  // The tests' runtime override of walletBuyFlow (walletBuyFlowOn of feature-flags.ts) switches the fitted page, the
+  // frame of its sign-in states and its preload off together (its form: the last case of WalletTrade below).
+  it('follows the runtime override that switches walletBuyFlow off', () => {
+    setSwitches(true);
+    window.__dfxWalletBuyFlowOff = true;
+    const load = jest.spyOn(walletBuyFlowCode, 'load');
+    try {
+      expect(walletTradeFits('buy')).toBe(false);
+      expect(walletTradeFrame('buy', { content: <p>x</p> })).toBeUndefined();
+      render(
+        <MemoryRouter initialEntries={['/wallet/buy']}>
+          <WalletBuyPreload />
+        </MemoryRouter>,
+      );
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      delete window.__dfxWalletBuyFlowOff;
+      load.mockRestore();
+    }
   });
 });
 
@@ -222,4 +337,18 @@ describe('WalletTrade', () => {
       expect(mockFlowProps).not.toHaveBeenCalled();
     },
   );
+
+  it('shows the app buy form with both switches on while the runtime override switches walletBuyFlow off', async () => {
+    setSwitches(true);
+    window.__dfxWalletBuyFlowOff = true;
+    try {
+      render(
+        <WalletTrade kind="buy" blockchain="Bitcoin" onDone={jest.fn()} onBusy={jest.fn()} onHolding={jest.fn()} />,
+      );
+      expect(await screen.findByTestId('buy-screen')).toBeInTheDocument();
+      expect(mockFlowProps).not.toHaveBeenCalled();
+    } finally {
+      delete window.__dfxWalletBuyFlowOff;
+    }
+  });
 });

@@ -32,6 +32,10 @@ import {
 import { useWalletBuyQuote, type ConfirmResult, type WalletBuyQuote } from './wallet-buy-quote.hook';
 import { BUY_UNAVAILABLE, cryptoAmount, fiatAmount, rateQuote } from './wallet-buy-texts';
 
+// The frame of the page's sign-in states comes with the flow's code: one request for both (walletTradeFrame and
+// walletBuyFlowCode of wallet-trade.tsx), and none while the flow is off.
+export { TradeSignInFrame } from '../wallet-trade-kit/sign-in-frame';
+
 // Up to this many currencies the buy offers them as a segment under the amount; more open as a menu at the unit.
 const SEGMENT_CURRENCIES = 3;
 // How long a copy button shows its tick.
