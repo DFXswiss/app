@@ -110,9 +110,9 @@ function textOf(line) {
 
 // A day that does not exist (30 February) is moved by Date instead of refused; a time in the future could never be
 // replaced by a later record.
-function isPastTime(time) {
+function isPastTime(time, now = Date.now()) {
   const date = new Date(time);
-  return !Number.isNaN(date.getTime()) && date.toISOString() === time && date.getTime() <= Date.now();
+  return !Number.isNaN(date.getTime()) && date.toISOString() === time && date.getTime() <= now;
 }
 
 function parseRecords(text) {
@@ -131,14 +131,14 @@ function parseRecords(text) {
   return records;
 }
 
-function renew(rows, endpoints, records) {
+function renew(rows, endpoints, records, now = Date.now()) {
   const next = new Map([...endpoints].sort(byPath).map((e) => [e, rows.get(e) ?? NEVER]));
   const skipped = { incomplete: 0, slow: 0, time: 0, unknown: 0 };
 
   for (const record of records) {
     const row = next.get(record.endpoint);
     const isComplete = record.status >= 200 && record.status < 400 && !record.end;
-    const isPast = isPastTime(record.measuredAt);
+    const isPast = isPastTime(record.measuredAt, now);
     if (row && isComplete && isPast) {
       // Of two records of one millisecond the slower one counts, whatever the order of the lines.
       const isSameTime = record.measuredAt === row.measuredAt;
@@ -202,9 +202,11 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   if (isCheck && (sources.length || isIntoFile)) throw new Error('--check takes no file and no other option');
 
   const records = sources.flatMap((source) => parseRecords(fs.readFileSync(source === '-' ? 0 : source, 'utf8')));
+  // The records may have come in long after the start, while the input was still open: the entry gets the time after them.
+  const read = isSetting ? now : Date.now();
   const rowsBefore = parseCsv(readList(TIMES, file));
   if (isSetting) setIgnored(rowsBefore, args, endpoints, now);
-  const { rows, skipped } = renew(rowsBefore, endpoints, records);
+  const { rows, skipped } = renew(rowsBefore, endpoints, records, read);
   const after = formatCsv(rows);
   parseCsv(after); // an endpoint whose name the file cannot hold stops the run
   log(summarize(rows, now));
@@ -231,7 +233,7 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
       log(`${skipped.slow} of those not taken took longer than ${BOUND_MS} ms, open streams not counted`);
   }
   if (isIntoFile) require('../test-runs/fold').fold(TIMES, file, after);
-  else write(TIMES, file, after, now);
+  else write(TIMES, file, after, read);
   return wrong.length ? 1 : 0;
 }
 

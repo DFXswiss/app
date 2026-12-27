@@ -85,9 +85,11 @@ tests:
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
   [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of the passkey wallet test, which registers a fresh wallet
-  on every run (owner decision of 2026-12-27); stg and prd keep reads only; see
-  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev).
+  names the writes of two tests: the passkey wallet, which registers a fresh
+  wallet on every run, and the key pair login, which opens a new customer on
+  every run (owner decisions of 2026-12-27); stg and prd keep reads only; see
+  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev)
+  and [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev).
 - A new end-to-end test that only reads and needs no test data is written as a
   **shared** test in `e2e-stack/specs/shared/` from the start, so the same test
   runs in `ci` and can be switched on for dev, stg and prd; see

@@ -471,7 +471,11 @@ export const CASES = [
   },
   {
     name: 'an error reading the script of the entries sets the status error and fails, never no script',
-    world: change((w) => w.fail.push(`repos/${REPO}/contents/scripts/test-runs/entries.js`)),
+    world: change((w) => {
+      w.fail.push(`repos/${REPO}/contents/scripts/test-runs/entries.js`);
+      // Both scripts pass without the entries, so only the read error can stop the run.
+      for (const script of Object.keys(OTHER_SCRIPT)) w.defaultBranch[script] = "console.log('passed');\n";
+    }),
     final: 'error',
     exit: 1,
     notPosted: [itemContext(TEST_RUNS)],
