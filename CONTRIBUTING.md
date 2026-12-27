@@ -586,7 +586,9 @@ build with the switch off has it.
   soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
   `src/components/home/wallet-trade.tsx`). The frame of the page's sign-in states comes with that code, so the wallet
   requests neither the flow nor `wallet-trade-kit` (its fit code and style sheet) while the switch is off; the sale's
-  frame comes with the sale's code the same way (`walletSellFlow`). When it is
+  frame comes with the sale's code the same way (`walletSellFlow`). When that code cannot be loaded, the page stays
+  in the wallet: a sign-in state shows without its frame, the flow's place says that DFX could not be reached, and Try
+  again requests the code again (`src/__tests__/wallet-trade-code-failed.test.tsx`). When it is
   off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation

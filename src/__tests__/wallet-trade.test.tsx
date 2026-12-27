@@ -8,6 +8,10 @@ jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
   StyledLoadingSpinner: () => <div data-testid="trade-loading" />,
 }));
+// Read only by the notice of a failed load of a flow's code (wallet-trade-code-failed.test.tsx).
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({ translate: (_: string, key: string) => key }),
+}));
 jest.mock('../screens/buy.screen', () => ({
   __esModule: true,
   default: (props: unknown) => {
