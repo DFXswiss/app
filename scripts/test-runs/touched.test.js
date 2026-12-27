@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { TESTS, readList, write: enter } = require('./entries');
 const { HEADER } = require('./list');
 const { finderOf, main } = require('./touched');
 
@@ -115,7 +116,7 @@ test('it is red until each touched run has a newer green row, before and after t
       '- jest/buy: no newer result than on the base (touched by src/__tests__/buy.test.ts and 1 more)',
       '- e2e/buy: never run (touched by src/buy.ts)',
       '- visual/buy: no newer result than on the base (touched by src/buy.ts)',
-      'Start them in a test VM and commit docs/test-results.csv: ' +
+      'Start them in a test VM and commit the new entries in docs/test-results/: ' +
         'node scripts/test-runs/start.js "jest/buy" "e2e/buy" "visual/buy"',
     ],
   });
@@ -242,6 +243,44 @@ test('a row of develop the branch copied is no result of its own', (t) => {
   const { code, lines } = repo.run();
   assert.equal(code, 1);
   assert.ok(lines[1].startsWith('- jest/buy: no newer result than on the base ('), lines[1]);
+});
+
+test('results of both branches are entries: develop merges without a conflict and the one of the branch counts', (t) => {
+  for (const [mine, reason] of [[at(10)], [at(10, 'fail'), 'red'], [undefined, 'no newer result than on the base']]) {
+    const { root, write, commit, git, run } = repository(t, { rows: row(OLD) });
+    const file = path.join(root, 'docs/test-results.csv');
+    const renew = (day, values) => {
+      const text = readList(TESTS, file).replace(/^jest\/buy,.*$/m, `jest/buy,${values},`);
+      enter(TESTS, file, text, Date.parse(`2026-12-${day}T09:00:00Z`));
+    };
+    write('src/__tests__/buy.test.ts', '1');
+    if (mine) renew(10, mine);
+    // Counts before the commit too.
+    git('add', 'src');
+    assert.equal(run().code, mine === at(10) ? 0 : 1);
+    commit();
+    git('checkout', '-q', 'develop');
+    renew(20, at(20));
+    commit();
+    git('checkout', '-q', 'topic');
+    git('merge', '-q', '--no-gpg-sign', 'develop');
+    const { code, lines } = run();
+    assert.equal(code, reason ? 1 : 0, lines.join('\n'));
+    if (reason) assert.ok(lines[1].startsWith(`- jest/buy: ${reason} (`), lines[1]);
+  }
+});
+
+test('an entry nobody can read stops the check only while it is there', (t) => {
+  const { root, write, writeRows, commit, run } = repository(t, { rows: row(OLD) });
+  const entry = 'docs/test-results/20261210T090000Z-00000000.csv';
+  write('src/__tests__/buy.test.ts', '1');
+  write(entry, 'x\n');
+  commit();
+  assert.throws(run, /20261210T090000Z-00000000\.csv is no entry/);
+  fs.rmSync(path.join(root, entry));
+  writeRows(row(at(10)));
+  commit();
+  assert.equal(run().code, 0);
 });
 
 test('the first commit of a shallow clone counts for nothing, because its parents are hidden', (t) => {

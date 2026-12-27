@@ -20,6 +20,11 @@ node --version | grep "^v$major\."
 npm ci --ignore-scripts --no-audit --no-fund
 
 case $KIND in
+  enter)
+    # The run takes over the lines that change in the CSV files, so each row an entry alone has gets its line first.
+    node scripts/test-runs/list.js --new
+    node scripts/response-times/update.js --new
+    ;;
   test)
     if ! command -v docker >/dev/null; then apt-get install -y -qq docker.io docker-buildx docker-compose-v2; fi
     ;;

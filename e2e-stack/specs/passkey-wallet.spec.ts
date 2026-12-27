@@ -3123,8 +3123,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletPersonalIbanCurrenciesCase(page, wallet);
   });
 
-  // Both positions of the switch walletSellFlow run: Staging and Production ship it off, where /wallet/sell frames the
-  // app's sell form (SALE_FLOWS: 'own' is skipped while the test switch set has it off, 'form' switches it off at
+  // Both positions of the switch walletSellFlow run: with the switch off, /wallet/sell frames the app's sell form
+  // (SALE_FLOWS: 'own' is skipped while the test switch set has it off, 'form' switches it off at
   // runtime with sellFlowOff).
   for (const flow of SALE_FLOWS) tradeTilesCase(flow);
 
