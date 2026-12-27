@@ -75,6 +75,7 @@ import {
   openWallet,
   registerPasswordWallet,
   registerWallet,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
@@ -346,7 +347,7 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     if (kept) {
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
     } else {
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await loginWallet(page);
     }
     await settleDesk(page);
@@ -436,7 +437,9 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
 
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByRole('button', { name: 'Sign out and create a new wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect
       .poll(() => revokedWalletSessions(account.wallet_account_id), { timeout: 30_000 })
       .toBeGreaterThan(revokedBefore);

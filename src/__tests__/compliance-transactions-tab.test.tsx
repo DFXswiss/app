@@ -178,11 +178,14 @@ function renderTable({
   initialExpandedTxUid,
 }: TableProps) {
   let dropRows: () => void = () => undefined;
+  let withdrawActions: () => void = () => undefined;
 
   function Wrapper() {
     const [expandedTxUid, setExpandedTxUid] = useState<string | undefined>(initialExpandedTxUid);
     const [rows, setRows] = useState(transactions);
+    const [isPermitted, setIsPermitted] = useState(canPerformActions);
     dropRows = () => setRows([]);
+    withdrawActions = () => setIsPermitted(false);
     return (
       <TransactionsTable
         transactions={rows}
@@ -196,7 +199,7 @@ function renderTable({
         expandedBankDataId={expanded.bankData}
         expandedFiatOutputId={expanded.fiatOutput}
         expandedTxUid={expandedTxUid}
-        canPerformActions={canPerformActions}
+        canPerformActions={isPermitted}
         onExpandBankTx={onExpandBankTx}
         onExpandCryptoInput={onExpandCryptoInput}
         onExpandBankData={onExpandBankData}
@@ -208,7 +211,7 @@ function renderTable({
   }
 
   const result = render(<Wrapper />);
-  return { ...result, dropRows: () => act(() => dropRows()) };
+  return { ...result, dropRows: () => act(() => dropRows()), withdrawActions: () => act(() => withdrawActions()) };
 }
 
 async function click(element: HTMLElement): Promise<void> {
@@ -281,6 +284,9 @@ describe('TransactionsTable rows', () => {
     expect(fullRow).toHaveTextContent('badge:Pass');
     expect(fullRow).toHaveTextContent('date:2026-08-02MonthlyLimit');
     expect(fullRow).toHaveTextContent('Yes');
+    // Theme colours: Tailwind's default palette is replaced in tailwind.config.js, so green-500 etc. render nothing.
+    expect(screen.getByText('Yes')).toHaveClass('text-dfxGreen-100');
+    for (const no of screen.getAllByText('No')) expect(no).toHaveClass('text-dfxYellow-500');
 
     const sparseRow = screen.getByText('T-SPARSE').closest('tr') as HTMLElement;
     expect(sparseRow.children[2]).toHaveTextContent('-');
@@ -604,6 +610,76 @@ describe('TransactionsTable transaction details', () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
+  it.each([
+    { name: 'answer', settle: (load: ReturnType<typeof deferred<Transaction>>) => load.resolve(detail('Stopped')) },
+    {
+      name: 'failure',
+      settle: (load: ReturnType<typeof deferred<Transaction>>) => load.reject(new Error('Older load failed')),
+    },
+  ])('drops the $name of an older load after the row was closed and opened again', async ({ settle }) => {
+    const older = deferred<Transaction>();
+    const newer = deferred<Transaction>();
+    mockGetTransactionByUid.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    const row = tx();
+    renderTable({ transactions: [row] });
+
+    await click(screen.getByText(row.uid));
+    await click(screen.getByText(row.uid));
+    await click(screen.getByText(row.uid));
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+
+    // The older load answers first: the row keeps waiting for the newer one.
+    await act(async () => {
+      settle(older);
+    });
+    expect(screen.getByText('Loading details')).toBeInTheDocument();
+    expect(screen.queryByText('Older load failed')).not.toBeInTheDocument();
+
+    await act(async () => {
+      newer.resolve(detail('Processing'));
+    });
+    expect(screen.queryByText('Loading details')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeEnabled();
+  });
+
+  it('keeps the newer details when an older load answers last', async () => {
+    const older = deferred<Transaction>();
+    mockGetTransactionByUid.mockReturnValueOnce(older.promise).mockResolvedValueOnce(detail('Processing'));
+    const row = tx();
+    renderTable({ transactions: [row] });
+
+    await click(screen.getByText(row.uid));
+    await click(screen.getByText(row.uid));
+    await click(screen.getByText(row.uid));
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeInTheDocument();
+
+    await act(async () => {
+      older.resolve(detail('Stopped'));
+    });
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the spinner of a second row when the load of the first one ends', async () => {
+    const first = deferred<Transaction>();
+    const second = deferred<Transaction>();
+    mockGetTransactionByUid.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderTable({ transactions: [tx(), tx({ id: 101, uid: 'T-TAB-101' })] });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(screen.getByText('T-TAB-101'));
+    await act(async () => {
+      first.resolve(detail('Processing'));
+    });
+    expect(screen.getByText('Loading details')).toBeInTheDocument();
+
+    await act(async () => {
+      second.resolve(detail('Processing'));
+    });
+    expect(screen.queryByText('Loading details')).not.toBeInTheDocument();
+    expect(screen.getByText('detail rows')).toBeInTheDocument();
+  });
+
   it('shows nothing for a row opened from outside before any detail was requested', () => {
     const row = tx();
     renderTable({ transactions: [row], initialExpandedTxUid: row.uid });
@@ -769,6 +845,33 @@ describe('TransactionsTable stop and resume', () => {
     });
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
   });
+
+  it.each([
+    { action: 'Stop', state: 'Processing', title: 'Transaktion stoppen', call: mockStopTransaction },
+    { action: 'Resume', state: 'Stopped', title: 'Transaktion fortsetzen', call: mockResumeTransaction },
+  ])(
+    'no longer confirms an open $action once the permission is withdrawn, and says why',
+    async ({ action, state, title, call }) => {
+      const notice = 'Du darfst auf diesem Konto keine Transaktionen mehr bearbeiten.';
+      mockGetTransactionByUid.mockResolvedValue(detail(state));
+      const { withdrawActions } = renderTable({ transactions: [tx()] });
+
+      await click(screen.getByText('T-TAB-100'));
+      await click(await screen.findByRole('button', { name: action }));
+      const dialog = within(dialogPanel(title));
+      expect(dialog.getByRole('button', { name: action })).toBeEnabled();
+      expect(dialog.queryByText(notice)).not.toBeInTheDocument();
+
+      withdrawActions();
+      expect(dialog.getByText(notice)).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: action })).toBeDisabled();
+      await click(dialog.getByRole('button', { name: action }));
+      expect(call).not.toHaveBeenCalled();
+
+      await click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByText(title)).not.toBeInTheDocument();
+    },
+  );
 
   it('cancels the stop dialog', async () => {
     renderTable({ transactions: [tx()] });

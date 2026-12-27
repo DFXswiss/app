@@ -407,6 +407,25 @@ describe('TransactionsTable route change across a tab switch', () => {
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
+  it('offers no second change after a tab switch while the first one still runs', async () => {
+    const change = deferred<void>();
+    mockChangeBuyCryptoRoute.mockReturnValue(change.promise);
+    renderSwitchableTable(() => Promise.resolve(true));
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    expect(mockChangeBuyCryptoRoute).toHaveBeenCalledTimes(1);
+
+    await switchTabAwayAndBack();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      change.resolve();
+    });
+    expect(await screen.findByRole('button', { name: 'Change route' })).toBeInTheDocument();
+  });
+
   it.each([
     {
       action: 'a stop',
@@ -973,6 +992,33 @@ describe('TransactionsTable route change', () => {
     expect(screen.queryByText('Older reload failed')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Resum/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeInTheDocument();
+  });
+
+  it('does not bring the dialog back when its transaction leaves the list and returns', async () => {
+    const otherTx = { ...pendingTx, id: 502, uid: 'T-ROUTE-OTHER', buyCryptoId: 602 };
+    let setRows: SetRows = () => undefined;
+    mockStopTransaction.mockResolvedValue(undefined);
+    renderTable({
+      rows: [pendingTx, otherTx],
+      reload: (set) => {
+        setRows = set;
+      },
+    });
+
+    // Any action hands the test the list setter of the screen.
+    await click(screen.getByText(otherTx.uid));
+    await click(await screen.findByRole('button', { name: 'Stop' }));
+    const stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    await waitFor(() => expect(screen.queryByText('Transaktion stoppen')).not.toBeInTheDocument());
+
+    await openRouteChangeDialog();
+    act(() => setRows([otherTx]));
+    expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+
+    act(() => setRows([pendingTx, otherTx]));
+    expect(screen.getByText(pendingTx.uid)).toBeInTheDocument();
+    expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
   });
 
   it('clears an earlier error when the dialog is opened again', async () => {
