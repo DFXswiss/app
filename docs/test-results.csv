@@ -37,7 +37,7 @@ e2e/payment chain,0,0,0,,
 e2e/payment links,2026-12-26T22:34:20Z,1139.662,4,pass,
 e2e/realunit,2026-12-26T19:46:33Z,1075.839,16,pass,
 e2e/sell and swap,2026-12-26T20:30:43Z,1326.429,8,pass,
-e2e/sell from a wallet,2026-12-26T10:37:01Z,550.644,16,pass,
+e2e/sell from a wallet,2026-12-27T00:37:06Z,1030.094,8,pass,
 e2e/sign-in,2026-12-26T17:19:28Z,1368.611,16,pass,
 e2e/sign-in with a wallet,2026-12-26T11:53:38Z,591.416,16,pass,
 e2e/stack setup,0,0,0,,2027-01-02T00:00:00Z
