@@ -1,26 +1,24 @@
 # Every page and every API call of app.dfx.swiss within 100 ms
 
-Status: accepted. This is the decision record of this repository for the rule; the rule is binding like every rule of
-[CONTRIBUTING.md](../CONTRIBUTING.md), which states it in its section "Every page and every API call within 100 ms".
+Status: accepted. The rule is in the A38 method,
+[Response times](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times). This is the
+decision record of how this repository keeps it; [CONTRIBUTING.md](../CONTRIBUTING.md) sums it up in its section
+"Every page and every API call within 100 ms".
 
 ## Scope
 
-The 100 ms rule applies to app.dfx.swiss: every page and every API call is fast, and the noise of a runner is never an
-excuse.
+In this repository the rule covers every page as well as every API call of app.dfx.swiss, and the noise of a runner is
+never an excuse.
 
-The rule is the one of agent.dfx.swiss, carried over as it is written there: rule E-87 of DFXswiss/agent ("every API
-call answers within 100 ms", its ADR-1191) and the page budget of DFXswiss/agent `docs/platform/spec/06-web.md`
-section 12.2a (every page of agent loads within 100 ms). Two things differ, in this repository and in DFXswiss/backend
-only: a violation is documented and not rebuilt right away (section 4), and, while the owner holds the heavy runs, a
-figure only such a run can deliver may be missing and is entered as not measured (section 4, provisional). Agent,
-wallet-api and front-api keep the rule fully strict.
+The bound of the pages is the page budget of DFXswiss/agent `docs/platform/spec/06-web.md` section 12.2a, carried over
+as it is written there. That a violation in this repository is documented and holds no merge says the method; how it is
+documented here says section 4. One more exception holds in this repository and in DFXswiss/backend only: while the
+owner holds the heavy runs, a figure only such a run can deliver may be missing and is entered as not measured
+(section 4, provisional).
 
 ## Decision
 
 ### 1. Every API call within 100 ms
-
-No API call of app.dfx.swiss may take longer than 100 ms, for every single request of every route. One request over
-100 ms breaks the rule; a median, a 95th or a 99th percentile is only an aid for reports, never the bound.
 
 The calls are every request this app sends to `api.dfx.swiss` (front-api, and behind it the DFX backend for every
 route and wallet-api for `/v1/wallet/*`), and every database statement behind such a call: a statement that alone
@@ -69,24 +67,24 @@ waits for work it started, and a bound in bytes for a file.
 
 ### 4. A violation is a product defect
 
-A call, a statement or a page over the bound is a product defect. In app and backend documenting a violation is
-enough; in agent, wallet-api and front-api the rule is implemented fully strict.
+A call, a statement or a page over the bound is a product defect. That one in this repository is documented and holds
+no merge, also when the pull request itself adds or changes the call or page, says the
+[method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times).
 
-A violation is documented, not rebuilt right away, also for a call or page that the pull request itself adds or
-changes: the task that measures it records it with its figures in
-[docs/100-ms-inventory.md](100-ms-inventory.md) (in the pull request of its own job when that pull request is in this
-repository and its scope allows a document change, otherwise, as for a switch pull request, in its answer) and reports it. Its repair starts only when a person or the orchestrator orders it
-as a job of its own. The ordered repair is a pull request of its own, with the figures before and after, measured as
-above; a figure only a held heavy run can deliver may be missing as the provisional paragraph below allows, and every
-figure a permitted run can deliver is supplied. It is never repaired behind a feature switch, and once ordered the repair never waits for another feature. A
-violation is never hidden, never excused, never explained with the noise of a test machine and never answered with a
-higher bound: the calls are made fast enough to stay far under 100 ms on the machines the CI runs on.
+The task that measures a violation records it with its figures in [docs/100-ms-inventory.md](100-ms-inventory.md) (in
+the pull request of its own job when that pull request is in this repository and its scope allows a document change,
+otherwise, as for a switch pull request, in its answer) and reports it; it does not rebuild that call or page. The
+repair starts only when it is ordered, and is then a pull request of its own, with the figures before and after,
+measured as above; a figure only a held heavy run can deliver may be missing as the provisional paragraph below
+allows, and every figure a permitted run can deliver is supplied. It is never repaired behind a feature switch, and
+once ordered the repair never waits for another feature. A violation of a call, a statement or a page is never hidden,
+never excused, never explained with the noise of a test machine and never answered with a higher bound: the calls are
+made fast enough to stay far under 100 ms on the machines the CI runs on.
 
 A pull request that adds or changes a page or a call measures it at a volume like production's (the rows of the tables
 it reads, as production has them) and records the figures, except as the next paragraph provides; a measurement on an
 empty or small database is no proof. A value over the bound goes into the known violations of
-[docs/100-ms-inventory.md](100-ms-inventory.md) with its cause and does not block the merge; its repair starts only
-when it is ordered.
+[docs/100-ms-inventory.md](100-ms-inventory.md) with its cause.
 
 A figure only a held heavy run can deliver (provisional). As long as the owner holds the heavy runs (the heavy suites
 of the section "Tests on demand" of [CONTRIBUTING.md](../CONTRIBUTING.md), among them the Full-stack E2E, and the heavy

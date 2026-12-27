@@ -1327,13 +1327,11 @@ The rule is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
 How the workflows of this repository keep it:
 
-1. On a pull request no run takes a runner before a Review 1 record for its **current** head exists for it: no light
-   check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the
-   platform's CI controller. The label `ci` does not lift this. The Hub of agent.dfx.swiss reads the review
-   records without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light
-   checks (see [The gate](#the-gate)).
-2. Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically. The label
-   `ci` is no condition of the gate.
+1. Here the rule covers every run that takes a runner: the light checks, the control and signal workflows
+   (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller. The label `ci` does not
+   lift this. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
+   its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
+2. A draft is treated like any other pull request. The label `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
    agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
 4. That a newer commit cancels the runs of the older one says the A38 method,
@@ -1894,10 +1892,11 @@ comment, and then none of its entries applies.
 
 ## Everything is written in English
 
-Everything in this repository is written in English: documentation, rule texts, ADRs and decision records, code
-comments, commit messages, pull request titles and texts. A rule is stated as a rule, in the present tense, with what
-applies and to whom. It never quotes a person, names no speaker and carries no verbatim sentence; the reason and the
-date of a decision belong in the pull request that brings it, not in the rule text. The only exceptions are the
+What is written in English and how a rule is stated says the A38 method,
+[Language](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#language). In this repository that covers
+everything, also decision records and pull request texts; a rule also says what applies and to whom, names no speaker
+and carries no verbatim sentence, and the reason and the date of a decision belong in the pull request that brings it,
+not in the rule text. The only exceptions here are the
 required `DE:` block of a pull request text ([Pull request text](#pull-request-text)); the user-facing texts of the app and their translations (the catalogs
 in `src/translations/languages/` and the German labels of the staff and compliance screens, which a document names
 literally where it refers to them); and the German texts of the handbook site, its titles and descriptions in
@@ -3055,33 +3054,31 @@ no role list, switch or prerequisite of its own for it.
 
 ## Every page and every API call within 100 ms
 
-The 100 ms rule applies to app.dfx.swiss: every page and every API call is fast, and the noise of a runner is never an
-excuse. The decision record is `docs/100-ms-rule.md` (a path, not a link, for
+The rule is in the A38 method, [Response times](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times).
+In this repository it covers every page as well as every API call of app.dfx.swiss, and the noise of a runner is never
+an excuse. The decision record is `docs/100-ms-rule.md` (a path, not a link, for
 the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 
-- **Every API call within 100 ms.** No request this app sends to `api.dfx.swiss` takes longer than 100 ms, for every
-  single request, measured end to end at front-api, the server that receives it: from the request line and headers
-  received to the last byte of the answer handed to the transport, every wait included, also the forwarding to the
-  DFX backend or wallet-api and their work. One request over 100 ms breaks the rule; a percentile is never the bound.
+- **Every API call within 100 ms.** The calls are the requests this app sends to `api.dfx.swiss`, measured end to end
+  at front-api, the server that receives them: from the request line and headers received to the last byte of the
+  answer handed to the transport, every wait included, also the forwarding to the DFX backend or wallet-api and their
+  work.
 - **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
   the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
   server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
-- **A violation is a product defect, documented and not rebuilt right away.** In app and backend documenting a
-  violation is enough; the rule is fully strict in agent, wallet-api and front-api, not here. A task that measures a
-  violation documents it with its figures in `docs/100-ms-inventory.md` and reports it, as the section "A task opens
-  only the pull requests of its job" says; it does not rebuild that call or page. This holds also for a call or page
-  the pull request itself adds or changes: its value over the bound goes into the known violations with its cause and
-  does not block the merge. The repair starts only when it is ordered as a job, and is then a pull request of its own
+- **A violation is a product defect.** That one in this repository is documented and holds no merge says the method.
+  A task that measures a violation documents it with its figures and its cause in the known violations of
+  `docs/100-ms-inventory.md` and reports it, as the section "A task opens only the pull requests of its job" says; it
+  does not rebuild that call or page. The repair starts only when it is ordered, and is then a pull request of its own
   with the figures before and after (a figure only a held heavy run can deliver may be missing under the provisional
-  point below; every figure a permitted run can deliver is supplied). A violation is never hidden, never excused, never explained with the noise of a
-  test machine and never answered with a higher bound. Work that needs longer is rebuilt in that ordered repair (an
-  index, a figure kept up to date, a result prepared in the background, accept and return, a call to another system
-  moved into a job); only the owner exempts a call.
+  point below; every figure a permitted run can deliver is supplied). A violation of a call or a page is never hidden,
+  never excused, never explained with the noise of a test machine and never answered with a higher bound. Work that
+  needs longer is rebuilt in that ordered repair (an index, a figure kept up to date, a result prepared in the
+  background, accept and return, a call to another system moved into a job); only the owner exempts a call.
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes measures it at
   a volume like production's (the rows of the tables it reads, as production has them) and records the figures, or
   enters it as not measured under the provisional point below; a measurement on an empty or small database is no
-  proof. A value over the bound is recorded in the known violations of `docs/100-ms-inventory.md` with its cause and
-  does not block the merge.
+  proof.
 - **A figure only a held heavy run can deliver (provisional).** As long as the owner holds the heavy runs (the heavy
   suites of [Tests on demand](#tests-on-demand), among them the Full-stack E2E, and the heavy runs of
   DFXswiss/backend), a figure that only such a run can deliver may be missing. The pull request then enters the page or

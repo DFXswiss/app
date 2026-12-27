@@ -11,7 +11,7 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, queryOne, test, testWallet } from './fixtures';
 import { cleanupCreatedData, trackRow } from './fixtures/factories';
-import { injectWallet, walletAnswers } from './fixtures/injected-wallet';
+import { USER_REJECTION, injectWallet, walletAnswers } from './fixtures/injected-wallet';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -129,6 +129,37 @@ test.describe('WalletPartner dashboard without the API signal', () => {
     );
     expect(challengeResponse.status()).toBe(400);
     await expect(page.getByRole('alert')).toHaveText('This address is not linked to a WalletPartner account.');
+    expect(summaryRequests).toEqual([]);
+  });
+
+  test('says that the wallet refused the connection and never asks for a challenge', async ({ page }) => {
+    const summaryRequests = recordSummaryRequests(page);
+    const challengeRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/v1/auth/challenge') {
+        challengeRequests.push(request.url());
+      }
+    });
+    // the wallet throws MetaMask's rejection of a closed connection request
+    const calls = await injectWallet(
+      page,
+      walletAnswers(companyWallet, {
+        connected: () => false,
+        requestAccounts: () => ({ error: USER_REJECTION }),
+      }),
+    );
+    await page.goto('/partner-dashboard?lang=en');
+    const signIn = page.getByRole('button', { name: 'Sign in with wallet' });
+    await expect(signIn).toBeVisible();
+    await signIn.click();
+
+    await expect(page.getByRole('alert')).toHaveText(
+      'Wallet connection rejected. Approve the connection in your wallet to sign in.',
+    );
+    expect(calls).toContain('eth_requestAccounts');
+    expect(calls).not.toContain('personal_sign');
+    await expect(signIn).toBeEnabled();
+    expect(challengeRequests).toEqual([]);
     expect(summaryRequests).toEqual([]);
   });
 });
