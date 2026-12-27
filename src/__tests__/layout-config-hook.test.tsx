@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react';
+import type { JSX } from 'react';
 import { LayoutConfig } from '../contexts/layout-config.context';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
 

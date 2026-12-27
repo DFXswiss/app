@@ -20,7 +20,7 @@ declaration of `docs/test-architecture.md`.
 | Real extensions (opt-in)  | `e2e/wallet-login/real-extensions.spec.ts`, project `extensions`    | by hand: `scripts/wallet-login-regression/run.sh extensions`            | pass, the cases `#2225-F1a` and `#2225-F1b` too |
 
 The browser layers are no part of PR CI, of `visual.yml` or of the full-stack run: like the other heavy suites they
-start only by hand (CONTRIBUTING.md, "CI start rule"). They are not in the Playwright project `local` either
+start as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks) says. They are not in the Playwright project `local` either
 (`playwright.config.ts`), because the strict cases fail on purpose until the product is fixed.
 
 ## What runs, and what is a double

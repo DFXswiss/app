@@ -1,4 +1,4 @@
-import { createContext, PropsWithChildren, useContext, useState } from 'react';
+import { createContext, type JSX, PropsWithChildren, useContext, useState } from 'react';
 
 export interface LayoutConfig {
   title?: string;

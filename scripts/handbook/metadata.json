@@ -153,7 +153,7 @@
   },
   "compliance-call-queue-outcome": {
     "title": "Compliance: Call-Queue-Outcome",
-    "description": "Outcome-Formular mit der Signatur als verified name des eingeloggten Bearbeiters, ohne Clerks-Auswahlliste."
+    "description": "Ganze Call-Queue-Detailseite (User Info, Transaktion, Fragen, Save Outcome) und darunter der Ausschnitt des Outcome-Formulars mit der Signatur als verified name des eingeloggten Bearbeiters, ohne Clerks-Auswahlliste."
   },
   "compliance-call-queue-list": {
     "title": "Compliance: Call-Queue-Liste",
@@ -342,6 +342,10 @@
   "compliance-change-route-dialog": {
     "title": "Compliance: Dialog «Route ändern»",
     "description": "Der Dialog «Route ändern» der Compliance-Kundenansicht auf 1280 px und 390 px: geöffnet mit der aktuellen Route und dem Hinweis zum Mail-Versanddatum, mit gewählter neuer Kaufroute und nach einer Ablehnung der API, deren neu geladene Transaktion keine Änderung mehr erlaubt, mit dem Grund, der Fehlermeldung und gesperrter Bestätigung."
+  },
+  "compliance-stop-resume-dialog": {
+    "title": "Compliance: Dialoge «Transaktion stoppen» und «Transaktion fortsetzen»",
+    "description": "Die Dialoge «Transaktion stoppen» und «Transaktion fortsetzen» der Compliance-Kundenansicht auf 1280 px und 390 px, nachdem die API die Aktion abgelehnt hat und die neu geladenen Kundendaten keine Transaktionsaktionen mehr erlauben: mit der Fehlermeldung der API, dem Hinweis auf die entzogene Berechtigung und gesperrter Bestätigung."
   },
   "compliance-chargeback-dialog": {
     "title": "Compliance: Chargeback-Dialog",
