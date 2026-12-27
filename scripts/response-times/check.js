@@ -3,12 +3,12 @@
 /*
  * Judges the list of docs/response-times.csv, with its entries (scripts/test-runs/entries.js), for the release
  * (CONTRIBUTING.md, "Heavy tests and response times") from it and
- * the routes in the code; it measures nothing. The light checks of develop judge it the same way.
+ * the routes in the code; it measures nothing.
  *
  *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
- *     [--base-ref <commit the branch left its base at>]
+ *     [--base-ref <commit before the change>]
  *
- * With --base-ref, for a pull request, the verdict and the report stay the same, but only what the change itself brings
+ * With --base-ref, for a pull request and a push to develop, the verdict and the report stay the same, but only what the change itself brings
  * is red (`isHeldByChange` in scripts/test-runs/list.js).
  *
  * A row with a valid `ignored_until` (scripts/test-runs/list.js) holds nothing back, whether old or never measured; it is

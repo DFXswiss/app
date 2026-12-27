@@ -319,22 +319,24 @@ jobs:
           fork="$(git merge-base HEAD "refs/remotes/origin/$BASE")"
           node scripts/response-times/touched.js --base-ref "$fork"
 
-      # Both lists as the release gate judges them, with its scripts and its message. On develop every row that would
-      # hold the release is red; on a pull request only what the change itself brings, the rest is named in the log.
-      # Last in the job, so an old row hides the result of no other check.
+      # Both lists with the scripts and the message of the release gate, which alone judges everything that is due. Here
+      # only what the change itself brings is red, the rest is named in the log: on a pull request what it changes since
+      # its fork point, on develop what its head changes since its first parent, the head before the merge.
+      # scripts/checks/ci-scopes.test.mjs runs this step.
       - name: Check the lists of the release gate
         if: inputs.base == 'develop' || github.event_name == 'push' && github.ref == 'refs/heads/develop'
         env:
-          BASE: ${{ github.ref != 'refs/heads/develop' && inputs.base || '' }}
+          BASE: ${{ inputs.base }}
+          REF: ${{ github.ref }}
         run: |
-          options=()
-          if [ -n "$BASE" ]; then
-            fork="$(git merge-base HEAD "refs/remotes/origin/$BASE")"
-            options=(--base-ref "$fork")
+          if [ "$REF" = refs/heads/develop ]; then
+            before="$(git rev-parse --verify HEAD^1)"
+          else
+            before="$(git merge-base HEAD "refs/remotes/origin/$BASE")"
           fi
           code=0
-          node scripts/test-runs/check.js "${options[@]}" || code=1
-          node scripts/response-times/check.js "${options[@]}" || code=1
+          node scripts/test-runs/check.js --base-ref "$before" || code=1
+          node scripts/response-times/check.js --base-ref "$before" || code=1
           exit "$code"
 
   # Build and test, the required check: the type check and Jest in its scope (light), or the whole Jest suite and

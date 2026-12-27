@@ -8,7 +8,9 @@
 // - scripts/checks/last-tested.sh: the newest earlier commit of develop whose Build and test passed, else none;
 // - scripts/checks/type-check.sh: a type error outside test files fails, one in a test file does not (as in the app
 //   build), a failure of tsc without a file error fails, and so does a tsc that did not finish (a signal, a heap
-//   abort, an uncaught exception).
+//   abort, an uncaught exception);
+// - the step "Check the lists of the release gate" of pr.yml, with the real check.js of both lists: due rows a change did
+//   not bring pass, on develop and on a pull request, and what it brings itself fails.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -237,4 +239,106 @@ test('type-check: a tsc that did not finish fails, also after errors only in tes
     'Error: Debug Failure.\n    at Object.f (/x/node_modules/typescript/lib/_tsc.js:1:2)\n\nNode.js v24.0.0\n';
   assert.equal(typeCheck(`${inTests}${uncaught}`, 1), 1);
   assert.equal(typeCheck(`${inTests}${uncaught}`, 2), 1);
+});
+
+// The step of pr.yml that judges both lists, as its text and as the script it runs.
+const prCi = fs.readFileSync(new URL('.github/workflows/pr.yml', root), 'utf8');
+const listsStep = /\n {6}- name: Check the lists of the release gate\n(?: {8}.*\n)+/.exec(prCi)[0];
+const listsScript = listsStep.split('\n        run: |\n')[1].replace(/^ {10}/gm, '');
+
+const LONG_AGO = '2020-01-01T00:00:00';
+const TEST_RUNS = 'docs/test-results.csv';
+const PAGES = 'docs/response-times.csv';
+const testRuns = (...rows) => `test,last_run,duration_seconds,cpu_cores,result,ignored_until\n${rows.join('\n')}\n`;
+const pages = (...rows) => `endpoint,duration_ms,measured_at,ignored_until\n${rows.join('\n')}\n`;
+const definition = (...names) => JSON.stringify({ runs: names.map((name) => ({ name })) });
+const router = (...paths) =>
+  `export const Routes = [${paths.map((page) => `{ path: '${page}', element: <A /> }`).join(', ')}];\n`;
+// Both lists hold a row that is due for the release: an old one and one without any result.
+const DUE = {
+  'scripts/test-runs/runs.json': definition('old', 'never'),
+  'src/App.tsx': router('/old', '/never'),
+  [TEST_RUNS]: testRuns(`old,${LONG_AGO}Z,1.000,4,pass,`, 'never,0,0,0,,'),
+  [PAGES]: pages(`/old,45.0,${LONG_AGO}.000Z,`, '/never,0,0,'),
+};
+
+// Runs the step for a change of these commits, each the files it writes, on a develop with the rows of DUE: `on` is a
+// push to develop that merged them, or their pull request. The checkout has depth 2, as in the lint job; a run with a
+// base has fetched the whole history by then.
+function judgeLists(on, ...changes) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-lists-'));
+  const bare = path.join(dir, 'origin.git');
+  const seed = path.join(dir, 'seed');
+  git(dir, 'init', '--quiet', '--bare', bare);
+  git(dir, 'init', '--quiet', '-b', 'develop', seed);
+  git(seed, 'config', 'user.email', 'test@example.invalid');
+  git(seed, 'config', 'user.name', 'test');
+  for (const folder of ['scripts/test-runs', 'scripts/response-times'])
+    fs.cpSync(new URL(folder, root).pathname, path.join(seed, folder), { recursive: true });
+  commit(seed, { ...DUE, 'src/a.ts': 'export const a = 1;\n' }, 'base');
+  git(seed, 'checkout', '--quiet', '-b', 'change');
+  changes.forEach((files, index) => commit(seed, files, `change ${index + 1}`));
+  git(seed, 'checkout', '--quiet', 'develop');
+  // Another pull request merged since the fork.
+  commit(seed, { 'src/b.ts': 'export const b = 1;\n' }, 'other');
+  if (on !== 'pull request') git(seed, 'merge', '--quiet', '--no-ff', '-m', 'merge', 'change');
+  git(seed, 'remote', 'add', 'origin', bare);
+  git(seed, 'push', '--quiet', 'origin', 'develop', 'change');
+
+  const work = path.join(dir, 'work');
+  const branch = on === 'pull request' ? 'change' : 'develop';
+  git(dir, 'clone', '--quiet', '--depth=2', '--branch', branch, `file://${bare}`, work);
+  const base = on === 'push' ? '' : 'develop';
+  if (base) git(work, 'fetch', '--quiet', '--unshallow', 'origin', '+refs/heads/develop:refs/remotes/origin/develop');
+  // As GitHub runs a step without `shell`.
+  const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', listsScript], {
+    cwd: work,
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      NODE_PATH: new URL('node_modules', root).pathname,
+      BASE: base,
+      REF: `refs/heads/${branch}`,
+    },
+  });
+  fs.rmSync(dir, { recursive: true });
+  return { status, text: stdout + stderr };
+}
+const CODE = { 'src/a.ts': 'export const a = 2;\n' };
+const EVENTS = ['push', 'dispatch on develop', 'pull request'];
+
+test('lists: the step runs on a pull request into develop and on develop, and is told which of the two it is', () => {
+  assert.match(
+    listsStep,
+    /\n {8}if: inputs\.base == 'develop' \|\| github\.event_name == 'push' && github\.ref == 'refs\/heads\/develop'\n/,
+  );
+  assert.match(listsStep, /\n {10}BASE: \$\{\{ inputs\.base \}\}\n {10}REF: \$\{\{ github\.ref \}\}\n/);
+  assert.doesNotMatch(listsStep, /continue-on-error/);
+});
+
+test('lists: rows that are due already hold neither develop nor a pull request, and are named', () => {
+  for (const on of EVENTS) {
+    const { status, text } = judgeLists(on, CODE);
+    assert.equal(status, 0, `${on}: ${text}`);
+    assert.match(text, /^2 test runs: 1 never run, 1 older than 72 h, 0 ignored$/m);
+    assert.match(text, /^2 pages: 1 not measured, 1 older than 72 h; /m);
+    assert.equal(text.match(/^Nothing of this comes from this change/gm).length, 2);
+  }
+});
+
+test('lists: a change that leaves its own row out or breaks one is red, on develop and on its pull request', () => {
+  for (const [what, files, brought] of [
+    ['a new test run', { 'scripts/test-runs/runs.json': definition('old', 'never', 'new') }, '- new: missing'],
+    ['a new page', { 'src/App.tsx': router('/old', '/never', '/new') }, '- /new: missing'],
+    ['a removed row of a run', { [TEST_RUNS]: testRuns('never,0,0,0,,') }, '- old: missing'],
+    ['a removed row of a page', { [PAGES]: pages('/never,0,0,') }, '- /old: missing'],
+  ]) {
+    for (const on of EVENTS) {
+      // Not in the last commit of the change: all of it counts.
+      const { status, text } = judgeLists(on, files, CODE);
+      assert.equal(status, 1, `${what}, ${on}: ${text}`);
+      assert.ok(text.includes(`## Brought by this change\n\n${brought}\n`), `${what}, ${on}: ${text}`);
+    }
+  }
 });

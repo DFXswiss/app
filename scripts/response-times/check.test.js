@@ -225,7 +225,7 @@ describe('a pull request', () => {
 
     assert.equal(code, 0);
     assert.equal(output[0], '2 pages: 1 older than 72 h; 0 over 100 ms, 0 ignored');
-    assert.equal(output.at(-1), 'Nothing of this comes from this change: it holds develop, not it.');
+    assert.equal(output.at(-1), 'Nothing of this comes from this change: it holds the release, not it.');
   });
 
   test('is held by a row it removed or broke and by a new page that was never measured', () => {

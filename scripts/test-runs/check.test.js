@@ -333,7 +333,7 @@ test('the report of a pull request keeps the verdict of the release gate and nam
   assert.deepEqual(held.lines.slice(-4), ['', '## Brought by this change', '', '- jest/b c: red']);
   assert.equal(
     judgeChange(t, before, before).lines.at(-1),
-    'Nothing of this comes from this change: it holds develop, not it.',
+    'Nothing of this comes from this change: it holds the release, not it.',
   );
 });
 

@@ -47,10 +47,10 @@ alone. In this repository:
 - `node scripts/response-times/check.js` judges the list for the release, as `release gate / response times`, and
   `node scripts/response-times/touched.js --base-ref <commit>` the pages a pull request touches, in its light checks.
 - The light checks judge both lists with these two `check.js` as well (step `Check the lists of the release gate` of
-  `Lint and Markdown format`). On `develop` every row that would hold the release is red, so the check of `develop`
-  stays red until the row is renewed or ignored. On a pull request into `develop`, with `--base-ref <commit>`, only what
-  the change itself brings is red: a row it removes, breaks or enters red, or a new run or page without a result. A
-  change of the two lists alone may enter a red run. The other rows are named in the log.
+  `Lint and Markdown format`), but with `--base-ref <commit>`, so only what the change itself brings is red: a row it
+  removes, breaks or enters red, or a new run or page without a result. A change of the two lists alone may enter a red
+  run. The other rows are named in the log: only the release gate is red for everything that is due. The commit is the
+  fork point for a pull request into `develop`, and the first parent of the head for a push to `develop`.
 - `node scripts/test-runs/list.js --ignore "<run>" <time>` and
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
@@ -1403,10 +1403,11 @@ How each automatic event of this repository stays within the budget (how to coun
   [docs/ci-runner-budget.md](docs/ci-runner-budget.md#a-push-to-develop-with-an-open-release-pr).
 - **The result of the head of `develop`.** A newer push cancels the PR CI run of the older one, whose checks stay
   `cancelled`; the newer run judges a head that contains the older commit, so only the current head needs a result.
-  When the run of the current head is cancelled or red for a reason outside the code, re-run it. A re-run judges the
-  same rows of the two lists again, so one that is red for a row stays red: renew or ignore the row in a pull request,
-  whose merge is a new head with a run of its own. When the push started no run, dispatch the light checks on `develop`;
-  that run sets the two commit statuses above on the head and runs the whole Jest suite:
+  When the run of the current head is cancelled or red for a reason outside the code, re-run it. Of the two lists a run
+  judges only what its own push brought; what an older, cancelled push brought was judged on its pull request, and the
+  release gate judges every row. A re-run of a head that is red for a row it brought stays red: renew the row in a pull
+  request, whose merge is a new head with a run of its own. When the push started no run, dispatch the light checks on
+  `develop`; that run sets the two commit statuses above on the head and runs the whole Jest suite:
 
   ```sh
   # The newest run of develop, and its re-run

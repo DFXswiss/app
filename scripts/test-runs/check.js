@@ -2,12 +2,12 @@
 
 /*
  * Judges the list of docs/test-results.csv, with its entries (entries.js), for the release (CONTRIBUTING.md, "Heavy tests and response times") from the file and the
- * runs of runs.json; it starts nothing. The light checks of develop judge it the same way.
+ * runs of runs.json; it starts nothing.
  *
  *   node scripts/test-runs/check.js [--root <directory with docs/test-results.csv and scripts/test-runs/runs.json>]
- *     [--base-ref <commit the branch left its base at>]
+ *     [--base-ref <commit before the change>]
  *
- * With --base-ref, for a pull request, the verdict and the report stay the same, but only what the change itself brings
+ * With --base-ref, for a pull request and a push to develop, the verdict and the report stay the same, but only what the change itself brings
  * is red (`isHeldByChange` in list.js).
  *
  * A row with a valid `ignored_until` (list.js) holds nothing back, whether red, old or never run; it is counted in the
