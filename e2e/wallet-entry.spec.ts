@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 import { installPasskeyBrandAssets } from './helpers/passkey-brand-assets';
 import { portfolioRoute } from './helpers/passkey-portfolio';
+import { openDesk } from './helpers/passkey-spec';
 // The open passkey session of the app (src/components/home/wallet/passkey-session.ts).
 type OpenPasskeySession = { token: string; credentialId: string; bitcoinNetwork: 'mainnet' | 'testnet4' | 'regtest' };
 
@@ -237,9 +238,17 @@ async function shoot(
 
 // CONTRIBUTING.md, "Navigation: the way back" (#2433): the way back of a sign-in step is the first element at the very
 // top left of the sign-in card. Nothing of the card lies above it or to its left, the title stands beside it on the
-// right without touching it, its touch target is 44px, and the arrow stands at the card's left content edge. Measured
-// in the browser, so it holds the layout and not only the order of the elements.
+// right without touching it, its touch target is 44px, its focus ring (the shell's 3px ring, drawn inside the button by
+// wallet-design.css) lies inside the card's border, and the arrow stands at the card's left content edge. Measured in the
+// browser, the ring with the button focused by the keyboard, so it holds the layout and not only the order of the
+// elements.
 async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
+  // Focused by the keyboard (Tab to the next control and Shift+Tab back), so :focus-visible and its ring apply.
+  const button = page.locator('.dfx-wallet-auth [data-testid=passkey-flow-back] > button');
+  await button.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(button, view).toBeFocused();
   const problems = await page.locator('.dfx-wallet-auth').evaluate((card) => {
     const found: string[] = [];
     const backs = card.querySelectorAll('[data-testid=passkey-flow-back] > button');
@@ -248,6 +257,22 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
     const box = back.getBoundingClientRect();
     if (Math.round(box.width) < 44 || Math.round(box.height) < 44)
       found.push(`touch target ${box.width}x${box.height}`);
+    const frame = card.getBoundingClientRect();
+    const border = getComputedStyle(card);
+    const innerLeft = frame.left + parseFloat(border.borderLeftWidth);
+    const innerTop = frame.top + parseFloat(border.borderTopWidth);
+    // The ring of the focused button is exactly the shell's 3px ring, drawn inside the button (offset -3px); it reaches
+    // its computed outline width plus its computed outline-offset beyond the button's box (nothing when drawn inside).
+    const style = getComputedStyle(back);
+    if (!back.matches(':focus-visible')) found.push('the way back is not focus-visible');
+    if (style.outlineStyle === 'none') found.push('the way back has no focus ring');
+    if (style.outlineWidth !== '3px') found.push(`focus ring width ${style.outlineWidth}, not 3px`);
+    if (style.outlineOffset !== '-3px') found.push(`focus ring offset ${style.outlineOffset}, not -3px`);
+    const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    if (!Number.isFinite(ring)) found.push(`focus ring ${style.outlineWidth} / ${style.outlineOffset}`);
+    if (box.left - ring < innerLeft - 0.5)
+      found.push(`focus ring at ${box.left - ring}, card border ends at ${innerLeft}`);
+    if (box.top - ring < innerTop - 0.5) found.push(`focus ring at ${box.top - ring}, card border ends at ${innerTop}`);
     const describe = (node: Element): string =>
       `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}${
         typeof node.className === 'string' && node.className ? `.${node.className.trim().split(/\s+/)[0]}` : ''
@@ -263,6 +288,25 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
         found.push(`${describe(node)} overlaps the way back`);
       }
     }
+    // The title beside the way back: its first line (the first client rect of a Range over its text, also when the title
+    // wraps) meets the button vertically and starts to its right, so a title moved entirely below the arrow fails.
+    const title = card.querySelector('#dfx-wallet-auth-title');
+    if (!(title instanceof HTMLElement) || !title.textContent?.trim()) found.push('card title missing');
+    else {
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const line = Array.from(range.getClientRects()).find((rect) => rect.width > 0 && rect.height > 0);
+      range.detach();
+      if (line === undefined) found.push('title has no rendered line');
+      else {
+        if (!(line.top < box.bottom - 0.5 && line.bottom > box.top + 0.5))
+          found.push(
+            `title's first line (${line.top}-${line.bottom}) not beside the way back (${box.top}-${box.bottom})`,
+          );
+        if (line.left < box.right - 0.5)
+          found.push(`title's first line starts at ${line.left}, way back ends at ${box.right}`);
+      }
+    }
     const arrow = back.querySelector('svg')?.getBoundingClientRect();
     const content = card.querySelector('.dfx-wallet-auth-content')?.getBoundingClientRect();
     if (arrow === undefined || content === undefined) found.push('arrow or card content missing');
@@ -271,6 +315,7 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
     return found;
   });
   expect(problems, view).toEqual([]);
+  await button.blur();
 }
 
 test.describe('/wallet sign-in: the way back at the very top left of the card', () => {
@@ -314,6 +359,39 @@ test.describe('/wallet sign-in: the way back at the very top left of the card', 
       await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
       await expect(page.locator('#dfx-wallet-auth-title')).toHaveText('Verbinde Deine Wallet');
       await expectWayBackAtTopLeft(page, `blocked platform in German at ${width}px`);
+    });
+
+    // The longest translation of the card's title (src/translations/languages/*.json, "Connect your wallet" and
+    // "Log in to DFX"): the French one, which wraps beside the arrow on a phone.
+    test(`login card with the longest title (French) at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await stubPasskeyPlatform(page);
+      await installRoutes(page);
+      // a wallet page below /wallet rests on the login card (/wallet opens the passkey prompt by itself)
+      await page.goto('/wallet/receive?lang=fr');
+      await expect(page.locator('#dfx-wallet-auth-title')).toHaveText('Connectez votre portefeuille');
+      await expect(page.getByTestId('passkey-login-card')).toBeVisible();
+      await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
+      await expectWayBackAtTopLeft(page, `login card in French at ${width}px`);
+    });
+
+    // The mocks of this spec answer no login options, so these steps come from the desk mocks of
+    // e2e/helpers/passkey-spec.ts, which passkey-login.spec.ts reaches them with: their device refuses the prompt
+    // /wallet opens by itself, as it came without a click, and the screen rests on the choice, which leads out of the
+    // wallet.
+    test(`choice after a refused prompt and welcome step at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await openDesk(page, 'unlocked');
+      await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
+      await expect(
+        page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX', exact: true }),
+      ).toBeVisible();
+      await expectWayBackAtTopLeft(page, `choice after a refused prompt at ${width}px`);
+
+      await page.getByRole('button', { name: 'Create a new wallet' }).click();
+      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
+      await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
+      await expectWayBackAtTopLeft(page, `welcome step at ${width}px`);
     });
   }
 });
