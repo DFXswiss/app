@@ -17,7 +17,8 @@
  *   whose `/account-merge` link carries exactly that page as `return-url`;
  * - Back returns to the buy page, and the page opened again continues with the state the API keeps;
  * - after the merge is confirmed (in another browser, as a mail app opens the link) OK on the page ends the merged-away
- *   DFX session, the wallet signs in again with its own address, which now belongs to the verified account, the page
+ *   DFX session (which locks the wallet, as every DFX logout does), the wallet opened again on the page signs in again
+ *   with its own address, which now belongs to the verified account, the page
  *   shows that account's completed status, and Continue returns to the buy page — nothing leads into the main app.
  *
  * - after the identification the API asks for a strict two-factor authentication before it goes on with the financial
@@ -83,7 +84,10 @@ const PASSWORD = 'correct horse battery kyc';
 
 type Kind = 'prf' | 'password';
 
-/** The `/account-merge?otp=…` link in a decrypted notification, wherever the mail data carries it. */
+/**
+ * The confirmation link (`/account-merge?otp=…`) in a decrypted notification, wherever the mail data carries it; the
+ * mail's reject link (`…&action=reject`, account-merge.service.ts `buildRejectUrl`) never carries a return page.
+ */
 function accountMergeLink(data: string): URL | undefined {
   const links: URL[] = [];
   const visit = (value: unknown): void => {
@@ -99,7 +103,9 @@ function accountMergeLink(data: string): URL | undefined {
     }
   };
   visit(JSON.parse(data));
-  return links.find((link) => link.pathname === '/account-merge' && link.searchParams.get('otp'));
+  return links.find(
+    (link) => link.pathname === '/account-merge' && link.searchParams.get('otp') && !link.searchParams.has('action'),
+  );
 }
 
 /** Records the DFX sign-ins of the page (POST /v1/auth) by the address they sign in with. */
@@ -317,6 +323,25 @@ async function answerAllButNotice(kycHash: string): Promise<void> {
   expect(saved.ok, `PUT of the financial data answered ${saved.status}`).toBe(true);
 }
 
+/**
+ * Goes on with Next through answered questions of the financial data until the change notice shows. The step opens on
+ * the first visible question without an answer of a question list that the app filters with the answers it held before
+ * it read the stored ones (FinancialData of kyc.screen.tsx, on /kyc as well); the conditional questions the stored
+ * answers show (the descriptions of the occupation and of the risky business) are left out of that count, so the step
+ * opens that many answered questions before the notice. Each of them shows its stored answer, and Next keeps it.
+ */
+async function nextUntilNotice(kyc: ReturnType<typeof walletPage>, notice: ReturnType<Page['getByText']>) {
+  const next = kyc.getByRole('button', { name: 'Next' });
+  await expect(notice.or(next)).toBeVisible({ timeout: 30_000 });
+  for (let i = 0; i < 4 && !(await notice.isVisible()); i++) {
+    const position = await kyc.getByText(/^\d+\/\d+$/).textContent();
+    await expect(next).toBeEnabled({ timeout: 10_000 });
+    await next.click();
+    await expect(kyc.getByText(/^\d+\/\d+$/)).not.toHaveText(position ?? '', { timeout: 30_000 });
+  }
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+}
+
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
 }
@@ -424,10 +449,14 @@ test.describe('Identity verification inside the passkey wallet', () => {
         20000,
       );
 
-      // OK on the page: the merged-away session ends, the wallet signs in again with its own address (now an address of
-      // the verified account) and shows that account's completed status; Continue returns to the buy page.
+      // OK on the page: the merged-away session ends. A DFX logout locks the passkey wallet as well (passkey-lock.ts,
+      // called by the WalletContextProvider on every DFX logout), so the customer opens it again on this page; the wallet
+      // then signs in again with its own address (now an address of the verified account) and shows that account's
+      // completed status; Continue returns to the buy page.
       const before = signIns.length;
       await walletPage(page, TITLE).getByRole('button', { name: 'OK', exact: true }).click();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await reopen(page, kind);
       await expect.poll(() => signIns.length, { timeout: 60_000 }).toBeGreaterThan(before);
       expect(new Set(signIns)).toEqual(new Set([address]));
       const merged = walletPage(page, TITLE);
@@ -505,7 +534,7 @@ test.describe('Identity verification inside the passkey wallet', () => {
       const kyc = walletPage(page, TITLE);
       await kyc.getByRole('button', { name: 'Continue' }).click({ timeout: 30_000 });
       const notice = kyc.getByText(/app\.dfx\.swiss\/support\/issue/);
-      await expect(notice).toBeVisible({ timeout: 30_000 });
+      await nextUntilNotice(kyc, notice);
       // the change notice names the support page as text only: no link into the main app
       await expect(kyc.getByRole('link')).toHaveCount(0);
       await expect(kyc.locator('a[href*="support"]')).toHaveCount(0);
@@ -515,12 +544,15 @@ test.describe('Identity verification inside the passkey wallet', () => {
       await expect(kyc.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 30_000 });
       await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
       await kyc.getByRole('button', { name: 'Continue' }).click();
-      await expect(notice).toBeVisible({ timeout: 30_000 });
+      await nextUntilNotice(kyc, notice);
 
       await notice.click();
       await kyc.getByRole('button', { name: 'Next' }).click();
       await waitForRow(
-        `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData' AND status IN ('Completed', 'InReview') LIMIT 1`,
+        // completed, or one of the review states of the API (InReviewStatuses of review-status.enum.ts)
+        `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData'
+           AND status IN ('Completed', 'Finished', 'ExternalReview', 'InternalReview', 'ManualReview', 'PartiallyApproved', 'DataRequested', 'Paused')
+           LIMIT 1`,
         [account.userDataId],
         30000,
       );
