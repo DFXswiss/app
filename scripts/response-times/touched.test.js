@@ -315,6 +315,20 @@ test('times of both branches are entries: develop merges without a conflict and 
   }
 });
 
+test('an entry nobody can read stops the check only while it is there', (t) => {
+  const { base, root } = run(t, { 'src/screens/buy.screen.tsx': '//' });
+  const entry = 'docs/response-times/20260110T010000Z-00000000.csv';
+  const judge = () => {
+    const lines = [];
+    return { code: main(['--base-ref', base], { root, log: (line) => lines.push(line) }), text: lines.join('\n') };
+  };
+  commit(root, { [entry]: 'x\n' });
+  assert.match(judge().text, /^Not judged: 20260110T010000Z-00000000\.csv is no entry/);
+  const list = FILES['docs/response-times.csv'].replace(OLD_ROW, '/buy,40.0,2026-01-10T00:00:00.000Z');
+  commit(root, { [entry]: null, 'docs/response-times.csv': list });
+  assert.equal(judge().code, 0);
+});
+
 // The step of the light checks, run by bash as GitHub runs it, in a branch that took develop in.
 test('the step of the light checks judges only what the branch changed, also after it merged develop', (t) => {
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/pr.yml'), 'utf8');

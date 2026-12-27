@@ -643,6 +643,22 @@ test('--record adds an entry and leaves the file, --into-file changes the file a
   assert.deepEqual(list(), ['a,2026-12-24T11:00:00Z,3.000,4,fail,']);
 });
 
+test('of two results of the same time the failure is entered, whichever comes first', async (t) => {
+  const results = ['2.000 4 pass a', '3.000 4 fail a'].map((result) => `test-run 2026-12-24T10:00:00Z ${result}`);
+  for (const option of ['--record', '--into-file']) {
+    for (const lines of [results, results.toReversed()]) {
+      const { root, start, list } = repository(t, [{ name: 'a', command: 'true' }]);
+      const output = path.join(root, 'output');
+      // In one call, and again in a call of its own for each.
+      for (const text of [lines.join('\n'), ...lines]) {
+        fs.writeFileSync(output, `${text}\n`);
+        assert.equal(await start(option, output), 0);
+        assert.deepEqual(list(), ['a,2026-12-24T10:00:00Z,3.000,4,fail,'], `${option} ${text}`);
+      }
+    }
+  }
+});
+
 test('an ignored run is not due; a green result ends that, a red one does not', async (t) => {
   const until = new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d+Z/, 'Z');
   const red = '2026-12-24T09:00:00Z,1.000,4,fail';

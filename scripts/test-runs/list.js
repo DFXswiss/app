@@ -286,7 +286,7 @@ function ownRows(git, { form, base, head = 'HEAD', file, timeAt }) {
   const tables = new Map();
   const rowsAt = (commit) => {
     if (!tables.has(commit)) {
-      const rows = listAt(form, git, commit, file)
+      const rows = listAt(form, git, commit, file, { isPast: true })
         .split('\n')
         .filter((row) => /^\d/.test(timeOf(row)));
       tables.set(commit, new Map(rows.map((row) => [row.split(',')[0], row])));
