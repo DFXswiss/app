@@ -533,14 +533,20 @@ test.describe('Account area e2e', () => {
     await page.evaluate(() => {
       (window as Window & { __e2eSignInDocument?: boolean }).__e2eSignInDocument = true;
     });
+    // Every address the page commits to after the click (the screen removes a=call about 100 ms after it scrolled, so a
+    // poll of the current address could miss it): the return must arrive on /settings with a=call.
+    const committed: URL[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) committed.push(new URL(frame.url()));
+    });
     await page.getByRole('button', { name: 'Login' }).click();
 
     await expect
-      .poll(() => new URL(page.url()).pathname === '/settings' && new URL(page.url()).searchParams.get('a'), {
+      .poll(() => committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'), {
         message: 'the sign-in returns to /settings?a=call',
         timeout: 20000,
       })
-      .toBe('call');
+      .toBe(true);
     await expect
       .poll(() => new URL(page.url()).searchParams.get('a'), {
         message: 'the screen removes a=call once it has scrolled',
