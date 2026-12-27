@@ -889,7 +889,7 @@ To add a test to an environment:
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
 public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
-mail, and the lists of dev, stg and prd take reads only. Its run-mode path is proven against the local stand-in only.
+mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet). Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
 mode, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback

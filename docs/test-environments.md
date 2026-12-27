@@ -142,7 +142,8 @@ takes is only its line of `e2e-stack/test-environments.json`; this list names th
 
 The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
-and the lists of dev, stg and prd take reads only. Until then it stays outside `shared/`.
+and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, above).
+Until then it stays outside `shared/`.
 
 ## How to switch a test on
 

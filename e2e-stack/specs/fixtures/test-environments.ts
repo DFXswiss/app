@@ -706,7 +706,7 @@ export interface AllowedRequest {
 
 const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
 /**
- * The methods a list of dev, stg or prd may name: reads only. PUT /v1/buy/quote, the public price quote, is no pure
+ * The methods a list of stg or prd may name: reads only (dev: see WRITING_ENVIRONMENTS below). PUT /v1/buy/quote, the public price quote, is no pure
  * read (it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
  * mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
  */
