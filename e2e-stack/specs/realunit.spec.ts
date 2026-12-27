@@ -13,10 +13,10 @@
  * the RealUnit account view, bank buy (with legal and client policy), receipt and customer referral controllers and
  * the staff controllers of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff
  * referral controller, insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the
- * public holders and tokenInfo), which answers 404. The staff routes, reads and changes, serve DFX internal staff and
- * the RealUnit role; confirm-payment, manual-prize and payout retry refuse the RealUnit role with 403, and every staff
- * route refuses a plain User with 403. See the RealUnit entries of
- * docs/test-architecture.md for what a green run does not prove.
+ * public holders and tokenInfo) or RealUnitTransferCostLimitController (the transfer cost limits), which answer 404.
+ * The staff routes, reads and changes, serve DFX internal staff and the RealUnit role; confirm-payment, manual-prize and
+ * payout retry refuse the RealUnit role with 403, and every staff route refuses a plain User with 403. See the RealUnit
+ * entries of docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (admin holders / holder count / account history) answer 503 here, because the e2e API has
  * no RealUnit graph URL; Aktionariat price is mocked.
@@ -628,6 +628,34 @@ test.describe('RealUnit area', () => {
     await expect(payouts.getByText('No prize payouts found').or(payouts.getByRole('table'))).toBeVisible();
     await expect(payouts.getByText(ERROR_HINT)).toHaveCount(0);
     expect(payouts200, 'GET admin/payouts answered 200').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The transfer cost limits come from RealUnitTransferCostLimitController, which the API mounts only with realUnit on,
+  // so the real API answers 404 and the panel says both limits are not available, without a form or an error hint. It
+  // does not prove loading or saving the limits.
+  test('/realunit/treasury: the transfer cost limits show as not available while the API does not serve them', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === '/v1/realunit/admin/transfer-cost-limit',
+    );
+
+    await openScreen(page, '/realunit/treasury', jwt);
+
+    expect((await answered).status(), 'GET admin/transfer-cost-limit answered 404').toBe(404);
+    const panel = page.getByTestId('transfer-cost-limit-panel');
+    await expect(panel.getByRole('heading', { name: 'Max ETH per transfer' })).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Max CHF per customer per month' })).toBeVisible();
+    await expect(panel.getByText('Not available')).toHaveCount(2);
+    await expect(panel.getByRole('textbox')).toHaveCount(0);
+    await expect(panel.getByRole('button')).toHaveCount(0);
+    await expect(panel.getByText(ERROR_HINT)).toHaveCount(0);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
