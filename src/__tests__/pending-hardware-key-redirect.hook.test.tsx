@@ -92,7 +92,7 @@ describe('usePendingHardwareKeyRedirect', () => {
     forgetLoginReturn();
   });
 
-  it.each(['/', '/login', '/login/wallet', '/connect'])(
+  it.each(['/', '/login', '/login/wallet', '/login/passkey', '/connect'])(
     'on the sign-in page %s without such a page, leaves the choice to the staff sign-in (staff home)',
     (pathname) => {
       mockLocation = { pathname, search: '' };

@@ -48,6 +48,7 @@ import { regtestReceiveAddress } from './fixtures/bip84';
 import { allowHostedNames, ceremonyAnswers, HOSTED_RESOLVER_ARGS, recordCeremonies } from './fixtures/hosted-wallet';
 import {
   backToDesk,
+  chooseDeskAction,
   countPasskeySignIns,
   expectDesk,
   installPrfAuthenticator,
@@ -327,7 +328,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await backToDesk(page, 'Receive');
     await walletBuyCases(page, {
       address,
-      openReceive: () => page.getByRole('button', { name: 'Receive', exact: true }).click(),
+      openReceive: () => chooseDeskAction(page, 'Receive'),
       // After the reload the page shows the passkey login, or at once the password step (switch walletReload on and
       // the wallet not kept unlocked); both lead through the password (as passkey-wallet.spec.ts does).
       reopen: async () => {
