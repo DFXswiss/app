@@ -3430,9 +3430,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   page against the real API.
 - **The wallet KYC full-stack case writes the verified account itself.** `e2e-stack/specs/passkey-kyc.spec.ts` creates
   the account whose mail the wallet enters with `createUser` (KYC level 50 and complete personal data written by SQL,
-  as the merge cases of `e2e-stack/specs/sell-swap.spec.ts` do), because no identification runs in the stack. A green
-  run proves the wallet page, the contact step, the merge mail with its `return-url`, the merge and the return through
-  the screens, the API and the database; it does not prove how that account reached its level.
+  as the merge cases of `e2e-stack/specs/sell-swap.spec.ts` do), because no identification runs in the stack. Its
+  `plantVerified` then writes a trade approval date and completed contact, personal, nationality (CH), tax residence,
+  identification, financial data and DFX approval steps, every step the API's ladder asks of a personal account with a
+  trade approval, so the merged account's status is complete and the page offers Continue. After OK the DFX logout
+  locks the wallet, and the case opens it again with the passkey (and the password of a password wallet) before the
+  wallet signs in again. A green run proves the wallet page, the contact step, the merge mail with its `return-url`,
+  the merge, the lock, the new sign-in and the return through the screens, the API and the database; it does not prove
+  how that account reached its level.
 - **The wallet KYC full-stack cases after the identification plant the earlier steps, the two-factor log and the
   answers.** The two-factor case and the last-step case of `e2e-stack/specs/passkey-kyc.spec.ts` write, on the
   wallet's own DFX account, a placeholder mail, complete personal data, KYC level 30, a trade approval and completed
