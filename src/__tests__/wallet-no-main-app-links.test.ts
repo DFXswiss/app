@@ -57,10 +57,11 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // 2026-12-15 under the owner's mandate, reversible by the owner: the navigation rule of the sign-in wins there), so
   // they add no exit. The open wallet has none.
   "connect-passkey.tsx navigate('/')": 'way back of the login card and the platform views of the wallet',
-  // The Passkey tile of /login opened the wallet for a sign-in a page of the main app asked for: after the wallet's DFX
-  // sign-in the tab returns to that page (owner order of 2026-12-17). The target is only ever a constant of
-  // LOGIN_RETURN_PATHS in src/util/login-return.ts (today /partner/onboarding-fee), never a value read from the URL.
-  'passkey-desk.tsx navigate(loginReturn, { replace: true })': 'return of a sign-in a main app page asked for',
+  // /login/passkey, the passkey sign-in to the DFX account, is a page of the main app and no wallet page: after the DFX
+  // sign-in the tab goes on where every login leads (order of 2026-12-26). The screen hands the target down: a page that
+  // asked for the sign-in, else /buy; never a value read from the URL.
+  'passkey-login-account.tsx navigate(loginReturnRef.current, { replace: true })':
+    'where the login of /login/passkey leads',
   // The support list (switch walletSupport) links the same DFX FAQ on docs.dfx.swiss in a new tab (passkeySupportUrl),
   // the row the settings had before the wallet's own support pages.
   'support-overview.tsx href={passkeySupportUrl(language?.symbol)}': 'external FAQ on docs.dfx.swiss',

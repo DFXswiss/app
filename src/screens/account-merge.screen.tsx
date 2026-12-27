@@ -24,10 +24,6 @@ import { useNavigation } from 'src/hooks/navigation.hook';
 import { AccountErrorCode } from 'src/util/account-error-code';
 import { LOGIN_PARAMS } from 'src/util/login-params';
 
-// `loginKey`: a key pair of one of the two accounts opens the account that remains. Not part of the package type; an
-// API that does not send it has no such login.
-type MergePreview = AccountMergePreview & { loginKey?: boolean };
-
 // A state the page ends in: no buttons, nothing left to do on this link.
 type FinalState =
   | AccountMergeStatus.COMPLETED
@@ -41,7 +37,7 @@ type FinalState =
 type View =
   | { kind: 'Loading' }
   | { kind: 'LoadFailed'; message: string }
-  | { kind: 'Open'; preview: MergePreview; code: string }
+  | { kind: 'Open'; preview: AccountMergePreview; code: string }
   | { kind: 'Merged'; result: AccountMergeConfirmation }
   | { kind: 'RejectedNow' }
   | { kind: 'Final'; state: FinalState };
@@ -64,7 +60,7 @@ function sameOriginUrl(value: string | null): URL | undefined {
   }
 }
 
-function previewView(preview: MergePreview, code: string): View {
+function previewView(preview: AccountMergePreview, code: string): View {
   switch (preview.status) {
     case AccountMergeStatus.OPEN:
       return { kind: 'Open', preview, code };
@@ -224,7 +220,7 @@ export default function AccountMergeScreen(): JSX.Element {
       : translate('screens/kyc', 'These wallet addresses will be added to an existing account:');
   }
 
-  function loginKeyText({ accountMail }: MergePreview): string {
+  function loginKeyText({ accountMail }: AccountMergePreview): string {
     return accountMail
       ? translate(
           'screens/kyc',

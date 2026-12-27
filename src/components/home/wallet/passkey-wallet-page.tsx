@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { GlassDesignContext } from './passkey-glass/context';
 
 interface PasskeyWalletPageProps {
   // Already translated. Accessible page name and the start of the document title.
@@ -78,6 +79,7 @@ export default function PasskeyWalletPage({
   onBusy,
   children,
 }: PropsWithChildren<PasskeyWalletPageProps>): JSX.Element {
+  const glass = useContext(GlassDesignContext);
   const { translate } = useSettingsContext();
   // The app's scroll container; undefined outside the app layout (an embedded component).
   const scrollRef = useLayoutContext()?.scrollRef;
@@ -170,6 +172,7 @@ export default function PasskeyWalletPage({
             }`}
           >
             <button
+              data-glass={glass ? 'back' : undefined}
               className={
                 ringBack
                   ? // Ring: navy #072440 at 28 %, 1.5px, inside the 40px circle (the hit area); disabled it fades.

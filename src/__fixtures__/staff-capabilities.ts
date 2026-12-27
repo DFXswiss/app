@@ -34,7 +34,6 @@ export function staffCapabilitiesForRole(role: string | undefined): Record<strin
     canManuallySetAmlPass: admin,
     canSendAmlNote: compliance,
     canTransferMessageFileToKycFile: compliance,
-    canAssignBankTxToBuy: support,
     canAssignBankTx: admin,
     supportDepartments: departments,
     supportNoteDepartments: admin ? NOTE_DEPARTMENTS : [],

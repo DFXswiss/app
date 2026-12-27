@@ -5,6 +5,7 @@ const claims: RouteClaim[] = [
   { path: '/login', spec: 'auth.spec.ts' },
   { path: '/login/mail', spec: 'auth.spec.ts' },
   { path: '/login/wallet', spec: 'auth.spec.ts' },
+  { path: '/login/passkey', spec: 'wallet-entry-points.spec.ts' },
   { path: '/login/key-pair', spec: 'auth.spec.ts' },
   { path: '/wallet', spec: 'auth.spec.ts' },
   { path: '/wallet/receive', spec: 'auth.spec.ts' },

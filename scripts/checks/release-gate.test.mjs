@@ -44,20 +44,22 @@ const CREATED = '2026-12-12T10:00:00Z';
 const EDITED = '2026-12-12T10:05:00Z';
 
 // The stub: `gh api [-X POST] [-f k=v ...] [--paginate] <path>`. Every request goes to $GH_LOG; a GET answers the file
-// of its path in $GH_FIXTURES (`<key>.fail` answers an error), and a path without a file answers 404.
+// of its path in $GH_FIXTURES (`<key>.fail` answers an error), and a path without a file answers 404. The path of a
+// `graphql` request is `graphql <at>`, the commit and the folder it asks for.
 const STUB_GH = `#!/usr/bin/env bash
 [ "$1" = api ] || { echo "stub gh: only api ($*)" >&2; exit 2; }
 shift
-method=GET; target=''; fields=''
+method=GET; target=''; fields=''; at=''
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method=$2; shift ;;
-    -f) fields="$fields|$2"; shift ;;
+    -f) fields="$fields|$2"; case "$2" in at=*) at=\${2#at=} ;; esac; shift ;;
     --paginate) ;;
     *) target=$1 ;;
   esac
   shift
 done
+[ "$target" != graphql ] || target="graphql $at"
 printf '%s\\t%s\\t%s\\n' "$method" "$target" "$fields" >> "$GH_LOG"
 [ "$method" = POST ] && exit 0
 key=$(printf '%s' "$target" | tr -c 'A-Za-z0-9' '_')
@@ -113,6 +115,7 @@ const contentsOf = (text) => ({
 const DEFAULT_BRANCH_FILES = [
   'scripts/test-runs/check.js',
   'scripts/test-runs/list.js',
+  'scripts/test-runs/entries.js',
   'scripts/response-times/check.js',
   'scripts/response-times/update.js',
   'scripts/response-times/routes.js',
@@ -126,6 +129,8 @@ const ROUTER = `export const Routes = [
   { path: '/tx/:id', element: <Transaction /> },
 ];
 `;
+const ENTRY_FOLDERS = ['docs/test-results', 'docs/response-times'];
+const entriesAt = (folder, head = HEAD) => `graphql ${head}:${folder}`;
 const atHead = (file) => `repos/${REPO}/contents/${file}?ref=${HEAD}`;
 const RUNS = JSON.stringify({ runs: [{ name: 'codeql' }, { name: 'jest/buy' }] });
 const testList = (...rows) =>
@@ -137,6 +142,16 @@ const TABLE_TARGET = `repos/${REPO}/contents/docs/response-times.csv?ref=${HEAD}
 const table = (...rows) => `${['endpoint,duration_ms,measured_at,ignored_until', ...rows].join('\n')}\n`;
 const MEASURED_ROWS = [`/,12.3,${hoursAgo(1)}`, `/tx/{id},140.2,${hoursAgo(2)}`];
 const MEASURED_TEXT = 'All 2 pages measured within 72 h, 1 over 100 ms, 0 ignored';
+
+// A module of the entries that gives the text of every file of a folder, and the script of the other list.
+const READ_FOLDER = `const fs = require('node:fs');
+exports.textOf = (folder) =>
+  fs.readdirSync(folder).map((name) => name + ': ' + fs.readFileSync(folder + '/' + name, 'utf8').trim()).join('; ');
+`;
+const OTHER_SCRIPT = {
+  'scripts/test-runs/check.js': 'scripts/response-times/check.js',
+  'scripts/response-times/check.js': 'scripts/test-runs/check.js',
+};
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
@@ -162,6 +177,8 @@ export function passingWorld() {
     runs: RUNS,
     tests: testList(...RAN_ROWS),
     table: table(...MEASURED_ROWS),
+    // The files of the folders beside the two lists at the head by their names; a folder that is not named is not there.
+    entries: {},
     router: ROUTER,
     defaultBranch: {},
     fail: [],
@@ -183,8 +200,16 @@ function prepareRun(world, env) {
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
   const head = world.pull.head.sha;
   for (const file of DEFAULT_BRANCH_FILES) {
-    const text = world.defaultBranch[file] ?? fs.readFileSync(new URL(file, root), 'utf8');
-    put(`repos/${REPO}/contents/${file}`, contentsOf(text));
+    const url = new URL(file, root);
+    const text = world.defaultBranch[file] ?? (fs.existsSync(url) ? fs.readFileSync(url, 'utf8') : null);
+    if (text !== null) put(`repos/${REPO}/contents/${file}`, contentsOf(text));
+  }
+  for (const folder of ENTRY_FOLDERS) {
+    const files = world.entries[folder];
+    const entries = Object.entries(files ?? {}).map(([name, text]) => ({ name, object: { text } }));
+    put(entriesAt(folder, head), {
+      data: { repository: world.hidden ? null : { object: files ? { entries } : null } },
+    });
   }
   put(`repos/${REPO}/contents/src/App.tsx?ref=${head}`, contentsOf(world.router));
   for (const [file, text] of [
@@ -401,6 +426,56 @@ export const CASES = [
   {
     name: 'runs the script cannot read set the status error and fail',
     world: change((w) => (w.runs = '{}')),
+    final: 'error',
+    exit: 1,
+    notPosted: [itemContext(TEST_RUNS)],
+  },
+  // The entries beside the lists: the scripts read them, here is what they get.
+  ...[
+    ['docs/test-results', TEST_RUNS, 'scripts/test-runs/check.js', './entries'],
+    ['docs/response-times', RESPONSE_TIMES, 'scripts/response-times/check.js', '../test-runs/entries'],
+  ].flatMap(([folder, item, script, module]) => [
+    {
+      name: `the script gets the entries of ${folder} at the head and no other file of it`,
+      world: change((w) => {
+        w.defaultBranch[script] = `console.log(require('${module}').textOf(process.argv[3] + '/${folder}'));\n`;
+        w.defaultBranch['scripts/test-runs/entries.js'] = READ_FOLDER;
+        w.entries[folder] = { 'README.md': 'About.\n', 'a.csv': 'one, two\n', 'b.csv': 'three\n' };
+        // The other list is judged by the script of this checkout, which may need its own module.
+        w.defaultBranch[OTHER_SCRIPT[script]] = "console.log('passed');\n";
+      }),
+      final: 'success',
+      items: [status('success', 'a.csv: one, two; b.csv: three', itemContext(item))],
+    },
+    {
+      name: `an error reading the entries of ${folder} sets the status error and fails, never no entries`,
+      world: change((w) => w.fail.push(entriesAt(folder))),
+      final: 'error',
+      exit: 1,
+      notPosted: [itemContext(item)],
+    },
+    {
+      name: `an entry of ${folder} without a text sets the status error and fails`,
+      world: change((w) => (w.entries[folder] = { 'a.csv': null })),
+      final: 'error',
+      exit: 5, // of jq
+      notPosted: [itemContext(item)],
+    },
+  ]),
+  {
+    name: 'an answer without the repository sets the status error and fails, never no entries',
+    world: change((w) => (w.hidden = true)),
+    final: 'error',
+    exit: 5, // of jq
+    notPosted: [itemContext(TEST_RUNS)],
+  },
+  {
+    name: 'an error reading the script of the entries sets the status error and fails, never no script',
+    world: change((w) => {
+      w.fail.push(`repos/${REPO}/contents/scripts/test-runs/entries.js`);
+      // Both scripts pass without the entries, so only the read error can stop the run.
+      for (const script of Object.keys(OTHER_SCRIPT)) w.defaultBranch[script] = "console.log('passed');\n";
+    }),
     final: 'error',
     exit: 1,
     notPosted: [itemContext(TEST_RUNS)],
@@ -1261,14 +1336,19 @@ const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${
 test('release gate: the run name and the summary job of the full-stack run stay as other gates read them', () => {
   const stackText = readWorkflowFile('full-stack-e2e.yml');
   const stack = parse(stackText);
+  // Nothing for the switch set test, so its runs keep the names those gates count; a run of the set prd is named apart.
+  const SWITCH_SET = "${{ inputs.switch_set == 'prd' && ' switch set prd' || '' }}";
   assert.equal(
     stack['run-name'],
-    "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})",
+    "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})" +
+      SWITCH_SET,
   );
   assert.equal(
     stack.jobs.result.name,
-    "Full-stack E2E (${{ inputs.specs != '' && 'partial run, not run; ' || '' }}branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})",
+    "Full-stack E2E (${{ inputs.specs != '' && 'partial run, not run; ' || '' }}branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})" +
+      SWITCH_SET,
   );
+  assert.equal(stack.on.workflow_dispatch.inputs.switch_set.default, 'test');
   assert.equal(stack.jobs.result.if, "always() && inputs.specs == ''");
   assert.equal(stack.jobs.shard.if, "inputs.specs == ''");
   assert.ok(
@@ -1451,6 +1531,13 @@ export const MUTATIONS = [
     `fetch "scripts/test-runs/\${script}" ''`,
     'fetch "scripts/test-runs/${script}" "$head"',
   ],
+  ['the entries of the test runs', 'fetch_entries docs/test-results', 'true'],
+  ['the entries of the response times', 'fetch_entries docs/response-times', 'true'],
+  ['the head of the entries', 'at="${head}:${folder}"', 'at="HEAD:${folder}"'],
+  ['only the entries of a folder', '| select(.name | endswith(".csv"))', ''],
+  ['the text of an entry', 'if type == "string" then @base64 else error("an entry without a text") end', '@base64'],
+  ['the answer with the entries', 'else error("no repository") end', 'else empty end'],
+  ['a read error of the script of the entries stops the run', 'entries.js" || [ "$?" = 44 ]', 'entries.js" || true'],
   ['a red table fails its item', '"$name" failure "$verdict"', '"$name" success "$verdict"'],
   ['a green table passes its item', 'if [ "$code" = 0 ]; then', 'if false; then'],
   [
@@ -1553,6 +1640,17 @@ export const CAUGHT_BY = {
     'an error reading docs/test-results.csv sets the status error and fails, never no file',
   'the head of the test runs': 'everything recorded on the head passes',
   'the script of the test runs of the default branch': 'everything recorded on the head passes',
+  'the entries of the test runs':
+    'the script gets the entries of docs/test-results at the head and no other file of it',
+  'the entries of the response times':
+    'the script gets the entries of docs/response-times at the head and no other file of it',
+  'the head of the entries': 'everything recorded on the head passes',
+  'only the entries of a folder':
+    'the script gets the entries of docs/test-results at the head and no other file of it',
+  'the text of an entry': 'an entry of docs/test-results without a text sets the status error and fails',
+  'the answer with the entries': 'an answer without the repository sets the status error and fails, never no entries',
+  'a read error of the script of the entries stops the run':
+    'an error reading the script of the entries sets the status error and fails, never no script',
   'a red table fails its item': 'the response times with no file fail',
   'a green table passes its item': 'everything recorded on the head passes',
   'the exit code of the response times script': 'a router the script cannot read sets the status error and fails',

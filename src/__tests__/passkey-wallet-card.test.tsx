@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyWalletCard, { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import PasskeyWalletActions from '../components/home/wallet/passkey-wallet-actions';
 
@@ -8,6 +9,50 @@ jest.mock('../contexts/settings.context', () => ({
     locale: 'en-US',
   }),
 }));
+
+it('keeps the glass fold at the end of the card and the same disclosure behaviour', () => {
+  const onExpandedChange = jest.fn();
+  const props = {
+    currency: 'CHF' as const,
+    chart: <p>Chart</p>,
+    onExpandedChange,
+    onHome: jest.fn(),
+    onReload: jest.fn(),
+    onSettings: jest.fn(),
+  };
+  const tree = (expanded: boolean, collapsible = true) => (
+    <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+      <PasskeyWalletCard {...props} expanded={expanded} collapsible={collapsible} />
+    </GlassDesignContext.Provider>
+  );
+  const { rerender } = render(tree(false));
+  const card = screen.getByRole('banner');
+  const show = screen.getByRole('button', { name: 'Show wallet' });
+  expect(card).toHaveClass('passkey-wallet-card-fold');
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('data-glass', 'card-control');
+  expect(screen.getByRole('button', { name: 'Reload wallet' })).toHaveAttribute('data-glass', 'card-control');
+  expect(within(card).getByText('Wallet')).toHaveClass('sr-only');
+  expect(within(card).getByRole('heading', { level: 1 })).toHaveAccessibleName(/Wallet/);
+  expect(card.querySelector('h1 [aria-hidden="true"].w-px')).toBeNull();
+  expect(card.lastElementChild).toBe(show);
+  expect(show).toHaveAttribute('data-glass', 'card-fold');
+  expect(show).toHaveAttribute('aria-controls', 'passkey-wallet-details');
+  expect(show).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(show);
+  expect(onExpandedChange).toHaveBeenLastCalledWith(true);
+
+  rerender(tree(true));
+  const hide = screen.getByRole('button', { name: 'Hide wallet' });
+  expect(hide).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByText('Chart').parentElement).toHaveClass('passkey-wallet-card-chart');
+  expect(card.lastElementChild).toBe(hide);
+  fireEvent.click(hide);
+  expect(onExpandedChange).toHaveBeenLastCalledWith(false);
+
+  rerender(tree(true, false));
+  expect(card).not.toHaveClass('passkey-wallet-card-fold');
+  expect(screen.queryByRole('button', { name: 'Hide wallet' })).not.toBeInTheDocument();
+});
 
 it('renders the total, the test-value hint and the wallet toggles without a currency switch', () => {
   const onExpandedChange = jest.fn();
@@ -23,9 +68,14 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
     'font-semibold',
   );
   const settings = screen.getByRole('button', { name: 'Settings' });
+  expect(settings).not.toHaveAttribute('data-glass');
   expect(settings).toHaveClass('min-h-[44px]', 'rounded-md', '[@container(max-width:359px)]:!w-11');
   expect(settings.querySelector('span')).toHaveClass('[@container(max-width:359px)]:sr-only');
   expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveClass('min-h-[48px]', 'mt-[20px]', 'font-normal');
+  expect(screen.getByRole('button', { name: 'Show wallet' })).not.toHaveAttribute('data-glass');
+  const balance = screen.getByRole('button', { name: 'Total balance Not available yet' });
+  expect(balance).not.toHaveAttribute('data-glass');
+  expect(screen.getByRole('banner')).not.toHaveAttribute('data-glass');
   // Without a total there is nothing to call a test value.
   expect(screen.queryByTestId('passkey-test-value')).not.toBeInTheDocument();
   expect(view.container.querySelector('.animate-pulse')).toBeNull();
@@ -33,7 +83,9 @@ it('renders the total, the test-value hint and the wallet toggles without a curr
   expect(screen.queryByRole('group', { name: 'Currency' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'EUR' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Total balance Not available yet' }));
+  balance.focus();
+  fireEvent.click(balance);
+  expect(balance).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: 'Show wallet' }));
   expect(onSettings).toHaveBeenCalledTimes(1);
   expect(onExpandedChange).toHaveBeenCalledTimes(2);
@@ -221,4 +273,28 @@ it('focuses the action whose page the user came back from', () => {
 
   render(<PasskeyWalletActions focused="Receive" onAction={jest.fn()} />);
   expect(screen.getByRole('button', { name: 'Receive' })).toHaveFocus();
+});
+
+it('marks Reload as a glass control and keeps its busy and spinning states', () => {
+  const onReload = jest.fn();
+  const props = {
+    currency: 'CHF' as const,
+    expanded: false,
+    onExpandedChange: jest.fn(),
+    onSettings: jest.fn(),
+    onHome: jest.fn(),
+    onReload,
+  };
+  const view = render(<PasskeyWalletCard {...props} />);
+  const reload = screen.getByRole('button', { name: 'Reload wallet' });
+  expect(reload).not.toHaveAttribute('data-glass');
+  expect(reload).toHaveAttribute('aria-busy', 'false');
+  expect(reload.querySelector('svg')).not.toHaveClass('motion-safe:animate-spin');
+  fireEvent.click(reload);
+  expect(onReload).toHaveBeenCalledTimes(1);
+
+  view.rerender(<PasskeyWalletCard {...props} busy reloading />);
+  expect(reload).toBeDisabled();
+  expect(reload).toHaveAttribute('aria-busy', 'true');
+  expect(reload.querySelector('svg')).toHaveClass('motion-safe:animate-spin');
 });

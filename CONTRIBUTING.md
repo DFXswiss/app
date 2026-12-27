@@ -19,6 +19,10 @@ alone. In this repository:
 - The list of the heavy test runs is `docs/test-results.csv`, their definition `scripts/test-runs/runs.json`; change it
   with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
+- Both lists are a CSV file with entries on top: a renewed row is a new file in `docs/test-results/` or
+  `docs/response-times/`, never a change of the CSV file, so two pull requests never conflict there. Commit that file;
+  only the scripts write and remove entries, and `--show` of `list.js` and of `update.js` prints a list with them
+  ([why](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/3245-two-branches-never-conflict-in-a-result-list.md)).
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM, and the job of a partial run on GitHub ([Tests on demand](#tests-on-demand)), prints a
   line `test-run ...`; `--record <file>` enters it here.
@@ -46,7 +50,8 @@ alone. In this repository:
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
 - `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
-  commands above; a change of their output or of what they need changes it and `scripts/measuring-setup.sh` as well.
+  commands above, with `--into-file`, because that run alone writes the CSV files; a change of their output or of what
+  they need changes it and `scripts/measuring-setup.sh` as well.
   CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
 
 ## Complete test coverage is mandatory
@@ -80,9 +85,14 @@ tests:
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
   [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of the passkey wallet test, which registers a fresh wallet
-  on every run (owner decision of 2026-12-27); stg and prd keep reads only; see
-  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev).
+  names the writes of three tests: the passkey wallet, which registers a fresh
+  wallet on every run, the key pair login, which opens a new customer on every
+  run, and the company sign-in of the WalletPartner dashboard, which stores one
+  `ip_log` row per sign-in (owner decisions and order of 2026-12-27); stg and
+  prd keep reads only; see
+  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
+  [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
+  and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
 - A new end-to-end test that only reads and needs no test data is written as a
   **shared** test in `e2e-stack/specs/shared/` from the start, so the same test
   runs in `ci` and can be switched on for dev, stg and prd; see
@@ -251,7 +261,8 @@ Every unit test that depends on a switch sets it itself, so the Jest suite passe
 `prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The
 end-to-end, visual and full-stack suites build with the test switch set `test.json`, never with the file of an
 environment (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
-with a switch either.
+with a switch either. The one exception is a full-stack run a person starts with the switch set `prd` (see
+[The switch set of a run](#the-switch-set-of-a-run)); it decides no pull request and no release.
 
 #### Switch pull requests
 
@@ -265,15 +276,17 @@ and any comparable on/off value per environment. In this repository:
   a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
   never relies on the value `loc.json` gives Jest.
 - End-to-end, visual and full-stack tests build with the test switch set `test.json` (every switch on), never with
-  the file of an environment; a case that needs a feature off switches it off itself. A switch pull request never
-  needs to change one of them or a visual baseline.
+  the file of an environment, except a full-stack run started with the switch set `prd`; a case that needs a feature
+  off switches it off itself. A switch pull request never needs to change one of them or a visual baseline.
 - Describing in a document what a switch does, and what each of its
   positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date: one
   that a switch makes stale is a bug of its own and no defect of the switch pull request.
 
 #### The DFX feature configuration model
 
-The DFX team rule set describes how a DFX repository keeps its feature switches, "the DFX feature configuration model":
+The general rules of a feature switch are in the A38 method,
+[Feature switches](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches). This
+model holds what this repository adds to them; points 5 and 7 name only the local part:
 
 1. One versioned file per environment (`dev`, `stg`, `prd`, and `loc` for local runs and tests where a repository needs
    one) that holds only non-secret boolean switches; secrets and connection settings stay in environment variables.
@@ -283,11 +296,11 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 3. The environment is selected once (at build time for a browser app); a missing or unknown value fails hard and never
    falls back to a permissive default.
 4. Code reads a switch only through one accessor, never the file directly.
-5. A switched-off feature is off everywhere: entry points refuse, no route, no menu entry, no request to its backend
-   endpoint; its jobs, observers, alerts and logs are off; tests cover both positions.
+5. What a switched-off feature does and which positions the tests cover says the method. Here it also has no route,
+   no menu entry and no request to its backend endpoint, and its observers and logs are off.
 6. Runtime overrides may only switch further off, never on.
-7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
-   and a test checks it.
+7. The value of a new switch in each environment and that `stg` equals `prd` are rules of the method. Here the `loc`
+   file is excluded from both, and a test checks the equality.
 
 In this app the model covers the switches in the files; a feature that depends on the backend gets none there (see [A
 feature switch exists only once](#a-feature-switch-exists-only-once)).
@@ -350,33 +363,19 @@ build with the switch off has it.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
   of its own, and `src/__tests__/connect-passkey.test.tsx` tests both positions.
-- `walletPasskeyTilePrompt` (product owner order of 2026-12-17): when it is on, a click on the Passkey tile of `/login`
-  without a fresh sign-in target of `LOGIN_RETURN_PATHS` (also with an expired one) hands `/wallet` a one-time request
-  in the history state, never in the URL (`handleNext` of `src/screens/home.screen.tsx`,
-  `src/components/home/wallet/passkey-login-start.ts`). Every opening of `/wallet` starts the passkey sign-in by itself
-  without any switch (see [The passkey prompt of `/wallet`](#the-passkey-prompt-of-wallet)); the request adds the
-  cases in which a plain opening shows the login card: after a lock or a sign-out of the wallet in this tab, and on a
-  page that came with an invitation. The wallet reads the request once and takes it out of the history entry before a
-  prompt can start. A reload, or an in-app Back or Forward, before the wallet screen mounted (its code or the session
-  still loading) keeps the request. When the switch is off, the wallet reads no request either (`passkeyTilePromptOn`
-  on both sides), and with no fresh sign-in target waiting the tile is a plain
-  link to `/wallet`. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most
-  30 minutes old, not consumed or replaced) the tile signs in on `/login` itself with its prompt at once (`loginReturn`,
-  #2183, #2189), in either position of this switch, as DFX Web Wallet (`walletType` passkey) does in place on the
-  wallet selections that still offer it (`/connect`, `/?mode=wallets`, Buy and Sell -> Bitcoin; not the login's).
-  The two automatic starts of `connect-passkey.tsx` exclude each other: the start of `/wallet` runs on
-  `/wallet` only, `loginReturn` comes only outside the wallet pages, and its start stays off on `/wallet`. It has no
-  route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and the DFX Web Wallet tile
-  of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
-  `src/__tests__/passkey-login-start.test.ts` test both positions, `src/__tests__/connect-passkey.test.tsx` the wallet's
-  side of the request, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs the tile in the position of the test
-  switch set and off (with `window.__dfxWalletPasskeyTilePromptOff`).
+- `walletPasskeyTilePrompt` (product owner order of 2026-12-17, replaced for the click on the tile by the order of
+  2026-12-26): it has no effect any more. It decided whether a click on the Passkey tile of `/login` handed `/wallet` a
+  one-time request in the history state (`src/components/home/wallet/passkey-login-start.ts`). The tile now opens
+  `/login/passkey` in both positions (see [The passkey sign-in to DFX](#the-passkey-sign-in-to-dfx-loginpasskey)), so
+  nothing sends that request. The switch, its values and the wallet's side of the request stay until an order removes
+  them; `src/__tests__/home-screen.test.tsx` tests the tile in both positions, `src/__tests__/connect-passkey.test.tsx`
+  and `src/__tests__/passkey-login-start.test.ts` the wallet's side.
 - `debugQuery`: when it is off, the route `/support/debug` answers 404 like an unknown path (`featureRoute` in
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- The staff sign-in with a YubiKey has no switch of this app: a feature that spans the API and the app has its switch
-  only in the API, and the app adapts to it (owner rule of 2026-12-15). The API's switch `hardwareKeyLogin` decides
+- The staff sign-in with a YubiKey has no switch of this app, because it depends on the API
+  ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The API's switch `hardwareKeyLogin` decides
   whether the proof is required; the API serves its hardware-key routes (status, registration, sign-in and the
   administration of the keys) in both positions. So the routes `/hardware-key`, `/hardware-key/add` and
   `/admin/hardware-keys`, their menu entries ("Hardware keys" for Admin, "Staff sign-in" for a pending session, "Add a
@@ -634,8 +633,8 @@ build with the switch off has it.
   [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
-- The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
-  feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
+- The pre-computed portfolio of the passkey desk has no switch in this app, because it depends on wallet-api
+  ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
   (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's
   features). While that answer has it
@@ -646,7 +645,7 @@ build with the switch off has it.
   switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
   the feature off; a production build ignores it.
 - The wallet's own Lightning address on the Receive screen (Spark family, wallet-api
-  `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, by the same owner rule. It follows
+  `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, for the same reason. It follows
   wallet-api's feature `lightningAddress`, read with `isWalletFeatureEnabled` from `features` of `GET /v1/wallet/config`:
   while that answer has it on, the desk passes the Receive panel a reader of the address; while it has it off or names
   no `features`, or before it arrives, the panel gets no reader. The reader (`wallet-client.ts`) asks
@@ -658,7 +657,8 @@ build with the switch off has it.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the DFX Web Wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
-  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  date in the glass design or the title in the standard design of a history row of the wallet's own blockchain
+  transactions (every row of the Bitcoin history, and the sent,
   received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
   When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
@@ -683,10 +683,11 @@ build with the switch off has it.
   subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
   never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
   load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
-  history list the home page shows: the merged history's rows as its list shows them (without their entry ids) while
-  that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
-  the merged history loads its first page or failed; and while
-  the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
+  history list the home page shows: the merged history's rows without their entry ids while that list shows
+  (`walletBusinessHistory`), with `ownTitle` set to true if the title names the kind and false otherwise (version 2
+  rows saved without the flag show their stored title in both designs), the Bitcoin rows while the Bitcoin
+  history shows, and no history while the merged history loads its first page or failed; and while the browser is
+  offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
   are; the wallet's own bank purchase stays as well while it holds a transfer (step 2, or step 1 with a held transfer
@@ -799,9 +800,9 @@ build with the switch off has it.
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
   that flag (the DFX Web Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
   and the React library they never show, in either position. It has no route and no backend request of its own: the
-  entries are links to `/wallet`, which every position opens, and what the wallet offers there follows its own
-  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one); `/wallet` opens
-  the passkey prompt itself from each entry, and `walletPasskeyTilePrompt` (above) widens this for the tile. With an
+  entries are links to `/wallet`, which every position opens, except the passkey login tile, a link to `/login/passkey`,
+  and what the wallet offers there follows its own switches. `/wallet` opens the passkey prompt itself from each entry;
+  `/login/passkey` signs in to the DFX account and shows no wallet. With an
   integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
   returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
   `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
@@ -811,13 +812,6 @@ build with the switch off has it.
   entries and nothing else. The wallet selection of the login (`/login` -> Crypto wallet, and `/login/wallet`) does not
   show the DFX Web Wallet tile in either position; every other wallet selection whose tile list holds `dfx-passkey-wallet` shows it as this switch says
   (`src/__tests__/home-screen.test.tsx`).
-- The buy route picker of `/compliance/bank-tx/unassigned` has no switch in this app: it follows the DFX API switch
-  `bankTxRoutePicker` (DFXswiss/backend#7085) through the field `buyCandidateRoutes` of `GET /v1/bankTx/unassigned`.
-  While the API sends the field, a BuyCrypto assignment picks the customer (the suggested one, or one found with
-  `GET /v1/support?key=`) and one of its active routes (`GET /v1/support/:id` for a searched customer). While the
-  field is absent, the form keeps the typed Buy ID as before and makes neither request.
-  `src/__tests__/bank-tx-route-picker.test.tsx` and `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` test
-  both positions.
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -893,11 +887,11 @@ build with the switch off has it.
   without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
   icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
-  it is off, the rows show as before. It has no route, menu entry or backend request of its own;
-  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+  it is off, the rows show as before, but `walletGlassDesign` also hides a repeated subtitle. It has no route, menu
+  entry or backend request of its own; `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 - Spark and Lightning in the DFX Web Wallet (the device session, the Lightning balance, receiving and paying) have no
-  switch in this app (owner rule of 2026-12-15: a switch of a feature that spans wallet-api and this app exists only in
-  wallet-api, and the app adapts to it). They follow wallet-api's spark family alone (its switch
+  switch in this app, because they depend on wallet-api
+  ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). They follow wallet-api's spark family alone (its switch
   `walletFamilies.spark`, read as `families.spark` of `GET /v1/wallet/config`). While that answer has the family off,
   or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, no Lightning row on the
   home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to
@@ -943,6 +937,18 @@ build with the switch off has it.
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.
+- `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
+  Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
+  Where offered, Receive and Send show Buy or Sell in a sheet. Receive Bitcoin opens Receive with Bitcoin selected.
+  History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
+  The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
+  referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
+  Settings offers Glass effect under Display. Turning it off keeps the layout with opaque controls. The app root and the
+  body share the design so the payment confirmation sheet beside the router follows it too. With the feature off or
+  outside the standalone wallet, the existing controls and history apply, with no Glass effect row, storage read or
+  glass listeners. Neither position adds a route or backend request. `src/__tests__/layout.test.tsx` and
+  `src/__tests__/passkey-wallet-actions.test.tsx` test both designs, `src/__tests__/passkey-glass-choice.test.tsx` the
+  display preferences and the switch, and `e2e-stack/specs/passkey-wallet.spec.ts` follows the build's switches.
 - `walletKyc` (identity verification in the DFX Web Wallet, the owner's decision of 2026-12-17): when it is on, the
   route `/wallet/kyc` is a wallet page titled "Verify identity" with the wallet's own Back at the top left. It signs in
   to the DFX API with the wallet's own login address like `/wallet/buy` and `/wallet/sell`, and then frames the app's
@@ -1158,6 +1164,11 @@ cover API data with and without the feature.
   transaction page and the desk load; off, absent, not loaded or a failed read: nothing of the speed-up is offered.
   `src/__tests__/passkey-speed-up.test.tsx` covers both positions, the absent switch and a failed read;
   `e2e-stack/specs/passkey-speed-up-switch.spec.ts` follows the harness's wallet-api.
+- DFX API `unassignedTxApprovalMail` (DFXswiss/backend#7140, the mail resend of an unassigned credit): the app has no
+  switch of its own. `/compliance/bank-tx/unassigned` offers "Resend mail" only on a row whose `mailResendAllowed` of
+  `GET /v1/bankTx/unassigned` is `true` (absent counts as off), and the confirmation calls
+  `PUT /v1/bankTx/:id/unassignedMail`. `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both
+  positions.
 
 ### Branches and environments
 
@@ -1329,26 +1340,35 @@ The rule is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
 How the workflows of this repository keep it:
 
-1. Here the rule covers every run that takes a runner: the light checks, the control and signal workflows
-   (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller. The label `ci` does not
-   lift this. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
+1. Here the rule covers every run that takes a runner on a pull request: the light checks, the control and signal
+   workflows (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller. The label
+   `ci` does not lift this. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
    its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
 2. A draft is treated like any other pull request. The label `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
    agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
 4. That a newer commit cancels the runs of the older one says the A38 method,
-   [Full suite after Review 1](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#full-suite-after-review-1). The
+   [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
+   On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running
+   release gate (`release-gate-main.yml`): that runs to its end (see [What runs where](#what-runs-where)). The
    limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included;
    the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
    listed under [The gate](#the-gate) and [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
-The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
-`auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate runs
+The A38 method exempts release pull requests and the pull requests of measuring runs from this rule,
+[Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
+
+**Release pull requests** are the exception the workflows of this repository keep.
+Here it holds for the release pull requests `develop` -> `staging` and `staging` -> `main` that
+`auto-release-pr.yaml` opens from this repository's own branches. They get no review records in this repository and
+keep these checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate runs
 when that pull request opens or gets a commit, and when a person re-runs it, for seconds and without a checkout, and its
 job checks through the API that the pull request is the release pull request before it sets anything (see
 [Test and review protocol](#test-and-review-protocol)).
+
+**Pull requests of measuring runs** exist for this repository as well (`.agent/measuring.json`). The Hub of
+agent.dfx.swiss starts their light checks as the A38 method says; no workflow of this repository starts them.
 
 What a **Review 1 record for the head** is says the A38 method,
 [Review records](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#review-records). A bot's association counts for nothing: no comment counts as a Review 1,
@@ -2146,6 +2166,13 @@ a function strictly requires, each place with its reason.** This is binding:
    (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
    rejected):
 
+   - The display's Glass effect (`localStorage` key `dfx.wallet.glass`): only `on` or `off`, no wallet datum or account
+     identifier. Required, because the choice belongs to this display, including the sign-in screen before any server
+     knows the visitor. With `walletGlassDesign` on, the standalone wallet reads it on its first render, when reduced
+     transparency, increased contrast or forced colours change, on return from the browser cache and when another tab
+     changes or clears it. Only operating the switch writes it. A saved choice applies across sign-outs until changed
+     or cleared. If the browser refuses the write, the next of these reads, also after a reload, restores the last saved
+     choice or, by default, the system preference.
    - The reload without signing in again ([Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,
@@ -2211,16 +2238,12 @@ a function strictly requires, each place with its reason.** This is binding:
      `walletParent`, and `/wallet/tx/<id>` with the opaque id wallet-api gives the history entry, which does not reveal
      the transaction id. These are no wallet data. A link the user opens on another site (a block explorer such as
      mempool.space) is no storage of this app.
-   - The history state `passkeyLogin` of `/wallet` (switch `walletPasskeyTilePrompt`, `passkey-login-start.ts`, written
-     by `handleNext` of `home.screen.tsx`): only `true`, the one-time request of the Passkey tile of `/login` to open
-     the passkey prompt also after a lock or a sign-out of the wallet in this tab and with an invitation; no wallet
-     datum. The wallet removes it from the history entry when it reads it, before a prompt can start. Required, because
-     the request must outlast the navigation from `/login` to `/wallet` and the load of the wallet's code, yet must not
-     come from a link: in the URL any page or bookmark could open the prompt in those cases, and a mark outside the
-     history entry (`sessionStorage`, a module variable) is not bound to this navigation, so another opening of
-     `/wallet` in the tab (the menu entry, a typed URL) could find it; the history state belongs to exactly the entry
-     the click created. Which openings had their prompt already is kept in memory only, by the router's key of the
-     history entry (`passkey-login-start.ts`).
+   - The history state `passkeyLogin` of `/wallet` (switch `walletPasskeyTilePrompt`, `passkey-login-start.ts`): only
+     `true`, a one-time request to open the passkey prompt also after a lock or a sign-out of the wallet in this tab and
+     with an invitation; no wallet datum. Nothing writes it since the Passkey tile of `/login` opens `/login/passkey`
+     (order of 2026-12-26); the wallet still removes one it finds in an entry of an earlier version of the app before a
+     prompt can start. Which openings of `/wallet` and `/login/passkey` had their prompt already is kept in memory only,
+     by the router's key of the history entry (`passkey-login-start.ts`).
    - The history state `payment` of `/wallet/tx/<id>` (written by `openPayment` of `passkey-desk.tsx` for a payment that
      wallet-api still sends or could not send): only `true`, the mark that the page is the Bitcoin transaction page; no
      wallet datum. `connect-passkey.tsx` reads it once and replaces the entry without it, so Back, Forward or a reload
@@ -2684,6 +2707,29 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
 
 `src/__tests__/connect-passkey.test.tsx` tests each case, `e2e/passkey-login.spec.ts` opens `/wallet` directly.
 
+## The passkey sign-in to DFX (`/login/passkey`)
+
+`/login/passkey` signs in to the DFX account with a passkey, beside `/login/mail` and `/login/wallet` (order of
+2026-12-26, which replaces the order of 2026-12-17 for the click on the tile). It has no switch.
+
+- **Entries.** The Passkey tile of `/login` opens it and never `/wallet`. With a fresh sign-in target of
+  `LOGIN_RETURN_PATHS` (`src/util/login-return.ts`) DFX Web Wallet of a wallet selection opens it too; without one that
+  tile, like the home tile, the menu entry and a link, opens `/wallet`. A typed address, a reload and a bookmark open the
+  page itself.
+- **Prompt.** It opens by itself, once per opening, the same way as on `/wallet` (`loginStart` of `connect-passkey.tsx`;
+  there is no second start). Unlike `/wallet` it opens also after a lock or a sign-out of this tab and with an
+  invitation, since the page was opened for the passkey sign-in. A wallet already open in this tab, or kept for a reload,
+  signs in without a prompt. An e-mail account of this tab gets its e-mail step first; "Use a passkey instead" there
+  opens the prompt.
+- **After the passkey.** The page shows no wallet, only the DFX sign-in with the wallet's login address
+  (`passkey-login-account.tsx`). Over the DFX session of another account it asks first. Then the tab goes on where every
+  login leads: the page that sent the visitor to sign in, else `/buy` (`loginTarget`). An expired target counts as none.
+- **Staying on the page.** A dismissed or refused prompt and Cancel end on the choice "Do you already have a DFX Web
+  Wallet?", other failures on their card with Try again. The arrow of the app header, at the top left of every view, leads to
+  `/login`; the sign-in target stays. No step of the page draws a second arrow in its card.
+- **Not offered.** In a frame of another site the page shows the note that the passkey sign-in does not open there, with a
+  link to `/login/passkey` in its own tab; with an integrator's `redirect-uri` it shows the other ways to sign in.
+
 ## The wallet is a product of its own
 
 `/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
@@ -2714,13 +2760,10 @@ and password steps their Back, and the open wallet has no way into the main app.
 offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Web Wallet of the wallet selection,
 passkey tile of `/login`), since the wallet never returns there. A `/wallet` link typed by hand with a `redirect-uri`
 still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
-back to the partner. One exit follows a sign-in the main app asked for (owner order of 2026-12-17): when a page of
-`LOGIN_RETURN_PATHS` (`src/util/login-return.ts`, today only `/partner/onboarding-fee`) sent a signed-out visitor to
-`/login` and its Passkey tile opened the wallet there (`returnTo` of `passkey-desk.tsx`, handed down by the screen;
-the wallet imports nothing of the target), the open wallet signs in to DFX and the tab returns to that page; the
-target is a constant of that list, kept for this tab only and for at most 30 minutes. The wallet opened on its own
-pages (`/wallet`) never takes this exit, also while a target waits. A new exit into the main app needs the owner's
-decision.
+back to the partner. `/login/passkey` is a page of the main app and no wallet page: after its DFX sign-in the tab goes
+on where every login leads (`passkey-login-account.tsx`, see
+[The passkey sign-in to DFX](#the-passkey-sign-in-to-dfx-loginpasskey)). The wallet on its own pages (`/wallet`) never
+takes that exit, also while a sign-in target waits. A new exit into the main app needs the owner's decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
@@ -2852,9 +2895,8 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
 ## E-mail and password account (wallet-api feature `emailPasswordLogin`)
 
 The wallet of an e-mail address and a password, without a passkey (DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
-DFXswiss/packages#356), is a wallet-api feature, and this app has no switch of its own for it (owner rule of
-2026-12-15: a feature switch never exists twice across repositories; the switch of a wallet feature lives only in
-wallet-api). The app reads wallet-api's effective state from `features.emailPasswordLogin` of the public
+DFXswiss/packages#356), is a wallet-api feature, and this app has no switch of its own for it
+([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The app reads wallet-api's effective state from `features.emailPasswordLogin` of the public
 `GET /v1/wallet/config` (`isLoadedWalletFeatureEnabled` in `src/components/home/wallet/passkey-wallet-features.ts`,
 which answers through `isWalletFeatureEnabled` from the config it loads once per page and keeps in the tab's memory,
 since the sign-in screens have no config of their own); wallet-api reports it true only while its e-mail routes work. It builds
@@ -4313,14 +4355,13 @@ content:
   the platform screens (system too old, wrong host, blocked, in-app browser)
   lead "Back to DFX" (see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
-  On `/login` the arrow of the app header is their way back, and no step draws
+  On `/login/passkey` the arrow of the app header is their way back, and no step draws
   a second one: also the welcome, password and e-mail steps take no `back`
   there (the e-mail step keeps "Use a passkey instead" among its actions). The
   unlock step of a session a reload reopened offers "Use another passkey" there
   (an e-mail account: "Use a passkey instead") as an action below its form: the
   header's arrow keeps that session, so choosing Passkey again would only show
-  the same step, while the action leaves it in place for the login card, whose
-  pending return opens the passkey prompt. Every other password step ends its
+  the same step, while the action leaves it in place and opens the passkey prompt. Every other password step ends its
   session when the arrow removes it, so it offers no such action.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
@@ -4378,14 +4419,13 @@ Enforced by tests:
   lies inside the card's border, and its arrow stands at the card's left
   content edge.
 - `src/__tests__/connect-passkey.test.tsx`, "outside a wallet page", and the
-  unit tests of the welcome, password and e-mail steps: on `/login` the choice,
-  welcome, password and e-mail steps draw no way back of their own, neither in
+  unit tests of the welcome, password and e-mail steps: on `/login/passkey` the
+  choice, welcome, password and e-mail steps draw no way back of their own, neither in
   the card's header nor inline; the e-mail step keeps "Use a passkey instead"
   among its actions.
 - `src/__tests__/connect-passkey.test.tsx`, "ConnectPasskey after a reload":
-  on `/login` the unlock step of a kept wallet offers "Use another passkey"
-  (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off and a
-  pending `loginReturn`), and the unlock step of a fresh sign-in and the set
+  on `/login/passkey` the unlock step of a kept wallet offers "Use another passkey"
+  (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off), and the unlock step of a fresh sign-in and the set
   step after a registration do not.
 
 ## Colours come from the Tailwind theme
@@ -4610,6 +4650,37 @@ files, with that branch as `app`, for example:
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
 ```
 
+#### The switch set of a run
+
+The input `switch_set` chooses the feature switches the app is built with:
+
+- `test` (the default): the test switch set `src/config/features/test.json`.
+- `prd`: `src/config/features/prd.json` of the app commit under test. wallet-api of the loc app then runs STG's test
+  profile: it has none of Production, and the A38 method keeps the switches of both equal. The names of the run and of
+  its summary job end in ` switch set prd`, so no gate counts it as a run of the set `test`. A gate that looks only at
+  the newest run of a branch finds no valid one after it: start the set `test` again before a release that needs one.
+
+A build with `prd` takes more from Production than the switches, because the app reads the name of the chosen file as its
+environment: it ignores the runtime switch-offs of the tests (`window.__dfxWallet…Off`), offers no key pair login of DEV
+and treats regtest as a hosted build does. front-api runs with its own test set in both sets (`FEATURE_ENV=test`, below),
+whatever its `prd.json` holds.
+
+The setup of the tests stops a run whose app images were built with another set. Locally `E2E_SWITCH_SET=prd` chooses the
+set for `e2e-stack/scripts/run.sh`. A row of `docs/test-results.csv` is a result with the set `test`: a run with `prd` is
+entered nowhere, and `scripts/test-runs/start.js` starts none.
+
+The cases read the position of a switch from the set of the run (`e2e-stack/specs/fixtures/feature-switches.ts`), never
+from a copy. While a switch is off, some of them still fail or skip instead of proving what the switch then defines, so a
+red case with `prd` is no proof of a defect of the app. A new or changed case follows its switch with `followSwitch`, or
+`followWalletApiFeature` for a feature of wallet-api (`e2e-stack/specs/fixtures/follow-switch.ts`), and never skips.
+Start a run with `prd` for the files in question:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f switch_set=prd -f specs='smoke.spec.ts'
+```
+
+A run of one set cancels a running one of the other set for the same target.
+
 **Visual regression** takes the same optional input `specs`: bare names of gate
 specs directly in `e2e/`, separated by spaces or commas. They run in one job
 `Visual partial run`, in the pinned image of the shards, instead of the ten
@@ -4668,7 +4739,7 @@ green result:
    branch as `app`), one run at a time.
 3. Once the run ended, save its lines without the job, step and time GitHub
    puts before every line of a log, enter them and commit
-   `docs/test-results.csv`:
+   the new entries in `docs/test-results/`:
 
    ```
    gh run view <run id> --repo DFXswiss/app --log | grep -oE 'test-run [0-9TZ:-]+ [0-9]+\.[0-9]{3} [1-9][0-9]* (pass|fail) .+$' > run.log
