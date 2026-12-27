@@ -561,6 +561,8 @@ export interface FiatOutputInfo {
   bankTxId?: number;
 }
 
+export type BuyCryptoRouteChangeRefusal = 'PayoutStarted' | 'Stopped' | 'Batched' | 'RefundStarted';
+
 export interface TransactionInfo {
   id: number;
   uid: string;
@@ -570,6 +572,14 @@ export interface TransactionInfo {
   buyCryptoHasBatch?: boolean;
   buyCryptoHasChargeback?: boolean;
   buyCryptoReviewResetBlocked?: boolean;
+  /** The route fields are filled only for a BuyCrypto with a buy route: the API decides the route change. */
+  buyCryptoBuyId?: number;
+  buyCryptoRouteChangeAllowed?: boolean;
+  buyCryptoRouteChangeRefusal?: BuyCryptoRouteChangeRefusal;
+  /** The change clears the mail send date, so the customer mail may be sent again. */
+  buyCryptoRouteChangeResetsMail?: boolean;
+  /** Only when allowed: the account's buy routes the API accepts as a target, without the current one. */
+  buyCryptoRouteChangeBuyIds?: number[];
   buyFiatId?: number;
   buyFiatReviewResetBlocked?: boolean;
   bankDataId?: number;
@@ -1518,6 +1528,14 @@ export function useCompliance() {
     });
   }
 
+  async function changeBuyCryptoRoute(buyCryptoId: number, buyId: number): Promise<void> {
+    return call<void>({
+      url: `buyCrypto/${buyCryptoId}`,
+      method: 'PUT',
+      data: { buyId },
+    });
+  }
+
   async function updateBuyFiat(id: number, data: AmlDecisionRequest): Promise<void> {
     return call<void>({
       url: `buyFiat/${id}`,
@@ -1705,6 +1723,7 @@ export function useCompliance() {
       resumeTransaction,
       updateBankData,
       updateBuyCrypto,
+      changeBuyCryptoRoute,
       updateBuyFiat,
       resetBuyCryptoReviewAml,
       resetBuyFiatAml,
