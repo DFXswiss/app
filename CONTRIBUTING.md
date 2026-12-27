@@ -660,7 +660,8 @@ build with the switch off has it.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the DFX Web Wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
-  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  date in the glass design or the title in the standard design of a history row of the wallet's own blockchain
+  transactions (every row of the Bitcoin history, and the sent,
   received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
   When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
@@ -685,10 +686,11 @@ build with the switch off has it.
   subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
   never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
   load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
-  history list the home page shows: the merged history's rows as its list shows them (without their entry ids) while
-  that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
-  the merged history loads its first page or failed; and while
-  the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
+  history list the home page shows: the merged history's rows without their entry ids while that list shows
+  (`walletBusinessHistory`), with `ownTitle` set to true if the title names the kind and false otherwise (version 2
+  rows saved without the flag show their stored title in both designs), the Bitcoin rows while the Bitcoin
+  history shows, and no history while the merged history loads its first page or failed; and while the browser is
+  offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
   are; the wallet's own bank purchase stays as well while it holds a transfer (step 2, or step 1 with a held transfer
@@ -813,13 +815,6 @@ build with the switch off has it.
   entries and nothing else. The wallet selection of the login (`/login` -> Crypto wallet, and `/login/wallet`) does not
   show the DFX Web Wallet tile in either position; every other wallet selection whose tile list holds `dfx-passkey-wallet` shows it as this switch says
   (`src/__tests__/home-screen.test.tsx`).
-- The buy route picker of `/compliance/bank-tx/unassigned` has no switch in this app: it follows the DFX API switch
-  `bankTxRoutePicker` (DFXswiss/backend#7085) through the field `buyCandidateRoutes` of `GET /v1/bankTx/unassigned`.
-  While the API sends the field, a BuyCrypto assignment picks the customer (the suggested one, or one found with
-  `GET /v1/support?key=`) and one of its active routes (`GET /v1/support/:id` for a searched customer). While the
-  field is absent, the form keeps the typed Buy ID as before and makes neither request.
-  `src/__tests__/bank-tx-route-picker.test.tsx` and `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` test
-  both positions.
 - `walletLiveUpdates` (live updates of the open DFX Web Wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -895,8 +890,8 @@ build with the switch off has it.
   without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
   icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
-  it is off, the rows show as before. It has no route, menu entry or backend request of its own;
-  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+  it is off, the rows show as before, but `walletGlassDesign` also hides a repeated subtitle. It has no route, menu
+  entry or backend request of its own; `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 - Spark and Lightning in the DFX Web Wallet (the device session, the Lightning balance, receiving and paying) have no
   switch in this app, because they depend on wallet-api
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). They follow wallet-api's spark family alone (its switch
@@ -945,6 +940,18 @@ build with the switch off has it.
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.
+- `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
+  Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
+  Where offered, Receive and Send show Buy or Sell in a sheet. Receive Bitcoin opens Receive with Bitcoin selected.
+  History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
+  The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
+  referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
+  Settings offers Glass effect under Display. Turning it off keeps the layout with opaque controls. The app root and the
+  body share the design so the payment confirmation sheet beside the router follows it too. With the feature off or
+  outside the standalone wallet, the existing controls and history apply, with no Glass effect row, storage read or
+  glass listeners. Neither position adds a route or backend request. `src/__tests__/layout.test.tsx` and
+  `src/__tests__/passkey-wallet-actions.test.tsx` test both designs, `src/__tests__/passkey-glass-choice.test.tsx` the
+  display preferences and the switch, and `e2e-stack/specs/passkey-wallet.spec.ts` follows the build's switches.
 - `walletKyc` (identity verification in the DFX Web Wallet, the owner's decision of 2026-12-17): when it is on, the
   route `/wallet/kyc` is a wallet page titled "Verify identity" with the wallet's own Back at the top left. It signs in
   to the DFX API with the wallet's own login address like `/wallet/buy` and `/wallet/sell`, and then frames the app's
@@ -1160,6 +1167,11 @@ cover API data with and without the feature.
   transaction page and the desk load; off, absent, not loaded or a failed read: nothing of the speed-up is offered.
   `src/__tests__/passkey-speed-up.test.tsx` covers both positions, the absent switch and a failed read;
   `e2e-stack/specs/passkey-speed-up-switch.spec.ts` follows the harness's wallet-api.
+- DFX API `unassignedTxApprovalMail` (DFXswiss/backend#7140, the mail resend of an unassigned credit): the app has no
+  switch of its own. `/compliance/bank-tx/unassigned` offers "Resend mail" only on a row whose `mailResendAllowed` of
+  `GET /v1/bankTx/unassigned` is `true` (absent counts as off), and the confirmation calls
+  `PUT /v1/bankTx/:id/unassignedMail`. `src/__tests__/compliance-bank-tx-unassigned.screen.test.tsx` tests both
+  positions.
 
 ### Branches and environments
 
@@ -2157,6 +2169,13 @@ a function strictly requires, each place with its reason.** This is binding:
    (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
    rejected):
 
+   - The display's Glass effect (`localStorage` key `dfx.wallet.glass`): only `on` or `off`, no wallet datum or account
+     identifier. Required, because the choice belongs to this display, including the sign-in screen before any server
+     knows the visitor. With `walletGlassDesign` on, the standalone wallet reads it on its first render, when reduced
+     transparency, increased contrast or forced colours change, on return from the browser cache and when another tab
+     changes or clears it. Only operating the switch writes it. A saved choice applies across sign-outs until changed
+     or cleared. If the browser refuses the write, the next of these reads, also after a reload, restores the last saved
+     choice or, by default, the system preference.
    - The reload without signing in again ([Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,

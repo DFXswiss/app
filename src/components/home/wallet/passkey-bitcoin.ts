@@ -296,6 +296,7 @@ export function historyItems(rows: ShownHistoryRow[], translate: (key: string) =
       historyId: row.historyId,
       type: sale ? 'sell' : row.direction === 'incoming' ? 'receive' : 'send',
       title: translate(sale ? SALE_ROW_TITLE : HISTORY_TITLES[row.direction]),
+      ...(row.direction === 'self' && { ownTitle: true as const }),
       // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
       date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
       amount: formatSignedBtc(row.netAmount),
