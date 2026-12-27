@@ -297,7 +297,7 @@ import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
-import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { getWalletLockReason, setWalletLockReason, walletClosedInTab } from '../components/home/wallet/passkey-lock';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { followWalletConfig, speedUpEnabled } from '../components/home/wallet/passkey-speed-up-state';
 import { walletSupportEntryOn } from '../components/home/wallet/passkey-support-switch';
@@ -6640,6 +6640,7 @@ describe('PasskeyDesk', () => {
     await click('Use another passkey');
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
+    expect(walletClosedInTab()).toBe(true);
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     // The device's records of the Lightning payments go with it (A3).
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
@@ -6711,6 +6712,7 @@ describe('PasskeyDesk', () => {
     expect(mockForgetSparkPayments).toHaveBeenCalledTimes(1);
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
+    expect(walletClosedInTab()).toBe(true);
     expect(onRevoked).toHaveBeenCalledTimes(1);
   });
 

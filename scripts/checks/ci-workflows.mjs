@@ -96,7 +96,7 @@ export const WORKFLOWS = {
   'heavy-cancel-visual.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'light-cancel-pr-ci.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
   'pr-review-bot.yml': { ...OFF, digest: 'fefa3d20db4db215' },
-  'pr.yml': { ...cells('push', NONE, 'PR after Review 1'), digest: '277f5c45e076ff27' },
+  'pr.yml': { ...cells('push', NONE, 'push + PR after Review 1'), digest: '91046ae6906e6fbd' },
   'prd.yml': { ...OFF, digest: '33fd63b22ec94cbd' },
   'release-gate-main.yml': { ...cells('release PR', NONE, NONE), digest: '8b5d80b540a2d5a8' },
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },

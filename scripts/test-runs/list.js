@@ -46,6 +46,7 @@
  * `ignoreState` here; scripts/response-times/update.js takes it from this file.
  */
 
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { TESTS, csvLineOf, folderOf, listAt, readList, write } = require('./entries');
@@ -317,6 +318,55 @@ function ownRows(git, { form, base, head = 'HEAD', file, timeAt }) {
   return new Map(entered.filter((entry) => !isOfBase(entry)).map(({ name, row }) => [name, row]));
 }
 
+// The two lists, each a file and a folder of entries.
+const RESULTS = /^docs\/(test-results|response-times)(\.csv$|\/)/;
+
+// The options `--name value` of a check of a list, or null for any other call.
+function optionsOf(args, names) {
+  const options = {};
+  for (let index = 0; index < args.length; index += 2) {
+    const [name, value] = args.slice(index, index + 2);
+    if (!names.includes(name) || name in options || !value || value.startsWith('-')) return null;
+    options[name] = value;
+  }
+  return options;
+}
+
+// What a check of a list compares a pull request with: the text of the list `file` of `form`, with its entries, at the
+// commit the branch left its base at (null when it had none), the names a row could have there (`namesIn` reads them from
+// the text of `source`, none when there was no such file), and whether the change is one of the two lists alone, as that
+// of a measuring run is.
+function baseOf(root, commit, { file, form, source, namesIn }) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
+  const changed = git('diff', '--no-renames', '--name-only', '-z', commit).split('\0').filter(Boolean);
+  const hasSource = git('ls-tree', '--name-only', commit, '--', source) !== '';
+  return {
+    text: listAt(form, git, commit, file) || null,
+    names: hasSource ? namesIn(git('show', `${commit}:${source}`)) : [],
+    isListsOnly: changed.every((name) => RESULTS.test(name)),
+  };
+}
+
+// Whether a pull request is held by what is due in a list (`due`: name -> reason, and the lines that cannot be read):
+// only by what the change itself brings, so what is not due on its base for the same reason, and whatever is due of a
+// name the base (`names`) does not have. Age comes from no change, unless the change enters the row, and a change of the
+// lists alone enters a red run without having caused it.
+function isHeldByChange(result, before, { names, isListsOnly, log }) {
+  const brought = [...result.due].filter(([name, reason]) => {
+    if (!names.includes(name)) return true;
+    if (reason === 'old') return before.due.get(name) === 'missing';
+    return reason !== before.due.get(name) && !(reason === 'red' && isListsOnly);
+  });
+  const newLines = result.strayLines.length - before.strayLines.length;
+  const items = brought.map(([name, reason]) => `${name}: ${reason}`);
+  if (newLines > 0) items.push(`${newLines} unreadable lines`);
+  log('');
+  log(items.length ? '## Brought by this change' : 'Nothing of this comes from this change: it holds develop, not it.');
+  if (items.length) log('');
+  for (const item of items) log(`- ${item.replace(/[^\w/{}.*: -]/g, '?')}`);
+  return items.length > 0;
+}
+
 module.exports = {
   DEFINITION,
   ENTRIES,
@@ -326,15 +376,18 @@ module.exports = {
   OLD_HEADER,
   ROOT,
   ROW,
+  baseOf,
   claimsOf,
   commandOf,
   formatList,
   groupOf,
   heavyParts,
   ignoreState,
+  isHeldByChange,
   isJestTest,
   loadDefinition,
   main,
+  optionsOf,
   ownRows,
   parseList,
   problemsOf,

@@ -1,4 +1,12 @@
-jest.mock('@dfx.swiss/react', () => ({}));
+// The API offers the limits to the session (canManageRealUnitTransferCostLimits of GET /v2/user) unless a case
+// withholds them.
+let mockCanManageTransferCostLimits = true;
+jest.mock('src/hooks/realunit-access.hook', () => ({
+  useRealunitAccess: () => ({
+    state: 'ready',
+    capabilities: { canManageTransferCostLimits: mockCanManageTransferCostLimits },
+  }),
+}));
 jest.mock('@dfx.swiss/react-components', () => ({
   StyledButtonWidth: { MIN: 'min' },
   StyledButtonSize: { SMALL: 'small', BIG: 'big' },
@@ -98,6 +106,7 @@ async function startOverlappingRetryLoads(): Promise<{
 describe('RealunitTransferCostLimitPanel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCanManageTransferCostLimits = true;
     mockGetTransferCostLimit.mockResolvedValue({ maxEthPerTransfer: null, maxChfPerCustomerMonth: null });
     mockUpdateTransferCostLimit.mockResolvedValue({ maxEthPerTransfer: '0', maxChfPerCustomerMonth: '0' });
   });
@@ -141,18 +150,34 @@ describe('RealunitTransferCostLimitPanel', () => {
     expect(screen.getByLabelText(CHF_LABEL)).toHaveValue('25.00');
   });
 
-  it('shows both caps as not available and no form when the API does not serve the route', async () => {
-    mockGetTransferCostLimit.mockRejectedValue({
-      statusCode: 404,
-      message: 'Cannot GET /v1/realunit/admin/transfer-cost-limit',
-    });
+  it('shows both caps as not available, without a form or a request, when the API does not offer them', () => {
+    mockCanManageTransferCostLimits = false;
     render(<RealunitTransferCostLimitPanel translate={translate} />);
-    await waitFor(() => expect(screen.getAllByText('Not available')).toHaveLength(2));
+    expect(screen.getAllByText('Not available')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: ETH_LABEL })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: CHF_LABEL })).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(mockGetTransferCostLimit).not.toHaveBeenCalled();
+  });
+
+  it('loads the caps once the API offers them', async () => {
+    mockCanManageTransferCostLimits = false;
+    mockGetTransferCostLimit.mockResolvedValue({ maxEthPerTransfer: '0.02', maxChfPerCustomerMonth: '25.00' });
+    const { rerender } = render(<RealunitTransferCostLimitPanel translate={translate} />);
+    mockCanManageTransferCostLimits = true;
+    rerender(<RealunitTransferCostLimitPanel translate={translate} />);
+    await waitFor(() => expect(screen.getByLabelText(ETH_LABEL)).toHaveValue('0.02'));
+    expect(mockGetTransferCostLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a 404 of the offered route as a load error with Retry', async () => {
+    mockGetTransferCostLimit.mockRejectedValue({ statusCode: 404, message: 'not-found' });
+    render(<RealunitTransferCostLimitPanel translate={translate} />);
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('not-found'));
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText('Not available')).not.toBeInTheDocument();
   });
 
   it('shows ErrorHint and Retry when GET fails', async () => {

@@ -66,6 +66,47 @@ async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<v
 }
 
 /**
+ * Lets the app write the KYC log entry of an AML decision itself, as with an API that does not store the note, and
+ * refuses the first try. Counts the entries and the AML requests of the purchase the page sends.
+ */
+async function refuseFirstLogEntry(
+  page: Page,
+  buyCryptoId: number | undefined,
+): Promise<{ logs: number; amlRequests: number }> {
+  const sent = { logs: 0, amlRequests: 0 };
+  await page.route(
+    (url) => url.pathname === '/v2/user',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const user = (await response.json()) as { capabilities?: Record<string, unknown> };
+      await route.fulfill({
+        response,
+        json: { ...user, capabilities: { ...user.capabilities, canSendAmlNote: false } },
+      });
+    },
+  );
+  await page.route(
+    (url) => url.pathname === '/v1/kyc/admin/log',
+    async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sent.logs += 1;
+      if (sent.logs > 1) return route.fallback();
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 503, message: 'E2E injected 503' }),
+      });
+    },
+  );
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().includes(`/v1/buyCrypto/${buyCryptoId}/amlCheck`))
+      sent.amlRequests += 1;
+  });
+  return sent;
+}
+
+/**
  * Sets the asset the API takes from the buy route when it creates a buy_crypto; the seeded pending row has none. The API
  * reads it after a manual Fail, and without it that request answers 500 although the decision is saved.
  */
@@ -617,37 +658,7 @@ test.describe('Compliance area (cases)', () => {
       amlReason: 'HighRiskKycNeeded',
     });
 
-    // The screen writes the entry itself, as with an API that does not store the note, and the first try is refused.
-    await page.route(
-      (url) => url.pathname === '/v2/user',
-      async (route) => {
-        if (route.request().method() !== 'GET') return route.fallback();
-        const response = await route.fetch();
-        const user = (await response.json()) as { capabilities?: Record<string, unknown> };
-        await route.fulfill({
-          response,
-          json: { ...user, capabilities: { ...user.capabilities, canSendAmlNote: false } },
-        });
-      },
-    );
-    let logs = 0;
-    await page.route(
-      (url) => url.pathname === '/v1/kyc/admin/log',
-      async (route) => {
-        if (route.request().method() !== 'POST') return route.fallback();
-        logs += 1;
-        if (logs > 1) return route.fallback();
-        await route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ statusCode: 503, message: 'E2E injected 503' }),
-        });
-      },
-    );
-    let resets = 0;
-    page.on('request', (request) => {
-      if (request.method() === 'PUT' && request.url().includes(`/v1/buyCrypto/${tx.buyCryptoId}/amlCheck`)) resets += 1;
-    });
+    const sent = await refuseFirstLogEntry(page, tx.buyCryptoId);
 
     await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
     await page.getByRole('button', { name: /AML Pending/ }).click();
@@ -672,8 +683,7 @@ test.describe('Compliance area (cases)', () => {
     const entry = rows.map((row) => decryptPii(row.comment) ?? '').find((comment) => comment.includes(note));
     expect(entry).toContain(`buyCrypto-id-${tx.buyCryptoId}, transaction-id-${tx.transactionId}`);
     expect(entry).toContain('buyCrypto-previousAmlCheck-Fail, buyCrypto-previousAmlReason-HighRiskKycNeeded');
-    expect(logs).toBe(2);
-    expect(resets).toBe(1);
+    expect(sent).toEqual({ logs: 2, amlRequests: 1 });
   });
 
   // -------------------------------------------------------------------------
@@ -2370,6 +2380,56 @@ test.describe('Compliance area (cases)', () => {
       20000,
     );
     await expectNoteLoggedOnce(customer.userDataId, note);
+  });
+
+  test('/compliance/call-queues/:queue/:userDataId writes only the missing log entry of a saved outcome again', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId, 'CallClerk');
+    const customer = await createUser({ tag: 'cmp-callq-log-retry', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-callq-log-retry',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheckPhone',
+    });
+    await setOutputAssetOfRoute(tx.buyCryptoId);
+    const sent = await refuseFirstLogEntry(page, tx.buyCryptoId);
+
+    const detail = `/compliance/call-queues/ManualCheckPhone/${customer.userDataId}`;
+    await openScreen(page, `${detail}?txId=${tx.transactionId}`, jwt);
+    await expect(page.getByText('User Info', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page
+      .getByText('Outcome', { exact: true })
+      .locator('xpath=following-sibling::select')
+      .selectOption('Unavailable');
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Fail');
+    const note = 'E2E call: log entry written later';
+    await page.locator('textarea').fill(note);
+    const save = page.getByRole('button', { name: 'Save Outcome', exact: true });
+    await expect(save).toBeEnabled({ timeout: 5000 });
+    await save.click();
+
+    const retry = page.getByRole('button', { name: 'Write only the log entry again' });
+    await expect(retry).toBeEnabled({ timeout: 20000 });
+    await expect(save).toBeDisabled();
+    expect(normPath(new URL(page.url()).pathname)).toBe(detail);
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'ManualCheckPhoneFailed'`,
+      [tx.buyCryptoId],
+      20000,
+    );
+    await retry.click();
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 })
+      .toBe('/compliance/call-queues/ManualCheckPhone');
+
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    expect(sent).toEqual({ logs: 2, amlRequests: 1 });
   });
 
   // -------------------------------------------------------------------------

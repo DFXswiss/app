@@ -186,7 +186,7 @@ export async function waitForPlatform(page: Page): Promise<void> {
 // /wallet opened directly, as a link or the home Wallet tile does: it opens the passkey prompt by itself (owner decision
 // of 2026-12-26). The in-page authenticator refuses a prompt before the first click, so the wallet rests on the choice
 // "Do you already have a DFX Web Wallet?"; the cases of the prompt itself are in passkey-login.spec.ts, "/wallet opened
-// directly" and "the Passkey tile of /login".
+// directly" and "/login/passkey".
 export async function openWalletLogin(page: Page, query = ''): Promise<void> {
   await page.goto(`/wallet?feature=Passkey&lang=en${query}`);
 }

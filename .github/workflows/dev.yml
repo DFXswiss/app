@@ -21,10 +21,9 @@ env:
 
 # Default CI budget (CONTRIBUTING.md, "Default CI budget"): one job lints and builds the push, so the packages are
 # installed once (without install scripts, which a browser build and eslint do not need), and the deploy job publishes
-# its two builds only when both builds and eslint passed. The push of develop is the only automatic run of its commit
-# besides auto-release-pr.yaml and the release pull request's `Release source branch`: PR CI does not run on it, and the
-# release pull request shows the checks of this run. Jest does not run here: the change passed Jest in its scope on its
-# pull request's head. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
+# its two builds only when both builds and eslint passed. Beside it the push of develop starts auto-release-pr.yaml, the
+# release pull request's `Release source branch` and the light checks of PR CI (pr.yml), which run Jest in its scope and
+# leave the type check to the app build here. The release pull request shows the checks of both runs. Measured on GitHub-hosted runners (job pages of 25 PR CI and 10 DEV CI/CD runs of
 # 2026-12-18/19): checkout up to 19 s, npm ci without scripts up to 34 s, eslint up to 33 s, the app build up to 129 s,
 # the widget build up to 115 s, the DEV deploy job up to 37 s. The limits are guards, not targets.
 jobs:
