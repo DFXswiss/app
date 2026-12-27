@@ -2,7 +2,7 @@ test,last_run,duration_seconds,cpu_cores,result,ignored_until
 build/app,2026-12-24T20:41:04Z,68.670,4,fail,2027-01-24T00:00:00Z
 build/widget,2026-12-24T20:42:36Z,63.305,4,pass,
 codeql,2026-12-24T21:51:43Z,162.000,4,pass,2027-01-02T00:00:00Z
-e2e/account,2026-12-27T11:19:53Z,1624.007,4,pass,
+e2e/account,2026-12-27T11:19:53Z,1624.007,4,pass,2027-01-10T00:00:00Z
 e2e/app shell,2026-12-27T12:45:57Z,151.896,8,pass,
 e2e/buy,2026-12-27T13:18:59Z,132.312,8,pass,
 e2e/compliance,2026-12-27T14:23:49Z,129.492,8,pass,
@@ -38,7 +38,7 @@ e2e/payment links,2026-12-27T00:54:37Z,322.880,4,pass,
 e2e/realunit,2026-12-27T04:29:55Z,177.363,16,pass,
 e2e/sell and swap,2026-12-27T05:22:46Z,319.452,16,pass,
 e2e/sell from a wallet,2026-12-27T05:28:06Z,57.197,16,pass,
-e2e/sign-in,2026-12-27T12:58:46Z,231.955,8,pass,
+e2e/sign-in,2026-12-27T12:58:46Z,231.955,8,pass,2027-01-10T00:00:00Z
 e2e/sign-in with a wallet,2026-12-27T11:19:53Z,1624.007,4,pass,
 e2e/stack setup,2026-12-27T14:30:10Z,975.293,16,pass,
 e2e/staff hardware key,2026-12-27T11:19:53Z,1624.007,4,pass,
@@ -103,7 +103,7 @@ visual/passkey wallet,2026-12-27T10:04:20Z,308.171,8,pass,
 visual/passkey wallet states,2026-12-27T04:00:11Z,312.005,8,pass,
 visual/payment links,2026-12-27T01:17:17Z,323.285,8,pass,
 visual/realunit,2026-12-27T03:05:30Z,191.060,8,pass,
-visual/sign-in,2026-12-27T09:41:26Z,173.651,8,pass,
+visual/sign-in,2026-12-27T09:41:26Z,173.651,8,pass,2027-01-10T00:00:00Z
 visual/staff hardware key,2026-12-23T18:08:28Z,121.600,4,fail,2027-01-24T00:00:00Z
 visual/support,2026-12-27T02:22:15Z,203.401,4,pass,
 visual/wallet support,2026-12-26T19:38:54Z,116.171,4,pass,
