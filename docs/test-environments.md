@@ -134,7 +134,7 @@ comes from `featureSwitch()` and `runEnvironment()`, not from a branch in the te
 ## Topics of the shared tests
 
 Each shared test is one tile of the live check's dashboard, under its area and group. `e2e-stack/live-topics.json` is
-the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API) and their groups, in the order the dashboard
+the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API, WalletPartner) and their groups, in the order the dashboard
 shows them. Every shared test names its group and a label with two annotations in its declaration:
 
 ```ts

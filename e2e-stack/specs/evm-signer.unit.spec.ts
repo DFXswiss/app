@@ -7,13 +7,25 @@
  * message, of an empty and of a non-ASCII text and of a message given as bytes, byte for byte as ethers'
  * Wallet.signMessage and recovered by ethers to the signer's address; the keys 1 and N - 1 at the ends of the group
  * order; a low s and both values of v; a fresh random key is inside the group order and signs as ethers does; a
- * malformed key or address is refused. Every line and branch of evm-signer.ts runs here; the branches RFC 6979 has for
+ * malformed key or address is refused; the issued challenge is signed only when the page asks for exactly it, from the
+ * API of the run, at the challenge path, for the signer's account, and every other request gets no signature. Every line and branch of evm-signer.ts runs here; the branches RFC 6979 has for
  * a chance below 2^-127 the signer does not carry (see its nonce).
  */
 
 import { test, expect } from '@playwright/test';
 import { ethers } from 'ethers';
-import { checksumAddress, evmSigner, keccak256, messageBytes, randomPrivateKey } from './fixtures/evm-signer';
+import {
+  CHALLENGE_PATH,
+  challengeMismatch,
+  checksumAddress,
+  evmSigner,
+  type IssuedChallenge,
+  keccak256,
+  messageBytes,
+  randomPrivateKey,
+  type SignRequest,
+  signIssuedChallenge,
+} from './fixtures/evm-signer';
 
 const KEYS = [
   '0x0000000000000000000000000000000000000000000000000000000000000001',
@@ -105,6 +117,49 @@ test.describe('evm-signer', () => {
     const wallet = new ethers.Wallet(key);
     expect(evmSigner(key).address).toBe(wallet.address);
     expect(evmSigner(key).signMessage('fresh')).toBe(await wallet.signMessage('fresh'));
+  });
+
+  test('the issued challenge is signed only when the page asks for exactly it, from the API, for the signer', () => {
+    const signer = evmSigner(KEYS[1]);
+    const other = evmSigner(KEYS[2]).address;
+    const apiUrl = 'https://dev.api.dfx.swiss';
+    const issued: IssuedChallenge = {
+      apiUrl: `${apiUrl}/`,
+      challengeUrl: `${apiUrl}${CHALLENGE_PATH}?address=${signer.address}`,
+      challenge: 'Sign this challenge: 7d8a0a5f',
+    };
+    const asked: SignRequest = { message: issued.challenge, address: signer.address };
+
+    // exactly the issued challenge: signed, also when the page sends it as 0x-hex or names the account in lower case
+    expect(challengeMismatch(signer.address, issued, asked)).toBeUndefined();
+    expect(signIssuedChallenge(signer, issued, asked)).toBe(signer.signMessage(issued.challenge));
+    const hexMessage = `0x${Buffer.from(issued.challenge, 'utf8').toString('hex')}`;
+    expect(signIssuedChallenge(signer, issued, { message: hexMessage, address: signer.address.toLowerCase() })).toBe(
+      signer.signMessage(issued.challenge),
+    );
+
+    // every difference: no signature, and the reason names it
+    const refusals: [IssuedChallenge, SignRequest, string][] = [
+      [
+        { ...issued, challengeUrl: `https://evil.example${CHALLENGE_PATH}?address=${signer.address}` },
+        asked,
+        'not from the API',
+      ],
+      [
+        { ...issued, challengeUrl: `${apiUrl}/v1/auth/other?address=${signer.address}` },
+        asked,
+        `not from ${CHALLENGE_PATH}`,
+      ],
+      [{ ...issued, challengeUrl: `${apiUrl}${CHALLENGE_PATH}?address=${other}` }, asked, `issued for ${other}`],
+      [{ ...issued, challengeUrl: `${apiUrl}${CHALLENGE_PATH}` }, asked, 'issued for null'],
+      [issued, { ...asked, address: other }, `the account ${other}`],
+      [issued, { ...asked, message: 'a message the page chose' }, 'another message'],
+      [issued, { ...asked, message: `${issued.challenge} ` }, 'another message'],
+    ];
+    for (const [challenge, request, reason] of refusals) {
+      expect(challengeMismatch(signer.address, challenge, request), reason).toContain(reason);
+      expect(() => signIssuedChallenge(signer, challenge, request), reason).toThrow(`No signature: `);
+    }
   });
 
   test('a malformed key is refused', () => {

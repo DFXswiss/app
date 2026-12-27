@@ -20,6 +20,9 @@
  * - GET /v2/kyc/client/payments/summary without a session answers 401 (AuthGuard of KycClientSummaryController). The
  *   route exists while the API's product switch `partnerPaymentSummary` is on; where it answers 404 the switch is off,
  *   and the test is skipped with that reason and an annotation `switch` instead of failing.
+ * - The test wallet signs nothing but the challenge the API issued: a personal_sign request for another message, or
+ *   for another account, gets no signature and is refused in the page (fixtures/evm-signer.ts, signIssuedChallenge).
+ *   It needs no company wallet and sends no request to the API.
  *
  * Not covered here, and why:
  * - A company wallet without the signal next to one with it: on one API every company wallet gets the same answer
@@ -37,8 +40,11 @@
  * EIP-1193 provider into the loaded page with page.evaluate before it presses "Sign in with wallet". The app looks up
  * `window.ethereum` when the button is pressed (useMetaMask, injected-provider.ts), so a provider added after the load
  * is the one it asks. The provider answers the account requests with the wallet's address; a personal_sign request it
- * keeps open until the test, which holds the key in Node (fixtures/evm-signer.ts), hands it the signature; every other
- * request it refuses. The wallet of a fresh key signs nothing.
+ * keeps open until the test, which holds the key in Node (fixtures/evm-signer.ts), answers it; every other request it
+ * refuses. Before anything is signed the test compares the request with the challenge the API issued: the answer came
+ * from the API of the run (runEnvironment().apiUrl) at GET /v1/auth/challenge for the key's address, and the page asks
+ * that account to sign exactly that challenge. On any difference the request is refused without a signature and the
+ * test fails. The wallet of a fresh key signs nothing.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json. The company sign-in is a write on the list of dev (allowed-requests.json;
@@ -54,10 +60,17 @@
 
 import type { Page, Response } from '@playwright/test';
 import { expect, runEnvironment, test } from '../fixtures/environment';
-import { evmSigner, messageBytes, randomPrivateKey } from '../fixtures/evm-signer';
+import {
+  CHALLENGE_PATH,
+  evmSigner,
+  type IssuedChallenge,
+  messageBytes,
+  randomPrivateKey,
+  type SignRequest,
+  signIssuedChallenge,
+} from '../fixtures/evm-signer';
 
 const SUMMARY_PATH = '/v2/kyc/client/payments/summary';
-const CHALLENGE_PATH = '/v1/auth/challenge';
 const SIGN_IN_PATH = '/v1/auth/signIn';
 const UNKNOWN_PATH_HEADING = 'Oh, sorry, something went wrong';
 
@@ -98,13 +111,15 @@ function layoutOf(page: Page) {
 
 interface PendingSignature {
   message?: string;
+  address?: string;
   answer?: (signature: string) => void;
+  refuse?: (reason: string) => void;
 }
 
 /**
  * An EIP-1193 wallet in the loaded page that offers `address` as its account. With `signs`, a personal_sign request
- * waits in `window.e2eWalletSignature` until signWaitingMessage answers it; without, it is refused like every other
- * request.
+ * waits in `window.e2eWalletSignature` until signWaitingMessage answers or refuses it; without, it is refused like every
+ * other request.
  */
 async function installWallet(page: Page, address: string, signs: boolean): Promise<void> {
   await page.evaluate(
@@ -119,9 +134,11 @@ async function installWallet(page: Page, address: string, signs: boolean): Promi
           if (method === 'eth_requestAccounts') return Promise.resolve([account]);
           if (method === 'eth_chainId') return Promise.resolve('0x1');
           if (method === 'personal_sign' && withSignature) {
-            return new Promise((resolve) => {
+            return new Promise((resolve, reject) => {
               pending.message = String(params?.[0] ?? '');
+              pending.address = String(params?.[1] ?? '');
               pending.answer = resolve;
+              pending.refuse = (reason) => reject(Object.assign(new Error(reason), { code: 4001 }));
             });
           }
           return refused(method);
@@ -137,20 +154,59 @@ async function installWallet(page: Page, address: string, signs: boolean): Promi
   );
 }
 
-/** Waits for the page's personal_sign request, signs its message with `sign` in the test process and answers it. */
-async function signWaitingMessage(page: Page, sign: (message: string) => string): Promise<string> {
+/**
+ * Waits for the page's personal_sign request and hands it to `sign` in the test process, which checks it before it
+ * signs. A signature goes back to the page only when `sign` returns one; when it throws, the page's request is refused
+ * without a signature and the error fails the test. Either way the wallet is free for the next request.
+ */
+async function signWaitingMessage(page: Page, sign: (request: SignRequest) => string): Promise<SignRequest> {
   await page.waitForFunction(
     () => (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature?.message !== undefined,
   );
-  const message = await page.evaluate(
-    () => (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature?.message ?? '',
+  const request = await page.evaluate(() => {
+    const pending = (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature;
+    return { message: pending?.message ?? '', address: pending?.address ?? '' };
+  });
+  let signature: string;
+  try {
+    signature = sign(request);
+  } catch (error) {
+    await page.evaluate(
+      (reason) => {
+        const pending = (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature;
+        if (pending) pending.message = undefined;
+        pending?.refuse?.(reason);
+      },
+      String(error instanceof Error ? error.message : error),
+    );
+    throw error;
+  }
+  await page.evaluate((value) => {
+    const pending = (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature;
+    if (pending) pending.message = undefined;
+    pending?.answer?.(value);
+  }, signature);
+  return request;
+}
+
+/** Asks the page's test wallet to sign `message` for `account`, as the app does, and returns what the page receives. */
+function requestSignature(
+  page: Page,
+  message: string,
+  account: string,
+): Promise<{ signature?: string; refused?: string }> {
+  return page.evaluate(
+    ({ text, address }) =>
+      (
+        window as unknown as { ethereum: { request(args: { method: string; params: unknown[] }): Promise<unknown> } }
+      ).ethereum
+        .request({ method: 'personal_sign', params: [text, address] })
+        .then(
+          (signature) => ({ signature: String(signature) }),
+          (error: unknown) => ({ refused: String(error instanceof Error ? error.message : error) }),
+        ),
+    { text: message, address: account },
   );
-  const signature = sign(message);
-  await page.evaluate(
-    (value) => (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature?.answer?.(value),
-    signature,
-  );
-  return message;
 }
 
 test.describe('WalletPartner dashboard', () => {
@@ -187,8 +243,14 @@ test.describe('WalletPartner dashboard', () => {
       const { challenge: issued } = (await challengeResponse.json()) as { challenge?: unknown };
       expect(typeof issued).toBe('string');
 
-      const message = await signWaitingMessage(page, (text) => signer.signMessage(text));
-      expect(new TextDecoder().decode(messageBytes(message)), 'the wallet signs the challenge').toBe(issued);
+      // the key signs only after the request matched the challenge the API of the run issued for this wallet
+      const challengeIssued: IssuedChallenge = {
+        apiUrl: runEnvironment().apiUrl,
+        challengeUrl: challengeResponse.url(),
+        challenge: String(issued),
+      };
+      const request = await signWaitingMessage(page, (asked) => signIssuedChallenge(signer, challengeIssued, asked));
+      expect(new TextDecoder().decode(messageBytes(request.message)), 'the wallet signed the challenge').toBe(issued);
 
       const signInResponse = await signedIn;
       expect(signInResponse.status(), 'the company sign-in').toBe(201);
@@ -259,6 +321,53 @@ test.describe('WalletPartner dashboard', () => {
       await expect(signIn).toBeEnabled();
       await expect(page.getByTestId('wallet-partner-dashboard-root')).toHaveCount(0);
       expect(summaryRequests).toEqual([]);
+    },
+  );
+
+  test(
+    'the test wallet signs nothing but the challenge the API issued',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'WalletPartner / Dashboard' },
+        { type: 'topic-label', description: 'Test wallet signs only the issued challenge' },
+      ],
+    },
+    async ({ page }) => {
+      // a fresh key in place of the company key: the check runs before any signature, whoever holds the key
+      const signer = evmSigner(randomPrivateKey());
+      const other = evmSigner(randomPrivateKey()).address;
+      const issued: IssuedChallenge = {
+        apiUrl: runEnvironment().apiUrl,
+        challengeUrl: `${runEnvironment().apiUrl.replace(/\/$/u, '')}${CHALLENGE_PATH}?address=${signer.address}`,
+        challenge: 'the challenge the API issued',
+      };
+      const sign = (asked: SignRequest) => signIssuedChallenge(signer, issued, asked);
+      await page.goto('/partner-dashboard?lang=en');
+      await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toBeVisible({ timeout: 15000 });
+      await installWallet(page, signer.address, true);
+
+      // another message for the right account: refused in the page, no signature
+      const otherMessage = requestSignature(page, 'a message the page chose', signer.address);
+      await expect(signWaitingMessage(page, sign)).rejects.toThrow(
+        'No signature: the page asks to sign another message',
+      );
+      const refusedMessage = await otherMessage;
+      expect(refusedMessage.signature).toBeUndefined();
+      expect(refusedMessage.refused).toContain('No signature');
+
+      // the issued challenge for another account: refused in the page, no signature
+      const otherAccount = requestSignature(page, issued.challenge, other);
+      await expect(signWaitingMessage(page, sign)).rejects.toThrow(
+        `No signature: the page asks for the account ${other}`,
+      );
+      const refusedAccount = await otherAccount;
+      expect(refusedAccount.signature).toBeUndefined();
+      expect(refusedAccount.refused).toContain('No signature');
+
+      // the issued challenge for the signer's account: the one request that gets its signature
+      const matching = requestSignature(page, issued.challenge, signer.address);
+      await signWaitingMessage(page, sign);
+      expect((await matching).signature).toBe(signer.signMessage(issued.challenge));
     },
   );
 

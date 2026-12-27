@@ -6,6 +6,9 @@
  * test-environments.ts: keccak-256 and secp256k1 are written out here with BigInt and the HMAC of Node's `crypto`. It
  * reads and writes nothing, reaches no network and keeps no state; `evm-signer.unit.spec.ts` proves it against ethers.
  * It is no wallet for real funds: the arithmetic is not constant time.
+ *
+ * signIssuedChallenge signs for a spec only the company challenge the API of the run issued, for the signer's account,
+ * and refuses every other request before any signature exists.
  */
 import { createHmac, randomBytes } from 'crypto';
 
@@ -251,6 +254,59 @@ export function evmSigner(privateKey: string): EvmSigner {
       return signDigest(secret, keccak256(concat(prefix, bytes)));
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The company challenge
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The path of the company challenge of the DFX API (AuthController.getChallenge of DFXswiss/backend). */
+export const CHALLENGE_PATH = '/v1/auth/challenge';
+
+/** The challenge the API issued: the API the run tests, the address the challenge came from and its text. */
+export interface IssuedChallenge {
+  /** The API of the run (runEnvironment().apiUrl). */
+  apiUrl: string;
+  /** The address of the answer that carried the challenge. */
+  challengeUrl: string;
+  /** The `challenge` of that answer. */
+  challenge: string;
+}
+
+/** What the page asks the wallet to sign: the message and the account of its personal_sign request. */
+export interface SignRequest {
+  message: string;
+  address: string;
+}
+
+/** Why the request may not be signed, or undefined when it asks for exactly the challenge the API issued. */
+export function challengeMismatch(
+  signerAddress: string,
+  issued: IssuedChallenge,
+  request: SignRequest,
+): string | undefined {
+  const from = new URL(issued.challengeUrl);
+  const api = new URL(issued.apiUrl).origin;
+  if (from.origin !== api) return `the challenge came from ${from.origin}, not from the API ${api}`;
+  if (from.pathname !== CHALLENGE_PATH) return `the challenge came from ${from.pathname}, not from ${CHALLENGE_PATH}`;
+  const challenged = from.searchParams.get('address');
+  if (challenged !== signerAddress) return `the challenge was issued for ${challenged}, not for ${signerAddress}`;
+  if (request.address.toLowerCase() !== signerAddress.toLowerCase())
+    return `the page asks for the account ${request.address}, not for ${signerAddress}`;
+  if (!Buffer.from(messageBytes(request.message)).equals(Buffer.from(issued.challenge, 'utf8')))
+    return 'the page asks to sign another message than the challenge the API issued';
+  return undefined;
+}
+
+/**
+ * The signature of the challenge the API issued, given only when the page asks for exactly that challenge, from the
+ * API the run tests, for the signer's account. Every other request gets no signature: the key signs nothing the page
+ * chose.
+ */
+export function signIssuedChallenge(signer: EvmSigner, issued: IssuedChallenge, request: SignRequest): string {
+  const mismatch = challengeMismatch(signer.address, issued, request);
+  if (mismatch !== undefined) throw new Error(`No signature: ${mismatch}`);
+  return signer.signMessage(request.message);
 }
 
 /** A fresh private key from 32 random bytes, folded into [1, N) (the bias is below 2^-127). */
