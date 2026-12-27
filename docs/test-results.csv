@@ -8,7 +8,7 @@ e2e/buy,2026-12-27T13:18:59Z,132.312,8,pass,
 e2e/compliance,2026-12-27T16:21:25Z,124.877,8,pass,
 e2e/compliance cases,2026-12-27T14:25:59Z,132.568,8,pass,2027-01-24T00:00:00Z
 e2e/financial dashboard,2026-12-27T14:45:54Z,96.790,16,pass,
-e2e/harness,2026-12-26T11:43:46Z,592.405,16,fail,2027-01-24T00:00:00Z
+e2e/harness,2026-12-27T19:29:05Z,200.180,8,pass,
 e2e/invoices and sepa,2026-12-27T14:28:13Z,62.101,8,pass,
 e2e/kyc,2026-12-27T06:31:49Z,690.331,8,pass,2027-01-24T00:00:00Z
 e2e/lightning,2026-12-27T12:48:30Z,614.705,8,pass,
@@ -40,7 +40,7 @@ e2e/sell and swap,2026-12-27T16:52:44Z,352.854,16,pass,
 e2e/sell from a wallet,2026-12-27T15:30:27Z,51.967,16,pass,
 e2e/sign-in,2026-12-27T16:23:30Z,203.395,8,pass,
 e2e/sign-in with a wallet,2026-12-27T16:26:55Z,101.066,8,pass,
-e2e/stack setup,2026-12-27T17:17:09Z,907.447,8,pass,
+e2e/stack setup,2026-12-27T19:03:41Z,1558.822,8,pass,
 e2e/staff hardware key,2026-12-27T16:28:36Z,406.164,8,pass,
 e2e/support,2026-12-27T06:37:25Z,192.238,16,pass,
 e2e/transactions,2026-12-27T14:29:15Z,74.248,8,pass,
