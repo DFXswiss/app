@@ -1195,6 +1195,13 @@
     padding-inline: var(--glass-gutter);
   }
 
+  /* A fitted trade page (main.passkey-fit-main, wallet-transfer.css) gives all the room under its title bar to the
+     screen FitScreen fits: the gap under the bar would take 8px from it, and the tightest screen (step 2 of the bank
+     purchase with both notices at 320 x 568) would scroll on the compact step. The screen keeps its own spacing. */
+  .dfx-wallet-glass main.passkey-fit-main > section > div:has(> [data-glass='back']) {
+    margin-block-end: 0;
+  }
+
   .dfx-wallet-glass [data-testid^='wallet-referral'].px-4:not([data-testid='wallet-referral-not-verified']),
   .dfx-wallet-glass [data-testid^='passkey-ultra-'].px-4,
   .dfx-wallet-glass .px-4:has(> [data-testid='wallet-referral-not-verified']) {
