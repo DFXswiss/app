@@ -1317,6 +1317,41 @@ test.describe('/login/passkey', () => {
     expect(await passkeyPromptsOfTab(page)).toBe(1);
   });
 
+  // Another account's DFX session on this device: an account claim without the wallet's login address, unsigned, as in
+  // passkey-wallet-states.spec.ts. The real accounts are in e2e-stack/specs/wallet-entry-points.spec.ts.
+  test('asks before it replaces the DFX login of another account; Cancel stays, Continue signs in', async ({
+    page,
+  }) => {
+    const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const other = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({ exp: 4102444800, blockchains: [], account: 9 })}.x`;
+    await page.addInitScript((token) => window.localStorage.setItem('dfx.authenticationToken', token), other);
+    const stored = () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openPasskeyLoginDirectly(page, 'unlocked');
+
+    const dialog = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await expect(page).toHaveScreenshot('login-passkey-replace.png', { fullPage: true });
+
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const logIn = page.getByRole('button', { name: 'Log in', exact: true });
+    await expect(logIn).toBeVisible();
+    await onPage(page);
+    expect(await stored()).toBe(other);
+    await expect(page).toHaveScreenshot('login-passkey-declined.png', { fullPage: true });
+
+    await logIn.click();
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/buy');
+    expect(await stored()).not.toBe(other);
+    expect(await passkeyPromptsOfTab(page)).toBe(1);
+  });
+
   test('a refused prompt stays on the page; a reload asks again, and the way back leads to /login', async ({
     page,
   }) => {

@@ -3,10 +3,12 @@ import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { isLoginReturnAnchor } from '../../../util/login-return';
+import { useBusinessClient } from './passkey-business-history';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
 import { passkeyMessage, PASSKEY_LOGIN_HEADING, PASSKEY_RETRY } from './passkey-host';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice } from './passkey-login-frame';
+import { linkAfterDfxLogin } from './passkey-login-link';
 import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import { getOpenPasskey, type OpenPasskey } from './passkey-session';
 
@@ -16,15 +18,15 @@ interface PasskeyLoginAccountProps {
   session: OpenPasskey;
   // The page came through an invitation link that this sign-in has to carry (usePasskeyDfxAccount).
   invitation?: boolean;
-  // Where this login leads, read by the screen (home.screen.tsx): the page that asked for it, else the page every login
-  // leads to. Never a value of the URL.
-  loginReturn: string;
+  // Reads where this login leads now (passkeyLoginTarget of home.screen.tsx): the page that asked for it, while it is
+  // fresh, else the page every login leads to. Never a value of the URL. A wallet file reads no target itself.
+  loginReturn: () => string;
   // The waiting view of the sign-in (ConnectPasskey), shown while the DFX sign-in runs.
   waiting: JSX.Element;
 }
 
 // The second half of /login/passkey: the passkey is open, and the DFX account signs in with its login address; then the
-// tab goes on to `loginReturn`. The page shows no wallet. Over the live DFX session of another account it asks first
+// tab goes on to the page `loginReturn` names. The page shows no wallet. Over the live DFX session of another account it asks first
 // (SEC-275), like every DFX sign-in of the wallet; Cancel there and a failure stay on this page with a button that tries
 // again, without another passkey prompt. Leaving the page while the sign-in runs only drops the way on: a sign-in the DFX
 // API already accepts still opens the session, as with every login. Mounted per open passkey (key: its token), so another passkey starts afresh.
@@ -38,11 +40,13 @@ export default function PasskeyLoginAccount({
   const { navigate } = useNavigation();
   const { setRedirectPath } = useAppHandlingContext();
   const dfxAccount = usePasskeyDfxAccount(invitation);
+  // The merged history's client (none while walletBusinessHistory is off), for the history grant at this DFX login.
+  const businessClient = useBusinessClient().client;
   const [step, setStep] = useState<Step>('signing-in');
   const [error, setError] = useState(PASSKEY_ERROR_FALLBACK);
   const mounted = useRef(true);
   const running = useRef(false);
-  // The newest target, read again after the sign-in: a target may expire or be consumed by another sign-in meanwhile.
+  // The newest target, read again after the sign-in: it may change meanwhile.
   const loginReturnRef = useRef(loginReturn);
   loginReturnRef.current = loginReturn;
 
@@ -76,7 +80,10 @@ export default function PasskeyLoginAccount({
     }
     // The screen went, or the passkey was locked or replaced meanwhile: this sign-in leads nowhere.
     if (!mounted.current || getOpenPasskey()?.token !== session.token) return;
-    const target = loginReturnRef.current;
+    // The same history grant as at every DFX login of the wallet; it does not hold up the way on.
+    linkAfterDfxLogin(dfxAccount, businessClient, session.token);
+    // Read only now: the target may have expired while the question or the sign-in took its time.
+    const target = loginReturnRef.current();
     // A section of LOGIN_RETURN_ANCHORS is opened once, as in start() of home.screen.tsx: its target is consumed, so no
     // later reader of the target (a mail change, goBack) opens the section and scrolls to it again.
     if (isLoginReturnAnchor(target)) setRedirectPath(undefined);

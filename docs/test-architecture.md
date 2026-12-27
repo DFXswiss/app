@@ -231,6 +231,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`compliance-user-15`) intercepts `GET /v2/kyc/file/:uid?access=View` and answers HTTP 500 with a
   fixed message. A green run proves that the loaded dossier keeps rendering the file error in its
   preview area, not that the API rejects a real KYC-file request or returns that message.
+- **The visuals of the customer's files answer the dossier and every call themselves.**
+  `e2e/compliance-user-files.spec.ts` fulfils the staff session, a synthetic dossier with one KYC file and one
+  transaction, `POST /v1/userData/download` (it never answers, or answers HTTP 404 with a fixed message),
+  `POST /v1/transaction/admin/:id/stop` and, after that stop, the reload of the dossier with HTTP 500. A green run
+  proves how the screen shows a running and a failed download and that a failed reload keeps the open dossier, not
+  that the API builds the archive, refuses it with that message or fails the reload.
 - **The onboarding-fee visuals answer the clerk lookup, the address list and the error themselves.**
   `e2e/compliance.spec.ts` (`compliance-user-16`, `-17` and `-24`) answer `GET /v1/support/issue/clerk`
   with a fixed clerk name and, when the fetched dossier has no users, supply one synthetic address; `-17`
@@ -305,6 +311,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   those transactions. The template cases of that spec hold a request to `POST /v1/support/template/resolve` or
   `POST /v1/support/template/placeholders` until the screen's waiting state is checked and then pass it on unchanged
   to the real API; they answer nothing themselves.
+- **The reply-suggestion tests follow the position of the API of the stack.**
+  `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id … a suggested reply …`) reads
+  `capabilities.canHandleReplySuggestions` from the real `GET /v2/user`, records it (annotation `switch`,
+  `dfx-api:replySuggestions=on|off`) and submits the suggestion through the real
+  `POST /v1/support/issue/:id/suggestion`. While the API does not send the capability, a green run proves that the
+  screen shows no stored suggestion and never asks for one, and the cases Accept and Discard are skipped with that
+  reason: it does not prove that a decision reaches the API.
 - **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
   itself.** `e2e-stack/specs/compliance.spec.ts`
   (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,
@@ -929,7 +942,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `canSendAmlNote` to `false` in the browser's `GET /v2/user` answer and answers the first `POST /v1/kyc/admin/log`
   itself with 503. A green run proves that the reset is stored, that the button writes only the entry, and that the
   API stores it once with the purchase and the previous reason. It does **not** prove when a real API refuses that
-  entry.
+  entry. A fifth case (`writes only the missing log entry of a saved outcome again`) does the same in the call queue
+  with the `Pending` purchase of `ManualCheckPhone`: a green run proves that the Fail is stored and sent once, and that
+  the button writes only the entry and then returns to the queue.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,

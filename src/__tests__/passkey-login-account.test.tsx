@@ -2,12 +2,17 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import PasskeyLoginAccount from '../components/home/wallet/passkey-login-account';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
+import { takeFiatAfterLink } from '../components/home/wallet/passkey-login-link';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 
 const mockNavigate = jest.fn();
 const mockConnect = jest.fn();
 const mockReplaces = jest.fn();
 const mockHook = jest.fn();
+const mockGrant = jest.fn();
+const mockGetLink = jest.fn();
+const mockSaveLink = jest.fn();
+let mockDfxSession = true;
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_key: string, text: string) => text }),
@@ -21,8 +26,15 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   DfxReplaceNotConfirmed: class extends Error {},
   usePasskeyDfxAccount: (invitation?: boolean) => {
     mockHook(invitation);
-    return { connect: mockConnect, replacesSession: mockReplaces };
+    return {
+      connect: mockConnect,
+      replacesSession: mockReplaces,
+      sessionHistoryGrant: () => (mockDfxSession ? mockGrant : undefined),
+    };
   },
+}));
+jest.mock('../components/home/wallet/passkey-business-history', () => ({
+  useBusinessClient: () => ({ client: { getDfxLink: mockGetLink, saveDfxLink: mockSaveLink } }),
 }));
 jest.mock('../components/home/wallet/passkey-replace-session-sheet', () => ({
   __esModule: true,
@@ -40,7 +52,7 @@ function session(token = 'token', withKeys = true): OpenPasskey {
   return { token, keys: withKeys ? keys : undefined } as unknown as OpenPasskey;
 }
 
-function step(open: OpenPasskey, loginReturn = '/buy') {
+function step(open: OpenPasskey, loginReturn = () => '/buy') {
   return (
     <PasskeyLoginAccount
       key={open.token}
@@ -70,6 +82,10 @@ describe('PasskeyLoginAccount', () => {
     jest.clearAllMocks();
     mockConnect.mockReset().mockResolvedValue(undefined);
     mockReplaces.mockReset().mockReturnValue(false);
+    mockDfxSession = true;
+    mockGrant.mockReset().mockResolvedValue({ credential: 'grant', revoke: jest.fn() });
+    mockGetLink.mockReset().mockResolvedValue({ state: 'active' });
+    mockSaveLink.mockReset().mockResolvedValue({ state: 'active' });
   });
 
   afterEach(() => act(() => setOpenPasskey(undefined)));
@@ -88,7 +104,7 @@ describe('PasskeyLoginAccount', () => {
   it('consumes the verification-call target when it goes on to it', async () => {
     const open = session();
     setOpenPasskey(open);
-    render(step(open, '/settings?a=call'));
+    render(step(open, () => '/settings?a=call'));
     await act(async () => undefined);
     expect(mockSetRedirectPath.mock.calls).toEqual([[undefined]]);
     expect(mockNavigate.mock.calls).toEqual([['/settings?a=call', { replace: true }]]);
@@ -113,9 +129,89 @@ describe('PasskeyLoginAccount', () => {
     const open = session();
     const view = await renderStep(open);
     expect(mockNavigate).not.toHaveBeenCalled();
-    view.rerender(step(open, '/settings'));
+    view.rerender(step(open, () => '/settings'));
     await act(async () => finish());
     expect(mockNavigate.mock.calls).toEqual([['/settings', { replace: true }]]);
+  });
+
+  // The question or the sign-in may outlive the target: it is read when the sign-in is done, not at the rendering.
+  it('reads the target only after the sign-in', async () => {
+    let finish: () => void = () => undefined;
+    mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    let target = '/partner/onboarding-fee';
+    const loginReturn = jest.fn(() => target);
+    const open = session();
+    setOpenPasskey(open);
+    render(step(open, loginReturn));
+    expect(loginReturn).not.toHaveBeenCalled();
+    target = '/buy';
+    await act(async () => finish());
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  // The same step as at the DFX login of the open wallet (passkey-login-link.ts).
+  describe('the link of the DFX account to the wallet', () => {
+    const notLinked = { state: 'notLinked' } as never;
+
+    it('links the account once and has the cash balances read again', async () => {
+      mockGetLink.mockResolvedValue({ state: 'none' });
+      const open = session('linked');
+      await renderStep(open);
+      expect(mockGrant).toHaveBeenCalledTimes(1);
+      expect(mockSaveLink.mock.calls).toEqual([[{ credential: 'grant' }]]);
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(takeFiatAfterLink(open, notLinked, false)).toBe(open);
+    });
+
+    it('asks for no grant when the account is linked already', async () => {
+      await renderStep(session('already'));
+      expect(mockGetLink).toHaveBeenCalledTimes(1);
+      expect(mockGrant).not.toHaveBeenCalled();
+      expect(mockSaveLink).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      takeFiatAfterLink(undefined, undefined, false);
+    });
+
+    it('goes on without a word when the grant fails, and before a slow answer', async () => {
+      mockGetLink.mockResolvedValue({ state: 'none' });
+      mockGrant.mockRejectedValue(new Error('down'));
+      const failed = session('failed');
+      const view = await renderStep(failed);
+      expect(mockSaveLink).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      expect(takeFiatAfterLink(failed, notLinked, false)).toBeUndefined();
+      view.unmount();
+
+      mockGetLink.mockReturnValue(new Promise(() => undefined));
+      await renderStep(session('slow'));
+      expect(mockNavigate).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks for nothing without a DFX session, and after a failed sign-in', async () => {
+      mockDfxSession = false;
+      const view = await renderStep(session('none'));
+      expect(mockGetLink).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+      view.unmount();
+
+      mockDfxSession = true;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      await renderStep(session('rejected'));
+      expect(mockGetLink).not.toHaveBeenCalled();
+    });
+  });
+
+  it('starts one sign-in for two clicks on Try again', async () => {
+    mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+    await renderStep();
+    mockConnect.mockReturnValue(new Promise(() => undefined));
+    const again = screen.getByRole('button', { name: 'Try again' });
+    await act(async () => {
+      again.click();
+      again.click();
+    });
+    expect(mockConnect).toHaveBeenCalledTimes(2);
   });
 
   it('stays with the failure and signs in again with Try again, without another passkey prompt', async () => {

@@ -117,6 +117,7 @@ jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
 import WalletSellFlow, {
   ibanFit,
   saleQuoteErrorAction,
+  sameIban,
   textWidth,
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
@@ -601,6 +602,35 @@ describe('WalletSellFlow', () => {
     expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
   });
 
+  it('opens no review while no currency is chosen', () => {
+    const { pay } = show(quote({ currency: undefined }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+    expect(pay.pay).not.toHaveBeenCalled();
+  });
+
+  it('opens no review for an offer that pays out to another IBAN than the chosen account', () => {
+    const { pay } = show(quote({ account: SECOND }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+    expect(pay.pay).not.toHaveBeenCalled();
+  });
+
+  it('opens the review for an offer whose IBAN is the chosen account in another spelling, or that names none', () => {
+    expect(sameIban('ch00 0000 0000 0000 0000 1', 'CH0000000000000000001')).toBe(true);
+    expect(sameIban('CH0000000000000000001', 'DE00000000000000000002')).toBe(false);
+    const spelled = sale({ beneficiary: { iban: 'ch00 0000 0000 0000 0000 1', name: 'Test' } });
+    const first = show(quote({ state: { kind: 'quote', sell: spelled, final: true } }));
+    expect(primary()).toBeEnabled();
+    first.unmount();
+    show(quote({ account: SECOND, state: { kind: 'quote', sell: sale({ beneficiary: undefined }), final: true } }));
+    expect(primary()).toBeEnabled();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-review')).toBeInTheDocument();
+  });
+
   it('pays the same quote again after its kept payment was refused for good on Try again', async () => {
     const kept = { failure: new Error('kept'), paymentInfo: sale(), iban: 'CH0000000000000000001' };
     const pay = payment({ pay: jest.fn().mockResolvedValue('kept') });
@@ -775,14 +805,18 @@ describe('WalletSellFlow', () => {
   it('names an asset without description by its name, an IBAN the formatter does not take as it came, and no bank fee', () => {
     const plain = { ...BTC, description: undefined };
     const odd = { id: 4, iban: 'XX12345', label: undefined, default: true, active: true };
-    const order = sale({ asset: plain, feesTarget: { ...FEES, bank: undefined } });
+    const order = sale({
+      asset: plain,
+      feesTarget: { ...FEES, bank: undefined },
+      beneficiary: { iban: 'XX12345', name: 'Test' },
+    });
     show(
       quote({
         asset: plain,
         accounts: [odd],
         account: odd,
-        currencies: [],
-        currency: undefined,
+        currencies: [CHF],
+        currency: CHF,
         state: { kind: 'quote', sell: order, final: true },
       }),
     );
@@ -907,5 +941,31 @@ describe('the IBAN of the payout row and its font', () => {
     unmount();
     expect(listeners.size).toBe(0);
     expect(() => ready()).not.toThrow();
+  });
+
+  // The fonts can be ready only after the page was left: the row is gone then, and nothing is measured for it.
+  it('measures nothing when the fonts are ready only after the row is gone', async () => {
+    let ready: () => void = () => undefined;
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: {
+        ready: new Promise<void>((resolve) => (ready = resolve)),
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      },
+    });
+    const width = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(150);
+    mockTextWidth = 100;
+    const { unmount } = show(quote());
+    expect(screen.getByTestId('wallet-sell-iban')).toHaveAttribute('data-fit', 'full');
+    expect(width).toHaveBeenCalled();
+
+    unmount();
+    width.mockClear();
+    await act(async () => {
+      ready();
+      await Promise.resolve();
+    });
+    expect(width).not.toHaveBeenCalled();
   });
 });

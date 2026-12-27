@@ -41,7 +41,7 @@ import { useNavigation } from '../hooks/navigation.hook';
 import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { normalizeRoute } from '../util/deleted-address';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
-import { LOGIN_PASSKEY_PATH, loginTarget } from '../util/login-redirect';
+import { LOGIN_DEFAULT_TARGET, LOGIN_PASSKEY_PATH, loginTarget } from '../util/login-redirect';
 import { isLoginReturnAnchor, loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
 
@@ -360,10 +360,11 @@ function HomeScreenContent(): JSX.Element {
   }
 
   // Where /login/passkey leads after its sign-in: the page that asked for one, else the page of every other login
-  // (loginTarget). An expired target of LOGIN_RETURN_PATHS counts as none, as in start().
-  function passkeyLoginTarget(): string | undefined {
+  // (loginTarget). An expired target of LOGIN_RETURN_PATHS counts as none, as in start(); the page reads it after its
+  // sign-in, so also one that expired meanwhile.
+  function passkeyLoginTarget(): string {
     const waiting = loginReturnPath(redirectPath) === undefined ? redirectPath : undefined;
-    return passkeyLoginReturn() ?? loginTarget(waiting, pathname);
+    return (passkeyLoginReturn() ?? waiting) || LOGIN_DEFAULT_TARGET;
   }
 
   function start() {
@@ -496,7 +497,7 @@ function HomeScreenContent(): JSX.Element {
             wallet={connectTo.type}
             blockchain={selectedBlockchain}
             isConnect={specialMode === SpecialMode.CONNECT}
-            loginReturn={passkeyLogin ? passkeyLoginTarget() : undefined}
+            loginReturn={passkeyLogin ? passkeyLoginTarget : undefined}
             onLogin={() => setLoginSuccessful(true)}
             onCancel={() => (walletOnly || passkeyLogin ? restartWallet() : setConnectTo(undefined))}
             // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.

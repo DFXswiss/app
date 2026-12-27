@@ -347,6 +347,10 @@
     "title": "Compliance: Dialoge «Transaktion stoppen» und «Transaktion fortsetzen»",
     "description": "Die Dialoge «Transaktion stoppen» und «Transaktion fortsetzen» der Compliance-Kundenansicht auf 1280 px und 390 px, nachdem die API die Aktion abgelehnt hat und die neu geladenen Kundendaten keine Transaktionsaktionen mehr erlauben: mit der Fehlermeldung der API, dem Hinweis auf die entzogene Berechtigung und gesperrter Bestätigung."
   },
+  "compliance-user-files": {
+    "title": "Compliance: Kundenansicht mit KYC-Dateien",
+    "description": "Der Kopf der Compliance-Kundenansicht für Mitarbeitende, die KYC-Dateien lesen dürfen: mit den Buttons «KYC» und «alle Dateien herunterladen» über den Kundendaten, während die Dateien heruntergeladen werden (Ladekreis im Button), nach einem fehlgeschlagenen Download mit der Fehlermeldung der API und nach einem fehlgeschlagenen Neuladen: «Reload failed» steht über den Kundendaten, die geöffnet bleiben."
+  },
   "compliance-chargeback-dialog": {
     "title": "Compliance: Chargeback-Dialog",
     "description": "Der Chargeback-Dialog der Compliance-Kundenansicht auf 1280 px und 390 px: geöffnet mit den geladenen Rückerstattungsdaten, mit dem Hinweis «Please select a country from the list» für einen Ländertext ohne Treffer und nach einem Absenden mit unvollständigen Feldern mit «Please complete the marked fields.»."
