@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import PasskeyLoginAccount from '../components/home/wallet/passkey-login-account';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -91,6 +92,19 @@ describe('PasskeyLoginAccount', () => {
     await act(async () => undefined);
     expect(mockSetRedirectPath.mock.calls).toEqual([[undefined]]);
     expect(mockNavigate.mock.calls).toEqual([['/settings?a=call', { replace: true }]]);
+  });
+
+  // React runs the effect twice in StrictMode: the second start while the first sign-in runs signs nothing in again.
+  it('starts no second sign-in while one runs', async () => {
+    let finish: () => void = () => undefined;
+    mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    const open = session();
+    setOpenPasskey(open);
+    render(<StrictMode>{step(open)}</StrictMode>);
+    await act(async () => undefined);
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
   });
 
   it('goes to the newest target when it changed while the sign-in ran', async () => {
