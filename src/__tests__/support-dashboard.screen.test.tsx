@@ -303,6 +303,32 @@ describe('SupportDashboardScreen', () => {
     expect(queryFilterSelect('Department')).toBeNull();
   });
 
+  it('shows the App column with the ticket source on grouped and paged tabs, also for Support', async () => {
+    const rowOf = (name: string): HTMLElement => screen.getByText(name).closest('tr') as HTMLElement;
+    mockAuth.role = 'Support';
+    mockGetIssueCounts.mockResolvedValue({ OnHold: 1, Canceled: 0, Completed: 0 });
+    mockGetIssueList.mockImplementation(async (params?: { states?: string; type?: string }) => {
+      if (params?.type === 'LimitRequest') return { data: [], total: 0 };
+      if (params?.states === 'OnHold') {
+        return { data: [issue({ id: 100, state: 'OnHold', name: 'Held DFX', source: 'DFX' })], total: 1 };
+      }
+      return { data: [issue({ id: 1, name: 'From RealUnit', source: 'RealUnit' })], total: 1 };
+    });
+
+    render(<SupportDashboardScreen />);
+    await flushDebounce();
+
+    expect(screen.queryByRole('columnheader', { name: 'Dept' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'App' })).toBeInTheDocument();
+    expect(within(rowOf('From RealUnit')).getByText('RealUnit')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'OnHold (1)' }));
+    await flushDebounce();
+
+    expect(screen.getByRole('columnheader', { name: 'App' })).toBeInTheDocument();
+    expect(within(rowOf('Held DFX')).getByText('DFX')).toBeInTheDocument();
+  });
+
   it('keeps Limit tab issues independent of the Open type filter', async () => {
     mockGetIssueList.mockImplementation(async (params?: { type?: string; states?: string }) => {
       if (params?.type === 'LimitRequest') {

@@ -459,6 +459,7 @@
         "chat-screen",
         "message-composer",
         "note-",
+        "reply-suggestion",
         "support",
         "template-",
         "ticket-note",
@@ -928,7 +929,12 @@
     {
       "name": "visual/support",
       "topics": ["support"],
-      "files": ["support-debug.spec.ts", "support-issue-ticket-closed.spec.ts", "support-message-origin.spec.ts"]
+      "files": [
+        "support-dashboard-issue.spec.ts",
+        "support-debug.spec.ts",
+        "support-issue-ticket-closed.spec.ts",
+        "support-message-origin.spec.ts"
+      ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }
   ]

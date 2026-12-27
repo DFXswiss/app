@@ -1,6 +1,6 @@
 import { SupportIssueInternalState, SupportIssueType } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
 import { ErrorHint } from 'src/components/error-hint';
 import { FilterSelect, GroupedIssueTable, IssueTable, TabButton } from 'src/components/support/issue-table';
@@ -74,7 +74,7 @@ export default function SupportDashboardScreen(): JSX.Element {
   });
 
   const [searchQuery, setSearchQuery] = useState('');
-  const debounceRef = useRef<ReturnType<typeof setTimeout>>();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const openLoadGen = useRef(0);
   const limitLoadGen = useRef(0);
 
@@ -510,6 +510,7 @@ export default function SupportDashboardScreen(): JSX.Element {
         <GroupedIssueTable
           groups={activeTab === 'open' ? openIssueGroups : limitIssueGroups}
           showDepartment={canFilterDepartment}
+          showSource
           onRowClick={(issue) => navigate(`/support/dashboard/issue/${issue.id}`)}
         />
       ) : (
@@ -517,6 +518,7 @@ export default function SupportDashboardScreen(): JSX.Element {
           <IssueTable
             issues={displayedIssues}
             showDepartment={canFilterDepartment}
+            showSource
             onRowClick={(issue) => navigate(`/support/dashboard/issue/${issue.id}`)}
           />
           {hasMore && (

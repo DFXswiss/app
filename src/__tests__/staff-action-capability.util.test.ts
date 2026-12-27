@@ -9,6 +9,7 @@ const NO_SESSION_CAPABILITIES = {
   canManuallySetAmlPass: false,
   canTransferMessageFileToKycFile: false,
   canAssignBankTx: false,
+  canHandleReplySuggestions: false,
   supportDepartments: [],
   supportNoteDepartments: [],
 };
@@ -37,6 +38,7 @@ describe('staffSessionCapabilities', () => {
         canManuallySetAmlPass: true,
         canTransferMessageFileToKycFile: true,
         canAssignBankTx: true,
+        canHandleReplySuggestions: true,
         supportDepartments: ['Support', 'Compliance', 'Marketing', 'Cooperation'],
         supportNoteDepartments: ['Support', 'Compliance', 'Marketing'],
       },
