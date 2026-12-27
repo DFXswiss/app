@@ -2606,6 +2606,25 @@ describe('AML decision the screen logs itself', () => {
   const FAIL_ENTRY =
     'Services - AmlCheck; Editor: Alice; result: buyCrypto-id-12, transaction-id-1, buyCrypto-amlCheck-Fail, buyCrypto-amlReason-NA; comment: checked';
 
+  const scrollIntoView = jest.fn();
+  beforeAll(() => {
+    // jsdom has no layout and no scrollIntoView
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+  });
+  afterAll(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  it('brings a missing entry into view, and nothing without one', async () => {
+    await renderLoaded();
+    await outcomeOf(() => amlProps().onUpdate(mockTransaction(), mockDecision(), 'Alice'));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    mockCreateKycLog.mockRejectedValueOnce(new Error('log down'));
+    await outcomeOf(() => amlProps().onReset(mockTransaction(), 'checked', 'Alice'));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView.mock.contexts[0]).toContainElement(screen.getByRole('button', { name: RETRY }));
+  });
+
   // The decision is saved, so the panel is done with it. The screen keeps the entry and writes only that.
   it.each([
     ['an Error', new Error('log down'), 'log down'],

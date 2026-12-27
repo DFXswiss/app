@@ -101,6 +101,11 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // Kept across reloads and account switches until written, each shown only on its own account: the entry holds the
   // clerk's note, and nothing else does.
   const [missingAmlLogs, setMissingAmlLogs] = useState<MissingAmlLog[]>([]);
+  const missingAmlLogsRef = useRef<HTMLDivElement>(null);
+  // The clerk decides at the bottom of the page and the missing entries show at its top: bring them into view.
+  useEffect(() => {
+    missingAmlLogsRef.current?.scrollIntoView({ block: 'center' });
+  }, [missingAmlLogs.length]);
   const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   // Only the clerk's latest file request (view or download) may apply its answer. An account change
   // invalidates every request still in flight.
@@ -752,26 +757,29 @@ export default function ComplianceReviewScreen(): JSX.Element {
   }
 
   const reviewStep = namesStep ? linkedStep : stepOfTab(activeConfig);
+  const accountMissingLogs = missingAmlLogs.filter((missing) => missing.userDataId === userDataId);
 
   return (
     <div className="w-full flex flex-col gap-4">
       {error && <ErrorHint message={error} />}
-      {missingAmlLogs
-        .filter((missing) => missing.userDataId === userDataId)
-        .map((missing, index) => (
-          <div key={index} className="bg-white rounded-lg shadow-sm p-4 text-left flex flex-col items-start gap-3">
-            <ErrorHint message={`${missing.saved}, but the note could not be logged: ${missing.reason}`} />
-            <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap break-words">{missing.entry}</p>
-            <button
-              type="button"
-              className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
-              disabled={isSaving}
-              onClick={() => writeMissingAmlLog(missing)}
-            >
-              Nur den Log-Eintrag nochmals schreiben
-            </button>
-          </div>
-        ))}
+      {accountMissingLogs.length > 0 && (
+        <div ref={missingAmlLogsRef} className="flex flex-col gap-4">
+          {accountMissingLogs.map((missing, index) => (
+            <div key={index} className="bg-white rounded-lg shadow-sm p-4 text-left flex flex-col items-start gap-3">
+              <ErrorHint message={`${missing.saved}, but the note could not be logged: ${missing.reason}`} />
+              <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap break-words">{missing.entry}</p>
+              <button
+                type="button"
+                className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
+                disabled={isSaving}
+                onClick={() => writeMissingAmlLog(missing)}
+              >
+                Nur den Log-Eintrag nochmals schreiben
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div ref={containerRef} className="flex">
         {/* Left: Header + Tabs */}

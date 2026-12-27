@@ -382,7 +382,7 @@ test.describe('Compliance review KYC and AML actions', () => {
 
     const retry = page.getByRole('button', { name: 'Nur den Log-Eintrag nochmals schreiben' });
     await expect(retry).toBeEnabled();
-    await expect(page.getByText(/The AML check was reset, but the note could not be logged/)).toBeVisible();
+    await expect(page.getByText(/The AML check was reset, but the note could not be logged/)).toBeInViewport();
     await expect(page.getByText('Keine pendenten AML-Prüfungen vorhanden.')).toBeVisible();
     await expect(page).toHaveScreenshot('compliance-review-aml-missing-log-entry.png', { fullPage: true });
 
