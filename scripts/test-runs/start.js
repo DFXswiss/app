@@ -111,8 +111,10 @@ function enterRecords(output, { root, now, log, isIntoFile = false }) {
     }
     // A row of a run that never ran holds 0 as its time.
     const before = rows.get(name) ?? '0,,,,';
-    const last = before.split(',')[0];
-    if (last !== '0' && Date.parse(last) >= at) continue;
+    const [last, , , held] = before.split(',');
+    // Of two results of the same time the worse one stays (entries.js).
+    const isWorse = last === time && held !== 'fail' && result === 'fail';
+    if (last !== '0' && Date.parse(last) >= at && !isWorse) continue;
     rows.set(name, `${time},${seconds},${cores},${result},${result === 'pass' ? '' : untilOf(before)}`);
     entered += 1;
   }

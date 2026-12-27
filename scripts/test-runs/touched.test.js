@@ -270,6 +270,19 @@ test('results of both branches are entries: develop merges without a conflict an
   }
 });
 
+test('an entry nobody can read stops the check only while it is there', (t) => {
+  const { root, write, writeRows, commit, run } = repository(t, { rows: row(OLD) });
+  const entry = 'docs/test-results/20261210T090000Z-00000000.csv';
+  write('src/__tests__/buy.test.ts', '1');
+  write(entry, 'x\n');
+  commit();
+  assert.throws(run, /20261210T090000Z-00000000\.csv is no entry/);
+  fs.rmSync(path.join(root, entry));
+  writeRows(row(at(10)));
+  commit();
+  assert.equal(run().code, 0);
+});
+
 test('the first commit of a shallow clone counts for nothing, because its parents are hidden', (t) => {
   const repo = repository(t, { rows: row(OLD) });
   repo.write('src/__tests__/buy.test.ts', '1');
