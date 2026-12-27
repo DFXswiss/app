@@ -4,6 +4,7 @@ import { lazy, Suspense, useEffect, type JSX } from 'react';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { walletBuyFlowOn } from '../../config/feature-flags';
 import type { WalletTradeFrame } from './wallet/passkey-desk';
+import { walletSellFlowOn } from './wallet/passkey-sell-switch';
 import { walletPage } from './wallet/passkey-wallet-routes';
 
 // The DFX buy and sell forms on the passkey wallet's own pages /wallet/buy and /wallet/sell. They run on the DFX API
@@ -29,7 +30,13 @@ export const walletBuyFlowCode = { load: () => import('./wallet-buy/wallet-buy-f
 const WalletBuyFlow = lazy(() => walletBuyFlowCode.load());
 // The frame of its sign-in states (walletTradeFrame below), from the same module and so the same request: the wallet
 // asks for neither the frame's code nor its style sheet (wallet-trade-kit) while the flow is off.
-const TradeSignInFrame = lazy(() => walletBuyFlowCode.load().then((code) => ({ default: code.TradeSignInFrame })));
+const BuySignInFrame = lazy(() => walletBuyFlowCode.load().then((code) => ({ default: code.TradeSignInFrame })));
+// The wallet's own two-step bank sale (switch walletSellFlow), with the loader of its code for the page and its
+// preload, as the purchase.
+export const walletSellFlowCode = { load: () => import('./wallet-sell/wallet-sell-flow') };
+const WalletSellFlow = lazy(() => walletSellFlowCode.load());
+// The frame of its sign-in states, from the sale's own module the same way.
+const SellSignInFrame = lazy(() => walletSellFlowCode.load().then((code) => ({ default: code.TradeSignInFrame })));
 
 // Loads the code of the wallet's own bank purchase as soon as /wallet/buy with it is the page, alongside the desk's
 // requests instead of after them (REVIEW.md, "Every page and every API call within 100 ms": no page requests its code
@@ -46,29 +53,38 @@ function WalletBuyPreloadOnPage(): null {
   useEffect(() => {
     if (buyPage) void walletBuyFlowCode.load().catch(() => undefined);
   }, [buyPage]);
+  // The wallet's own bank sale the same way, as soon as /wallet/sell with it is the page.
+  const sellPage = walletPage(pathname) === 'sell' && walletTradeFits('sell');
+  useEffect(() => {
+    if (sellPage) void walletSellFlowCode.load().catch(() => undefined);
+  }, [sellPage]);
   return null;
 }
 
 // The one predicate of the fitted bank purchase: /wallet/buy while it is the wallet's own two steps (walletBuyFlowOn:
 // switches walletTradePages and walletBuyFlow). The desk's fitted page (WalletTradeFitSlot of passkey-desk.tsx, handed
 // in by connect-wrapper.tsx) and the frame of its sign-in states below both follow it.
+// The fitted bank sale follows the same way: /wallet/sell while it is the wallet's own two steps (walletSellFlowOn:
+// switch walletSellFlow; the page itself exists only with walletTradePages).
 export function walletTradeFits(page: string): boolean {
-  return page === 'buy' && walletBuyFlowOn();
+  return (page === 'buy' && walletBuyFlowOn()) || (page === 'sell' && walletSellFlowOn());
 }
 
 // The frame of the sign-in states of a trade page (waiting, failed, locked; WalletTradeFrameSlot of passkey-desk.tsx).
 // The fitted bank purchase (walletTradeFits) fills the screen and never scrolls (passkey-fit-main), so its sign-in
 // states stand in the FitScreen of the buy: the content on top as before, Try again pinned as the main button at the
 // bottom. Any other page keeps the states as the wallet shows them (undefined).
-// The frame is part of the flow's code (TradeSignInFrame above), which WalletBuyPreload requests as soon as /wallet/buy
-// is the page, so it is there before a state shows as a rule. Until it is, the page shows nothing in the frame's place
-// (the fitted page keeps its size by itself, main.passkey-fit-main of wallet-transfer.css): a state never shows
-// without its frame first, and nothing moves when the frame arrives.
+// The frame is part of the code of the page's own flow (BuySignInFrame and SellSignInFrame above), which
+// WalletBuyPreload requests as soon as /wallet/buy or /wallet/sell is the page, so it is there before a state shows as
+// a rule. Until it is, the page shows nothing in the frame's place (the fitted page keeps its size by itself,
+// main.passkey-fit-main of wallet-transfer.css): a state never shows without its frame first, and nothing moves when
+// the frame arrives.
 export function walletTradeFrame(page: WalletTradeKind | 'referral', frame: WalletTradeFrame): JSX.Element | undefined {
   if (!walletTradeFits(page)) return undefined;
+  const SignInFrame = page === 'sell' ? SellSignInFrame : BuySignInFrame;
   return (
     <Suspense fallback={null}>
-      <TradeSignInFrame {...frame} />
+      <SignInFrame {...frame} />
     </Suspense>
   );
 }
@@ -92,7 +108,11 @@ export function WalletTrade({
   return (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       {kind === 'sell' ? (
-        <SellScreen wallet={wallet} />
+        walletSellFlowOn() ? (
+          <WalletSellFlow blockchain={wallet.blockchain} onDone={onDone} onBusy={onBusy} />
+        ) : (
+          <SellScreen wallet={wallet} />
+        )
       ) : walletBuyFlowOn() ? (
         <WalletBuyFlow blockchain={wallet.blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
       ) : (
