@@ -2724,7 +2724,55 @@ describe('AML decision the screen logs itself', () => {
     mockGetUserData.mockResolvedValueOnce(mockData());
     view.rerender(<ComplianceReviewScreen />);
     expect(await screen.findByText('account-42')).toBeInTheDocument();
-    expectError('The AML check was reset, but the note could not be logged: log down');
+    expectError('The AML check was reset, but the note could not be logged');
+    expect(screen.getByRole('button', { name: RETRY })).toBeEnabled();
+  });
+
+  // Opens account 43 and then 42 again while a request of the first visit is still running.
+  async function leaveAndReturn(view: RenderResult): Promise<void> {
+    for (const id of [43, 42]) {
+      mockRouteId = `${id}`;
+      mockGetUserData.mockResolvedValueOnce({ ...mockData(), userData: { ...mockData().userData, id } });
+      view.rerender(<ComplianceReviewScreen />);
+      expect(await screen.findByText(`account-${id}`)).toBeInTheDocument();
+    }
+  }
+
+  it('keeps an entry that fails after the account was left and opened again, without its reason and in place', async () => {
+    const view = await renderLoaded();
+    let refuse: (reason: Error) => void = () => undefined;
+    mockCreateKycLog.mockReturnValueOnce(new Promise<void>((_resolve, reject) => (refuse = reject)));
+    let acting!: Promise<boolean>;
+    act(() => {
+      acting = amlProps().onReset(mockTransaction(), 'checked', 'Alice');
+    });
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledTimes(1));
+
+    await leaveAndReturn(view);
+    await act(async () => {
+      refuse(new Error('log down'));
+      await acting;
+    });
+
+    expectError('The AML check was reset, but the note could not be logged');
+    expect(screen.getByRole('button', { name: RETRY })).toBeEnabled();
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('changes no message when a retry fails after the account was left and opened again', async () => {
+    const view = await renderLoaded();
+    mockCreateKycLog.mockRejectedValueOnce(new Error('log down'));
+    await outcomeOf(() => amlProps().onUpdate(mockTransaction(), mockDecision(), 'Alice'));
+    let refuse: (reason: Error) => void = () => undefined;
+    mockCreateKycLog.mockReturnValueOnce(new Promise<void>((_resolve, reject) => (refuse = reject)));
+    fireEvent.click(screen.getByRole('button', { name: RETRY }));
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledTimes(2));
+
+    await leaveAndReturn(view);
+    await act(async () => refuse(new Error('still down')));
+
+    expectError('The AML decision was saved, but the note could not be logged: log down');
+    expect(screen.getByText(FAIL_ENTRY)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: RETRY })).toBeEnabled();
   });
 });

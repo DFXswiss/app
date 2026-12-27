@@ -919,7 +919,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `canSendAmlNote` to `false` in the browser's `GET /v2/user` answer and answers the first `POST /v1/kyc/admin/log`
   itself with 503. A green run proves that the reset is stored, that the button writes only the entry, and that the
   API stores it once with the purchase and the previous reason. It does **not** prove when a real API refuses that
-  entry.
+  entry. A fifth case (`writes only the missing log entry of a saved outcome again`) does the same in the call queue
+  with the `Pending` purchase of `ManualCheckPhone`: a green run proves that the Fail is stored and sent once, and that
+  the button writes only the entry and then returns to the queue.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,
