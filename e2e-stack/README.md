@@ -892,7 +892,7 @@ public, but it can start a background price refresh on the API that stores the p
 mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the key pair login). Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
-mode, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
+mode, except those it skips with a reason, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
 address that passes on reads only (`startAppStandIn`), the stack's front-api at `http://localhost:3000`, and the dev
 list of `allowed-requests.json` carried onto both (`standInListOf`). Reads of other hosts on that list (the pictures on
 `dfx.swiss`) are answered by the guard with an empty 200 and never sent (`answeredByGuard`, test-only configurations
