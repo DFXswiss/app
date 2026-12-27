@@ -20,9 +20,20 @@ const LIB = `
 STACK_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
 log_info() { :; }
 log_warn() { :; }
+log_error() { echo "$*" >&2; }
 flock() { :; }
 compose() {
-  if [ "$1" = config ]; then echo tests; return; fi
+  # The service list: "tests" by default; CONFIG_SERVICES replaces it, CONFIG_AFTER names services written after a
+  # pause behind it (as Compose may still write while the reader already has "tests"), CONFIG_CODE is the exit status.
+  if [ "$1" = config ]; then
+    printf '%s\\n' "\${CONFIG_SERVICES-tests}"
+    if [ -n "\${CONFIG_AFTER:-}" ]; then
+      sleep 0.3
+      local service
+      for service in \${CONFIG_AFTER}; do echo "$service"; done
+    fi
+    return "\${CONFIG_CODE:-0}"
+  fi
   # Defaults for both variables: tests.sh runs with set -u, and a call without arguments after "tests" adds no space.
   local line="full=\${E2E_FULL_RUN:-} of=\${E2E_ROUTES_OF:-} \${*:4}"
   echo "\${line% }" >> "$STACK_DIR/calls"
@@ -44,10 +55,14 @@ function runScript(t, args, env = {}, script = 'run.sh') {
   }
   for (const file of ['specs/buy.spec.ts', 'specs/shared/login.spec.ts']) fs.writeFileSync(path.join(stack, file), '');
   // The two variables the scripts pass on start empty, whatever the calling shell exported.
-  const { status } = spawnSync('bash', [path.join(stack, 'scripts', script), ...args], {
+  const { status, stderr } = spawnSync('bash', [path.join(stack, 'scripts', script), ...args], {
     env: { ...process.env, E2E_FULL_RUN: '', E2E_ROUTES_OF: '', ...env },
+    encoding: 'utf8',
   });
-  return { status, calls: fs.readFileSync(path.join(stack, 'calls'), 'utf8').trimEnd().split('\n') };
+  // A script that stops before its first call leaves no log.
+  const log = path.join(stack, 'calls');
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trimEnd().split('\n') : [];
+  return { status, calls, stderr };
 }
 
 test('after whole spec files the route gate judges the routes these files claim', (t) => {
@@ -83,6 +98,33 @@ test('tests.sh alone runs the same tests and route gate on a stack that is up, a
   assert.deepEqual(calls, ['full= of= specs/buy.spec.ts', `full= of=buy.spec.ts ${GATE}`]);
   const red = runScript(t, ['specs/buy.spec.ts'], { TESTS_CODE: '1' }, 'tests.sh');
   assert.equal(red.status, 1);
+});
+
+test('the tests gate of tests.sh refuses a configuration without tests and runs nothing', (t) => {
+  const { status, calls, stderr } = runScript(
+    t,
+    ['specs/buy.spec.ts'],
+    { CONFIG_SERVICES: 'api\nfrontend' },
+    'tests.sh',
+  );
+  assert.equal(status, 1);
+  assert.deepEqual(calls, []);
+  assert.match(stderr, /No 'tests' service in the compose configuration/);
+});
+
+test('the tests gate of tests.sh refuses a failing compose config, also when the list names tests', (t) => {
+  const { status, calls, stderr } = runScript(t, ['specs/buy.spec.ts'], { CONFIG_CODE: '1' }, 'tests.sh');
+  assert.equal(status, 1);
+  assert.deepEqual(calls, []);
+  assert.match(stderr, /No 'tests' service in the compose configuration/);
+});
+
+test('the tests gate of tests.sh passes tests followed by services written after a pause', (t) => {
+  // Piped into grep -q, the services after the pause met a closed pipe and pipefail refused the run (#2486).
+  const after = Array.from({ length: 45 }, (_, i) => `service-${i}`).join(' ');
+  const { status, calls } = runScript(t, ['specs/buy.spec.ts'], { CONFIG_AFTER: after }, 'tests.sh');
+  assert.equal(status, 0);
+  assert.deepEqual(calls, ['full= of= specs/buy.spec.ts', `full= of=buy.spec.ts ${GATE}`]);
 });
 
 test('reset.sh alone empties the result volumes and does nothing else', (t) => {
