@@ -742,7 +742,7 @@ test.describe('allowed-requests.json', () => {
     fs.rmSync(three, { force: true });
   });
 
-  test('the writes of dev are exactly those of the passkey wallet test, and every other write stays blocked', () => {
+  test('the writes of dev are exactly those of the passkey wallet and key pair login tests, and every other write stays blocked', () => {
     const dev = loadAllowedRequests().dev;
     const writes = dev
       .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
@@ -753,6 +753,8 @@ test.describe('allowed-requests.json', () => {
         'DELETE dev.api.dfx.swiss/v1/historyGrant/*',
         'DELETE dev.api.dfx.swiss/v1/wallet/spark/session',
         'POST dev.api.dfx.swiss/v1/auth',
+        'POST dev.api.dfx.swiss/v1/auth/keyPair',
+        'POST dev.api.dfx.swiss/v1/auth/keyPair/challenge',
         'POST dev.api.dfx.swiss/v1/historyGrant',
         'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
         'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
@@ -774,7 +776,9 @@ test.describe('allowed-requests.json', () => {
     }
     const sent = (method: string, pathname: string) =>
       allowedEntry(dev, method, `https://dev.api.dfx.swiss${pathname}`, true);
-    // What the test sends passes.
+    // What the tests send passes.
+    expect(sent('POST', '/v1/auth/keyPair/challenge')).toBeDefined();
+    expect(sent('POST', '/v1/auth/keyPair')).toBeDefined();
     expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
     expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
@@ -796,6 +800,12 @@ test.describe('allowed-requests.json', () => {
       ['DELETE', '/v1/wallet/addresses'],
       ['DELETE', '/v1/wallet/dfx-link'],
       ['PATCH', '/v1/wallet/settings'],
+      ['POST', '/v1/auth/keyPair/x'],
+      ['PUT', '/v1/auth/keyPair'],
+      ['DELETE', '/v1/auth/keyPair'],
+      ['POST', '/v1/auth/mail'],
+      ['POST', '/v1/buy/personalIban'],
+      ['PUT', '/v2/user'],
       ['POST', '/v1/bankAccount'],
       ['PUT', '/v1/sell/quote'],
       ['PUT', '/v1/sell/paymentInfos'],
