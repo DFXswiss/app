@@ -3828,12 +3828,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
-  renewal. It also proves that a renewal whose token another tab replaced by a new proven token (the test's auth state
-  sets that token) ends to the open screen without a further prompt while it checks or reads its status, waits for the
-  page to come in front, loads its login options or verifies a touch, that its open prompt is aborted (the stubbed
-  prompt's `AbortSignal`) without a cancelled screen, and that a signature of the helper and a WebAuthn registration of
-  a renewal run on. It does not prove the API's answers, the helper's behaviour, how a real browser shares a token
-  between tabs or the browser's access to the loopback port.
+  renewal. It also proves how a running renewal reacts when the test's auth state sets a new proven token (the tests
+  call it "another tab"): it ends to the open screen without a further prompt while it checks or reads its status,
+  waits for the page to come in front, loads its login options or verifies a touch, also after the fall-back from an
+  outdated helper to WebAuthn (waiting on `confirm`, or loading the login options while the API's approval switch is
+  on); its open prompt is aborted (the stubbed prompt's `AbortSignal`) without a cancelled screen; a signature of the
+  helper and a WebAuthn registration of a renewal run on. These tests prove the gate's reaction only: the app today
+  passes no token from one running tab to another (`@dfx.swiss/react` reads the stored token only while its tab has
+  none), so a real second tab does not reach this path. It does not prove the API's answers, the helper's behaviour or
+  the browser's access to the loopback port.
   The outdated helper is a stubbed status without `namespaces` and a stubbed refusal with the code `namespace_refused`;
   a green run proves which path and which screens follow from those answers, not that a real outdated helper gives
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
