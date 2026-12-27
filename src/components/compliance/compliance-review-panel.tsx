@@ -162,7 +162,14 @@ export function renderResultTable(result: string | undefined): JSX.Element | nul
   return <pre className="text-sm text-dfxBlue-800 whitespace-pre-wrap p-3">{String(parsed)}</pre>;
 }
 
-export function ComplianceReviewPanel({
+// The editor of a review is keyed by the id of its step: when the step changes under the open tab (after a decision the
+// read-back can name another attempt in review), the editor starts again with a clean draft, so a decision, a reason or
+// a check chosen for one step is never saved against another. The same step keeps its editor and its draft.
+export function ComplianceReviewPanel(props: ComplianceReviewPanelProps): JSX.Element {
+  return <ComplianceReviewEditor key={props.step?.id ?? 'none'} {...props} />;
+}
+
+function ComplianceReviewEditor({
   step,
   files,
   allFiles,
