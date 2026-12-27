@@ -42,8 +42,8 @@ Only when every answer is yes:
 3. It triggers nothing: no mail, no payment, no compliance check, no stored change on the server.
 4. It is fast and stable.
 
-One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The one exception is the passkey
-wallet on dev, below.
+One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The exceptions are the passkey wallet
+and the company sign-in on dev, below.
 
 ## The passkey wallet on dev
 
@@ -71,6 +71,28 @@ so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it.
 - Its line is `ci` false: the test stack's wallet-api takes passkeys of its own relying party only
   (`http://localhost:3001`), not of the address the shared files open; in the stack the passkey wallet and its sale run
   in the ci-only passkey specs.
+
+## The company sign-in on dev
+
+Owner decision of 2026-12-27 (task 01a2b292): the live check on dev proves that a company wallet sees the WalletPartner
+dashboard at `/partner-dashboard`, and that another wallet does not. `shared/wallet-partner-dashboard.spec.ts` does it.
+
+- The company sign-in is a write on the list of dev: `POST /v1/auth/signIn`, an entry of its own whose reason says
+  `a write (owner decision of 2026-12-27, dev only)`. It stores nothing in the database: the API keeps the challenge of
+  `GET /v1/auth/challenge` in its memory, drops it at the sign-in and returns a session token
+  (`AuthService.getCompanyChallenge` and `companySignIn` of DFXswiss/backend). No mail, no KYC and no payment follows.
+- The run needs a company wallet: one row of table `wallet` with `address` = the EIP-55 address of a key made for this
+  check and `isKycClient` false (role ClientCompany, the least that passes the summary route). No seed of the backend
+  creates one, and the seed script refuses dev; the admin route `POST /v1/admin/wallet` creates it, by a person with the
+  role Admin.
+- The key reaches the run in the variable `E2E_COMPANY_WALLET_KEY` (64 hex digits). Without it the test is skipped
+  with a message naming what it needs; the other tests of the file run. The test holds the key in Node
+  (`specs/fixtures/evm-signer.ts`, only `crypto`) and signs the challenge for the page's wallet; the key never enters
+  the page or the log.
+- On dev the API grants the dashboard (`capabilities.canViewPaymentSummary` true): the test expects the dashboard and a
+  payment summary answered with 200. Everywhere else the signal is not true, and the test expects the screen of an
+  unknown path in its layout and no summary request. The file stays false for stg and prd: there the summary route
+  answers 404 and the list takes no write.
 
 ## Shared and ci-only spec files
 
@@ -111,7 +133,7 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
-and those lists take reads only (on dev also the writes of the passkey wallet, above). Everything else - from the browser, the test or Node - is blocked before it leaves
+and those lists take reads only (on dev also the writes of the passkey wallet and the company sign-in, above). Everything else - from the browser, the test or Node - is blocked before it leaves
 and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no database, test data
 or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the environment's own
 feature switches.
@@ -149,7 +171,8 @@ takes is only its line of `e2e-stack/test-environments.json`; this list names th
 
 The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
-and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, above).
+and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the
+company sign-in, above).
 Until then it stays outside `shared/`.
 
 ## How to switch a test on

@@ -1,0 +1,267 @@
+/**
+ * An Ethereum key in the test process: its EIP-55 address and its `personal_sign` signature (EIP-191), the same bytes
+ * ethers' `Wallet.signMessage` gives (deterministic k of RFC 6979, low s, v 27 or 28).
+ *
+ * For the specs of a real environment (dev, stg, prd), which may import no package but those of ALLOWED_PACKAGES in
+ * test-environments.ts: keccak-256 and secp256k1 are written out here with BigInt and the HMAC of Node's `crypto`. It
+ * reads and writes nothing, reaches no network and keeps no state; `evm-signer.unit.spec.ts` proves it against ethers.
+ * It is no wallet for real funds: the arithmetic is not constant time.
+ */
+import { createHmac, randomBytes } from 'crypto';
+
+// ---------------------------------------------------------------------------------------------------------------------
+// keccak-256 (the padding of Ethereum, 0x01, not that of SHA-3)
+// ---------------------------------------------------------------------------------------------------------------------
+
+const MASK_64 = (1n << 64n) - 1n;
+
+const ROUND_CONSTANTS = [
+  0x0000000000000001n,
+  0x0000000000008082n,
+  0x800000000000808an,
+  0x8000000080008000n,
+  0x000000000000808bn,
+  0x0000000080000001n,
+  0x8000000080008081n,
+  0x8000000000008009n,
+  0x000000000000008an,
+  0x0000000000000088n,
+  0x0000000080008009n,
+  0x000000008000000an,
+  0x000000008000808bn,
+  0x800000000000008bn,
+  0x8000000000008089n,
+  0x8000000000008003n,
+  0x8000000000008002n,
+  0x8000000000000080n,
+  0x000000000000800an,
+  0x800000008000000an,
+  0x8000000080008081n,
+  0x8000000000008080n,
+  0x0000000080000001n,
+  0x8000000080008008n,
+];
+
+// The rotation of lane (x, y), at index x + 5 * y.
+const ROTATIONS = [
+  0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14,
+].map(BigInt);
+
+const RATE_BYTES = 136;
+
+function rotate(lane: bigint, by: bigint): bigint {
+  return by === 0n ? lane : ((lane << by) | (lane >> (64n - by))) & MASK_64;
+}
+
+function keccakF(state: bigint[]): void {
+  const c = new Array<bigint>(5);
+  const b = new Array<bigint>(25);
+  for (const constant of ROUND_CONSTANTS) {
+    for (let x = 0; x < 5; x++) c[x] = state[x] ^ state[x + 5] ^ state[x + 10] ^ state[x + 15] ^ state[x + 20];
+    for (let x = 0; x < 5; x++) {
+      const d = c[(x + 4) % 5] ^ rotate(c[(x + 1) % 5], 1n);
+      for (let y = 0; y < 25; y += 5) state[x + y] ^= d;
+    }
+    for (let x = 0; x < 5; x++) {
+      for (let y = 0; y < 5; y++) b[y + 5 * ((2 * x + 3 * y) % 5)] = rotate(state[x + 5 * y], ROTATIONS[x + 5 * y]);
+    }
+    for (let y = 0; y < 25; y += 5) {
+      for (let x = 0; x < 5; x++) state[x + y] = b[x + y] ^ (~b[((x + 1) % 5) + y] & MASK_64 & b[((x + 2) % 5) + y]);
+    }
+    state[0] ^= constant;
+  }
+}
+
+export function keccak256(data: Uint8Array): Uint8Array {
+  const padded = new Uint8Array((Math.floor(data.length / RATE_BYTES) + 1) * RATE_BYTES);
+  padded.set(data);
+  padded[data.length] ^= 0x01;
+  padded[padded.length - 1] ^= 0x80;
+  const state = new Array<bigint>(25).fill(0n);
+  for (let block = 0; block < padded.length; block += RATE_BYTES) {
+    for (let lane = 0; lane < RATE_BYTES / 8; lane++) {
+      let value = 0n;
+      for (let i = 7; i >= 0; i--) value = (value << 8n) | BigInt(padded[block + lane * 8 + i]);
+      state[lane] ^= value;
+    }
+    keccakF(state);
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) out[i] = Number((state[i >> 3] >> BigInt(8 * (i & 7))) & 0xffn);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// secp256k1
+// ---------------------------------------------------------------------------------------------------------------------
+
+const P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+const N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const G: Point = {
+  x: 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n,
+  y: 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n,
+};
+
+interface Point {
+  x: bigint;
+  y: bigint;
+}
+
+function mod(value: bigint, modulus: bigint): bigint {
+  const rest = value % modulus;
+  return rest < 0n ? rest + modulus : rest;
+}
+
+function modPow(base: bigint, exponent: bigint, modulus: bigint): bigint {
+  let result = 1n;
+  let factor = mod(base, modulus);
+  for (let e = exponent; e > 0n; e >>= 1n) {
+    if (e & 1n) result = (result * factor) % modulus;
+    factor = (factor * factor) % modulus;
+  }
+  return result;
+}
+
+function inverse(value: bigint, modulus: bigint): bigint {
+  return modPow(value, modulus - 2n, modulus);
+}
+
+function add(a: Point | undefined, b: Point | undefined): Point | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  if (a.x === b.x && mod(a.y + b.y, P) === 0n) return undefined;
+  const slope =
+    a.x === b.x
+      ? mod(3n * a.x * a.x * inverse(2n * a.y, P), P)
+      : mod((b.y - a.y) * inverse(mod(b.x - a.x, P), P), P);
+  const x = mod(slope * slope - a.x - b.x, P);
+  return { x, y: mod(slope * (a.x - x) - a.y, P) };
+}
+
+function multiply(scalar: bigint, point: Point): Point {
+  let result: Point | undefined;
+  let addend: Point | undefined = point;
+  for (let k = scalar; k > 0n; k >>= 1n) {
+    if (k & 1n) result = add(result, addend);
+    addend = add(addend, addend);
+  }
+  if (!result) throw new Error('The scalar is a multiple of the group order');
+  return result;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Bytes
+// ---------------------------------------------------------------------------------------------------------------------
+
+function toBytes(value: bigint, length = 32): Uint8Array {
+  return Uint8Array.from(Buffer.from(value.toString(16).padStart(length * 2, '0'), 'hex'));
+}
+
+function toBigInt(bytes: Uint8Array): bigint {
+  return bytes.length === 0 ? 0n : BigInt(`0x${Buffer.from(bytes).toString('hex')}`);
+}
+
+function hex(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('hex');
+}
+
+function concat(...parts: Uint8Array[]): Uint8Array {
+  return Uint8Array.from(Buffer.concat(parts.map((part) => Buffer.from(part))));
+}
+
+/** The bytes a `personal_sign` request names: a 0x-prefixed hex string as its bytes, any other text as UTF-8. */
+export function messageBytes(message: string | Uint8Array): Uint8Array {
+  if (typeof message !== 'string') return message;
+  if (/^0x([0-9a-fA-F]{2})*$/.test(message)) return Uint8Array.from(Buffer.from(message.slice(2), 'hex'));
+  return Uint8Array.from(Buffer.from(message, 'utf8'));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The key
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The EIP-55 form of a 20-byte address. */
+export function checksumAddress(address: string): string {
+  const lower = address.toLowerCase().replace(/^0x/, '');
+  if (!/^[0-9a-f]{40}$/.test(lower)) throw new Error('An address is 20 bytes in hex');
+  const hash = hex(keccak256(Uint8Array.from(Buffer.from(lower, 'ascii'))));
+  let out = '0x';
+  for (let i = 0; i < 40; i++) out += parseInt(hash.charAt(i), 16) >= 8 ? lower.charAt(i).toUpperCase() : lower.charAt(i);
+  return out;
+}
+
+function hmac(key: Uint8Array, ...data: Uint8Array[]): Uint8Array {
+  const mac = createHmac('sha256', Buffer.from(key));
+  for (const part of data) mac.update(Buffer.from(part));
+  return Uint8Array.from(mac.digest());
+}
+
+/** The deterministic nonce of RFC 6979 (HMAC-SHA256) for a 32-byte digest, as ethers (elliptic) takes it. */
+function* nonces(secret: bigint, digest: Uint8Array): Generator<bigint> {
+  const x = toBytes(secret);
+  const h = toBytes(mod(toBigInt(digest), N));
+  let v: Uint8Array = new Uint8Array(32).fill(1);
+  let k: Uint8Array = new Uint8Array(32);
+  k = hmac(k, v, Uint8Array.of(0), x, h);
+  v = hmac(k, v);
+  k = hmac(k, v, Uint8Array.of(1), x, h);
+  v = hmac(k, v);
+  for (;;) {
+    v = hmac(k, v);
+    const candidate = toBigInt(v);
+    if (candidate >= 1n && candidate < N) yield candidate;
+    k = hmac(k, v, Uint8Array.of(0));
+    v = hmac(k, v);
+  }
+}
+
+function signDigest(secret: bigint, digest: Uint8Array): string {
+  const z = toBigInt(digest);
+  for (const k of nonces(secret, digest)) {
+    const point = multiply(k, G);
+    const r = mod(point.x, N);
+    if (r === 0n) continue;
+    let s = mod(inverse(k, N) * (z + r * secret), N);
+    if (s === 0n) continue;
+    let recovery = Number(point.y & 1n) | (point.x >= N ? 2 : 0);
+    // low s (EIP-2): the other s of the same signature, with the other parity of the point
+    if (s > N >> 1n) {
+      s = N - s;
+      recovery ^= 1;
+    }
+    return `0x${hex(toBytes(r))}${hex(toBytes(s))}${(27 + (recovery & 1)).toString(16)}`;
+  }
+  throw new Error('No nonce');
+}
+
+export interface EvmSigner {
+  /** The address of the key, EIP-55 checksummed, as the app's wallet hook hands it to the API. */
+  address: string;
+  /** The `personal_sign` signature (EIP-191) of the message, 0x-prefixed r, s and v. */
+  signMessage(message: string | Uint8Array): string;
+}
+
+/** The signer of a private key given as 64 hex digits, with or without 0x. */
+export function evmSigner(privateKey: string): EvmSigner {
+  if (!/^(0x)?[0-9a-fA-F]{64}$/.test(privateKey.trim())) throw new Error('A private key is 32 bytes in hex');
+  const secret = BigInt(`0x${privateKey.trim().replace(/^0x/, '')}`);
+  if (secret <= 0n || secret >= N) throw new Error('The private key is outside the group order of secp256k1');
+  const publicKey = multiply(secret, G);
+  const address = checksumAddress(hex(keccak256(concat(toBytes(publicKey.x), toBytes(publicKey.y)))).slice(-40));
+  return {
+    address,
+    signMessage: (message) => {
+      const bytes = messageBytes(message);
+      const prefix = Uint8Array.from(Buffer.from(`\x19Ethereum Signed Message:\n${bytes.length}`, 'utf8'));
+      return signDigest(secret, keccak256(concat(prefix, bytes)));
+    },
+  };
+}
+
+/** A fresh private key of 32 random bytes, inside the group order. */
+export function randomPrivateKey(): string {
+  for (;;) {
+    const key = toBigInt(Uint8Array.from(randomBytes(32)));
+    if (key > 0n && key < N) return `0x${hex(toBytes(key))}`;
+  }
+}

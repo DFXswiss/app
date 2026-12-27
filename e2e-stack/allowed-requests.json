@@ -94,13 +94,19 @@
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/challenge",
-      "why": "the company challenge of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts) for a random address that is no company wallet: it answers 400 and stores nothing"
+      "why": "the company challenge of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts): 400 for a random address that is no company wallet; for the live check's company wallet a challenge the API keeps in memory only"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth/signIn",
+      "why": "WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts), a write (owner decision of 2026-12-27, dev only): the company sign-in of the live check's company wallet with its signed challenge; it drops the challenge from the API's memory and returns a session, and stores nothing in the database"
     },
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v2/kyc/client/payments/summary",
-      "why": "the WalletPartner payment summary without a session (shared/wallet-partner-dashboard.spec.ts): it answers 401 and reads nothing"
+      "why": "the WalletPartner payment summary (shared/wallet-partner-dashboard.spec.ts): 401 without a session; with the session of the live check's company wallet the summary of that wallet alone"
     },
     {
       "method": "GET",

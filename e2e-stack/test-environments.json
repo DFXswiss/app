@@ -10,6 +10,7 @@
   "customer-kyc-capabilities.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "dashboard-financial.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "environment-run.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "evm-signer.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "factories.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "fiat-balance.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "hardware-key.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

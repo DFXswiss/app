@@ -742,7 +742,7 @@ test.describe('allowed-requests.json', () => {
     fs.rmSync(three, { force: true });
   });
 
-  test('the writes of dev are exactly those of the passkey wallet test, and every other write stays blocked', () => {
+  test('the writes of dev are exactly those of the passkey wallet and the company sign-in, and every other write stays blocked', () => {
     const dev = loadAllowedRequests().dev;
     const writes = dev
       .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
@@ -753,6 +753,8 @@ test.describe('allowed-requests.json', () => {
         'DELETE dev.api.dfx.swiss/v1/historyGrant/*',
         'DELETE dev.api.dfx.swiss/v1/wallet/spark/session',
         'POST dev.api.dfx.swiss/v1/auth',
+        // the company sign-in of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts)
+        'POST dev.api.dfx.swiss/v1/auth/signIn',
         'POST dev.api.dfx.swiss/v1/historyGrant',
         'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
         'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
@@ -800,9 +802,17 @@ test.describe('allowed-requests.json', () => {
       ['PUT', '/v1/sell/quote'],
       ['PUT', '/v1/sell/paymentInfos'],
       ['PUT', '/v1/buy/quote'],
+      // of auth only the company sign-in and the sign-in of the passkey wallet: no sign-up, mail login or account change
+      ['POST', '/v1/auth/signUp'],
+      ['POST', '/v1/auth/mail'],
+      ['POST', '/v1/auth/signIn/x'],
+      ['PUT', '/v1/auth/signIn'],
+      ['POST', '/v1/admin/wallet'],
     ] as const) {
       expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
     }
+    // The company sign-in passes, exactly at its path.
+    expect(sent('POST', '/v1/auth/signIn')).toBeDefined();
   });
 });
 

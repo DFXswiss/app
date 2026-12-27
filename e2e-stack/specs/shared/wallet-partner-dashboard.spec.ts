@@ -1,51 +1,72 @@
 /**
- * The WalletPartner dashboard (/partner-dashboard) as a visitor reaches it without a company wallet, against the API of
- * the environment the run tests: the company challenge refuses a wallet that is no company wallet, the page says so and
- * requests no payment summary, and the payment summary refuses a caller without a session.
+ * The WalletPartner dashboard (/partner-dashboard) against the API of the environment the run tests: a company wallet
+ * signs in and sees its dashboard where the API grants it, a wallet that is no company wallet is refused, and the
+ * payment summary refuses a caller without a session.
  *
  * Covered:
- * - A wallet whose address is no company wallet (a random address, which no `wallet` row of any environment holds): the
- *   page asks the browser's wallet for its account, GET /v1/auth/challenge answers 400 (AuthService.getCompanyChallenge
- *   of DFXswiss/backend finds no `wallet` row with that address and stores nothing), the page shows "This address is
- *   not linked to a WalletPartner account." and sends no summary request.
+ * - The company wallet of the run (its private key in E2E_COMPANY_WALLET_KEY): the page asks the browser's wallet for
+ *   its account, GET /v1/auth/challenge answers the challenge (AuthService.getCompanyChallenge of DFXswiss/backend finds
+ *   the `wallet` row whose `address` is the key's EIP-55 address), the wallet signs it (personal_sign) and
+ *   POST /v1/auth/signIn answers a session with `capabilities.canViewPaymentSummary` (companySignIn,
+ *   payment-summary-access.ts). On dev the API's product switch `partnerPaymentSummary` is on and its process runs, so
+ *   the signal is true: the page shows the dashboard (`wallet-partner-dashboard-root`) and
+ *   GET /v2/kyc/client/payments/summary answers 200. Everywhere else (the test stack switches the process
+ *   PartnerPaymentSummary off; stg and prd have the product switch off) the signal is not true: the page answers with
+ *   the screen of an unknown path ("Oh, sorry, something went wrong") in the layout of an unknown path and sends no
+ *   summary request. Without the variable the test is skipped and says what it needs: a run never reports a dashboard
+ *   it did not check as passed.
+ * - A wallet whose address is no company wallet (the address of a fresh random key, which no `wallet` row of any
+ *   environment holds): GET /v1/auth/challenge answers 400 and stores nothing, the page shows "This address is not
+ *   linked to a WalletPartner account." and sends no summary request.
  * - GET /v2/kyc/client/payments/summary without a session answers 401 (AuthGuard of KycClientSummaryController). The
  *   route exists while the API's product switch `partnerPaymentSummary` is on: in `loc` (the test stack) and on dev; on
  *   stg and prd it is off and the route answers 404, so this file stays false there.
  *
  * Not covered here, and why:
- * - The signed-in dashboard of a company wallet (`capabilities.canViewPaymentSummary` true, the dashboard root and the
- *   summary answering 200): it needs a `wallet` row with the wallet's address on the environment, the private key of
- *   that wallet in the run, a signature of the challenge (keccak-256 and secp256k1, which no package a spec of dev, stg
- *   or prd may import offers) and POST /v1/auth/signIn, a write the list of dev does not name. The test stack proves
- *   the sign-in and the screen without the signal in partner-dashboard.spec.ts; the dashboard with the signal is proven
- *   by the unit tests and e2e/partner-dashboard.spec.ts.
- * - A company wallet without the signal: on one API every company wallet gets the same answer (both company roles pass
- *   the route's role guard; only the product switch and the process PARTNER_PAYMENT_SUMMARY decide), so a running
- *   environment has no such wallet next to one with the signal. partner-dashboard.spec.ts proves that screen.
+ * - A company wallet without the signal next to one with it: on one API every company wallet gets the same answer
+ *   (both company roles pass the route's role guard; only the product switch and the process PARTNER_PAYMENT_SUMMARY
+ *   decide), so the screen without the signal is checked where the whole environment has no signal, by the same test.
+ *   partner-dashboard.spec.ts proves it in the test stack with a wallet row of its own.
  *
- * The browser's wallet: the request guard offers no init script, so the test installs an EIP-1193 provider into the
- * loaded page with page.evaluate before it presses "Sign in with wallet". The app looks up `window.ethereum` when the
- * button is pressed (useMetaMask, injected-provider.ts), so a provider added after the load is the one it asks. The
- * provider answers the account requests with the random address and refuses every other request; it signs nothing.
+ * The company wallet: one row of table `wallet` with `address` = the EIP-55 address of the key (the app hands the
+ * address checksummed to the API, and the lookup compares it exactly) and `isKycClient` false (role ClientCompany, the
+ * least that passes the summary route; true gives KycClientCompany and also passes). No seed creates it: the admin
+ * route POST /v1/admin/wallet does, by a person with the role Admin. The key reaches the run in E2E_COMPANY_WALLET_KEY
+ * (64 hex digits, with or without 0x); the test reads nothing else of the environment.
+ *
+ * The browser's wallet: the request guard offers no init script and no exposed function, so the test installs an
+ * EIP-1193 provider into the loaded page with page.evaluate before it presses "Sign in with wallet". The app looks up
+ * `window.ethereum` when the button is pressed (useMetaMask, injected-provider.ts), so a provider added after the load
+ * is the one it asks. The provider answers the account requests with the wallet's address; a personal_sign request it
+ * keeps open until the test, which holds the key in Node (fixtures/evm-signer.ts), hands it the signature; every other
+ * request it refuses. The wallet of a fresh key signs nothing.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
- * e2e-stack/test-environments.json.
+ * e2e-stack/test-environments.json. The company sign-in is a write on the list of dev (allowed-requests.json, owner
+ * decision of 2026-12-27; docs/test-environments.md, "The company sign-in on dev").
  *
  * Owns no route: /partner-dashboard is claimed by partner-dashboard.spec.ts (registry/partner.ts).
  *
- * What the test plants: nothing. No sign-in, no database, no test data.
+ * What the test plants: nothing. No database, no test data; the company sign-in leaves a session token in the browser
+ * of this test alone.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Response } from '@playwright/test';
 import { expect, runEnvironment, test } from '../fixtures/environment';
-import { randomBytes } from 'crypto';
+import { evmSigner, messageBytes, randomPrivateKey } from '../fixtures/evm-signer';
 
 const SUMMARY_PATH = '/v2/kyc/client/payments/summary';
 const CHALLENGE_PATH = '/v1/auth/challenge';
+const SIGN_IN_PATH = '/v1/auth/signIn';
+const UNKNOWN_PATH_HEADING = 'Oh, sorry, something went wrong';
 
-/** A fresh address for every run: 20 random bytes, which no company wallet of any environment holds. */
-function randomAddress(): string {
-  return `0x${randomBytes(20).toString('hex')}`;
+/** Where the API grants the dashboard to a company session: the product switch on and its process running. */
+function signalExpected(): boolean {
+  return runEnvironment().name === 'dev';
+}
+
+function isApiCall(response: Response, method: string, pathname: string): boolean {
+  return response.request().method() === method && new URL(response.url()).pathname === pathname;
 }
 
 function recordSummaryRequests(page: Page): string[] {
@@ -56,27 +77,158 @@ function recordSummaryRequests(page: Page): string[] {
   return requests;
 }
 
-/** An EIP-1193 wallet in the loaded page that offers `address` as its account and signs nothing. */
-async function installWallet(page: Page, address: string): Promise<void> {
-  await page.evaluate((account) => {
-    const refused = (method: string) =>
-      Promise.reject(Object.assign(new Error(`${method} is not offered by the test wallet`), { code: 4200 }));
-    const provider = {
-      isMetaMask: true,
-      request: ({ method }: { method: string }): Promise<unknown> => {
-        if (method === 'eth_accounts') return Promise.resolve([]);
-        if (method === 'eth_requestAccounts') return Promise.resolve([account]);
-        if (method === 'eth_chainId') return Promise.resolve('0x1');
-        return refused(method);
-      },
-      on: () => provider,
-      removeListener: () => provider,
+/** The statuses of the summary answers the page receives, in order. */
+function recordSummaryStatuses(page: Page): number[] {
+  const statuses: number[] = [];
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname === SUMMARY_PATH) statuses.push(response.status());
+  });
+  return statuses;
+}
+
+/** What the layout puts around a screen: the wallet design, the page heading, the width and the padding. */
+function layoutOf(page: Page) {
+  return page.locator('#app-root').evaluate((root) => {
+    const content = root.querySelector('.dfx-layout-content');
+    return {
+      wallet: root.getAttribute('data-dfx-wallet'),
+      shell: root.classList.contains('dfx-wallet-shell'),
+      heading: root.querySelector('.dfx-wallet-page-heading')?.textContent ?? null,
+      width: content?.getAttribute('data-dfx-width') ?? null,
+      padding: content?.getAttribute('data-dfx-padding') ?? null,
     };
-    (window as unknown as { ethereum?: unknown }).ethereum = provider;
-  }, address);
+  });
+}
+
+interface PendingSignature {
+  message?: string;
+  answer?: (signature: string) => void;
+}
+
+/**
+ * An EIP-1193 wallet in the loaded page that offers `address` as its account. With `signs`, a personal_sign request
+ * waits in `window.e2eWalletSignature` until signWaitingMessage answers it; without, it is refused like every other
+ * request.
+ */
+async function installWallet(page: Page, address: string, signs: boolean): Promise<void> {
+  await page.evaluate(
+    ({ account, withSignature }) => {
+      const pending: PendingSignature = {};
+      const refused = (method: string) =>
+        Promise.reject(Object.assign(new Error(`${method} is not offered by the test wallet`), { code: 4200 }));
+      const provider = {
+        isMetaMask: true,
+        request: ({ method, params }: { method: string; params?: unknown[] }): Promise<unknown> => {
+          if (method === 'eth_accounts') return Promise.resolve([]);
+          if (method === 'eth_requestAccounts') return Promise.resolve([account]);
+          if (method === 'eth_chainId') return Promise.resolve('0x1');
+          if (method === 'personal_sign' && withSignature) {
+            return new Promise((resolve) => {
+              pending.message = String(params?.[0] ?? '');
+              pending.answer = resolve;
+            });
+          }
+          return refused(method);
+        },
+        on: () => provider,
+        removeListener: () => provider,
+      };
+      const target = window as unknown as { ethereum?: unknown; e2eWalletSignature?: PendingSignature };
+      target.e2eWalletSignature = pending;
+      target.ethereum = provider;
+    },
+    { account: address, withSignature: signs },
+  );
+}
+
+/** Waits for the page's personal_sign request, signs its message with `sign` in the test process and answers it. */
+async function signWaitingMessage(page: Page, sign: (message: string) => string): Promise<string> {
+  await page.waitForFunction(
+    () => (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature?.message !== undefined,
+  );
+  const message = await page.evaluate(
+    () => (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature?.message ?? '',
+  );
+  const signature = sign(message);
+  await page.evaluate(
+    (value) => (window as unknown as { e2eWalletSignature?: PendingSignature }).e2eWalletSignature?.answer?.(value),
+    signature,
+  );
+  return message;
 }
 
 test.describe('WalletPartner dashboard', () => {
+  test(
+    'shows the dashboard to a company wallet exactly when the API grants it',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'WalletPartner / Dashboard' },
+        { type: 'topic-label', description: 'Dashboard opens for a company wallet' },
+      ],
+    },
+    async ({ page }) => {
+      const key = process.env.E2E_COMPANY_WALLET_KEY?.trim() ?? '';
+      test.skip(
+        key === '',
+        `No company wallet for ${runEnvironment().name}: E2E_COMPANY_WALLET_KEY is not set. The test needs the private ` +
+          'key of a wallet with a row in table wallet whose address is its EIP-55 address (docs/test-environments.md, ' +
+          '"The company sign-in on dev").',
+      );
+      const signer = evmSigner(key);
+      const summaryRequests = recordSummaryRequests(page);
+      const summaryStatuses = recordSummaryStatuses(page);
+      await page.goto('/partner-dashboard?lang=en');
+      const signIn = page.getByRole('button', { name: 'Sign in with wallet' });
+      await expect(signIn).toBeVisible({ timeout: 15000 });
+      await installWallet(page, signer.address, true);
+
+      const challenge = page.waitForResponse((response) => isApiCall(response, 'GET', CHALLENGE_PATH));
+      const signedIn = page.waitForResponse((response) => isApiCall(response, 'POST', SIGN_IN_PATH));
+      await signIn.click();
+      const challengeResponse = await challenge;
+      expect(new URL(challengeResponse.url()).searchParams.get('address')).toBe(signer.address);
+      expect(challengeResponse.status(), 'the company challenge of the company wallet').toBe(200);
+      const { challenge: issued } = (await challengeResponse.json()) as { challenge?: unknown };
+      expect(typeof issued).toBe('string');
+
+      const message = await signWaitingMessage(page, (text) => signer.signMessage(text));
+      expect(new TextDecoder().decode(messageBytes(message)), 'the wallet signs the challenge').toBe(issued);
+
+      const signInResponse = await signedIn;
+      expect(signInResponse.status(), 'the company sign-in').toBe(201);
+      const body = (await signInResponse.json()) as {
+        accessToken?: unknown;
+        capabilities?: { canViewPaymentSummary?: unknown };
+      };
+      expect(typeof body.accessToken).toBe('string');
+
+      if (signalExpected()) {
+        expect(body.capabilities?.canViewPaymentSummary, 'the API grants the dashboard on dev').toBe(true);
+        await expect(page.getByTestId('wallet-partner-dashboard-root')).toBeVisible();
+        await expect.poll(() => summaryStatuses.length, 'the dashboard requests the payment summary').toBeGreaterThan(0);
+        expect(summaryStatuses.every((status) => status === 200), `summary answers ${summaryStatuses.join(', ')}`).toBe(
+          true,
+        );
+        await expect(page.getByRole('heading', { name: UNKNOWN_PATH_HEADING })).toHaveCount(0);
+        await expect(page.getByRole('alert')).toHaveCount(0);
+        return;
+      }
+
+      expect(body.capabilities?.canViewPaymentSummary, 'no signal where the API does not grant it').not.toBe(true);
+      await expect(page.getByRole('heading', { name: UNKNOWN_PATH_HEADING })).toBeVisible();
+      // the app takes `lang` out of the address bar once it has read it; the path stays
+      await expect(page).toHaveURL(/\/partner-dashboard$/u);
+      await expect(page.getByTestId('wallet-partner-dashboard-root')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toHaveCount(0);
+      const layout = await layoutOf(page);
+      // the same screen in the same layout as a path the app does not know
+      await page.goto('/partner-dashboard-unknown?lang=en');
+      await expect(page.getByRole('heading', { name: UNKNOWN_PATH_HEADING })).toBeVisible();
+      expect(layout).toEqual(await layoutOf(page));
+      expect(summaryRequests).toEqual([]);
+    },
+  );
+
   test(
     'refuses a wallet that is no company wallet and requests no payment summary',
     {
@@ -86,19 +238,17 @@ test.describe('WalletPartner dashboard', () => {
       ],
     },
     async ({ page }) => {
-      const address = randomAddress();
+      const address = evmSigner(randomPrivateKey()).address;
       const summaryRequests = recordSummaryRequests(page);
       await page.goto('/partner-dashboard?lang=en');
       const signIn = page.getByRole('button', { name: 'Sign in with wallet' });
       await expect(signIn).toBeVisible({ timeout: 15000 });
-      await installWallet(page, address);
+      await installWallet(page, address, false);
 
-      const challenge = page.waitForResponse(
-        (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === CHALLENGE_PATH,
-      );
+      const challenge = page.waitForResponse((response) => isApiCall(response, 'GET', CHALLENGE_PATH));
       await signIn.click();
       const challengeResponse = await challenge;
-      expect(new URL(challengeResponse.url()).searchParams.get('address')?.toLowerCase()).toBe(address);
+      expect(new URL(challengeResponse.url()).searchParams.get('address')?.toLowerCase()).toBe(address.toLowerCase());
       expect(challengeResponse.status(), 'the challenge refuses an address that is no company wallet').toBe(400);
 
       await expect(page.getByRole('alert')).toHaveText('This address is not linked to a WalletPartner account.');
