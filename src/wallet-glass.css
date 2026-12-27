@@ -1248,10 +1248,7 @@
   }
 
   .dfx-wallet-glass [data-dfx-padding='none'] section > div:has(> [data-glass='back']),
-  .dfx-wallet-glass
-    main:is(.passkey-receive-main, .passkey-support-main)
-    section
-    > div:has(> [data-glass='back']) {
+  .dfx-wallet-glass main:is(.passkey-receive-main, .passkey-support-main) section > div:has(> [data-glass='back']) {
     padding-inline: var(--glass-gutter);
   }
 

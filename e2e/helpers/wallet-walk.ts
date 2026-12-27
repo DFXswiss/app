@@ -174,7 +174,10 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
   'the home page and its sheets': async (page, look) => {
     await openWallet(page, { account: { history: [DESK_RECEIVED, DESK_SENT, DESK_UNCONFIRMED] } });
     await look('home');
-    const asset = page.getByTestId('passkey-asset-row').getByRole('button', { name: /^Bitcoin/ }).first();
+    const asset = page
+      .getByTestId('passkey-asset-row')
+      .getByRole('button', { name: /^Bitcoin/ })
+      .first();
     await asset.click();
     await expect(asset).toHaveAttribute('aria-expanded', 'true');
     await look('asset detail');

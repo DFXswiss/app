@@ -57,7 +57,9 @@ test.describe('with the glass effect off', () => {
         expect.soft(await darkEdges(page), `${step}: surfaces with a dark edge`).toEqual([]);
         const off = await layout(page);
         await showOff(page, false);
-        expect.soft(await layout(page), `${step}: the same places, sizes, corners and texts as with it on`).toEqual(off);
+        expect
+          .soft(await layout(page), `${step}: the same places, sizes, corners and texts as with it on`)
+          .toEqual(off);
         await showOff(page, true);
       });
     });
@@ -130,13 +132,10 @@ async function expectCard(locator: Locator, corners = '26px'): Promise<void> {
   await expect(locator).toHaveCSS('border-radius', corners);
   await expect(locator).toHaveCSS('outline-style', 'none');
   for (const side of ['top', 'right', 'bottom', 'left']) {
-    const [width, color] = await locator.evaluate(
-      (element, name) => {
-        const style = getComputedStyle(element);
-        return [style.getPropertyValue(`border-${name}-width`), style.getPropertyValue(`border-${name}-color`)];
-      },
-      side,
-    );
+    const [width, color] = await locator.evaluate((element, name) => {
+      const style = getComputedStyle(element);
+      return [style.getPropertyValue(`border-${name}-width`), style.getPropertyValue(`border-${name}-color`)];
+    }, side);
     if (width !== '0px') expect(color).toBe(CLEAR);
   }
   const { x, width } = await boxOf(locator);
@@ -151,7 +150,9 @@ async function expectFrame(page: Page): Promise<void> {
   const main = page.locator('.wtk-actions .wtk-primary');
   const { x, y, width, height } = await boxOf(main);
   expect([x, width, height, Math.round(844 - y - height)]).toEqual([16, 358, 52, 16]);
-  expect(parseFloat(await main.evaluate((element) => getComputedStyle(element).borderRadius))).toBeGreaterThanOrEqual(26);
+  expect(parseFloat(await main.evaluate((element) => getComputedStyle(element).borderRadius))).toBeGreaterThanOrEqual(
+    26,
+  );
   await expect(main).toHaveCSS('font-size', '17px');
   await expect(main).toHaveCSS('font-weight', '600');
 }

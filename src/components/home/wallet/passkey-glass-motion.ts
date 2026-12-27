@@ -515,10 +515,9 @@ export function useGlassMotion(mode: 'lens' | 'slide' | null): void {
       lenses.delete(lens.group);
     }
 
-    function letGo(cancelled: boolean) {
-      if (!grip) return;
-      grip.control.removeAttribute('data-glass-pressed');
-      grip.lens.release(grip.dragged, cancelled);
+    function letGo(held: NonNullable<typeof grip>, cancelled: boolean) {
+      held.control.removeAttribute('data-glass-pressed');
+      held.lens.release(held.dragged, cancelled);
       grip = null;
       schedule();
     }
@@ -615,7 +614,7 @@ export function useGlassMotion(mode: 'lens' | 'slide' | null): void {
 
     function down(event: PointerEvent) {
       if (active && !node.contains(active.control)) clear();
-      if (grip && !node.contains(grip.control)) letGo(true);
+      if (grip && !node.contains(grip.control)) letGo(grip, true);
       if (active?.held || grip || event.button !== 0 || !event.isPrimary) return;
       const control = controlAt(event.target);
       if (!control) return;
@@ -714,7 +713,7 @@ export function useGlassMotion(mode: 'lens' | 'slide' | null): void {
 
     function end(event: PointerEvent) {
       if (grip?.id === event.pointerId) {
-        letGo(event.type !== 'pointerup');
+        letGo(grip, event.type !== 'pointerup');
         return;
       }
       if (!active?.held || active.held.id !== event.pointerId) return;

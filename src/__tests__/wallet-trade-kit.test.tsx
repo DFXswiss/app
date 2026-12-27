@@ -393,6 +393,22 @@ describe('fit-screen', () => {
     delete (document as unknown as { fonts?: unknown }).fonts;
   });
 
+  it('does not fit again while the lens of the sliding selection comes and goes, but does for a new part', async () => {
+    const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    const view = render(<FitScreen main={<p>selection</p>} actions={<button>go</button>} testId="lens" />);
+    raf.mockClear();
+    const root = screen.getByTestId('lens');
+    const lens = document.createElement('span');
+    lens.dataset.glassLensLayer = 'clip';
+    await act(async () => root.append(lens));
+    await act(async () => lens.remove());
+    expect(raf).not.toHaveBeenCalled();
+    await act(async () => root.append(document.createElement('p')));
+    expect(raf).toHaveBeenCalledTimes(1);
+    view.unmount();
+    raf.mockRestore();
+  });
+
   it('comes to rest: the observer refits only for a size changed from outside, not for its own fit or a render', () => {
     let report: (entries: { target: Element }[]) => void = () => undefined;
     const observe = jest.fn();
