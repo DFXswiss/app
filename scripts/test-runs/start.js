@@ -17,11 +17,12 @@
  * every e2e run of the call executed against it one after the other (its tests and its route gate,
  * e2e-stack/scripts/tests.sh), and the stack torn down once at the end, also after a red run or a stop. Before each run
  * the stack is checked (e2e-stack/scripts/healthy.sh); a broken one is brought down and up again first, so a run that
- * broke it does not make the next one red. Then the results of the run before are emptied (e2e-stack/scripts/reset.sh),
- * so the route gate of a run judges that run alone. The time of a run is that of its tests alone. Everything else of
- * the stack, every up, check, reset and down, is the time of the run `e2e/stack setup` (SETUP), entered with each such
- * call and green when every up and every reset succeeded; started alone, that run brings the stack up and down and
- * nothing else.
+ * broke it does not make the next one red (when that down fails, no up follows and no further run starts). Then the
+ * results of the run before are emptied (e2e-stack/scripts/reset.sh), so the route gate of a run judges that run alone.
+ * The time of a run is that of its tests alone. Everything else of the stack, every up, check, reset and down, is the
+ * time of the run `e2e/stack setup` (SETUP), entered with each such call and green when every up, reset and down
+ * succeeded; a red setup ends the call red, as every red run does. Started alone, that run brings the stack up and down
+ * and nothing else. The lock is freed and the copy removed however the call ends.
  *
  * What only GitHub can run is not started here: its command is named, and the same call enters the newest run a person
  * started on the branch checked out here, once it ended (read with `gh`).
@@ -61,13 +62,14 @@ const JEST_RAN = /^(Tests|Test Suites): .*\b[1-9]\d* (passed|failed)\b/m;
 const RAN = { e2e: PLAYWRIGHT_RAN, visual: PLAYWRIGHT_RAN, jest: JEST_RAN };
 // The run whose time is the setup of the stack the e2e runs of a call share.
 const SETUP = 'e2e/stack setup';
-// Takes the lock of e2e-stack/scripts/run.sh ($1) as it does, says `held`, and keeps it until its input ends.
+// Takes the lock of e2e-stack/scripts/run.sh ($1) as it does, says `held`, and keeps it until its input ends. A wait for
+// the lock that fails ends it without `held`, so no run starts without the lock.
 const HOLD_LOCK = `exec 9> "$1" || exit 1
 if ! command -v flock > /dev/null; then
   echo "No flock on this machine: do not start a second run before this one has ended."
 elif ! flock --nonblock 9; then
   echo "Another run holds the stack on this machine; waiting for it to end..."
-  flock 9
+  flock 9 || exit 1
 fi
 echo held
 read -r _ || true`;
@@ -148,10 +150,16 @@ function environmentOf(root) {
 const lineOf = ({ name }, start, seconds, cores, isPassed) =>
   `test-run ${toSeconds(start)} ${seconds.toFixed(3)} ${cores} ${isPassed ? 'pass' : 'fail'} ${name}`;
 
-// A copy of the repository in the directory for temporary files, without what belongs to one machine or one run.
+// A copy of the repository in the directory for temporary files, without what belongs to one machine or one run. A copy
+// that fails leaves no part of itself behind.
 function copyOf(root) {
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'test-run-'));
-  fs.cpSync(root, copy, { recursive: true, filter: (from) => !NOT_COPIED.test(path.relative(root, from)) });
+  try {
+    fs.cpSync(root, copy, { recursive: true, filter: (from) => !NOT_COPIED.test(path.relative(root, from)) });
+  } catch (error) {
+    fs.rmSync(copy, { recursive: true, force: true });
+    throw error;
+  }
   return copy;
 }
 
@@ -206,9 +214,19 @@ function holdLock(lock, log) {
 }
 
 // Runs the e2e runs of a call on one stack (see the top of this file) and hands each line to `report` as soon as it
-// is known: null for a run in which no test ran, and the line of SETUP last.
-async function startStack(runs, { stack }, { root, log, report }) {
-  const free = await holdLock(stack.lock, log);
+// is known: null for a run in which no test ran, and the line of SETUP last. Whatever happens after the lock is taken,
+// also a copy that fails, the lock is freed.
+async function startStack(runs, definition, context) {
+  const free = await holdLock(definition.stack.lock, context.log);
+  try {
+    await runOnStack(runs, definition, context);
+  } finally {
+    free();
+  }
+}
+
+// What startStack does while it holds the lock.
+async function runOnStack(runs, { stack }, { root, log, report }) {
   const env = environmentOf(root);
   const copy = copyOf(root);
   const cores = os.cpus().length;
@@ -220,7 +238,7 @@ async function startStack(runs, { stack }, { root, log, report }) {
     setup.seconds += seconds;
     return code === 0;
   };
-  // A step that must succeed for the setup to be green: an up, and the reset before a run.
+  // A step that must succeed for the setup to be green: every up, down and reset.
   const must = async (command) => {
     const isDone = await prepare(command);
     setup.isPassed &&= isDone;
@@ -230,10 +248,14 @@ async function startStack(runs, { stack }, { root, log, report }) {
     log(`${SETUP}: ${why}`);
     return must(stack.up);
   };
-  // Before each run: a broken stack goes down and up again, then the results of the run before are emptied (reset).
+  // Before each run: a broken stack goes down and up again, then the results of the run before are emptied (reset). A
+  // down that fails may leave containers or volumes behind, so no up follows it: no further run starts.
   const ready = async (run) => {
     if (!(await prepare(stack.healthy))) {
-      await prepare(stack.down);
+      if (!(await must(stack.down))) {
+        log(`${SETUP}: the broken stack did not go down before ${run.name}; no further run starts`);
+        return false;
+      }
       if (!(await up(`the stack is broken before ${run.name}; down and up again`))) return false;
     }
     return must(stack.reset);
@@ -251,11 +273,11 @@ async function startStack(runs, { stack }, { root, log, report }) {
       report(run, RAN.e2e.test(output) ? lineOf(run, start, seconds, cores, code === 0) : null);
     }
   } finally {
-    // Also after a stop, and also when the down itself is stopped: the lock is freed and the copy removed.
+    // Also after a stop, and also when the down itself fails or is stopped: the copy is removed (and the lock freed, in
+    // startStack). A down that fails makes the setup red.
     try {
-      await prepare(stack.down);
+      await must(stack.down);
     } finally {
-      free();
       removeCopy(copy, SETUP, log);
     }
   }

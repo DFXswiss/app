@@ -166,6 +166,7 @@ import {
   type WalletNavigationState,
   type WalletPage,
   type WalletSubpage,
+  type WalletSwitchOn,
 } from './passkey-wallet-routes';
 import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
@@ -205,6 +206,9 @@ import {
   type NetworkSources,
 } from './passkey-network-receive';
 import PasskeyTestnetAssets from './passkey-testnet-assets';
+
+// The switches of the wallet pages as this build has them: the KYC page never returns to a page that is switched off.
+const walletSwitchOn: WalletSwitchOn = (name) => (FeatureFlags as Record<string, boolean | undefined>)[name] === true;
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -2065,10 +2069,10 @@ export default function PasskeyDesk({
       reopenSettings.current = true;
     }
     // The KYC page returns to the page named in its URL (walletKycReturn) the same way; its return parameter stays behind.
-    if (openedFromParent(location.state, current, location.search)) navigate(-1);
+    if (openedFromParent(location.state, current, location.search, walletSwitchOn)) navigate(-1);
     else if (current === 'kyc') {
       navigate(
-        { pathname: WALLET_PATHS[walletKycReturn(location.search)] },
+        { pathname: WALLET_PATHS[walletKycReturn(location.search, walletSwitchOn)] },
         { replace: true, clearParams: [WALLET_KYC_RETURN] },
       );
     } else navigate(WALLET_PATHS[WALLET_PARENT[current]], { replace: true });
@@ -2218,7 +2222,11 @@ export default function PasskeyDesk({
   function dfxPage(current: DfxPage): JSX.Element {
     if (current === 'referral' && ownDfx && open) return referral ? referral() : <></>;
     if (current === 'kyc' && ownDfx && open) {
-      return kyc ? kyc({ returnTo: walletKycReturn(location.search), onDone: () => leavePage('kyc') }) : <></>;
+      return kyc ? (
+        kyc({ returnTo: walletKycReturn(location.search, walletSwitchOn), onDone: () => leavePage('kyc') })
+      ) : (
+        <></>
+      );
     }
     // ownDfx needs the open wallet's keys; `open` is checked again because this hoisted function is not narrowed.
     if (ownDfx && open && canUseKeys(open) && isSupportPage(current)) return supportContent(current, open);
