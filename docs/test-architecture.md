@@ -1349,10 +1349,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   decoded API URL, which host the real `url()` or `Api` resolve to in any deployment, or that
   the real `url()` treats those arguments identically; no assertion pins the outer host.
 - **The SPAR location pictures answer the OpenCryptoPay place API themselves.**
-  `e2e/spar-place-map.spec.ts` fulfils `https://api.opencryptopay.io/map/places?shopName=SPAR&country=CH`
-  with the published SPAR shop locations, plus one Liechtenstein SPAR pin and one
-  Volg pin that the page must not plot. Names and coordinates are that published list.
-  Country is CH on the fixture because the page draws a pin only when country is CH.
+  `e2e/spar-place-map.spec.ts` fulfils `https://api.opencryptopay.io/map/places?shopType=SPAR&country=CH`
+  with the published SPAR shop locations, which hold one Liechtenstein shop (SPAR Triesen), plus a
+  synthetic Liechtenstein SPAR pin (SPAR Vaduz) and a synthetic Volg pin. The page must plot none of these three.
+  Names, addresses and coordinates of the published shops are that published list.
+  This spec and the payment-link stack spec below run with the switch `sparPlaceDetails` on, as in
+  the test switch set; the unit test below covers it off.
+  Country is on each fixture row; the page draws a pin only when country is CH.
   The map does not list shop names. Any other place URL, including `/map/filters`, is answered
   with HTTP 500. It also fulfils `**/v1/**`, `**/v2/**` and `**/paymentLink/**` so `/pl?merchant=SPAR`
   renders without a live DFX API; the merchant info call gets a SPAR merchant with no payment
@@ -1381,17 +1384,22 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   network from going idle. It also answers `GET /v1/paymentLink/merchant?route=SPAR` with a SPAR
   merchant that has no payment methods, because the harness seeds no SPAR route. A green run
   proves the locations block appears for `merchant=SPAR`,
-  the request is `shopName=SPAR` and `country=CH`, and the page shows neither a country control,
-  a shop control, the load error, nor the empty sentence. It does not prove that the place API
-  returns that shop, that the API answers the merchant info for a SPAR route, that OpenFreeMap
-  serves tiles, or that a real map draws the pin.
+  the request is `shopType=SPAR` and `country=CH`, and the page shows neither a country control,
+  a shop control, the load error, nor the empty sentence, and that a click on the shop's pin opens
+  its name, address and description. It does not prove that the place API
+  returns that shop, that the API answers the merchant info for a SPAR route, or that OpenFreeMap
+  serves tiles.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
   `src/__tests__/spar-place-map.test.tsx` stubs `global.fetch` for the place API and replaces
-  `maplibre-gl` with a fake map that records markers. A green run proves the component asks only
-  for `shopName=SPAR&country=CH`, never for `/map/filters` or an unfiltered place list, drops pins
-  that are not SPAR in CH or are out of range, and shows the empty and error states with no
-  country or shop control. It does not prove that a real map draws those pins, that OpenFreeMap
-  serves tiles, or that the place API returns that JSON.
+  `maplibre-gl` with a fake map that records markers. A green run proves that with the switch
+  `sparPlaceDetails` on the component asks only
+  for `shopType=SPAR&country=CH`, never for `/map/filters` or an unfiltered place list, drops pins
+  that are not SPAR in CH or are out of range, keeps an old-API `shopName=SPAR` pin when `shopType`
+  is absent, and shows the empty and error states with no country or shop control. The popup
+  shows name, address, description and category. With the switch off it asks only for
+  `shopName=SPAR&country=CH`, keeps pins by `shopName` alone, and the popup shows name and category.
+  It does not prove that a real map draws those pins,
+  that OpenFreeMap serves tiles, or that the place API returns that JSON.
 - **The payment-link screen unit test replaces the SDK, the context, wallets and the SPAR map.**
   `src/__tests__/payment-link.screen.test.tsx` replaces `useApi` with `mockCall`, the asset
   catalog with `useAssetContext`, the payment-link context and the wallet hook with in-memory
@@ -3910,26 +3918,27 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     no other hardware-key request: no request to the helper, no signature, no `POST auth/hardwareKey/challenge`, no
     registration challenge, no request for the WebAuthn options, no login row, and the waiting screen is the only screen
     of the gate the page shows ("Checking your YubiKey" never); after another admin approved the key, the next re-check
-    by itself shows the touch screen with the hint, still without a request to the helper, and the touch signs in (one
-    login row, the role token names the key);
+    by itself shows the confirmation with the hint, still without a request to the helper. The page is visible without
+    focus, so its prompt waits; once the spec gives the page the focus, the prompt starts by itself and the touch signs
+    in (one login row, the role token names the key);
   - the same wait of an outdated helper after the browser registration, but the helper is quit (the stand-in helper's
     mode `down`) and "Check again" is pressed: its status read answers and the waiting screen stays; that check
-    forgets the outdated helper, so after another admin approved the key the next re-check by itself shows the touch
-    screen without the hint to set the helper up again, and the touch signs in (one login row, no helper signature,
-    the role token names the key);
+    forgets the outdated helper, so after another admin approved the key the next re-check by itself shows the
+    confirmation without the hint to set the helper up again; once the page gets the focus, the prompt starts by itself
+    and the touch signs in (one login row, no helper signature, the role token names the key);
   - the same wait of an outdated helper after the browser registration (wallet 9434) whose status reads get no answer
     (`route.abort('connectionreset')` on the way): an aborted re-check by itself keeps the wait, asks the helper nothing
     and asks for no challenge, and the next re-check reads the status again; the aborted status read of "Check again"
     (which asks the helper) shows the connection problem, which looks again by itself without the helper and
-    returns to the wait; after another admin approved the key, the next re-check by itself shows the touch screen with
-    the hint, still without a further request to the helper, and the touch signs in (one login row, the role token
-    names the key);
+    returns to the wait; after another admin approved the key, the next re-check by itself shows the confirmation with
+    the hint, still without a further request to the helper; once the page gets the focus, the prompt starts by itself
+    and the touch signs in (one login row, the role token names the key);
   - the same wait of an outdated helper after the browser registration (wallet 9437), the helper quit (mode `down`),
     and the status read of "Check again" aborted (`route.abort('connectionreset')`): the probe found no helper, so the
     connection problem shows without the hint to set the helper up again (the probe's answer counts although the status
     read failed); it looks again by itself and returns to the wait; after another admin approved the key the next
-    re-check by itself shows the touch screen without the hint, and the touch signs in (one login row, no helper
-    signature, the role token names the key);
+    re-check by itself shows the confirmation without the hint; once the page gets the focus, the prompt starts by
+    itself and the touch signs in (one login row, no helper signature, the role token names the key);
   - an approved PIV key of the account (not plugged in) and the account's own `Pending` PIV key in the outdated helper
     (`refuse-enrollment`, wallet 9438; status `nextStep: Login`, `paths: ['Piv']`): the signed sign-in is refused with
     `HardwareKeyPending`, the helper refuses the registration namespace, and the WebAuthn login options of that step
@@ -4069,8 +4078,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
       and fingerprint, a `hardware_key_login` row, the compliance dashboard opens, no second touch;
     - a sign-in with the touch of a registered credential: a `hardware_key_login` row, and the stored `signCount`
       grows from 0 to the stand-in's counter;
-    - the confirm screen of an account with a WebAuthn credential offers no "Add this YubiKey" (owner decision
-      2026-12-12); after its touch the proven session opens the menu entry "Add a further YubiKey"
+    - an account with a WebAuthn credential: the prompt of its confirmation starts by itself, without a click, and the
+      sign-in registers nothing (no `navigator.credentials.create`, owner decision 2026-12-12); after its touch the
+      proven session opens the menu entry "Add a further YubiKey"
       (`/hardware-key/add`) and adds another YubiKey: the options exclude the registered credential, a second
       `WebAuthn`/`Active` row with its login row, the page keeps the token minted with the new key, the first
       credential unchanged;
@@ -4082,17 +4092,23 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
       the page for a further YubiKey and has no add button) a `hardware_key_login` row of the registered credential,
       for a first registration the new `WebAuthn`/`Active` row with its login row;
     - `/hardware-key/add` with the registered YubiKey plugged in: the stand-in answers `InvalidStateError` for the
-      excluded credential, the already-registered screen, no new row; "To the staff sign-in" leads to the confirm
-      screen and the touch signs in;
+      excluded credential, the already-registered screen, no new row; "To the staff sign-in" leads to the
+      confirmation, whose prompt starts by itself, and the touch signs in;
     - a first registration whose answer is lost: `POST /v1/auth/hardwareKey/webAuthn/registration` reaches
       `api-webauthn` (`route.fetch()`), the answer to the page is aborted. "Connection problem", exactly one
       `WebAuthn`/`Active` row with the login row of the registration; "Try again" reads the status (no touch by
-      itself) and leads to "Confirm with your YubiKey", whose touch writes a second `hardware_key_login` row. The
-      browser's clock is held (`page.clock`), so the gate does not retry by itself first;
+      itself) and leads to "Confirm with your YubiKey", whose prompt starts by itself once the page is in front and
+      whose touch writes a second `hardware_key_login` row. The browser's clock is held (`page.clock`), so the gate
+      does not retry by itself first;
+    - the prompt of the confirmation starts by itself, without a click, and once per arrival: a page in the background
+      keeps the confirmation waiting without a button, a visible page without focus as well, and the focus starts the
+      touch (the page's visibility and focus are set by the spec); after a cancelled prompt nothing starts by itself,
+      and "Try again" starts the touch;
     - `/hardware-key/add`, cancelled at the prompt: no new row; "Try again" is the touch again and adds the YubiKey
       (`WebAuthn`/`Active` with its login row), the registered credential unchanged;
     - the renewal by touch: with the helper down, the browser's clock (`page.clock`) moves to shortly before the
-      proof runs out, the confirm screen opens over the page, and its touch writes a second `hardware_key_login` row
+      proof runs out while the page is in the background, the confirmation waits over the page without a button, and
+      once the page is in front its prompt starts by itself and the touch writes a second `hardware_key_login` row
       while the page stays loaded.
 
     One case keeps the `api` service behind the page (a helper key, no WebAuthn credential): its registration options
