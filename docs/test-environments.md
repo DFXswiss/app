@@ -42,7 +42,28 @@ Only when every answer is yes:
 3. It triggers nothing: no mail, no payment, no compliance check, no stored change on the server.
 4. It is fast and stable.
 
-One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack.
+One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The one exception is the passkey
+wallet on dev, below.
+
+## The passkey wallet on dev
+
+Owner decision of 2026-12-27: the live check on dev walks the sale of the DFX Web Wallet with a fresh passkey wallet,
+so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it.
+
+- It breaks criteria 1 to 3 on purpose, on dev only: every run creates a new wallet at wallet-api and, with the
+  wallet's sign-in, a new DFX account. It adds no bank account, asks for no offer and sends nothing; no mail, no KYC
+  and no payment follows.
+- The list of dev in `e2e-stack/allowed-requests.json` may therefore name writes (`WRITING_ENVIRONMENTS` in
+  `e2e-stack/specs/fixtures/test-environments.ts`). Each write is an entry of its own whose reason starts with the
+  test and says `a write (owner decision of 2026-12-27, dev only)`. The lists of stg and prd take reads only, as
+  before, and loading the lists refuses a write there.
+- The passkey comes from the fixture `virtualPasskey` of `e2e-stack/specs/fixtures/environment.ts`: a Chromium
+  virtual passkey device that answers every passkey prompt by itself. The spec gets no DevTools session.
+- It stays `false` for stg and prd: a run would store a wallet and an account there. On prd that is customer-like data
+  on the production system, which criteria 2 and 3 forbid.
+- Its line is `ci` false: the test stack's wallet-api takes passkeys of its own relying party only
+  (`http://localhost:3001`), not of the address the shared files open; in the stack the passkey wallet and its sale run
+  in the ci-only passkey specs.
 
 ## Shared and ci-only spec files
 
@@ -83,7 +104,7 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
-and those lists take reads only. Everything else - from the browser, the test or Node - is blocked before it leaves
+and those lists take reads only (on dev also the writes of the passkey wallet, above). Everything else - from the browser, the test or Node - is blocked before it leaves
 and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no database, test data
 or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the environment's own
 feature switches.

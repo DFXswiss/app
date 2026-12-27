@@ -489,6 +489,9 @@ function hopRecord(
 const guardedContexts = new WeakMap<BrowserContext, () => Request[]>();
 let contextsOfThisTest: BrowserContext[] = [];
 
+/** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
+const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSession>>();
+
 async function guardContext(context: BrowserContext, run: EnvironmentRun, log: TestLog): Promise<void> {
   if (guardedContexts.has(context)) return;
   const routed = new WeakSet<Request>();
@@ -642,9 +645,6 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
   devToolsOf.set(context, context.newCDPSession.bind(context));
   lock(context, [...ROUTING, 'newCDPSession'], run, 'context');
 }
-
-/** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
-const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSession>>();
 
 /**
  * A passkey device for the page, as a phone or laptop has one: a Chromium virtual authenticator with resident keys,

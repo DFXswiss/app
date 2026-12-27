@@ -14,7 +14,9 @@
  * tests (fixtures/environment.ts, featureSwitch): without it the wallet has no sale of its own and the test ends at the
  * open wallet.
  *
- * Owns no route: /wallet/sell is claimed by passkey-wallet.spec.ts.
+ * Its line is `ci` false: a passkey belongs to its relying party, and the test stack's wallet-api takes passkeys of
+ * http://localhost:3001 only (compose.yml, PASSKEY_ORIGIN), not of the address the shared files open. In the stack the
+ * passkey wallet and its sale run in the ci-only passkey specs. Owns no route: it runs in no project of the test stack.
  *
  * What the test plants: nothing. No database, no test data; the wallet is created through the screens.
  */
