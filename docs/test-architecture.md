@@ -854,6 +854,18 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `amlReason` `HighRiskKycNeeded` as the starting state. A green run does **not** prove that the AML
   pipeline fails a sale with that reason, nor that it re-runs the check after the reset, because the
   AML processes are off during the run.
+- **The full-stack AML note specs SQL-seed the purchase.**
+  `e2e-stack/specs/compliance-cases.spec.ts`
+  (`resets a failed BuyCrypto AML check with a note via UI and logs it`,
+  `fails a pending ManualCheck with a note via UI and logs it` and
+  `fails the AML check with the note of the call`) writes, through `createTransaction` with state `pending_buy`, a
+  `buy_crypto` row with `amlCheck` `Fail` and `amlReason` `HighRiskKycNeeded`, or `Pending` with `ManualCheck` or
+  `ManualCheckPhone`. For the two manual Fail cases `setOutputAssetOfRoute` also SQL-writes `outputAssetId` from the
+  buy route, which the API sets when it creates the purchase. A green run proves that the decision is stored and
+  its note is in the KYC log exactly once, on the path the API's `canSendAmlNote` selects: written by the API where it
+  is on, else by the app. It does **not** prove the other path (the unit tests cover both), that the AML pipeline
+  creates these states, that the API sets that asset, or that the pipeline re-runs the check after the reset, because
+  the AML processes are off during the run.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,
@@ -1040,8 +1052,14 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the swap routes; while it is off, the process `Swap` stays off whatever `DISABLED_PROCESSES` says) and `!Swap` in
   `DISABLED_PROCESSES` of the api service; the flags are in `src/config/feature-flags.ts` and
   `src/config/environments/` of DFXswiss/backend. A skipped case checks nothing, so `/swap` has no executed case of
-  the hint until a run with such an API. Two further cases do the same on the DFX Web Wallet's own
-  pages `/wallet/buy` and `/wallet/sell`: each registers a wallet with a virtual passkey, lets its tile sign in to the
+  the hint until a run with such an API. Three further cases check the same refusal on the DFX Web Wallet's own
+  pages, one on `/wallet/buy` and two on `/wallet/sell`. They depend on the app switches `walletBuyFlow` and
+  `walletSellFlow`: while the switch of the page is on, the wallet's own purchase or sale names the missing tax
+  residence in a notice without a button or link, keeps its main button disabled and opens no step; while it is off,
+  the page holds the app's form and its hint opens the step. The sale has a case for each position: the one with the
+  switch off turns it off in the page, the one with the switch on is skipped while the test switch set
+  (`src/config/features/test.json`) has it off. For the purchase a run proves only the position that set selects. Each
+  case registers a wallet with a virtual passkey, lets its tile sign in to the
   API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
   mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
   They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. A third case
@@ -1136,6 +1154,14 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `ManualReview` on a synthetic account at KYC level 0 whose `accountType` stays null. A green run
   does **not** prove how such a step reaches review; the customer KYC flow only offers `Statutes` to
   association accounts.
+- **The video-ident review case SQL-inserts two Ident steps beside each other.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id/kyc accepts a new video ident in ManualReview
+beside a completed auto ident`) inserts, through `createKycStep` in `e2e-stack/specs/fixtures/factories.ts`, two
+  `kyc_step` rows named `Ident` on a synthetic account at KYC level 30: a `SumsubAuto` step in status `Completed`
+  with sequence number 1 and a newer `SumsubVideo` step in status `ManualReview` with sequence number 0. A green run
+  proves which of the two the review shows on the Ident tab and that accepting it completes the video ident and
+  leaves the auto ident untouched; it does **not** prove how the customer KYC flow creates these two idents or
+  their sequence numbers.
 - **Full-stack compliance specs SQL-insert an open account merge request.**
   `e2e-stack/specs/compliance.spec.ts` (`/compliance/pending-merges lists an open merge request …`)
   inserts an `account_merge` row between two synthetic accounts with reason `Iban` and a 30-day
