@@ -216,6 +216,7 @@ test.describe('Customer KYC capabilities', () => {
     const { createSupportTicket } = await capabilitiesOf(withoutMail.jwt);
     expect(createSupportTicket, 'level 0 without a mail').toEqual({ available: false, missingPrerequisite: 'Email' });
     await gotoWithSession(page, '/support/issue', withoutMail.jwt);
-    await expect.poll(() => pathOf(page), { timeout: 15000 }).toBe('/account/mail');
+    // The contact step asks for the second factor at once and moves on to /2fa, so the poll may see either page.
+    await expect.poll(() => pathOf(page), { timeout: 15000 }).toMatch(/^\/(account\/mail|2fa)$/);
   });
 });

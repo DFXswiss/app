@@ -291,6 +291,11 @@
     "as": "guest",
     "text": "Choose a wallet to continue"
   },
+  "/login/passkey": {
+    "as": "guest",
+    "refused": "net::ERR_FAILED",
+    "text": "Log in to DFX"
+  },
   "/mail-login": {
     "as": "guest",
     "data": "mailLogin",
