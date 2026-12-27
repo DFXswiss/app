@@ -335,7 +335,7 @@ async function checkSwitchSetOfTheBuilds(): Promise<void> {
     const response = await fetch(`${base}/e2e-switch-set.txt`);
     const built = response.ok ? (await response.text()).trim() : `HTTP ${response.status}`;
     if (built.startsWith('<')) {
-      throw new Error(`${service} serves no /e2e-switch-set.txt: its image was built from an app before E2E_SWITCH_SET`);
+      throw new Error(`${service} serves no /e2e-switch-set.txt: its image is older than E2E_SWITCH_SET`);
     }
     if (built !== expected) {
       throw new Error(
@@ -346,7 +346,7 @@ async function checkSwitchSetOfTheBuilds(): Promise<void> {
 }
 
 setup('every app image built with the switch set of the run', async () => {
-  setup.skip(!!process.env.E2E_MEASURE_PAGES, 'scripts/page-stack.sh serves one build of its own, always the set test');
+  setup.skip(!!process.env.E2E_MEASURE_PAGES, 'scripts/page-stack.sh serves one build, always the set test');
   await checkSwitchSetOfTheBuilds();
 });
 
