@@ -57,19 +57,21 @@ function renderRate(overrides: Record<string, unknown> = {}, includeWalletDesign
     <ExchangeRate
       exchangeRate={50000}
       rate={49000}
-      fees={{
-        // Deliberately differs from the components: the UI must trust the quoted subtotals.
-        total: 9.99,
-        dfx: 1,
-        rate: 0.01,
-        min: 0,
-        bank: 4.5,
-        bankFixed: 1,
-        bankVariable: 0.25,
-        network: 0.75,
-        networkStart: 0,
-        platform: 0,
-      } as any}
+      fees={
+        {
+          // Deliberately differs from the components: the UI must trust the quoted subtotals.
+          total: 9.99,
+          dfx: 1,
+          rate: 0.01,
+          min: 0,
+          bank: 4.5,
+          bankFixed: 1,
+          bankVariable: 0.25,
+          network: 0.75,
+          networkStart: 0,
+          platform: 0,
+        } as any
+      }
       feeCurrency={fiat}
       from={fiat}
       to={bitcoin}
@@ -123,13 +125,7 @@ describe('ExchangeRate standalone disclosure', () => {
       'This exchange rate is not guaranteed. The effective rate will be determined once the transactions have been received by DFX and the crypto assets can be delivered.',
     );
 
-    expect(feeLabels(feeBreakdown)).toEqual([
-      'DFX fee',
-      'Platform fee',
-      'Bank fee',
-      'Network fee',
-      'Total fee',
-    ]);
+    expect(feeLabels(feeBreakdown)).toEqual(['DFX fee', 'Platform fee', 'Bank fee', 'Network fee', 'Total fee']);
     expect(disclosure.getByText('DFX fee').nextElementSibling).toHaveTextContent('1 EUR (1.00%)');
     expect(disclosure.getByText('Platform fee').nextElementSibling).toHaveTextContent('0 EUR');
     expect(disclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent('4.5 EUR');
@@ -146,6 +142,14 @@ describe('ExchangeRate standalone disclosure', () => {
     expect(disclosure.queryByText('Base rate')).not.toBeInTheDocument();
     expect(details).not.toHaveTextContent('EUR to BTC at 50000 EUR/BTC on Kraken');
     expect(details).not.toHaveTextContent('The output amount is computed');
+  });
+
+  it('names the minimum of the DFX fee', () => {
+    renderRate({
+      fees: { total: 3, dfx: 2.5, rate: 0.01, min: 2.5, bank: 0, network: 0.5, networkStart: 0, platform: 0 },
+    });
+    const details = within(document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement);
+    expect(details.getByText('DFX fee').nextElementSibling).toHaveTextContent('2.5 EUR (1.00%, min. 2.5 EUR)');
   });
 
   it.each([
@@ -165,9 +169,7 @@ describe('ExchangeRate standalone disclosure', () => {
       },
     });
 
-    const fallbackDisclosure = within(
-      document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement,
-    );
+    const fallbackDisclosure = within(document.querySelector('details.dfx-wallet-rate-details') as HTMLDetailsElement);
     expect(fallbackDisclosure.getByText('Bank fee').nextElementSibling).toHaveTextContent(expectedBankFee);
     expect(fallbackDisclosure.getByText('Network fee').nextElementSibling).toHaveTextContent('0.3 EUR');
     expect(fallbackDisclosure.queryByText('Bank fee (fixed)')).not.toBeInTheDocument();
@@ -232,12 +234,7 @@ describe('ExchangeRate standalone disclosure', () => {
     renderRate({ type: TransactionType.SWAP });
 
     const feeBreakdown = document.querySelector('.dfx-wallet-rate-fees') as HTMLElement;
-    expect(feeLabels(feeBreakdown)).toEqual([
-      'DFX fee',
-      'Platform fee',
-      'Network fee',
-      'Total fee',
-    ]);
+    expect(feeLabels(feeBreakdown)).toEqual(['DFX fee', 'Platform fee', 'Network fee', 'Total fee']);
     expect(within(feeBreakdown).getByText('Network fee').nextElementSibling).toHaveTextContent('0.75 EUR');
     expect(within(feeBreakdown).queryByText('Bank fee')).not.toBeInTheDocument();
   });

@@ -9,8 +9,9 @@ import { ConnectProps } from './connect-shared';
 import PasskeyFrameNote from './passkey-frame-note';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 import { preloadWalletSupport, WalletSupport } from './wallet-support';
-import { WalletTrade, type WalletTradeKind } from './wallet-trade';
-import type { SupportPage, WalletSupportActions } from './wallet/passkey-desk';
+import { preloadWalletKyc, WalletKyc } from './wallet-kyc';
+import { WalletBuyPreload, WalletTrade, walletTradeFits, walletTradeFrame, type WalletTradeKind } from './wallet-trade';
+import type { SupportPage, WalletKycActions, WalletSupportActions } from './wallet/passkey-desk';
 import './passkey-fonts.css';
 import './wallet-transfer.css';
 
@@ -34,9 +35,19 @@ const ConnectPasskey = lazy(() => import('./wallet/connect-passkey'));
 // folder: they run on the DFX API (the buy and sell exception of the wallet client rule).
 export function walletTrade(
   kind: WalletTradeKind,
-  { blockchain, onDone, onBusy }: { blockchain: string; onDone: () => void; onBusy: (busy: boolean) => void },
+  {
+    blockchain,
+    onDone,
+    onBusy,
+    onHolding,
+  }: {
+    blockchain: string;
+    onDone: () => void;
+    onBusy: (busy: boolean) => void;
+    onHolding: (holding: boolean) => void;
+  },
 ): JSX.Element {
-  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} />;
+  return <WalletTrade kind={kind} blockchain={blockchain} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />;
 }
 
 // The support pages of the passkey wallet, handed to the wallet from here, outside the wallet folder: they run on the
@@ -63,6 +74,18 @@ export function walletReferral(): JSX.Element {
       <WalletReferral />
     </Suspense>
   );
+}
+
+// The KYC flow of the passkey wallet's own page /wallet/kyc, handed to the wallet from here for the same reason: it runs
+// on the DFX API (the KYC exception of the wallet client rule).
+export function walletKyc({ returnTo, onDone }: WalletKycActions): JSX.Element {
+  return <WalletKyc returnTo={returnTo} onDone={onDone} />;
+}
+
+// Its code, requested by the wallet as soon as its KYC page is shown, beside its DFX sign-in. A failed request is not
+// reported here and is forgotten (preloadWalletKyc): the slot then requests the code again when it renders.
+export function walletKycCode(): void {
+  preloadWalletKyc().catch(() => undefined);
 }
 
 export function ConnectWrapper(props: ConnectProps): JSX.Element {
@@ -136,16 +159,24 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.PASSKEY:
       if (isEmbedded) return <PasskeyFrameNote invite={invite} />;
       return (
-        <ConnectPasskey
-          {...props}
-          scrollRef={scrollRef}
-          invitation={invitation}
-          invite={invite}
-          trade={walletTrade}
-          referral={walletReferral}
-          support={walletSupport}
-          supportCode={walletSupportCode}
-        />
+        <>
+          {/* The code of the wallet's own bank purchase loads with the desk on /wallet/buy, not after its gates. */}
+          <WalletBuyPreload />
+          <ConnectPasskey
+            {...props}
+            scrollRef={scrollRef}
+            invitation={invitation}
+            invite={invite}
+            trade={walletTrade}
+            tradeFrame={walletTradeFrame}
+            fitsTrade={walletTradeFits}
+            referral={walletReferral}
+            support={walletSupport}
+            supportCode={walletSupportCode}
+            kyc={walletKyc}
+            kycCode={walletKycCode}
+          />
+        </>
       );
   }
 }

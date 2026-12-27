@@ -25,8 +25,14 @@ alone. In this repository:
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
+- The full-stack runs (`e2e/...`) of one call share one stack: it is built and brought up once, each run executes its
+  tests and its route gate against it, and it is torn down once at the end. The row of an `e2e` run holds the time of
+  its tests alone; the build, start, checks, resets of the result volumes and teardown of the stack are the row
+  `e2e/stack setup`, entered with every such call (alone: `node scripts/test-runs/start.js "e2e/stack setup"`). A stack
+  that a run left broken (a container of it not running or unhealthy) is brought down and up again before the next run,
+  as time of the setup.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
-  than its base; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
+  than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
   CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
@@ -405,9 +411,10 @@ build with the switch off has them; the routes of the support pages follow the s
   loading) keeps the request, and the prompt then opens once after it. When the switch is off, the wallet reads no
   request either (`passkeyTilePromptOn` on both sides), and with no fresh sign-in target waiting the tile is a plain
   link to `/wallet` as before: the login card with Log in. With a fresh sign-in target of `LOGIN_RETURN_PATHS` (at most
-  30 minutes old, not consumed or replaced) the tile, like DFX Web Wallet of the wallet selection (`walletType`
-  passkey), signs in on `/login` itself with its prompt at once (`loginReturn`, #2183, #2189), in either position of
-  this switch. The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
+  30 minutes old, not consumed or replaced) the tile signs in on `/login` itself with its prompt at once (`loginReturn`,
+  #2183, #2189), in either position of this switch, as DFX Web Wallet (`walletType` passkey) does in place on the
+  wallet selections that still offer it (`/connect`, `/?mode=wallets`, Buy and Sell -> Bitcoin; not the login's).
+  The two automatic starts of `connect-passkey.tsx` exclude each other: the request is read on `/wallet`
   only, `loginReturn` comes only outside the wallet pages, and its start stays off while a request was read. It has no
   route, menu entry or backend request of its own; the home Wallet tile, the menu entry Wallet and the DFX Web Wallet tile
   of the wallet selection never carry the request. `src/__tests__/home-screen.test.tsx` and
@@ -477,7 +484,7 @@ build with the switch off has them; the routes of the support pages follow the s
   `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
   signs in at once, a mail sign-in or the DFX Web Wallet over another account's session) carries only what this page
   load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
-  `inviteKeyForSignIn`). The passkey wallet's sign-in over another account's session, and its renewal after a merge,
+  `inviteKeyForSignIn`). The DFX Web Wallet's sign-in over another account's session, and its renewal after a merge,
   goes without that session's bearer from the start (`withoutSession`, `src/components/home/wallet/passkey-dfx-account.ts`):
   with it, the DFX API adds an address it does not know yet to the account of that session. After an expiry or a logout,
   a later sign-in carries none of it. These ends follow the change
@@ -543,6 +550,36 @@ build with the switch off has them; the routes of the support pages follow the s
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
   a backend request of its own beyond the DFX sign-in and the forms' existing requests;
   `src/__tests__/passkey-desk.test.tsx` tests both positions.
+- `walletBuyFlow` (only together with `walletTradePages`): when it is on, `/wallet/buy` shows the wallet's own bank
+  purchase (`src/components/home/wallet-buy/`) in two steps and a confirmation: the amount with the exchange rate,
+  whose details open in place, then the bank transfer as details or as the payment QR code, then "Purchase confirmed".
+  The page fills the screen without scrolling (`FitScreen` of `src/components/home/wallet-trade-kit/`, checked by
+  `e2e/wallet-buy-flow.spec.ts` on ten sizes from 320×568 upright to 1440×900, among them 667×375 and 844×390 held
+  across). One exception: where even the compact density step does not fit, at any
+  window size and orientation, the content area scrolls instead of cutting anything off; the limit is measured, not a
+  fixed height. The document never scrolls, and the title bar and the primary action stay in sight. The one exception
+  on the ten sizes: on step 2, when the unknown result of an earlier attempt stands next
+  to the message of a paused buy, the content area may scroll on 320×568, 667×375 and 844×390, under the same rules.
+  The spec checks this emergency scroll for every state on 568, 640 and 740 × 320, 667×250, 568×300, 400×321, 360×330, 430×360,
+  480×360, 568×321 and 640×360. Verification, a limit, missing data and the restrictions of the account show a notice
+  without a button; the notices of the personal IBAN keep their choice on the page
+  ("Continue without personal IBAN"), and none of them opens a page of the app. The wallet buy takes the Bank Frick
+  choice and the notice of the name screening from the capabilities of `GET /v2/user` (`canRequestPersonalIban`,
+  `screeningNoticeRequired`) and reads a refused quote and a confirmation by their status and code, never their text (a
+  missing value: no Bank Frick choice, no notice); both wait for that user under one deadline of the running session,
+  after which neither counts for it. It asks Bank Frick only for the currencies where `GET /v1/fiat` reports
+  `personalIbanAvailable`, as on the buy page (`personalIbanCurrencies`). When the API still refuses a quote that asked
+  for a personal IBAN, it asks once again without one and shows a general hint while that answer is no personal IBAN.
+  The estimate of `buyPriceEstimate` is asked together with the quote and shows only for the verification
+  error that asks for it. The transfer offers only the payment
+  targets the API answers, among them the collection account a quote names next to a personal IBAN ("Show collection
+  IBAN", kept over Back and Continue to transfer), no collection IBAN of its own. The code of the page loads as
+  soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
+  `src/components/home/wallet-trade.tsx`). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
+  position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
+  and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
+  (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
@@ -558,7 +595,7 @@ build with the switch off has them; the routes of the support pages follow the s
   new wallet", as before. Neither position has a route or a backend request of its own;
   `src/__tests__/connect-passkey.test.tsx` tests both positions, and `src/__tests__/connect-passkey-email.test.tsx` the
   position on beside the e-mail sign-in.
-- `walletReload` (a reload keeps the open DFX Web Wallet, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)):
+- `walletReload` (a reload keeps the open DFX Web Wallet, see [Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)):
   when it is off, nothing is kept, `/wallet` starts no restore and loads nothing of the wallet for it, no request goes
   to `POST /v1/wallet/session/reload-secret`, and an entry an earlier build kept is removed at the start of the app;
   `src/__tests__/passkey-reload.test.ts` and `src/__tests__/connect-passkey.test.tsx` test both positions. When the
@@ -567,7 +604,7 @@ build with the switch off has them; the routes of the support pages follow the s
   from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
   a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
 - `walletPasskeyOnOpen` (every opening of the app or the website asks for the passkey, see
-  [Reload of the passkey wallet](#reload-of-the-passkey-wallet)): when it is on, only the reload of the tab that held
+  [Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)): when it is on, only the reload of the tab that held
   the open wallet opens the entry `walletReload` keeps; every other load (a new, reopened or restored tab, a reopened
   browser, the installed app started again, a link into the wallet, Back from another site) removes that entry and ends
   its session at the start of the app unless a tab of this browser holds the wallet, opens nothing of it and shows the
@@ -678,13 +715,15 @@ build with the switch off has them; the routes of the support pages follow the s
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
-  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  are; the wallet's own bank purchase stays as well while it holds a transfer (step 2, or step 1 with a held transfer
+  whose result is unknown), so its bank details stay in sight and can be copied, "I have transferred" offline gives an
+  unknown result for exactly that quote, and back online the same quote is confirmed; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
   sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
   page keeps showing the result
   of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
   unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
   ends once wallet-api answers); the offline view of a kept wallet ends when its entry becomes idle, 15 minutes after
-  the user's last activity with the open wallet before the reload (SEC-260, "Reload of the passkey wallet"; the view
+  the user's last activity with the open wallet before the reload (SEC-260, "Reload of the DFX Web Wallet"; the view
   holds no open wallet, so nothing done in it counts as activity), then
   clears that entry's reload marker at once and removes only that entry, and it ends when another tab signs out; a
   password wallet keeps
@@ -769,6 +808,18 @@ build with the switch off has them; the routes of the support pages follow the s
   When it is off, the tab lists no rejected row and makes no such request. It has no route or menu entry of its own;
   `src/__tests__/bank-data-panel.test.tsx` tests both positions and `src/__tests__/compliance-review-screen.test.tsx`
   the request.
+- The list of every history API key on the CoinTracking screen of `/tx` has no switch in this app: it follows the DFX
+  API switch `historyApiKeyList` (DFXswiss/backend#7225) through the capability `canManageHistoryApiKeys` of
+  `GET /v2/user` (`src/util/cointracking-key-list-capability.util.ts`), read like `canViewPartnerCustomerOverview`.
+  While the API reports it `true`, the screen lists the account key and each old key of a wallet address
+  (`GET /v1/user/apiKeys/CT`), with its wallet, filter and last use, and a delete per key that asks for a confirmation
+  and deletes exactly that key (`DELETE /v1/user/apiKeys/CT/account` or
+  `DELETE /v1/user/apiKeys/CT/addresses/:address`); a key of a wallet can only be viewed and deleted, and generating a key and the import filter stay as before. While
+  the user has not arrived or failed to load, or the capability is `false`, missing (an older API) or no boolean, the
+  screen shows the one key of `keyCT` with its delete (`DELETE /v1/user/apiKey/CT`) as before and makes no request to
+  the list. `src/__tests__/cointracking-key-list-capability.util.test.ts` and `src/__tests__/cointracking.test.tsx` test
+  every position, and `e2e-stack/specs/transactions.spec.ts` the list and the delete while the harness's API reports
+  it on.
 - `walletEntryPoints` (the entry points of the DFX Web Wallet in the main app): when it is on, the menu entry Wallet,
   the home Wallet tile, the passkey login tile of `/login` and the DFX Web Wallet tile of the wallet selection show to every
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
@@ -918,6 +969,40 @@ build with the switch off has them; the routes of the support pages follow the s
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
   runs the page with it on.
+- `walletKyc` (identity verification in the DFX Web Wallet, the owner's decision of 2026-12-17): when it is on, the
+  route `/wallet/kyc` is a wallet page titled "Verify identity" with the wallet's own Back at the top left. It signs in
+  to the DFX API with the wallet's own login address like `/wallet/buy` and `/wallet/sell`, and then frames the app's
+  KYC flow (`src/screens/kyc.screen.tsx` with its `wallet` mode, through `src/components/home/wallet-kyc.tsx`), not a
+  second one. The page that opens it names itself as the return target in the URL (`?return=buy`, `walletKycPath` and
+  `walletKycReturn` of `passkey-wallet-routes.ts`; only the names of the wallet pages count, anything else returns to
+  `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
+  return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
+  [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
+  authentication before it continues past the identification (the financial data). The product owner decided on
+  2026-12-17 that the mail address the customer gives in the contact step is that second factor, with no change of the
+  API: for an account with a mail address that is no staff account and has a wallet address, the API sends a mail code
+  and logs its verification as strict (`tfa.service.ts`, `setup` and `verify`). The page shows the app's two-factor
+  screen (`src/screens/tfa.screen.tsx`, its `wallet` mode) in place, and the verified code continues the flow with the
+  step that asked for it. An account without a mail address does not reach that step, because the contact step comes
+  first in the API's order of steps. The authenticator app is the factor of staff accounts only; the wallet does not
+  set it up and shows a hint without a way out instead (`WALLET_TFA_APP_HINT`). Back inside a step, the mail hint or
+  the consent returns to the overview of the page, as on `/kyc`, and only then leaves it: the flow registers that Back
+  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. Every step of the flow
+  works there, the tax residence declaration included. The page shows in every mode of the wallet, Testnet included,
+  like `/wallet/referral` and `/wallet/support`, because it holds the DFX account and no chain data. The code of the
+  flow is requested beside the sign-in on arrival (`kycCode`, `preloadWalletKyc`), as the support code is, so no load
+  waits for the other ([The 100 ms rule](docs/100-ms-rule.md)). When it is off, `/wallet/kyc` answers like an unknown
+  path (`featureRoute` in `App.tsx`). No wallet page links it yet; the hint "Identity needed" of the wallet's buy and
+  sell pages gets its button in their own pull requests. `src/__tests__/kyc-screen-wallet.test.tsx`,
+  `src/__tests__/tfa-screen-wallet.test.tsx`, `src/__tests__/passkey-desk.test.tsx` ("the KYC page"),
+  `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
+  and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
+  both positions of the switch, and `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
+- `sparPlaceDetails` (the owner's order of 2026-12-26): when it is on, the SPAR map on `/pl` asks the OpenCryptoPay
+  place API for `shopType=SPAR` and shows the address and the description of a shop in its popup, and the address in
+  the name of its pin. When it is off, the map asks for `shopName=SPAR` and shows neither. The place API belongs to
+  OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
+  `src/__tests__/spar-place-map.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1059,7 +1144,7 @@ cover API data with and without the feature.
     the API asks it, the classification and controlling persons of an organization, the confirmation) and asks `GET`
     and `PUT /v2/kyc/data/tax/:id`.
   - Quotes: the error `TaxResidenceRequired` in the `error` field of the quote answer shows its hint with "Declare tax
-    residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the passkey wallet's `/wallet/buy`
+    residence", which starts the step, on buy, buy-info, sell, sell-info and swap, on the DFX Web Wallet's `/wallet/buy`
     and `/wallet/sell`, and in the order forms of the Safe (`useOrder`).
   - Compliance: the review tab Steuerlicher Wohnsitz with the submitted self-certification shows only for an account
     that has a `TaxResidence` step (`onlyWithStep` in `compliance-review-configs.ts`), also when the URL names the tab;
@@ -1343,6 +1428,14 @@ gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the fir
 job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
 It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
 for seconds; the new commit needs its own Review 1 record.
+
+**A head that only takes `develop` in** keeps both review records when the pull request's own change is the same as at
+the reviewed head: the Hub proves that and carries the records over to the new head, which then name it
+([the rule](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/2930-a-review-stays-valid-when-the-head-only-takes-develop-in.md)).
+No new review is needed there; the light checks must run and be green, and what this file asks for beside the reviews
+stays. A conflict resolved in a code file needs new reviews; one that keeps
+both sides of a list or a Markdown file does not. A row of `docs/test-results.csv` or `docs/response-times.csv` the
+branch renewed before it took `develop` in stays renewed when the newer row of `develop` replaced it.
 
 The Hub also judges A38 with its check run `agent/approval` and merges a pull request into `develop` where its
 conditions hold; Draft and Ready stay the author's (see [Who merges](#who-merges) and [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
@@ -2057,9 +2150,9 @@ pull request that sends any of them, or that decrypts or encrypts a seed in this
 incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
-existing buy and sell flows, the orders of the EUR and CHF balances, the invoice of a scanned DFX payment link (D1),
-and the support tickets of the signed-in DFX account with the first e-mail address that a ticket needs may use the DFX
-API (the exceptions below); swap, KYC, and other banking are not part of it.
+existing buy and sell flows, the existing KYC flow, the orders of the EUR and CHF balances, the invoice of a scanned DFX
+payment link (D1), and the support tickets of the signed-in DFX account with the first e-mail address that a ticket
+needs may use the DFX API (the exceptions below); swap and other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -2098,7 +2191,7 @@ a function strictly requires, each place with its reason.** This is binding:
    (a pull request that keeps more, keeps it longer or in another form, or uses a place for another function, is
    rejected):
 
-   - The reload without signing in again ([Reload of the passkey wallet](#reload-of-the-passkey-wallet), switch
+   - The reload without signing in again ([Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,
      the account id, its end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that
@@ -2252,7 +2345,11 @@ first e-mail address of that account (`useUser().updateMail` and `useUser().getU
 the DFX API takes a ticket only from an account with one: the wallet signs in the same way and
 frames those pages, which live
 outside the wallet files (`src/components/wallet-support/`, handed to the wallet by `src/components/home/wallet-support.tsx`).
-Nothing else: not swap, not KYC, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
+The owner's decision of 2026-12-17 extends it, as narrowly, to the app's
+existing KYC flow on the wallet's own page `/wallet/kyc` (switch `walletKyc`): the wallet signs in the same way, and
+the flow (`src/screens/kyc.screen.tsx`, framed through `src/components/home/wallet-kyc.tsx` outside the wallet files)
+runs on the DFX API.
+Nothing else: not swap, no other banking, and wallet data (balances, history, prices, fees, the blocklist)
 never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
@@ -2374,7 +2471,7 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 (`SparkDeviceSession`, `sparkNetworkOf`; wallet-api's spark family), the passkey confirmation of its
 sends (`sparkSendConfirmer` of `WalletApiAuth`), `passkey-spark.tsx` the screen state of that session
 (`useSparkWallet` of `@dfx.swiss/react`), the key ring of the words a reload
-kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
+kept (`KeyRing`, see [Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-offs of
 `passkey-opening.ts`, `passkey-login-start.ts` and `passkey-network-mode.ts` and the settings entry of `walletSupport`
@@ -2458,7 +2555,9 @@ Wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   stored there, and handle that shape: a legacy entry under the same key as the
   SDK's `CredentialCache` broke registration until it was migrated.
 
-## Passkey wallet: permanent RP ID and frozen derivations
+<a id="passkey-wallet-permanent-rp-id-and-frozen-derivations"></a>
+
+## DFX Web Wallet: permanent RP ID and frozen derivations
 
 **Both rules below are binding, approved by the owner on 2026-12-11, and every review checks them.** The seed of a PRF
 wallet exists nowhere but in the PRF output of its passkey, and that output depends on the RP ID and on every input of
@@ -2641,6 +2740,35 @@ owner's decision whether the wallet gets entries of its own): the KYC steps and 
 (`src/components/quote-error-hint.tsx`), "I am already verified with DFX" (`/link`), the sign-in after an expired
 session (`/login`), the personal IBAN of a buy (`/buy/personal-iban`), missing personal data of a sell (`/profile`),
 and the support issue and `/connect` of adding a bank account (`src/components/payment/add-bank-account.tsx`).
+With the switch `walletBuyFlow` on, `/wallet/buy` shows the wallet's own bank purchase instead
+(`src/components/home/wallet-buy/`, also outside the wallet folder). It keeps none of these exceptions:
+verification, a limit, missing data and the restrictions of the account are explained in a notice of
+its own without a button, and the main button stays off; the notices of the personal IBAN keep their choice on the page
+("Continue without personal IBAN"). None of them opens a page of the app: the page opens neither
+the KYC steps, `/profile` nor a support issue; a refused DFX login locks the wallet, which signs in again, instead of `/login`.
+It decides no KYC level itself: the Bank Frick choice and the notice of the name screening come from the capabilities
+of `GET /v2/user` (`canRequestPersonalIban`, `screeningNoticeRequired`; a missing value means no Bank Frick choice and
+no notice; both under one deadline bound to the running session, after which neither counts for it, also when the
+user answers later). It asks Bank Frick only for the currencies where `GET /v1/fiat` reports `personalIbanAvailable`,
+as on the buy page (`personalIbanCurrencies`; REVIEW.md, "The app holds no authority"). A refused quote and a confirmation are read by their status and the typed code of the API
+(`KycRequired`, `EmailRequired`, `RecommendationRequired`, `PaymentMethodNotAllowed`;
+`TRANSACTION_REQUEST_ALREADY_CONFIRMED`, `TRANSACTIONS_PAUSED`), never by their text; any other refusal shows the API's
+message as it came, except where DFX could not be reached (no answer, status 0, or a server fault of 500 and above): the
+page then says so in its own words ("DFX could not be reached", "Your wallet is fine. Try again in a moment.").
+When the API refuses a quote that asked for a personal IBAN (400 to 499 except 401, with any code
+or none), the wallet buy asks once again without a personal IBAN and shows a general hint that the payment details show
+the IBAN DFX offers instead, as long as that answer is no personal IBAN (`isPersonalIban`
+not `true`); a refusal of that second request reads as above, so it falls back only once. Only `isPersonalIban: true`
+makes a quote without remittance info payable. The transfer shows only the payment targets the API answers (the IBAN of the quote, the
+collection account the quote names next to a personal IBAN, and the other provider's quote): "Show collection IBAN"
+shows that account with the same remittance info, a second click leads back, and the choice stays over Back and
+Continue to transfer; it offers no collection IBAN of its own (REVIEW.md, "The app holds no authority").
+A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
+`txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
+yet": no sentence under "Continue to transfer", "I have transferred" or "Check again".
+The same decision keeps the fees out of the line under the exchange rate (only the opened details list them, with their
+total) and shows the recipient of the transfer in five lines that are copied one by one (recipient, address, postal
+code, city, country; a line without a value is left out).
 
 The support of the wallet has pages of its own (owner decision of 2026-12-17, switch `walletSupport`): Settings ›
 Support › "Contact support" opens `/wallet/support` with a new ticket, the DFX FAQ on docs.dfx.swiss and the tickets of
@@ -2652,6 +2780,21 @@ the page. The chosen ticket and the draft of a message live only in the memory o
 history state or a store of the device; `/wallet/support/ticket` opened without one (a reload, a link) gives way to
 `/wallet/support`. The mail the DFX API sends when the support answers still links the chat of the main app
 (`/support/chat/<uid>`); a link into the wallet needs a change of the DFX API (see the pull request of these pages).
+
+Whether the wallet gets entries of its own is decided for KYC (the owner's decision of 2026-12-17: the wallet's buy and
+sell flows have no exits into the main app, and identity verification, the confirmation mail included, happens inside
+the wallet): `/wallet/kyc` (switch `walletKyc`) frames the app's KYC flow in its `wallet` mode, and that mode leads
+nowhere into the main app. Where the flow on `/kyc` leaves the page, the wallet page stays in place: the sign-in guard
+to `/login`, the KYC code and wallet address of the URL or of sessionStorage with their prompts (another account's link,
+"sign out and connect that wallet"), the partner return `kyc-redirect`, the two-factor page `/2fa` (the same screen in
+place, with the mail code; a hint without a way out for an authenticator app, the factor of staff accounts), the hand-over of a merged account to `?code=` (the wallet's DFX session ends and the wallet signs in again
+with its own address), the limit request `/support/issue` after the last step (none; Continue returns to the wallet
+page instead), and the link of the change notice of the financial data to `/support/issue` (plain text instead). The
+links to other sites stay: the terms and conditions of the financial data, the document templates of the file steps,
+and the identification provider inside the page. The confirmation mail of an account merge returns to the wallet page
+(`return-url`, sent as `redirectUri` with the contact data); its link opens `/account-merge`, the confirmation page of
+the app that every merge mail opens. The hint of the buy and sell pages links to `/wallet/kyc` in their own pull
+requests once this page is merged.
 
 ## Password wallets are equal to PRF wallets
 
@@ -2702,10 +2845,10 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
-   [Passkey wallet coverage](#passkey-wallet-coverage)).
+   [DFX Web Wallet coverage](#dfx-web-wallet-coverage)).
 7. Reviews report every violation as a defect, also one that a change only keeps or copies. The violations that existed
    when this rule was written are listed in pull request #1906. They are fixed in pull requests of their own, and the
-   sections of this file that describe them ([Reload of the passkey wallet](#reload-of-the-passkey-wallet)) describe
+   sections of this file that describe them ([Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet)) describe
    today's state, not an exception. No new one may be added; a pull request that changes such a place brings it in
    line or declares the deviation (see [Deviating from these guidelines](#deviating-from-these-guidelines)).
 
@@ -3212,7 +3355,13 @@ section there does not relax [Real tests](#real-tests).
   that can express it by replacing part of it is not coverage. A failure that
   is not a website function, and that is reachable against a real database,
   does not belong in a browser test. The processing chain behind the API is
-  not testable from this repository at all.
+  not testable from this repository, with one exception: one BitcoinRegtest
+  BTC buy and one sell against CHF on the harness's own payment API
+  (`api-payments` on `db-payments`; `e2e-stack/specs/buy-payment-chain.spec.ts`,
+  `e2e-stack/specs/sell-payment-chain.spec.ts`; see the reality-declaration
+  entry "The payment chain runs on an API of its own" in
+  `docs/test-architecture.md`). Everything else of the chain belongs to the
+  integration layer in `DFXswiss/backend`.
 - **A fake test of a website function is forbidden, not declared.** A reality
   declaration does not permit one. Where the harness replaces something that
   is not the website function — an external provider, a cron job, or the
@@ -3403,7 +3552,7 @@ commit in your pull request:
   by hand: no label, no ready for review and no comment starts it. A person or
   the agent of the task that changes the UI starts it (see
   [Tests on demand](#tests-on-demand)).
-- `.github/workflows/visual-update.yml` renders every gate screenshot of the
+- Without `specs`, `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
   spec. A screenshot that the gate would still accept as its committed baseline
@@ -3417,6 +3566,35 @@ commit in your pull request:
   writes, and no npm package or app code runs there (only
   `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
   workflow file, only people with write access change).
+- A partial run renders only the spec files you name and writes, changes or
+  removes only their baselines; every other baseline stays as it is:
+  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch> -f specs='a.spec.ts b.spec.ts'`
+  (bare names of gate specs directly in `e2e/`, separated by spaces or commas,
+  at most 15). It is enough only when your change touches no screen but those
+  of the named specs; otherwise, and for more than 15 specs, run the full
+  update without `specs`. The specs a pull request needs are the new or changed
+  spec files of `e2e/` in its diff against `develop`
+  (`git diff --name-only --diff-filter=AM origin/develop...HEAD -- 'e2e/*.spec.ts'`)
+  and the specs whose comparison failed in its last `visual.yml` run
+  (`gh run view <run id> --repo DFXswiss/app --log-failed | grep -o 'e2e/[a-z0-9-]*\.spec\.ts' | sort -u`).
+  `Resolve the branch` checks every name with
+  `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
+  that is no gate spec there; the input reaches no script but through the
+  environment. The parts `Render part <n>/<m>` (three specs each, one after
+  another) render only those specs, and the commit job takes the list of names
+  from `Resolve the branch`, never from an upload: it refuses a file of a spec
+  that was not named, and a named spec that rendered nothing, so a skipped test
+  never removes its baselines. A spec that no longer takes screenshots, or a
+  deleted spec, loses its baselines in the full run.
+- A failed run is continued, not started anew: "Re-run failed jobs" on the run
+  page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
+  shard stops none of the others, every green shard keeps its uploaded
+  screenshots for the re-run, a re-run shard replaces the upload of its own
+  earlier attempt, and the commit job then takes all of them. A push of the
+  branch cancels the run; its re-run cannot commit any more (the branch is no
+  longer at the rendered commit), so start a new run then.
+- A visual regression run (`visual.yml`) on the new head stays the authority:
+  the update renders baselines, it tests nothing.
 - GitHub does not run the workflows of the baseline commits by itself: their
   runs wait for a maintainer's approval ("requires action"). Run
   `gh workflow run visual.yml --ref <branch>` to compare the new head.
@@ -3427,7 +3605,9 @@ commit in your pull request:
 Review the updated images in the pull-request diff: only the screens your
 change touches may differ.
 
-#### Passkey wallet coverage
+<a id="passkey-wallet-coverage"></a>
+
+#### DFX Web Wallet coverage
 
 Every user-visible state of the DFX Web Wallet (the files
 `src/components/home/wallet/passkey-*.tsx` and `connect-passkey.tsx`, and every
@@ -3458,7 +3638,9 @@ changes what a skill describes updates the skill as well.
 - `skills/visual-baselines/`: update the visual baselines in CI after a UI change (see
   [Visual regression tests](#visual-regression-tests-playwright)).
 
-## No forced backup in the passkey wallet
+<a id="no-forced-backup-in-the-passkey-wallet"></a>
+
+## No forced backup in the DFX Web Wallet
 
 Creating a DFX Web Wallet does **not** offer, require or chase a backup of the
 recovery words. This is a deliberate business decision of the product owner,
@@ -3484,7 +3666,9 @@ decision of the product owner:
 2. DFX delivers bought coins to a DFX Web Wallet above an amount X only when the
    receiving wallet has a sufficient backup.
 
-## Reload of the passkey wallet
+<a id="reload-of-the-passkey-wallet"></a>
+
+## Reload of the DFX Web Wallet
 
 A page reload of `/wallet`, or (while the switch `walletPasskeyOnOpen` is off) a new tab of the same browser while no
 other tab holds the wallet, keeps the open DFX Web Wallet while its wallet-api session is valid, without a passkey
@@ -4388,6 +4572,23 @@ with the heads of `develop`:
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=<your branch> -f backend=6731
 ```
 
+The optional input `specs` makes it a partial run: only the named files of
+`e2e-stack/specs/` (bare file names, or `shared/<name>` for a file of
+`e2e-stack/specs/shared/`, separated by spaces or commas) run, on one
+stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
+checks every name with `scripts/test-runs/specs.js` of the resolved app commit
+before any image is built and fails on a name that is not a file there. A
+partial run is never a full run: its run name starts with
+`Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its route gate
+over the whole suite are skipped, its report is the artifact
+`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` enters no
+partial run into `docs/test-results.csv`. Start it from the branch that holds
+the files, with that branch as `app`, for example:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
+```
+
 - `Resolve heads` fixes one commit per repository at the start, and every later
   job uses exactly those commits. There is no pinned revision and no fallback:
   a ref that does not exist fails the run.
@@ -4409,9 +4610,10 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   `e2e-stack/public-log-services.txt` only (public code, no private data); a
   service that is not listed is not published. The logs of the private API
   processes
-  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`)
-  and of its database (`db`) and the build output of the API image are never
-  published, neither in an artifact nor in a job log.
+  (`api`, `api-webauthn`, `api-switch-off`, `api-approval`, `api-dev-login`,
+  `api-payments`) and of their databases (`db`, `db-payments`) and the build
+  output of the API image are never published, neither in an artifact nor in a
+  job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
@@ -4452,7 +4654,9 @@ npm run e2e:stack
 
 Details: [`e2e-stack/README.md`](e2e-stack/README.md).
 
-### The passkey wallet in the harness
+<a id="the-passkey-wallet-in-the-harness"></a>
+
+### The DFX Web Wallet in the harness
 
 The harness also runs the DFX Web Wallet's backend: [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api)
 with its own Postgres, its migrations and its sync service. The sync service reads a Bitcoin regtest chain

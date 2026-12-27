@@ -260,6 +260,44 @@ test.describe('Financial dashboard', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
+  // The 200 px of LazyChart count from the layout's own scrolling element (src/components/layout.tsx), not from the
+  // window: a chart further below stays a placeholder, one closer is drawn before it scrolls into view.
+  test('/dashboard/financial/history draws a chart 200 px before it scrolls into the layout', async ({ page }) => {
+    const { jwt } = await loginAs('Admin');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    await page.setViewportSize({ width: 1280, height: 600 });
+
+    await openScreen(page, '/dashboard/financial/history', jwt);
+    const lastChart = page.getByRole('heading', { name: 'Net Balance by Type' }).locator('xpath=..');
+    const placeholder = lastChart.getByTestId('lazy-chart-placeholder');
+    await expect(placeholder).toHaveCount(1);
+
+    // How far the top of the chart's place is below the visible end of the scrolling element, in pixels.
+    const scroller = page.locator('.dfx-wallet-scroll');
+    const below = () =>
+      lastChart.evaluate((heading) => {
+        const box = heading.closest('.dfx-wallet-scroll')?.getBoundingClientRect();
+        const place = heading.querySelector(
+          '[data-testid="lazy-chart-placeholder"], [data-drawing], .apexcharts-canvas',
+        );
+        return (place?.getBoundingClientRect().top ?? 0) - (box?.bottom ?? 0);
+      });
+    const scrollBy = (pixels: number) => scroller.evaluate((element, by) => element.scrollBy(0, by), pixels);
+
+    const start = await below();
+    expect(start, 'the chart starts more than 300 px below the visible area').toBeGreaterThan(300);
+
+    await scrollBy(start - 300);
+    await page.waitForTimeout(300);
+    await expect(placeholder, '300 px below: still a placeholder').toHaveCount(1);
+
+    await scrollBy(200);
+    await expect(placeholder, '100 px below: drawn before it scrolls in').toHaveCount(0);
+    expect(await below(), 'still below the visible area').toBeGreaterThan(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
   // Deepest nested route in the app. Promise.all without .catch in dashboard-financial-expenses.screen.tsx.
   test('/dashboard/financial/history/expenses empty state: expense charts and recipients table, no crash', async ({
     page,

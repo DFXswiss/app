@@ -45,6 +45,7 @@ jest.mock('@dfx.swiss/react', () => {
     getPersonalIbans: (...args: unknown[]) => mockGetPersonalIbans(...args),
   };
   return {
+    ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
     PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
     VirtualIbanStatus: {
