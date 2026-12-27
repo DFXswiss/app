@@ -11,9 +11,10 @@ In this repository the rule covers every page as well as every API call of app.d
 never an excuse.
 
 The bound of the pages is the page budget of DFXswiss/agent `docs/platform/spec/06-web.md` section 12.2a, carried over
-as it is written there. One exception holds in this repository and in DFXswiss/backend only: while the owner holds the
-heavy runs, a figure only such a run can deliver may be missing and is entered as not measured (section 4,
-provisional).
+as it is written there. That a violation in this repository is documented and holds no merge says the method; how it is
+documented here says section 4. One more exception holds in this repository and in DFXswiss/backend only: while the
+owner holds the heavy runs, a figure only such a run can deliver may be missing and is entered as not measured
+(section 4, provisional).
 
 ## Decision
 
@@ -66,17 +67,19 @@ waits for work it started, and a bound in bytes for a file.
 
 ### 4. A violation is a product defect
 
-A call, a statement or a page over the bound is a product defect. What follows from it for the merge and for its
-repair says the method.
+A call, a statement or a page over the bound is a product defect. That one in this repository is documented and holds
+no merge, also when the pull request itself adds or changes the call or page, says the
+[method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times).
 
 The task that measures a violation records it with its figures in [docs/100-ms-inventory.md](100-ms-inventory.md) (in
 the pull request of its own job when that pull request is in this repository and its scope allows a document change,
-otherwise, as for a switch pull request, in its answer) and reports it. The ordered repair is a pull request of its
-own, with the figures before and after, measured as above; a figure only a held heavy run can deliver may be missing
-as the provisional paragraph below allows, and every figure a permitted run can deliver is supplied. It is never
-repaired behind a feature switch, and once ordered the repair never waits for another feature. A violation is never
-explained with the noise of a test machine: the calls are made fast enough to stay far under 100 ms on the machines
-the CI runs on.
+otherwise, as for a switch pull request, in its answer) and reports it; it does not rebuild that call or page. The
+repair starts only when it is ordered, and is then a pull request of its own, with the figures before and after,
+measured as above; a figure only a held heavy run can deliver may be missing as the provisional paragraph below
+allows, and every figure a permitted run can deliver is supplied. It is never repaired behind a feature switch, and
+once ordered the repair never waits for another feature. A violation of a call, a statement or a page is never hidden,
+never excused, never explained with the noise of a test machine and never answered with a higher bound: the calls are
+made fast enough to stay far under 100 ms on the machines the CI runs on.
 
 A pull request that adds or changes a page or a call measures it at a volume like production's (the rows of the tables
 it reads, as production has them) and records the figures, except as the next paragraph provides; a measurement on an

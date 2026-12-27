@@ -1895,9 +1895,10 @@ comment, and then none of its entries applies.
 ## Everything is written in English
 
 What is written in English and how a rule is stated says the A38 method,
-[Language](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#language). In this repository that covers pull
-request texts as well as titles; a rule also says what applies and to whom and names no speaker, and the reason and the
-date of a decision belong in the pull request that brings it, not in the rule text. The only exceptions here are the
+[Language](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#language). In this repository that covers
+everything, also decision records and pull request texts; a rule also says what applies and to whom, names no speaker
+and carries no verbatim sentence, and the reason and the date of a decision belong in the pull request that brings it,
+not in the rule text. The only exceptions here are the
 required `DE:` block of a pull request text ([Pull request text](#pull-request-text)); the user-facing texts of the app and their translations (the catalogs
 in `src/translations/languages/` and the German labels of the staff and compliance screens, which a document names
 literally where it refers to them); and the German texts of the handbook site, its titles and descriptions in
@@ -3067,14 +3068,15 @@ the handbook build), the measured figures are in `docs/100-ms-inventory.md`.
 - **Every page within 100 ms.** A signed-in visitor who opens a page inside the app sees its content within 100 ms of
   the navigation, measured in the full-stack harness. Every request a page waits for answers within 50 ms at its
   server, the requests a page waits for run side by side, and the code a page needs is requested beside its data.
-- **A violation is a product defect.** What follows from one in this repository, for the merge and for its repair,
-  says the method. A task that measures a violation documents it with its figures and its cause in the known
-  violations of `docs/100-ms-inventory.md` and reports it, as the section "A task opens only the pull requests of its
-  job" says. The ordered repair is a pull request of its own with the figures before and after (a figure only a held
-  heavy run can deliver may be missing under the provisional point below; every figure a permitted run can deliver is
-  supplied). A violation is never explained with the noise of a test machine. Work that needs longer is rebuilt in
-  that ordered repair (an index, a figure kept up to date, a result prepared in the background, accept and return, a
-  call to another system moved into a job); only the owner exempts a call.
+- **A violation is a product defect.** That one in this repository is documented and holds no merge says the method.
+  A task that measures a violation documents it with its figures and its cause in the known violations of
+  `docs/100-ms-inventory.md` and reports it, as the section "A task opens only the pull requests of its job" says; it
+  does not rebuild that call or page. The repair starts only when it is ordered, and is then a pull request of its own
+  with the figures before and after (a figure only a held heavy run can deliver may be missing under the provisional
+  point below; every figure a permitted run can deliver is supplied). A violation of a call or a page is never hidden,
+  never excused, never explained with the noise of a test machine and never answered with a higher bound. Work that
+  needs longer is rebuilt in that ordered repair (an index, a figure kept up to date, a result prepared in the
+  background, accept and return, a call to another system moved into a job); only the owner exempts a call.
 - **Every review checks it.** A pull request that adds or changes a page or an API call the app makes measures it at
   a volume like production's (the rows of the tables it reads, as production has them) and records the figures, or
   enters it as not measured under the provisional point below; a measurement on an empty or small database is no
