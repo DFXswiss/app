@@ -12,12 +12,13 @@
  * What a case proves, through the browser and Postgres:
  * - the route opens the page in the wallet, under its own title, and signs in to DFX with the wallet's own login
  *   address (one POST /v1/auth with that address);
- * - the flow starts on the page and its contact step sends the page itself (`/wallet/kyc?return=buy` on this origin)
- *   as the return page of the confirmation mail; with the mail of a verified account the API sends the merge mail,
+ * - the flow starts on the page and its contact step sends the page itself (`/wallet/kyc?return=buy` on the app's public
+ *   address, which in production is the wallet's own origin) as the return page of the confirmation mail; with the mail of a verified account the API sends the merge mail,
  *   whose `/account-merge` link carries exactly that page as `return-url`;
  * - Back returns to the buy page, and the page opened again continues with the state the API keeps;
  * - after the merge is confirmed (in another browser, as a mail app opens the link) OK on the page ends the merged-away
- *   DFX session, the wallet signs in again with its own address, which now belongs to the verified account, the page
+ *   DFX session (which locks the wallet, as every DFX logout does), the wallet opened again on the page signs in again
+ *   with its own address, which now belongs to the verified account, the page
  *   shows that account's completed status, and Continue returns to the buy page — nothing leads into the main app.
  *
  * - after the identification the API asks for a strict two-factor authentication before it goes on with the financial
@@ -83,7 +84,10 @@ const PASSWORD = 'correct horse battery kyc';
 
 type Kind = 'prf' | 'password';
 
-/** The `/account-merge?otp=…` link in a decrypted notification, wherever the mail data carries it. */
+/**
+ * The confirmation link (`/account-merge?otp=…`) in a decrypted notification, wherever the mail data carries it; the
+ * mail's reject link (`…&action=reject`, account-merge.service.ts `buildRejectUrl`) never carries a return page.
+ */
 function accountMergeLink(data: string): URL | undefined {
   const links: URL[] = [];
   const visit = (value: unknown): void => {
@@ -99,7 +103,9 @@ function accountMergeLink(data: string): URL | undefined {
     }
   };
   visit(JSON.parse(data));
-  return links.find((link) => link.pathname === '/account-merge' && link.searchParams.get('otp'));
+  return links.find(
+    (link) => link.pathname === '/account-merge' && link.searchParams.get('otp') && !link.searchParams.has('action'),
+  );
 }
 
 /** Records the DFX sign-ins of the page (POST /v1/auth) by the address they sign in with. */
@@ -223,6 +229,25 @@ async function plantIdentDone(userDataId: number): Promise<void> {
 }
 
 /**
+ * The verified account the mail belongs to, with every step of the API's ladder done (requiredKycSteps of the API for a
+ * personal account: contact, personal and nationality data, the recommendation unless a trade approval is set, the tax
+ * residence, the identification, the financial data and the DFX approval), so the merged account's status is complete
+ * and the page offers Continue back into the wallet instead of starting a step.
+ */
+async function plantVerified(userDataId: number): Promise<void> {
+  await withDb((client) =>
+    client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [userDataId]),
+  );
+  await completedStep(userDataId, 'ContactData');
+  await completedStep(userDataId, 'PersonalData');
+  await completedStep(userDataId, 'NationalityData', { result: JSON.stringify({ nationality: { symbol: 'CH' } }) });
+  await completedStep(userDataId, 'TaxResidence');
+  await completedStep(userDataId, 'Ident', { type: 'SumsubAuto' });
+  await completedStep(userDataId, 'FinancialData');
+  await completedStep(userDataId, 'DfxApproval');
+}
+
+/**
  * The IPs the API may know the browser's requests by: the addresses of this container (the browser runs in it; the
  * step URLs reach the API through its local forwarder) and of front-api and the proxy (the API base of the app), in case
  * the API does not take the client address from their forwarding headers.
@@ -317,8 +342,32 @@ async function answerAllButNotice(kycHash: string): Promise<void> {
   expect(saved.ok, `PUT of the financial data answered ${saved.status}`).toBe(true);
 }
 
+/**
+ * Goes on with Next through answered questions of the financial data until the change notice shows. The step opens on
+ * the first visible question without an answer of a question list that the app filters with the answers it held before
+ * it read the stored ones (FinancialData of kyc.screen.tsx, on /kyc as well); the conditional questions the stored
+ * answers show (the descriptions of the occupation and of the risky business) are left out of that count, so the step
+ * opens that many answered questions before the notice. Each of them shows its stored answer, and Next keeps it.
+ */
+async function nextUntilNotice(kyc: ReturnType<typeof walletPage>, notice: ReturnType<Page['getByText']>) {
+  const next = kyc.getByRole('button', { name: 'Next' });
+  await expect(notice.or(next)).toBeVisible({ timeout: 30_000 });
+  for (let i = 0; i < 4 && !(await notice.isVisible()); i++) {
+    const position = await kyc.getByText(/^\d+\/\d+$/).textContent();
+    await expect(next).toBeEnabled({ timeout: 10_000 });
+    await next.click();
+    await expect(kyc.getByText(/^\d+\/\d+$/)).not.toHaveText(position ?? '', { timeout: 30_000 });
+  }
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+}
+
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
+}
+
+/** The app's public address, as the build bakes it in (REACT_APP_PUBLIC_URL, read by appOrigin of the app). */
+function appUrl(): string {
+  return (process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test').replace(/\/+$/, '');
 }
 
 test.describe('Identity verification inside the passkey wallet', () => {
@@ -365,6 +414,7 @@ test.describe('Identity verification inside the passkey wallet', () => {
         language: 'EN',
       });
       const masterMail = required(master.mail, 'createUser returns the mail it set');
+      await plantVerified(master.userDataId);
       await walletPage(page, TITLE).getByRole('button', { name: 'Start' }).click();
       const mailInput = walletPage(page, TITLE).getByPlaceholder('example@mail.com');
       await expect(mailInput).toBeVisible({ timeout: 30_000 });
@@ -378,7 +428,11 @@ test.describe('Identity verification inside the passkey wallet', () => {
       const contactResponse = await contactPut;
       expect(contactResponse.ok(), `contact data PUT returned ${contactResponse.status()}`).toBe(true);
       const sent = contactResponse.request().postDataJSON() as { redirectUri?: string };
-      expect(sent.redirectUri).toBe(`${origin}/wallet/kyc?return=buy`);
+      // The app's public address (appOrigin, REACT_APP_PUBLIC_URL of the build), which the mail link opens: in production
+      // the wallet's own origin; here the wallet runs on localhost:3001 (its relying party), the public address is the
+      // frontend's (E2E_FRONTEND_URL).
+      expect(sent.redirectUri).toBe(`${appUrl()}/wallet/kyc?return=buy`);
+      expect(new URL(page.url()).origin).toBe(origin);
 
       // The mail of a verified account: the API sends the merge mail; its link returns to this page.
       await expect(
@@ -415,10 +469,14 @@ test.describe('Identity verification inside the passkey wallet', () => {
         20000,
       );
 
-      // OK on the page: the merged-away session ends, the wallet signs in again with its own address (now an address of
-      // the verified account) and shows that account's completed status; Continue returns to the buy page.
+      // OK on the page: the merged-away session ends. A DFX logout locks the passkey wallet as well (passkey-lock.ts,
+      // called by the WalletContextProvider on every DFX logout), so the customer opens it again on this page; the wallet
+      // then signs in again with its own address (now an address of the verified account) and shows that account's
+      // completed status; Continue returns to the buy page.
       const before = signIns.length;
       await walletPage(page, TITLE).getByRole('button', { name: 'OK', exact: true }).click();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await reopen(page, kind);
       await expect.poll(() => signIns.length, { timeout: 60_000 }).toBeGreaterThan(before);
       expect(new Set(signIns)).toEqual(new Set([address]));
       const merged = walletPage(page, TITLE);
@@ -496,7 +554,7 @@ test.describe('Identity verification inside the passkey wallet', () => {
       const kyc = walletPage(page, TITLE);
       await kyc.getByRole('button', { name: 'Continue' }).click({ timeout: 30_000 });
       const notice = kyc.getByText(/app\.dfx\.swiss\/support\/issue/);
-      await expect(notice).toBeVisible({ timeout: 30_000 });
+      await nextUntilNotice(kyc, notice);
       // the change notice names the support page as text only: no link into the main app
       await expect(kyc.getByRole('link')).toHaveCount(0);
       await expect(kyc.locator('a[href*="support"]')).toHaveCount(0);
@@ -506,12 +564,15 @@ test.describe('Identity verification inside the passkey wallet', () => {
       await expect(kyc.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 30_000 });
       await expect(page).toHaveURL(/\/wallet\/kyc\?return=buy/);
       await kyc.getByRole('button', { name: 'Continue' }).click();
-      await expect(notice).toBeVisible({ timeout: 30_000 });
+      await nextUntilNotice(kyc, notice);
 
       await notice.click();
       await kyc.getByRole('button', { name: 'Next' }).click();
       await waitForRow(
-        `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData' AND status IN ('Completed', 'InReview') LIMIT 1`,
+        // completed, or one of the review states of the API (InReviewStatuses of review-status.enum.ts)
+        `SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'FinancialData'
+           AND status IN ('Completed', 'Finished', 'ExternalReview', 'InternalReview', 'ManualReview', 'PartiallyApproved', 'DataRequested', 'Paused')
+           LIMIT 1`,
         [account.userDataId],
         30000,
       );

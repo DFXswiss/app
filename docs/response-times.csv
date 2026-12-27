@@ -35,10 +35,10 @@ endpoint,duration_ms,measured_at,ignored_until
 /compliance/scorechain/user/{id},60.8,2026-12-24T21:37:20.464Z,
 /compliance/transactions,50.4,2026-12-24T21:39:19.159Z,
 /compliance/user/{id},126.3,2026-12-25T16:18:20.557Z,2027-01-24T00:00:00Z
-/compliance/user/{id}/kyc,74.8,2026-12-26T09:38:13.311Z,
+/compliance/user/{id}/kyc,77.0,2026-12-26T23:53:53.109Z,
 /compliance/user/{id}/kyc-step/{stepId},109.0,2026-12-24T21:42:55.384Z,2027-01-24T00:00:00Z
 /compliance/user/{id}/support-issue/{issueId},107.8,2026-12-24T21:38:58.428Z,2027-01-24T00:00:00Z
-/connect,25.7,2026-12-27T02:15:54.850Z,
+/connect,29.3,2026-12-27T09:23:58.735Z,
 /contact,488.7,2026-12-25T14:48:52.515Z,2027-01-24T00:00:00Z
 /dashboard,9.5,2026-12-24T21:40:21.124Z,
 /dashboard/financial,24.9,2026-12-24T21:41:57.770Z,
@@ -59,9 +59,9 @@ endpoint,duration_ms,measured_at,ignored_until
 /kyc/log,28.0,2026-12-26T09:43:20.138Z,
 /kyc/redirect,111.6,2026-12-24T20:23:44.666Z,2027-01-24T00:00:00Z
 /link,126.1,2026-12-24T20:24:33.678Z,2027-01-24T00:00:00Z
-/login,29.6,2026-12-27T02:16:27.199Z,
-/login/mail,29.1,2026-12-27T02:16:58.129Z,
-/login/wallet,21.6,2026-12-27T02:17:28.264Z,
+/login,32.0,2026-12-27T09:24:31.768Z,
+/login/mail,30.7,2026-12-27T09:25:11.165Z,
+/login/wallet,28.5,2026-12-27T09:25:45.232Z,
 /mail-login,1125.1,2026-12-24T20:18:48.227Z,2027-01-24T00:00:00Z
 /notes,58.7,2026-12-26T09:44:18.837Z,
 /partner-dashboard,0,0,
@@ -122,7 +122,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/buy,4179.4,2026-12-24T20:48:11.442Z,2027-01-24T00:00:00Z
 /wallet/fiat-balance,45.2,2026-12-26T18:39:56.361Z,
 /wallet/hardware,292.1,2026-12-24T20:49:17.353Z,2027-01-24T00:00:00Z
-/wallet/kyc,61.1,2026-12-27T02:29:38.012Z,
+/wallet/kyc,76.5,2026-12-27T09:26:23.412Z,
 /wallet/new,583.7,2026-12-24T20:51:17.394Z,2027-01-24T00:00:00Z
 /wallet/receive,752.1,2026-12-24T20:53:29.104Z,2027-01-24T00:00:00Z
 /wallet/receive/address,319.6,2026-12-24T21:00:14.140Z,2027-01-24T00:00:00Z
@@ -130,8 +130,8 @@ endpoint,duration_ms,measured_at,ignored_until
 /wallet/sell,3792.2,2026-12-24T21:02:43.564Z,2027-01-24T00:00:00Z
 /wallet/send,256.7,2026-12-24T21:03:47.892Z,2027-01-24T00:00:00Z
 /wallet/send/address,1394.1,2026-12-24T21:09:00.283Z,2027-01-24T00:00:00Z
-/wallet/support,46.4,2026-12-27T02:18:02.662Z,
-/wallet/support/new,46.6,2026-12-27T02:18:38.425Z,
-/wallet/support/ticket,47.7,2026-12-27T02:19:14.623Z,
+/wallet/support,45.1,2026-12-27T09:27:00.727Z,
+/wallet/support/new,45.6,2026-12-27T09:27:37.841Z,
+/wallet/support/ticket,45.8,2026-12-27T09:28:15.824Z,
 /wallet/tx/{txid},298.7,2026-12-24T20:10:44.622Z,2027-01-24T00:00:00Z
 /wallet/ultra,160.8,2026-12-24T21:11:00.205Z,2027-01-24T00:00:00Z

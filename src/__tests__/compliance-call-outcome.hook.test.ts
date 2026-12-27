@@ -63,6 +63,7 @@ describe('saveCallOutcome write order', () => {
       signature: 'JR',
       comment: 'called',
       amlAction: 'Reset',
+      canSendAmlNote: true,
     });
 
     expect(res.success).toBe(true);
@@ -74,7 +75,9 @@ describe('saveCallOutcome write order', () => {
     expect(mockCalls[1].data).toEqual({
       expectedAmlCheck: 'Pass',
       expectedAmlReason: 'ManualCheckPhoneFailed',
+      note: 'called',
     });
+    expect(mockCalls[2].data.comment).not.toContain('called');
     const userDataCall = mockCalls[0];
     expect(userDataCall.data.phoneCallStatus).toBe('Completed');
     expect(userDataCall.data.phoneCallIpCountryCheckDate).toBeDefined();
@@ -107,6 +110,8 @@ describe('saveCallOutcome write order', () => {
     expect(res.success).toBe(true);
     expect(mockCalls.map((c) => `${c.method} ${c.url}`)).toEqual(['PUT userData/7', 'POST kyc/admin/log']);
     expect(mockCalls[0].data.phoneCallIpCountryCheckDate).toBeUndefined();
+    // without an AML action the note belongs to the entry of the call
+    expect(mockCalls[1].data.comment).toContain('comment: no answer');
   });
 });
 
