@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import { isLoginReturnAnchor } from '../../../util/login-return';
 import { useBusinessClient } from './passkey-business-history';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
@@ -38,7 +36,6 @@ export default function PasskeyLoginAccount({
 }: PasskeyLoginAccountProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
-  const { setRedirectPath } = useAppHandlingContext();
   const dfxAccount = usePasskeyDfxAccount(invitation);
   // The merged history's client (none while walletBusinessHistory is off), for the history grant at this DFX login.
   const businessClient = useBusinessClient().client;
@@ -84,9 +81,6 @@ export default function PasskeyLoginAccount({
     linkAfterDfxLogin(dfxAccount, businessClient, session.token);
     // Read only now: the target may have expired while the question or the sign-in took its time.
     const target = loginReturnRef.current();
-    // A section of LOGIN_RETURN_ANCHORS is opened once, as in start() of home.screen.tsx: its target is consumed, so no
-    // later reader of the target (a mail change, goBack) opens the section and scrolls to it again.
-    if (isLoginReturnAnchor(target)) setRedirectPath(undefined);
     navigate(target, { replace: true });
   }
 
