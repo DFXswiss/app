@@ -457,7 +457,10 @@ test('a wait for the lock that fails starts nothing', async (t) => {
 });
 
 test('a copy that fails leaves no part of it behind, and on the stack it frees the lock', async (t) => {
-  const { root, start } = repository(t, [{ name: 'a', command: 'true' }, { name: 'e2e/a', files: ['a.spec.ts'] }]);
+  const { root, start } = repository(t, [
+    { name: 'a', command: 'true' },
+    { name: 'e2e/a', files: ['a.spec.ts'] },
+  ]);
   // A named pipe, which no copy takes.
   assert.equal(spawnSync('mkfifo', [path.join(root, 'src/pipe')]).status, 0);
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-tmp-'));
