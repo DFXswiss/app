@@ -711,6 +711,12 @@ const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
  * mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
+/**
+ * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for the passkey
+ * wallet of the live check, which registers a fresh wallet and signs in at DFX on every run
+ * (specs/shared/wallet-sell.spec.ts). Each write is one entry with its reason; stg and prd keep reads only.
+ */
+export const WRITING_ENVIRONMENTS: readonly RealEnvironment[] = ['dev'];
 
 /** Checks one list of allowed requests; `label` names it in the errors; `readsOnly` for the lists of dev, stg, prd. */
 export function checkAllowedList(
@@ -772,7 +778,11 @@ export function loadAllowedRequests(file = ALLOWED_REQUESTS_FILE): Record<RealEn
       errors.push(`${ALLOWED_LABEL} has the unknown environment "${key}"; only dev, stg and prd exist`);
   }
   for (const environment of REAL_ENVIRONMENTS) {
-    const checked = checkAllowedList(parsed[environment], `${ALLOWED_LABEL} ${environment}`, true);
+    const checked = checkAllowedList(
+      parsed[environment],
+      `${ALLOWED_LABEL} ${environment}`,
+      !WRITING_ENVIRONMENTS.includes(environment),
+    );
     errors.push(...checked.errors);
     lists[environment] = checked.list;
   }

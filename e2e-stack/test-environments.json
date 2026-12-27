@@ -110,6 +110,7 @@
   "shared/start-page.spec.ts": { "ci": true, "dev": true, "stg": false, "prd": false },
   "shared/stickers.spec.ts": { "ci": true, "dev": true, "stg": false, "prd": false },
   "shared/swap-signed-out.spec.ts": { "ci": true, "dev": true, "stg": false, "prd": false },
+  "shared/wallet-sell.spec.ts": { "ci": true, "dev": true, "stg": false, "prd": false },
   "smoke.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "spark-lightning.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "support-dashboard.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },

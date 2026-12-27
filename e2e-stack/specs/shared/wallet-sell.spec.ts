@@ -1,0 +1,78 @@
+/**
+ * The sale of the DFX Web Wallet for a new customer, end to end against the environment's own services: a fresh
+ * passkey wallet is created on a virtual passkey device (fixture `virtualPasskey`, fixtures/environment.ts), the sale
+ * opens from it, and its form shows what a customer without a balance and without a bank account gets: the asset of
+ * the wallet's network, the balance line, the notice of the missing bank account and a Continue that stays disabled.
+ *
+ * It goes no further on purpose. The sale sells Bitcoin on Mainnet, where a new wallet holds nothing and no test coins
+ * exist, so no offer is asked for and nothing is sent; the test adds no bank account, so the run stores no payout
+ * data. What it does store on every run is the wallet itself and its DFX account (owner decision of 2026-12-27 for
+ * dev; docs/test-environments.md, "The passkey wallet on dev").
+ *
+ * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
+ * e2e-stack/test-environments.json. The switch walletSellFlow is read from the switch set of the environment the run
+ * tests (fixtures/environment.ts, featureSwitch): without it the wallet has no sale of its own and the test ends at the
+ * open wallet.
+ *
+ * Owns no route: /wallet/sell is claimed by passkey-wallet.spec.ts.
+ *
+ * What the test plants: nothing. No database, no test data; the wallet is created through the screens.
+ */
+
+import { expect, featureSwitch, test } from '../fixtures/environment';
+
+test.describe('Passkey wallet: the sale for a new customer', () => {
+  test(
+    'a fresh passkey wallet opens the sale form, which asks for a bank account and sells nothing without a balance',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'Sell / Passkey wallet' },
+        { type: 'topic-label', description: 'New passkey wallet: the sale form opens' },
+      ],
+    },
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    async ({ page, virtualPasskey }) => {
+      test.setTimeout(150_000);
+
+      await page.goto('/wallet?lang=en');
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+
+      // A device without a passkey of this site: Log in finds none and offers a new wallet.
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Create a new wallet' }).click();
+      await page.getByLabel('Wallet name').fill('Live check');
+      await page.getByRole('button', { name: 'Create wallet' }).click();
+
+      // The open wallet: its settings and its two actions.
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
+      const actions = page.getByRole('navigation', { name: 'Actions' });
+      await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+      await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+
+      if (featureSwitch('walletSellFlow')) {
+        // The sale, opened as a link of the app opens it, with the wallet staying open.
+        await page.evaluate(() => {
+          window.history.pushState({}, '', '/wallet/sell');
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        });
+        const form = page.getByTestId('wallet-sell-form');
+        await expect(form).toBeVisible({ timeout: 60_000 });
+        await expect(form.getByRole('textbox', { name: 'You sell' })).toBeVisible();
+        await expect(form.getByTestId('wallet-sell-spend')).toContainText('BTC');
+
+        // A new customer has no bank account: the notice with its way to add one, and no payout row.
+        await expect(page.getByTestId('wallet-sell-no-account')).toContainText('No bank account yet');
+        await expect(page.getByTestId('wallet-sell-iban')).toHaveCount(0);
+
+        // An amount the new wallet does not hold: the balance line says so and nothing can be sold.
+        await form.getByRole('textbox', { name: 'You sell' }).fill('0.001');
+        await expect(page.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0 BTC');
+        await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
+      }
+
+      // The wallet keeps asking for news while it is open: the page leaves it, so no request is running at the end.
+      await page.goto('/version.json');
+    },
+  );
+});
