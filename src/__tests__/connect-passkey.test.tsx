@@ -374,9 +374,10 @@ afterAll(() => {
   FeatureFlags.walletExpertMode = expertModeConfigured;
 });
 // The steps' own way back at the top left exists only on a wallet page (on /login the arrow of the app header is the way
-// back): the cases of that way back move there with onWalletPage() and return to /login after the case.
+// back): the cases of that way back move there with onWalletPage() and return to /login after the case. A page below
+// /wallet, which rests on the login card: /wallet itself opens the passkey prompt without a click.
 function onWalletPage(): void {
-  mockPathname = '/wallet';
+  mockPathname = '/wallet/receive';
 }
 afterEach(() => {
   mockPathname = '/login';
@@ -412,10 +413,11 @@ describe('ConnectPasskey', () => {
 
     it('shows the choice after a dismissed login, whose new wallet leads back to it', async () => {
       mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      onWalletPage();
       await renderReady();
       await click('Log in');
       expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
-      expect(buttonNames()).toEqual(['Log in with existing wallet', 'Create a new wallet']);
+      expect(buttonNames()).toEqual(['Back', 'Log in with existing wallet', 'Create a new wallet']);
       await click('Create a new wallet');
       await click('Back');
       expect(screen.getByText('Do you already have a DFX Web Wallet?')).toBeInTheDocument();
@@ -3684,10 +3686,11 @@ describe('ConnectPasskey after a reload', () => {
   });
 
   // Review 2 of #2454, with the switches of staging and production (walletReload and passwordWallet on,
-  // walletPasskeyOnOpen off): on /login the arrow of the app header removes the screen but keeps the session a reload
+  // walletPasskeyOnOpen off): on /login/passkey the arrow of the app header removes the screen but keeps the session a reload
   // reopened, so choosing Passkey again shows the same password step. The step itself offers the other passkey, as an
-  // action below its form and no second way back, and the pending return then opens the passkey prompt.
-  it('offers "Use another passkey" on the password step of a kept wallet on /login with a pending return', async () => {
+  // action below its form and no second way back, and its click then opens the passkey prompt.
+  it('offers "Use another passkey" on the password step of a kept wallet on /login/passkey', async () => {
+    mockPathname = '/login/passkey';
     const onOpen = FeatureFlags.walletPasskeyOnOpen;
     FeatureFlags.walletReload = true;
     FeatureFlags.passwordWallet = true;
@@ -3727,15 +3730,14 @@ describe('ConnectPasskey after a reload', () => {
       expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
       expect(mockLogin).not.toHaveBeenCalled();
 
-      // the step's own action leaves it in place, and the pending return opens the passkey prompt for another passkey
+      // the step's own action leaves it in place, and this click opens the passkey prompt for another passkey
       mockLogin.mockResolvedValue(session());
       await click('Use another passkey');
       await act(async () => undefined);
       expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
       expect(mockLogin).toHaveBeenCalledTimes(1);
       expect(mockRestore).toHaveBeenCalledTimes(2);
-      expect(screen.getByTestId('desk')).toBeInTheDocument();
-      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: '/partner/onboarding-fee' }));
+      expect(screen.getByTestId('login-account')).toHaveTextContent('/partner/onboarding-fee');
     } finally {
       FeatureFlags.walletPasskeyOnOpen = onOpen;
     }

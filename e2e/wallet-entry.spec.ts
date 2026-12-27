@@ -367,7 +367,8 @@ test.describe('/wallet sign-in: the way back at the very top left of the card', 
       await page.setViewportSize({ width, height: 900 });
       await stubPasskeyPlatform(page);
       await installRoutes(page);
-      await page.goto('/wallet?lang=fr');
+      // a wallet page below /wallet rests on the login card (/wallet opens the passkey prompt by itself)
+      await page.goto('/wallet/receive?lang=fr');
       await expect(page.locator('#dfx-wallet-auth-title')).toHaveText('Connectez votre portefeuille');
       await expect(page.getByTestId('passkey-login-card')).toBeVisible();
       await expect(page.getByTestId('passkey-flow-back').getByRole('button')).toBeVisible();
@@ -375,16 +376,17 @@ test.describe('/wallet sign-in: the way back at the very top left of the card', 
     });
 
     // The mocks of this spec answer no login options, so these steps come from the desk mocks of
-    // e2e/helpers/passkey-spec.ts, which passkey-login.spec.ts reaches them with: the first prompt is dismissed.
-    test(`choice after a dismissed prompt and welcome step at ${width}px`, async ({ page }) => {
+    // e2e/helpers/passkey-spec.ts, which passkey-login.spec.ts reaches them with: their device refuses the prompt
+    // /wallet opens by itself, as it came without a click, and the screen rests on the choice, which leads out of the
+    // wallet.
+    test(`choice after a refused prompt and welcome step at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
-      await openDesk(page, 'unlocked', true);
-      await page.getByRole('button', { name: 'Log in' }).click();
+      await openDesk(page, 'unlocked');
       await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
       await expect(
-        page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }),
+        page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX', exact: true }),
       ).toBeVisible();
-      await expectWayBackAtTopLeft(page, `choice after a dismissed prompt at ${width}px`);
+      await expectWayBackAtTopLeft(page, `choice after a refused prompt at ${width}px`);
 
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
       await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
