@@ -34,10 +34,10 @@ installPasskeySpecHooks();
 
 // The sign-in card in each language: its heading, which proves the page is translated, and the name of the passkey tile.
 const LOGIN_CARDS = {
-  en: { agent: 'AI agent', heading: 'Log in to DFX', tile: 'Passkey' },
-  de: { agent: 'KI-Agent', heading: 'Bei DFX anmelden', tile: 'Passkey' },
-  fr: { agent: 'Agent IA', heading: 'Se connecter à DFX', tile: 'Clé d’accès' },
-  it: { agent: 'Agente IA', heading: 'Accedere a DFX', tile: 'Passkey' },
+  en: { agent: 'Key pair (suitable for AI agents)', heading: 'Log in to DFX', tile: 'Passkey' },
+  de: { agent: 'Schlüsselpaar (für KI-Agenten geeignet)', heading: 'Bei DFX anmelden', tile: 'Passkey' },
+  fr: { agent: 'Paire de clés (adaptée aux agents IA)', heading: 'Se connecter à DFX', tile: 'Clé d’accès' },
+  it: { agent: 'Coppia di chiavi (adatta agli agenti IA)', heading: 'Accedere a DFX', tile: 'Passkey' },
 } as const;
 type LoginLanguage = keyof typeof LOGIN_CARDS;
 
@@ -125,7 +125,7 @@ test.describe('Passkey login', () => {
     });
   }
 
-  test('shows the whole name of the passkey tile at 320 px in every language', async ({ page }) => {
+  test('shows the whole names of the passkey and key pair tiles at 320 px in every language', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await installLoginRoutes(page);
     for (const lang of ['de', 'en', 'fr', 'it'] as const) {
@@ -135,6 +135,16 @@ test.describe('Passkey login', () => {
       await expect(label, lang).toBeVisible();
       // Never cut with an ellipsis, and no sideways scrolling of the page or of the layout's scroll box.
       expect(await label.evaluate((node) => node.scrollWidth <= node.clientWidth), lang).toBe(true);
+      // The longer name of the key pair tile wraps: every line stands inside its label.
+      const keyPairLabel = page.locator('[data-dfx-tile="login-with-agent"] .dfx-wallet-auth-choice-label strong');
+      await expect(keyPairLabel).toHaveText(LOGIN_CARDS[lang].agent);
+      await expect(keyPairLabel, lang).toBeVisible();
+      expect(
+        await keyPairLabel.evaluate(
+          (node) => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight,
+        ),
+        lang,
+      ).toBe(true);
       expect(await horizontalOverflow(page), lang).toEqual({ document: 0, scrollBox: 0 });
     }
   });

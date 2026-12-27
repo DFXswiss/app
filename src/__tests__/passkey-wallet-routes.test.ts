@@ -179,6 +179,20 @@ describe('passkey wallet routes', () => {
     expect(walletKycReturn('?return=BUY')).toBe('home');
   });
 
+  it('never returns from the KYC page to a wallet page whose switch is off', () => {
+    const on = (names: string[]) => (name: string) => names.includes(name);
+    expect(walletKycReturn('?return=ultra', on([]))).toBe('home');
+    expect(walletKycReturn('?return=ultra', on(['ultra']))).toBe('ultra');
+    expect(walletKycReturn('?return=referral', on(['ultra']))).toBe('home');
+    expect(walletKycReturn('?return=support-new', on([]))).toBe('home');
+    expect(walletKycReturn('?return=support-new', on(['walletSupport']))).toBe('support-new');
+    // pages without a switch are no matter of the switches
+    expect(walletKycReturn('?return=buy', on([]))).toBe('buy');
+    expect(walletParent('kyc', '?return=ultra', on([]))).toBe('home');
+    expect(openedFromParent({ walletParent: '/wallet' }, 'kyc', '?return=ultra', on([]))).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/ultra' }, 'kyc', '?return=ultra', on([]))).toBe(false);
+  });
+
   it('returns the KYC page to its return target and every other page to its parent', () => {
     expect(walletParent('kyc', '?return=buy')).toBe('buy');
     expect(walletParent('kyc', '')).toBe('home');

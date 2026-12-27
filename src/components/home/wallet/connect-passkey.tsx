@@ -1198,7 +1198,7 @@ export default function ConnectPasskey(
   // "Create a new wallet" first shows the welcome step; the passkey prompt only opens from its button.
   // No forced backup, on purpose: creating the wallet neither asks for nor chases a backup of the recovery
   // words, and the wallet is usable at once. Whether to transact without a backup is the user's decision.
-  // This is a business decision, not a defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md.
+  // This is a business decision, not a defect; see "No forced backup in the DFX Web Wallet" in CONTRIBUTING.md.
   function openWelcome(origin: WelcomeOrigin): void {
     welcomeOriginRef.current = origin;
     welcomeReturnRef.current = { entry, sheetError };

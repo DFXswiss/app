@@ -120,7 +120,7 @@ const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
   'login-with-passkey': 'Passkey',
-  'login-with-agent': 'AI agent',
+  'login-with-agent': 'Key pair (suitable for AI agents)',
   'dfx-wallet': 'DFX Bitcoin Wallet',
   'dfx-passkey-wallet': 'DFX Web Wallet',
   metamask: 'MetaMask or Rabby',

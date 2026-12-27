@@ -428,6 +428,11 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   const [showLinkHint, setShowLinkHint] = useState(false);
   // On the wallet's page: the two-factor step of the API, shown in place (TfaScreen in its wallet mode).
   const [tfaStep, setTfaStep] = useState(false);
+  // On the wallet's page: the two-factor step is still open, so a verification that ends after Back closed it is ignored.
+  const tfaOpen = useRef(false);
+  // On the wallet's page: the client whose consent Back left during this visit; its parameter no longer opens the
+  // consent, so the page can be left without granting it.
+  const [dismissedClient, setDismissedClient] = useState<string>();
   const [isCanceling, setIsCanceling] = useState(false);
   const { rootRef } = useLayoutContext();
   const loadSerial = useRef(createKeyedSerial());
@@ -482,7 +487,8 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
 
   useEffect(() => {
     if (info) {
-      const missingClient = client && !info.kycClients.includes(client) ? client : undefined;
+      const missingClient =
+        client && !info.kycClients.includes(client) && !(wallet && client === dismissedClient) ? client : undefined;
 
       if (missingClient && (allStepsCompleted || 'currentStep' in info)) {
         setStepInProgress(undefined);
@@ -512,7 +518,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
         }
       }
     }
-  }, [redirectUri, info, client]);
+  }, [redirectUri, info, client, dismissedClient]);
 
   useEffect(() => {
     // a result for a step that is no longer shown is dropped
@@ -638,6 +644,7 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
         // The app's two-factor page (/2fa) is no page of the wallet: the same screen shows in place, and a verified code
         // continues the flow with the step that asked for it (onTfaDone).
         setStepInProgress(undefined);
+        tfaOpen.current = true;
         setTfaStep(true);
       } else if (e.code === 'TFA_REQUIRED') {
         setParams({ autoStart: 'true' });
@@ -680,6 +687,9 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   }
 
   function onTfaDone() {
+    // a verification that ends after Back left the two-factor step does not continue the flow
+    if (!tfaOpen.current || !isMounted.current) return;
+    tfaOpen.current = false;
     setTfaStep(false);
     onLoad(true);
   }
@@ -687,10 +697,14 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
   // Installed as the way back only while a step, the link hint or the consent is open (see useLayoutOptions below).
   const handleBack = () => {
     if (tfaStep) {
+      tfaOpen.current = false;
       setTfaStep(false);
     } else if (stepInProgress) {
       setStepInProgress(undefined);
     } else {
+      // On the wallet's page Back leaves the consent for this visit: the reload shows the status, and the wallet's Back
+      // then leaves the page without the consent being granted.
+      if (wallet && consentClient) setDismissedClient(consentClient);
       onLoad(false);
     }
   };

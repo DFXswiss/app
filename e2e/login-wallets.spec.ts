@@ -138,7 +138,7 @@ test.describe('Login wallet selection', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installRoutes(page);
     await page.goto('/login?lang=en');
-    await page.getByRole('button', { name: 'AI agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Key pair (suitable for AI agents)', exact: true }).click();
     await expect(page.getByLabel('Encrypted key file')).toBeVisible();
     await expect(page).toHaveScreenshot('agent-open.png', { fullPage: true, animations: 'disabled' });
     await page.getByRole('button', { name: 'Create an agent wallet' }).click();
@@ -183,7 +183,7 @@ test.describe('Login wallet selection', () => {
     );
 
     await page.goto('/login?lang=en');
-    await page.getByRole('button', { name: 'AI agent', exact: true }).click();
+    await page.getByRole('button', { name: 'Key pair (suitable for AI agents)', exact: true }).click();
 
     // A new wallet: the first-login view with the new address (masked: it is random)
     await page.getByRole('button', { name: 'Create an agent wallet' }).click();
