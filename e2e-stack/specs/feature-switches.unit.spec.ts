@@ -1,17 +1,12 @@
 /**
- * Unit test of the switch set of a run (fixtures/feature-switches.ts). It needs no stack, no browser and no page, so it
+ * Unit test of the switch set of a run (fixtures/feature-switches.ts) and of the record of a
+ * followed switch (fixtures/follow-switch.ts). It needs no stack, no browser and no page, so it
  * runs in the project `coverage-gate` with the light checks (playwright.config.ts) as well as in a full run.
  */
 
 import { test, expect } from '@playwright/test';
-import {
-  followSwitch,
-  followWalletApiFeature,
-  runSwitchSet,
-  switchSet,
-  testSwitch,
-  testSwitches,
-} from './fixtures/feature-switches';
+import { runSwitchSet, switchSet, testSwitch, testSwitches } from './fixtures/feature-switches';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 
 const SET = process.env.E2E_SWITCH_SET;
 
