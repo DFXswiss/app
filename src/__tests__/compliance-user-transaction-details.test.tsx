@@ -225,6 +225,22 @@ describe('the details of a transaction after an account switch', () => {
     expect(screen.getByText('details: Stopped')).toBeInTheDocument();
   });
 
+  it('do not bring back why an earlier load failed', async () => {
+    mockGetTransactionByUid
+      .mockRejectedValueOnce(new Error('Details not available'))
+      .mockReturnValueOnce(deferred<Transaction>().promise);
+    const { openAccount } = await renderScreen();
+    await click(screen.getByText(UID));
+    expect(screen.getByText('Details not available')).toBeInTheDocument();
+
+    await openAccount('13');
+    await openAccount('12');
+    await click(screen.getByText(UID));
+
+    expect(screen.getByText('Loading details')).toBeInTheDocument();
+    expect(screen.queryByText('Details not available')).not.toBeInTheDocument();
+  });
+
   it.each([
     { name: 'answer', settle: (load: ReturnType<typeof deferred<Transaction>>) => load.resolve(detail('Processing')) },
     {
