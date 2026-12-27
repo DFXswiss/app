@@ -398,21 +398,16 @@ async function installDashboardRoutes(page: Page): Promise<void> {
 const shot = { animations: 'disabled' as const };
 const query = () => `?session=${encodeURIComponent(jwt())}&lang=en`;
 
-// The screens scroll inside the app, not the document. A screenshot of a section before this may have scrolled there, so
-// everything goes back to the top first: else the section nav and the first panels are cut off.
-async function shootPage(page: Page, name: string, maxHeight = 1500): Promise<void> {
+async function shootPage(page: Page, name: string): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
-  const height = await page.evaluate((max) => {
-    document.querySelectorAll('*').forEach((element) => {
-      if (element.scrollTop > 0) element.scrollTop = 0;
-    });
+  const height = await page.evaluate(() => {
     const nodes = document.querySelectorAll('#app-root h2, #app-root table, #app-root nav');
     let bottom = 640;
     nodes.forEach((node) => {
       bottom = Math.max(bottom, node.getBoundingClientRect().bottom);
     });
-    return Math.min(max, Math.ceil(bottom + 28));
-  }, maxHeight);
+    return Math.min(1500, Math.ceil(bottom + 28));
+  });
   await page.setViewportSize({ width: 1440, height });
   await page.waitForTimeout(200);
   await expect(page).toHaveScreenshot(name, { ...shot, fullPage: true });
@@ -467,7 +462,7 @@ test.describe('RealUnit workspace - Visual Regression Tests', () => {
     await expect(bonus.locator('svg').first()).toBeVisible();
     await expect(bonus).toHaveScreenshot('realunit-dashboard-06-bonus-referral.png', shot);
     await expect(page.getByTestId('payouts-panel')).toHaveScreenshot('realunit-dashboard-07-prize-payouts.png', shot);
-    await shootPage(page, 'realunit-dashboard-12-treasury.png', 2400);
+    await shootPage(page, 'realunit-dashboard-12-treasury.png');
 
     await page.goto('/realunit/insights' + query());
     await page.waitForLoadState('networkidle');

@@ -62,12 +62,21 @@ export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for
 // The expiry promises no button: the page adds SPEED_UP_EXPIRED_NEW below it only while it offers Speed up
 // (passkey-tx-detail.tsx), since a later answer may no longer offer it, and nothing is offered offline or while the
 // page reads again.
+// Also the device's own refusal of an expired prepare after the review or right before the signature (`prepare-expired`
+// of @dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing was signed, and the package released it.
 export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent.';
 export const SPEED_UP_EXPIRED_NEW = 'Speed up prepares a new one.';
 // Shown with the review prepared again after the confirmation's prepare differed from the shown one in anything
 // sameSpeedUp compares (a figure, but also only the test-value hint or the mark of a price that is not current), or after
-// the device refused it (`speed-up-mismatch`). It names no figure, so it is true in every one of these cases.
+// the device refused it (`speed-up-mismatch`, or `prepare-changed` of @dfx.swiss/wallet 2.0.0-beta.10: the prepare changed
+// after its review). It names no figure, so it is true in every one of these cases.
 export const SPEED_UP_CHANGED = 'The details of the speed-up changed. Check them and confirm again.';
+// The app's check between the passkey confirmation and the signature refused (`sign-check-refused` of @dfx.swiss/wallet
+// 2.0.0-beta.10; wallet-client.ts openSessionCheck): the wallet was locked or signed out, or another session opened, while
+// the passkey was asked. Nothing was signed, the package released the speed-up, and the transaction is as it was. The
+// payment's text (start the payment again) is not true here.
+export const SPEED_UP_SIGN_CHECK_REFUSED =
+  'This speed-up can no longer be signed. Nothing was sent, and this transaction stays as it is. Please start the speed-up again.';
 // What FeeRateTooLow's `min` means: on wallet-api develop (the contract of DFXswiss/wallet-api#204, merged) the first
 // 0.1 step from the rate asked upward that its rate guards do not refuse (lowestAcceptedRate; a lower rate that needs
 // fewer coins may also be accepted: the accepted rates need not be one range); from a wallet-api before #204, which the
@@ -467,7 +476,9 @@ interface Context {
 // every transaction (passkey-transaction-gate.ts, wallet-api's transactionPasskeyConfirmation), exactly as for a payment
 // and a cancellation: the session's passkey, or an e-mail session's wallet password (emailTransactionGate); no prompt of
 // its own, none for a prepare (the review's prepares never ask), and a declined or failed confirmation
-// releases the speed-up and signs nothing (its text ends the review). The
+// releases the speed-up and signs nothing (its text ends the review). After the review and again in the tick of the
+// signature @dfx.swiss/wallet 2.0.0-beta.10 re-checks the prepare (expired or changed: refused, nothing signed), and after
+// the ceremony the page's send runs the app's check that the session is still open (beforeSign, openSessionCheck). The
 // wallet lock is held from the click to the end of the submit. Keep, leaving the page and a closed review release every
 // prepare. A submit without an outcome keeps the signed speed-up and submits that same one again. Nothing is stored.
 // An action is offered only while wallet-api's newest answer offers the capability (REVIEW.md, "The app holds no
@@ -773,9 +784,11 @@ export default function PasskeySpeedUp({
   // with a true sentence, and the shown preview is released (a prepare on its way is released when it answers, prepare).
   // A speed-up being confirmed reads the switch once more in its confirmation callback, before the passkey ceremony or
   // the password prompt (confirm), and is declined there unsigned. A switch read off during that ceremony is not read
-  // again before the signature: @dfx.swiss/wallet's confirmSignSubmit signs right after its gate, without a step for the
-  // app; wallet-api then refuses the submit with WalletFeatureDisabled while its switch is off, and the review ends with
-  // that refusal's sentence (failed). A signed one (Try again of a submit without an outcome) is not affected.
+  // again before the signature: the app's step between the gate and the signature in @dfx.swiss/wallet 2.0.0-beta.10's
+  // confirmSignSubmit (`beforeSign`, wallet-client.ts openSessionCheck) checks only that the session is still open, and
+  // the package re-checks only the prepare itself (expiry, change); wallet-api then refuses the submit with
+  // WalletFeatureDisabled while its switch is off, and the review ends with that refusal's sentence (failed). A signed
+  // one (Try again of a submit without an outcome) is not affected.
   useEffect(() => {
     if (switchOn || step.status === 'sending' || step.status === 'submit-failed') return;
     void releasePreview();
@@ -884,13 +897,26 @@ export default function PasskeySpeedUp({
         return;
       }
       const code = passkeyErrorCode(error);
-      if ((code === 'send-cancelled' && changed) || code === 'speed-up-mismatch') {
+      if ((code === 'send-cancelled' && changed) || code === 'speed-up-mismatch' || code === 'prepare-changed') {
         // Declined on this device because the new prepare is not the shown one, or refused by the device's check (a fee
-        // above the shown one, `maxFee`, or a real mismatch); either way it is released and nothing was signed. Prepare
-        // once more at the same rate, as part of this confirmation: what the device accepts is shown with its new
-        // figures and signed only after the customer confirms them (with `maxFee` the newly shown fee); a real mismatch
-        // is refused again and named. A refusal of it is shown as any refusal of a prepare (failed).
+        // above the shown one, `maxFee`, a real mismatch, or a prepare that changed after its review); either way it is
+        // released and nothing was signed. Prepare once more at the same rate, as part of this confirmation: what the
+        // device accepts is shown with its new figures and signed only after the customer confirms them (with `maxFee`
+        // the newly shown fee); a real mismatch is refused again and named. A refusal of it is shown as any refusal of a
+        // prepare (failed).
         await prepare(rate, { text: SPEED_UP_CHANGED });
+        return;
+      }
+      // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10): the prepare expired after the
+      // review or during the passkey ceremony, or the app's check after the ceremony refused (the wallet was locked or
+      // signed out). Nothing was signed and the package released it; the review ends with the speed-up's own sentence,
+      // never the payment's, and offers no Try again (nothing signed is kept, a new click prepares a new speed-up).
+      if (code === 'prepare-expired') {
+        onEndedRef.current(SPEED_UP_EXPIRED);
+        return;
+      }
+      if (code === 'sign-check-refused') {
+        onEndedRef.current(SPEED_UP_SIGN_CHECK_REFUSED);
         return;
       }
       if (code === 'send-cancelled') {

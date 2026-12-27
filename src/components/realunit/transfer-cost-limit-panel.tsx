@@ -197,7 +197,7 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
           color={StyledButtonColor.BLUE}
           deactivateMargin
           caps={false}
-          className="self-start h-10"
+          className="h-10"
           disabled={!canSave}
           isLoading={isSubmitting}
         />
