@@ -229,6 +229,25 @@ async function plantIdentDone(userDataId: number): Promise<void> {
 }
 
 /**
+ * The verified account the mail belongs to, with every step of the API's ladder done (requiredKycSteps of the API for a
+ * personal account: contact, personal and nationality data, the recommendation unless a trade approval is set, the tax
+ * residence, the identification, the financial data and the DFX approval), so the merged account's status is complete
+ * and the page offers Continue back into the wallet instead of starting a step.
+ */
+async function plantVerified(userDataId: number): Promise<void> {
+  await withDb((client) =>
+    client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [userDataId]),
+  );
+  await completedStep(userDataId, 'ContactData');
+  await completedStep(userDataId, 'PersonalData');
+  await completedStep(userDataId, 'NationalityData', { result: JSON.stringify({ nationality: { symbol: 'CH' } }) });
+  await completedStep(userDataId, 'TaxResidence');
+  await completedStep(userDataId, 'Ident', { type: 'SumsubAuto' });
+  await completedStep(userDataId, 'FinancialData');
+  await completedStep(userDataId, 'DfxApproval');
+}
+
+/**
  * The IPs the API may know the browser's requests by: the addresses of this container (the browser runs in it; the
  * step URLs reach the API through its local forwarder) and of front-api and the proxy (the API base of the app), in case
  * the API does not take the client address from their forwarding headers.
@@ -395,6 +414,7 @@ test.describe('Identity verification inside the passkey wallet', () => {
         language: 'EN',
       });
       const masterMail = required(master.mail, 'createUser returns the mail it set');
+      await plantVerified(master.userDataId);
       await walletPage(page, TITLE).getByRole('button', { name: 'Start' }).click();
       const mailInput = walletPage(page, TITLE).getByPlaceholder('example@mail.com');
       await expect(mailInput).toBeVisible({ timeout: 30_000 });
