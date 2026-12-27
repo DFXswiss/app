@@ -9,12 +9,15 @@ let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockch
 let mockAuth: { isInitialized: boolean; isLoggedIn?: boolean; session?: { account: number } };
 let mockIsUsedByIframe = false;
 const mockCall = jest.fn();
+// getInviteConfig of the package sends this request
+const mockGetInviteConfig = () => mockCall({ url: 'auth/invite/config', method: 'GET', token: false });
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
   useAuthContext: () => mockAuth,
   useApi: () => ({ call: mockCall }),
+  useAuth: () => ({ getInviteConfig: mockGetInviteConfig }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({

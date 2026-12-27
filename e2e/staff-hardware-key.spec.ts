@@ -825,6 +825,19 @@ test.describe('Staff hardware-key gate', () => {
     await expectNoConfirmButton(page);
     await shot(page, 'hardware-key-13-renewal.png');
   });
+
+  // a page in front starts the prompt of the renewal by itself: the touch screen keeps the renewal's sentence while the
+  // browser waits for the touch (the prompt stays pending for the screenshot)
+  test('36 the proof runs out soon: the browser waits for the touch over the open screen', async ({ page }) => {
+    await installSyntheticApi(page, { ...WEBAUTHN, webAuthn: 'pending' });
+    await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
+    await expect(page.getByRole('heading', { name: TOUCH })).toBeVisible();
+    await expect(page.getByTestId('hardware-key-renewal')).toHaveText(
+      'Deine YubiKey-Bestätigung läuft bald ab. Deine Seite bleibt, wie sie ist.',
+    );
+    await expectNoConfirmButton(page);
+    await shot(page, 'hardware-key-36-renewal-touch.png');
+  });
 });
 
 // /hardware-key/add: a further YubiKey (a replacement after a lost one, a second key), with the pending session

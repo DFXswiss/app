@@ -1,12 +1,15 @@
 'use strict';
 
 /*
- * Starts single heavy test runs (runs.json) and enters their results into docs/test-results.csv.
+ * Starts single heavy test runs (runs.json) and enters their results into the list of docs/test-results.csv, as
+ * new entries beside it (entries.js).
  *
  *   node scripts/test-runs/start.js --list           name the due runs and why
  *   node scripts/test-runs/start.js                  start every due run, one after the other (an ignored one is not due)
  *   node scripts/test-runs/start.js <name>...        start these runs
  *   node scripts/test-runs/start.js --record <file>  enter the results in the output of runs made elsewhere
+ *   node scripts/test-runs/start.js --into-file <file>  the same into the CSV file itself, for the nightly measuring run
+ *                                                    alone (fold.js)
  *
  * Each run gets a copy of the repository of its own in the directory for temporary files, with its own packages and
  * output, and the copy is removed at the end, so no run sees a file of another one. What two runs of one machine
@@ -33,6 +36,9 @@
  *   test-run <start of the run> <seconds> <cores of the machine> <pass or fail> <name>
  *
  * A green result empties the `ignored_until` of its row (list.js), a red one leaves it.
+ *
+ * A row of an e2e run is a result with the switch set `test`, so with E2E_SWITCH_SET=prd (e2e-stack/scripts/up.sh) none is
+ * started here: e2e-stack/scripts/run.sh runs spec files with that set and enters nothing.
  */
 
 const { execFileSync, spawn } = require('node:child_process');
@@ -41,6 +47,8 @@ const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { REASONS, reasonOf } = require('./check');
+const { TESTS, readList, write } = require('./entries');
+const { fold } = require('./fold');
 const {
   LIST,
   ROOT,
@@ -73,8 +81,9 @@ elif ! flock --nonblock 9; then
 fi
 echo held
 read -r _ || true`;
+// docs/test-results/ holds the entries of the list and is copied.
 const NOT_COPIED =
-  /(^|\/)(node_modules|test-results|playwright-report|\.env|\.env\.(backup|generated|local))$|^(\.git|\.cache-synpress|build|coverage|dist|widget)$/;
+  /(^|\/)(node_modules|(?<!^docs\/)test-results|playwright-report|\.env|\.env\.(backup|generated|local))$|^(\.git|\.cache-synpress|build|coverage|dist|widget)$/;
 // What the workflows that run only on GitHub print about their machine.
 const CORES = /\bcpu cores: ([1-9]\d*)$/m;
 // The run name of a partial run, which ran only some spec files (full-stack-e2e.yml with the input specs:
@@ -88,10 +97,10 @@ const RUNS_READ = 20;
 const toSeconds = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 // Enters the results of an output: of each run the newest one, never an older one than the row holds.
-function enterRecords(output, { root, now, log }) {
+function enterRecords(output, { root, now, log, isIntoFile = false }) {
   const file = path.join(root, LIST);
   const { runs } = loadDefinition(root);
-  const rows = parseList(fs.readFileSync(file, 'utf8'));
+  const rows = parseList(readList(TESTS, file));
   let entered = 0;
   for (const [line, time, seconds, cores, result, name] of output.matchAll(RECORD)) {
     const at = Date.parse(time);
@@ -102,12 +111,16 @@ function enterRecords(output, { root, now, log }) {
     }
     // A row of a run that never ran holds 0 as its time.
     const before = rows.get(name) ?? '0,,,,';
-    const last = before.split(',')[0];
-    if (last !== '0' && Date.parse(last) >= at) continue;
+    const [last, , , held] = before.split(',');
+    // Of two results of the same time the worse one stays (entries.js).
+    const isWorse = last === time && held !== 'fail' && result === 'fail';
+    if (last !== '0' && Date.parse(last) >= at && !isWorse) continue;
     rows.set(name, `${time},${seconds},${cores},${result},${result === 'pass' ? '' : untilOf(before)}`);
     entered += 1;
   }
-  fs.writeFileSync(file, formatList(runs, rows));
+  const after = formatList(runs, rows);
+  if (isIntoFile) fold(TESTS, file, after);
+  else write(TESTS, file, after, now);
   return entered;
 }
 
@@ -323,19 +336,23 @@ function tryReadRun(run, root, log) {
 
 async function main(args, { root = ROOT, log = console.log, now = Date.now } = {}) {
   const [option, file] = args;
-  if (option === '--record' && args.length === 2) {
-    log(`${enterRecords(fs.readFileSync(file, 'utf8'), { root, now: now(), log })} results entered`);
+  if (['--record', '--into-file'].includes(option) && args.length === 2) {
+    const isIntoFile = option === '--into-file';
+    const entered = enterRecords(fs.readFileSync(file, 'utf8'), { root, now: now(), log, isIntoFile });
+    log(`${entered} results entered`);
     return 0;
   }
   const definition = loadDefinition(root);
   const { runs } = definition;
   const unknown = args.filter((name) => name !== '--list' && !runs.some((run) => run.name === name));
   if (unknown.length || (option === '--list' && args.length > 1)) {
-    log(`usage: start.js [--list | <name>... | --record <file>]${unknown.map((name) => `\nno run: ${name}`).join('')}`);
+    log(
+      `usage: start.js [--list | <name>... | --record <file> | --into-file <file>]${unknown.map((name) => `\nno run: ${name}`).join('')}`,
+    );
     return 2;
   }
 
-  const rows = parseList(fs.readFileSync(path.join(root, LIST), 'utf8'));
+  const rows = parseList(readList(TESTS, path.join(root, LIST)));
   const due = runs
     .map((run) => ({ run, reason: REASONS[reasonOf(rows.get(run.name), now())] }))
     .filter(({ reason }) => reason);
@@ -351,6 +368,15 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
     return 0;
   }
 
+  // A wrong `ignored_until` is no reason to start a run: list.js corrects it.
+  const started = args.length
+    ? runs.filter(({ name }) => args.includes(name))
+    : due.filter(({ reason }) => reason !== REASONS.ignore).map(({ run }) => run);
+  if ((process.env.E2E_SWITCH_SET || 'test') !== 'test' && started.some(isOnStack)) {
+    log('E2E_SWITCH_SET: a row of an e2e run is a result of the switch set test; use e2e-stack/scripts/run.sh');
+    return 2;
+  }
+
   let isRed = false;
   let isMissing = false;
   const report = (run, line, isOnGithub = false) => {
@@ -364,10 +390,6 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
     if (isOnGithub) log(`${run.name}: runs only on GitHub; no new result there, start it: ${run.command}`);
     else log(`${run.name}: no test ran, its row stays as it is`);
   };
-  // A wrong `ignored_until` is no reason to start a run: list.js corrects it.
-  const started = args.length
-    ? runs.filter(({ name }) => args.includes(name))
-    : due.filter(({ reason }) => reason !== REASONS.ignore).map(({ run }) => run);
   let hasStack = false;
   for (const run of started) {
     // The runs on the stack all start at the place of the first of them.

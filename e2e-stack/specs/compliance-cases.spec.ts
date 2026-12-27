@@ -603,6 +603,79 @@ test.describe('Compliance area (cases)', () => {
     expect(after?.comment ?? '').not.toContain(note);
   });
 
+  test('/compliance/user/:id/kyc writes only the missing log entry of a saved AML reset again', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bc-log-retry', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bc-log-retry',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Fail',
+      amlReason: 'HighRiskKycNeeded',
+    });
+
+    // The screen writes the entry itself, as with an API that does not store the note, and the first try is refused.
+    await page.route(
+      (url) => url.pathname === '/v2/user',
+      async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch();
+        const user = (await response.json()) as { capabilities?: Record<string, unknown> };
+        await route.fulfill({
+          response,
+          json: { ...user, capabilities: { ...user.capabilities, canSendAmlNote: false } },
+        });
+      },
+    );
+    let logs = 0;
+    await page.route(
+      (url) => url.pathname === '/v1/kyc/admin/log',
+      async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        logs += 1;
+        if (logs > 1) return route.fallback();
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 503, message: 'E2E injected 503' }),
+        });
+      },
+    );
+    let resets = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'PUT' && request.url().includes(`/v1/buyCrypto/${tx.buyCryptoId}/amlCheck`)) resets += 1;
+    });
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    const heading = page.getByRole('heading', { name: `BuyCrypto ${tx.buyCryptoId}`, exact: true });
+    await expect(heading).toBeVisible({ timeout: 20000 });
+    const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
+    const note = 'E2E buy reset: log entry written later';
+    await card.getByLabel('Notiz *').fill(note);
+    page.once('dialog', (d) => void d.accept());
+    await card.getByRole('button', { name: 'AML-Check zurücksetzen' }).click();
+
+    const retry = page.getByRole('button', { name: 'Nur den Log-Eintrag nochmals schreiben' });
+    await expect(retry).toBeEnabled({ timeout: 20000 });
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyCryptoId], 20000);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    const rows = await queryRows<{ comment: string | null }>(`SELECT comment FROM kyc_log WHERE "userDataId" = $1`, [
+      customer.userDataId,
+    ]);
+    const entry = rows.map((row) => decryptPii(row.comment) ?? '').find((comment) => comment.includes(note));
+    expect(entry).toContain(`buyCrypto-id-${tx.buyCryptoId}, transaction-id-${tx.transactionId}`);
+    expect(entry).toContain('buyCrypto-previousAmlCheck-Fail, buyCrypto-previousAmlReason-HighRiskKycNeeded');
+    expect(logs).toBe(2);
+    expect(resets).toBe(1);
+  });
+
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — AML holds of a pending ManualCheck, derived by the API from the comment
   // -------------------------------------------------------------------------
