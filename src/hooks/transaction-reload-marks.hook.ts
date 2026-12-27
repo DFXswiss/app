@@ -11,6 +11,9 @@ export interface TransactionReloadMarks {
   /** Every transaction whose stop is still running or whose list and detail still reload. */
   stopsInFlight: TxIdSet;
   setStopsInFlight: Dispatch<SetStateAction<TxIdSet>>;
+  /** Every transaction whose resume is still running or whose list and detail still reload. */
+  resumesInFlight: TxIdSet;
+  setResumesInFlight: Dispatch<SetStateAction<TxIdSet>>;
   /** Every transaction refunded on this screen whose list and detail still reload. */
   refundsInFlight: TxIdSet;
   setRefundsInFlight: Dispatch<SetStateAction<TxIdSet>>;
@@ -28,6 +31,7 @@ export interface TransactionReloadMarks {
  */
 export function useTransactionReloadMarks(shownList: number | TransactionInfo[]): TransactionReloadMarks {
   const [stopsInFlight, setStopsInFlight] = useState<TxIdSet>(new Set());
+  const [resumesInFlight, setResumesInFlight] = useState<TxIdSet>(new Set());
   const [refundsInFlight, setRefundsInFlight] = useState<TxIdSet>(new Set());
   const [routeChangesInFlight, setRouteChangesInFlight] = useState<TxIdSet>(new Set());
   const [staleTxIds, setStaleTxIds] = useState<TxIdSet>(new Set());
@@ -40,6 +44,8 @@ export function useTransactionReloadMarks(shownList: number | TransactionInfo[])
   return {
     stopsInFlight,
     setStopsInFlight,
+    resumesInFlight,
+    setResumesInFlight,
     refundsInFlight,
     setRefundsInFlight,
     routeChangesInFlight,
