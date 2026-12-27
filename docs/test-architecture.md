@@ -3828,9 +3828,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   waits for the page to come in front, loads its login options or verifies a touch, also after the fall-back from an
   outdated helper to WebAuthn (waiting on `confirm`, or loading the login options while the API's approval switch is
   on); its open prompt is aborted (the stubbed prompt's `AbortSignal`) without a cancelled screen; a signature of the
-  helper and a WebAuthn registration of a renewal run on. These tests prove the gate's reaction only: the app today
-  passes no token from one running tab to another (`@dfx.swiss/react` reads the stored token only while its tab has
-  none), so a real second tab does not reach this path. It does not prove the API's answers, the helper's behaviour or
+  helper and a WebAuthn registration of a renewal run on. These tests prove the gate's reaction only: the gate of a
+  running tab today does not see a token another tab renewed (`@dfx.swiss/react` reads the stored token only while its
+  tab has none, and the one path that takes the stored token into a running tab, `src/contexts/wallet.context.tsx` after
+  a failed passkey wallet sign-in, runs where no gate is mounted). It does not prove the API's answers, the helper's behaviour or
   the browser's access to the loopback port.
   The outdated helper is a stubbed status without `namespaces` and a stubbed refusal with the code `namespace_refused`;
   a green run proves which path and which screens follow from those answers, not that a real outdated helper gives
