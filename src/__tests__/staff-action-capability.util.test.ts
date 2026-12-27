@@ -11,6 +11,7 @@ const NO_SESSION_CAPABILITIES = {
   canTransferMessageFileToKycFile: false,
   canAssignBankTxToBuy: false,
   canAssignBankTx: false,
+  canHandleReplySuggestions: false,
   supportDepartments: [],
   supportNoteDepartments: [],
 };
@@ -41,6 +42,7 @@ describe('staffSessionCapabilities', () => {
         canTransferMessageFileToKycFile: true,
         canAssignBankTxToBuy: true,
         canAssignBankTx: true,
+        canHandleReplySuggestions: true,
         supportDepartments: ['Support', 'Compliance', 'Marketing', 'Cooperation'],
         supportNoteDepartments: ['Support', 'Compliance', 'Marketing'],
       },

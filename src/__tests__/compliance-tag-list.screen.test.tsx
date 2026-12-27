@@ -6,7 +6,6 @@ const mockUseComplianceGuard = jest.fn();
 const mockNavigate = jest.fn();
 const mockSearch = jest.fn();
 let mockGetTaggedUsers = jest.fn();
-const mockDownloadUserFiles = jest.fn();
 const mockGetPendingReviews = jest.fn();
 const mockGetPendingTransactions = jest.fn();
 const mockGetCallQueues = jest.fn();
@@ -119,7 +118,6 @@ jest.mock('src/hooks/compliance.hook', () => ({
   useCompliance: () => ({
     search: mockSearch,
     getTaggedUsers: mockGetTaggedUsers,
-    downloadUserFiles: mockDownloadUserFiles,
     getPendingReviews: mockGetPendingReviews,
     getPendingTransactions: mockGetPendingTransactions,
     getCallQueues: mockGetCallQueues,
@@ -173,7 +171,6 @@ describe('ComplianceScreen tag list', () => {
     mockSearch.mockResolvedValue(result({ type: 'Name' }));
     mockGetTaggedUsers = jest.fn();
     mockGetTaggedUsers.mockResolvedValue(result());
-    mockDownloadUserFiles.mockResolvedValue(undefined);
     mockGetPendingReviews.mockResolvedValue([{ id: 1 }]);
     mockGetPendingTransactions.mockResolvedValue([]);
     mockGetCallQueues.mockResolvedValue([]);

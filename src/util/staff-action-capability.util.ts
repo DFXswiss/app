@@ -24,6 +24,8 @@ export interface StaffSessionCapabilities {
   canTransferMessageFileToKycFile: boolean;
   canAssignBankTxToBuy: boolean;
   canAssignBankTx: boolean;
+  // The reply suggestions of a support issue: GET support/issue/:id/suggestion and its accept and reject
+  canHandleReplySuggestions: boolean;
   // The support departments whose issues the session may list and handle
   supportDepartments: Department[];
   // The departments the session chooses from when it files a note; empty when the API picks the session's own
@@ -74,6 +76,7 @@ export function staffSessionCapabilities(user: object | undefined): StaffSession
     canTransferMessageFileToKycFile: capabilities?.canTransferMessageFileToKycFile === true,
     canAssignBankTxToBuy: capabilities?.canAssignBankTxToBuy === true,
     canAssignBankTx: capabilities?.canAssignBankTx === true,
+    canHandleReplySuggestions: capabilities?.canHandleReplySuggestions === true,
     supportDepartments: departments(capabilities?.supportDepartments),
     supportNoteDepartments: departments(capabilities?.supportNoteDepartments),
   };

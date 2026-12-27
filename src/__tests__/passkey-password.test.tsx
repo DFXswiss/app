@@ -42,7 +42,7 @@ function Screen({
   notice?: string;
   rememberDays: number;
   onSubmit: (password: string, remember: boolean) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   accountId?: string;
 }): JSX.Element {
   const [remember, setRemember] = useState(true);
@@ -191,6 +191,41 @@ describe('PasskeyPassword', () => {
     expect(screen.getByTestId('passkey-flow-back')).toContainElement(screen.getByRole('button', { name: 'Back' }));
     press('Back');
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  // Outside a wallet page (/login) the arrow of the app header is the way back: without onCancel the step draws none,
+  // neither at the top left nor inline.
+  it('draws no way back without onCancel', () => {
+    render(<Screen mode="unlock" busy={false} rememberDays={7} onSubmit={jest.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use another passkey' })).not.toBeInTheDocument();
+  });
+
+  // On /login the step offers the other login as an action below its form (no second way back): "Use another passkey",
+  // for an e-mail account "Use a passkey instead".
+  it.each([
+    [false, 'Use another passkey'],
+    [true, 'Use a passkey instead'],
+  ])('offers the other login as an action of its own (e-mail account: %s)', (email, label) => {
+    const onOtherLogin = jest.fn();
+    render(
+      <PasskeyPassword
+        mode="unlock"
+        busy={false}
+        rememberDays={7}
+        remember={false}
+        onRememberChange={jest.fn()}
+        onSubmit={jest.fn()}
+        onOtherLogin={onOtherLogin}
+        email={email}
+      />,
+    );
+    expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Unlock', label]);
+    press(label);
+    expect(onOtherLogin).toHaveBeenCalledTimes(1);
   });
 
   it('shows the work in progress, ignores a second submit and clears a wrong password', () => {
