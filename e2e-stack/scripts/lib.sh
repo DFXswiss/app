@@ -72,16 +72,19 @@ build_tests_image() {
 
 # The app builds of the hosted relying parties and the isolated loc profiles (compose.yml; images/frontend/Dockerfile).
 # Each runs a whole `react-app-rewired build`, and one `compose build` call builds all the services it names at once. The
-# memory of a build grows with the cores, because it starts a minifier process for each of them, so as many run at once
-# as fit into the memory of the Docker host, and never more than two: four at once ran the CI runner out of memory (run
+# memory of a build grows with the cores, because its minifier works on as many files at once, so as many builds run at
+# once as fit into the memory of the Docker host, never more than two: four at once ran the CI runner out of memory (run
 # 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143). Each call is the same `compose build`
 # as for a single image (same Dockerfile, build args, layer cache and dependency layer shared with `frontend`), always
 # from this checkout. No two of them can share an image: each bakes its own API and public URL into the bundle.
 APP_BUILD_SERVICES=(frontend-stg frontend-dev frontend-locdev frontend-locstg)
 APP_BUILDS_AT_ONCE_MAX=2
-# What one build takes at its peak, in MiB.
-APP_BUILD_MEMORY_BASE=5000
-APP_BUILD_MEMORY_PER_CORE=600
+# What to count for one build, in MiB. Measured with swap as the peak of one build (test run tr-ec9a92533b5d): 8978 for 4
+# cores, 11744 for 8, 12781 for 16, so from 9 cores on it is counted as constant. For 4 cores the count is lower than the
+# measured peak, because the CI runner (4 cores, 16 GB) builds two at once without swap.
+APP_BUILD_MEMORY_BASE=3700
+APP_BUILD_MEMORY_PER_CORE=1000
+APP_BUILD_CORES_MAX=9
 
 # Prints how many app builds run at once: one where two do not fit, or where Docker does not name its cores and memory.
 app_builds_at_once() {
@@ -91,6 +94,7 @@ app_builds_at_once() {
     echo 1
     return
   fi
+  cores=$((cores > APP_BUILD_CORES_MAX ? APP_BUILD_CORES_MAX : cores))
   needed=$((APP_BUILD_MEMORY_BASE + cores * APP_BUILD_MEMORY_PER_CORE))
   count=$((bytes / 1048576 / needed))
   echo $((count < 1 ? 1 : count > APP_BUILDS_AT_ONCE_MAX ? APP_BUILDS_AT_ONCE_MAX : count))

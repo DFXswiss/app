@@ -77,6 +77,8 @@ test('compose.yml has the four app builds of the hosted names and the isolated l
 for (const { machine, info, atOnce } of [
   { machine: 'the CI runner (4 cores, 16 GB)', info: host(4, 15.6), atOnce: 2 },
   { machine: 'a test VM of 8 cores and 16 GiB', info: host(8, 15.6), atOnce: 1 },
+  { machine: 'a machine of 8 cores and 20 GiB, too small for two', info: host(8, 20), atOnce: 1 },
+  { machine: 'a machine of 8 cores and 24 GiB', info: host(8, 23.5), atOnce: 2 },
   { machine: 'a test VM of 16 cores and 32 GiB', info: host(16, 31.3), atOnce: 2 },
   { machine: 'a machine with room for four', info: host(16, 128), atOnce: 2 },
   { machine: 'a machine too small for one', info: host(4, 4), atOnce: 1 },
