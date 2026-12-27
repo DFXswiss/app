@@ -47,7 +47,12 @@ interface GaslessPaymentInfo {
 type SellWithGasless = Sell & GaslessPaymentInfo;
 type SwapWithGasless = Swap & GaslessPaymentInfo;
 export interface TxHelperInterface {
-  getBalances: (assets: Asset[], address: string, blockchain?: Blockchain) => Promise<AssetBalance[] | undefined>;
+  // `address`: none where the paying wallet names none (the passkey wallet pays from its own addresses).
+  getBalances: (
+    assets: Asset[],
+    address: string | undefined,
+    blockchain?: Blockchain,
+  ) => Promise<AssetBalance[] | undefined>;
   sendTransaction: (tx: Sell | Swap) => Promise<string>;
   // A passkey payment that failed after signing (submit-unknown or submit-refused) is submitted again as the same
   // signed payment, never prepared anew (BitcoinSend's contract); it holds the wallet's payment slot meanwhile.

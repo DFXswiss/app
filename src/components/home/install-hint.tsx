@@ -42,7 +42,6 @@ export function InstallHint({ type, onConfirm }: { type: WalletType; onConfirm: 
     case WalletType.CLI_ICP:
     case WalletType.CLI_ETH:
     case WalletType.CLI_ADA:
-    case WalletType.CLI_AR:
     case WalletType.CLI_SOL:
     case WalletType.CLI_TRX:
     case WalletType.CLI_SPARK:
