@@ -1,12 +1,14 @@
-import { ApiError, Utils, Validations } from '@dfx.swiss/react';
-import { useMemo, useRef, useState } from 'react';
 import {
+  ApiError,
   CreateRecommendation,
   Recommendation,
   RecommendationStatus,
   RecommendationType,
-} from 'src/dto/recommendation.dto';
-import useRecommendation from 'src/hooks/recommendation.hook';
+  Utils,
+  Validations,
+  useRecommendation,
+} from '@dfx.swiss/react';
+import { useMemo, useRef, useState } from 'react';
 import { partition } from 'src/util/utils';
 
 // The recommendations of the signed-in DFX account on the passkey wallet's referral page (/wallet/referral): loaded,
@@ -131,7 +133,7 @@ export function useRecommendationList(): RecommendationList {
 
     const action = confirm ? confirmRecommendation : rejectRecommendation;
 
-    return action(recommendation)
+    return action(recommendation.id)
       .then(async () => {
         await load();
       })
