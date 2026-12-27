@@ -33,7 +33,7 @@ interface Props {
 
 export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, title }: Props): JSX.Element {
   const { translate } = useSettingsContext();
-  const { saveCallOutcome } = useCompliance();
+  const { saveCallOutcome, createKycLog } = useCompliance();
   const { user: staffUser } = useSessionUser();
   const { name: signature, isLoading: isLoadingSignature, error: signatureError } = useStaffVerifiedName();
   const { canManuallySetAmlPass: allowPass, canSendAmlNote } = staffSessionCapabilities(staffUser);
@@ -72,8 +72,17 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
   // Blocks the save: without the reset the transaction stays Pending forever on a recheck-blocked
   // queue, while the form would still report success and navigate away.
   const impliedResetUnavailable = hasTx && outcomeImpliesAmlAction && sendsAutomaticReset && buyCryptoResetUnavailable;
+  // The outcome is saved and only its KYC log entry is missing: saving again would send the outcome and its AML action a
+  // second time, so only the entry can be written now.
+  const missingLog = result?.missingLog;
   const canSubmit =
-    !!signature && !!outcome && !!comment.trim() && !isSaving && !isLoadingSignature && !impliedResetUnavailable;
+    !!signature &&
+    !!outcome &&
+    !!comment.trim() &&
+    !isSaving &&
+    !isLoadingSignature &&
+    !impliedResetUnavailable &&
+    !missingLog;
 
   // What the save sends for an outcome that implies its action. Only the queues whose AML reason the
   // API excludes from the recheck cron need an explicit action: their transaction would otherwise stay
@@ -94,24 +103,48 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
 
   // Only reachable through the Save button, which canSubmit disables until signature and outcome are set.
   async function handleSubmit() {
+    // The owner learns of the saved outcome also when the form is gone, so a save that finishes after the screen was left
+    // still leaves the queue.
+    await save(onSaved, () => {
+      setResult(undefined);
+      return saveCallOutcome(context, outcome as CallOutcome, {
+        signature: signature as string,
+        comment,
+        amlAction: hasTx ? (outcomeImpliesAmlAction ? impliedAmlAction() : amlAction || undefined) : undefined,
+        canSendAmlNote,
+      });
+    });
+  }
+
+  // Writes the entry the saved outcome is missing, and nothing else.
+  async function writeMissingLog(saved: CallOutcomeResult, log: { userDataId: number; comment: string }) {
+    // Each account and transaction has a form of its own (key of the detail screen): once this one is gone, a late answer
+    // must not take the clerk away from what is open now, also when that is the same account again.
+    const leave = () => {
+      if (mountedRef.current) onSaved();
+    };
+    await save(leave, async () => {
+      try {
+        await createKycLog(log.userDataId, log.comment);
+        return { success: true, completedSteps: [...saved.completedSteps, 'log'] };
+      } catch (e: unknown) {
+        return { ...saved, message: e instanceof Error ? e.message : String(e) };
+      }
+    });
+  }
+
+  async function save(onSuccess: () => void, run: () => Promise<CallOutcomeResult>) {
     if (savingRef.current) return;
     savingRef.current = true;
     setIsSaving(true);
-    setResult(undefined);
-    const res = await saveCallOutcome(context, outcome as CallOutcome, {
-      signature: signature as string,
-      comment,
-      amlAction: hasTx ? (outcomeImpliesAmlAction ? impliedAmlAction() : amlAction || undefined) : undefined,
-      canSendAmlNote,
-    });
+    const res = await run();
     savingRef.current = false;
-    // The form's own state only while it is still shown; the owner learns of the saved outcome either
-    // way, so a save that finishes after the screen was left still leaves the queue.
+    // The form's own state only while it is still shown.
     if (mountedRef.current) {
       setIsSaving(false);
       setResult(res);
     }
-    if (res.success) onSaved();
+    if (res.success) onSuccess();
   }
 
   return (
@@ -195,6 +228,18 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
       {result && !result.success && (
         <div className="mt-3">
           <ErrorHint message={renderFailureMessage(result)} />
+          {missingLog && (
+            <div className="mt-3 flex flex-col items-start gap-3">
+              <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap break-words">{missingLog.comment}</p>
+              <StyledButton
+                label="Write only the log entry again"
+                onClick={() => writeMissingLog(result, missingLog)}
+                disabled={isSaving}
+                isLoading={isSaving}
+                width={StyledButtonWidth.FULL}
+              />
+            </div>
+          )}
         </div>
       )}
       <div className="mt-4">
@@ -212,6 +257,7 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
 
 function renderFailureMessage(result: CallOutcomeResult): string {
   const reason = `Failed at step '${result.failedStep ?? 'unknown'}': ${result.message ?? 'Unknown error'}`;
+  if (result.missingLog) return `${reason}. Only the log entry is missing; everything else is saved.`;
   if (result.completedSteps.length === 0) return reason;
   const done = result.completedSteps.join(', ');
   return `${reason}. Previously completed: ${done}. Please verify state manually before retry.`;

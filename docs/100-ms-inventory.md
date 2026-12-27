@@ -8,7 +8,8 @@ while the owner holds the heavy runs; the page or call is then listed in "Not me
 
 ## Last load time of every page
 
-The last measured time of every page is in `docs/response-times.csv`: one row per page, `duration_ms` measured as
+The last measured time of every page is in `docs/response-times.csv` with the entries in
+[response-times/](response-times/README.md) on top: one row per page, `duration_ms` measured as
 [100-ms-rule.md](100-ms-rule.md), section 2 says, `measured_at` in UTC. The time of `/mail-login` also holds the full
 load of the app at `/account`, where the sign-in ends. Both columns are `0` while no such measurement is recorded: never
 measured and therefore due, not a load of 0 ms. A median or a time without its timestamp is left out. The file is
@@ -23,8 +24,8 @@ The last column `ignored_until` is empty, or the time until which the row holds 
 
 The script reads lines with a record `response-time <time> <duration>ms <status> <page>`, replaces a row only with a
 newer record (of two of the same millisecond the slower one counts), keeps the other rows, gives a page the code adds a
-row and drops the row of a page the code no longer has. `--check` fails when a page has no row or more than one, a row
-has no page or cannot be read, or the rows are out of order; the light check "Check route ownership" runs it for every
+row and drops the row of a page the code no longer has. A renewed row is a new entry, so two pull requests never conflict there.
+`--check` fails when a page has no row or more than one, or a row has no page or cannot be read; the light check "Check route ownership" runs it for every
 pull request. A missing or old measurement never fails it. Only a page the code has reaches the file, with its parameters
 as `{name}`, so it holds no identifier. Failed and aborted loads and records with a time that does not exist or is still
 to come are left out and counted in the output, those over 100 ms on a line of their own.

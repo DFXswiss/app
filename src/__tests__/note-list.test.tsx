@@ -433,6 +433,27 @@ describe('NoteList', () => {
     expect(screen.getByTitle('Edit')).toBeEnabled();
   });
 
+  // A late load failure of one note must not replace the message of a newer save of another note.
+  it('keeps a newer save error when a pending text load fails late', async () => {
+    let rejectLoad: (e: Error) => void = () => undefined;
+    mockGetSupportNote.mockReturnValue(new Promise((_, reject) => (rejectLoad = reject)));
+    mockUpdateSupportNote.mockRejectedValue(new Error('Forbidden'));
+    render(<NoteList notes={[note({ id: 1 }), note({ id: 2, content: 'Text B' })]} onChange={jest.fn()} />);
+
+    fireEvent.click(screen.getAllByTitle('Edit')[0]);
+    fireEvent.click(screen.getAllByTitle('Edit')[1]);
+    await screen.findByDisplayValue('Text B');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    });
+    expect(screen.getByText('Forbidden')).toBeInTheDocument();
+
+    await act(async () => rejectLoad(new Error('Note not found')));
+
+    expect(screen.getByText('Forbidden')).toBeInTheDocument();
+    expect(screen.queryByText('Note not found')).not.toBeInTheDocument();
+  });
+
   it('does not open the editor when the text cannot be loaded', async () => {
     mockGetSupportNote.mockRejectedValue(new Error('Note not found'));
     render(<NoteList notes={[note()]} onChange={jest.fn()} />);
