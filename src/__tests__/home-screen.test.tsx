@@ -1166,8 +1166,10 @@ describe('HomeScreen', () => {
         const { container } = setup('/login/key-pair', design);
         expect(await screen.findByText('key pair login')).toBeInTheDocument();
         expect(container.querySelector('[data-dfx-tile]')).toBeNull();
+        // neither a tile nor the picture of the login page below the form
+        expect(container.querySelector('img')).toBeNull();
         expect(screen.queryByText('Choose how to continue')).toBeNull();
-        if (design) expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+        if (design) expect(screen.getByRole('heading', { name: NAME })).toBeInTheDocument();
         expect(readLayout().backButton).toBe(true);
         pressBack();
         expect(mockNavigate.mock.calls).toEqual([['/login', { replace: true }]]);
@@ -1957,6 +1959,16 @@ describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', (
     // Back returns to the choice of methods, whose Passkey tile stays.
     pressBack();
     expect(shownTiles(root.container)).toEqual(loginMethods);
+  });
+
+  it('shows /login/key-pair -> Crypto wallet without the DFX Bitcoin Wallet where the key pair login is off', () => {
+    const root = setup('/login/key-pair', true);
+    expect(shownTiles(root.container)).toEqual(loginMethods);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+    expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
   });
 
   it.each(['/login/wallet/', '/Login/Wallet', '/LOGIN/WALLET//'])(

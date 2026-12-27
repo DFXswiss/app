@@ -937,6 +937,21 @@ test.describe('Auth area e2e', () => {
       ]);
     }
 
+    function visitedPaths(tab: Page): string[] {
+      const visited: string[] = [];
+      tab.on('framenavigated', (frame) => {
+        if (frame === tab.mainFrame()) visited.push(normPath(new URL(frame.url()).pathname));
+      });
+      return visited;
+    }
+
+    // Like every sign-in without a target the login goes to /buy (loginTarget, src/util/login-redirect.ts); an account
+    // without an address goes on from there to /connect (useAddressGuard), as after the mail login.
+    async function arrives(tab: Page, visited: string[]): Promise<void> {
+      await expect.poll(() => visited.includes('/buy'), { timeout: 20000 }).toBe(true);
+      await expect.poll(() => normPath(new URL(tab.url()).pathname), { timeout: 20000 }).toBe('/connect');
+    }
+
     await page.goto('/login?lang=en&feature=Agent');
     await page.locator(KEY_PAIR_TILE).click();
     const first = await open(page);
@@ -944,9 +959,9 @@ test.describe('Auth area e2e', () => {
     await logIn(page, `${first} `, 401);
     await expect(page.getByRole('alert')).toHaveText('Login failed. Sign the new challenge and try again.');
     expect(await queryRows(sql, [key])).toHaveLength(0);
+    const visited = visitedPaths(page);
     await logIn(page, await newChallenge(page, first), 201);
-    // like every other sign-in without a target (loginTarget, src/util/login-redirect.ts)
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
+    await arrives(page, visited);
     const account = await waitForRow<{ id: number; userDataId: number }>(sql, [key], 20000);
     trackRow('user_data', account.userDataId);
     trackRow('key_pair', account.id);
@@ -956,8 +971,9 @@ test.describe('Auth area e2e', () => {
       const returning = await fresh.newPage();
       await isolateFromExternalHosts(returning);
       await returning.goto(new URL('/login/key-pair?lang=en', page.url()).href);
+      const visitedAgain = visitedPaths(returning);
       await logIn(returning, await open(returning), 201);
-      await expect.poll(() => normPath(new URL(returning.url()).pathname), { timeout: 20000 }).toBe('/buy');
+      await arrives(returning, visitedAgain);
       expect(await queryRows(sql, [key])).toEqual([account]);
     } finally {
       await fresh.close();

@@ -15,6 +15,8 @@ const input = { type: 'text', autoComplete: 'off', autoCapitalize: 'none', spell
 
 function errorText(error: ApiError): string {
   switch (error.statusCode) {
+    case 400:
+      return 'The public key or the signature is not valid.';
     case 401:
       return 'Login failed. Sign the new challenge and try again.';
     case 429:

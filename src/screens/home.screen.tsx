@@ -2,7 +2,6 @@ import { Blockchain, useAuthContext, useSessionContext, useUserContext } from '@
 import { DfxIcon, IconVariant, SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import {
   Fragment,
-  lazy,
   PropsWithChildren,
   Suspense,
   useEffect,
@@ -29,6 +28,7 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
 import { FeatureFlags } from '../config/feature-flags';
+import ConnectKeyPair from '../components/home/connect-key-pair';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { agentLoginAllowed } from '../components/home/agent-environment';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
@@ -45,8 +45,6 @@ import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { loginTarget } from '../util/login-redirect';
 import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
-
-const ConnectKeyPair = lazy(() => import('../components/home/connect-key-pair'));
 
 export default function HomeScreen(): JSX.Element {
   const { key, pathname } = useLocation();
@@ -404,9 +402,13 @@ function HomeScreenContent(): JSX.Element {
   const hasBackButton =
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
-  // The wallet choice of the login: the page `wallets` on /login (stacked by Crypto wallet) or on /login/wallet.
+  // The wallet choice of the login: the page `wallets` on /login (stacked by Crypto wallet) or on /login/wallet, and on
+  // /login/key-pair, which shows the login choices where the key pair login is not allowed.
   const loginWalletChoice =
-    currentPageId === 'wallets' && (specialMode === SpecialMode.LOGIN || specialMode === SpecialMode.LOGIN_WALLET);
+    currentPageId === 'wallets' &&
+    (specialMode === SpecialMode.LOGIN ||
+      specialMode === SpecialMode.LOGIN_WALLET ||
+      specialMode === SpecialMode.LOGIN_KEY_PAIR);
 
   // The key pair tile is not offered where the integrator names a blockchain or its wallets: a key pair is neither.
   const offersKeyPairLogin =
@@ -444,14 +446,20 @@ function HomeScreenContent(): JSX.Element {
         !tile.blockchains || !appParams.blockchain || tile.blockchains.includes(appParams.blockchain as Blockchain),
     );
 
+  const isLoginTitle =
+    connectTo?.type === WalletType.MAIL ||
+    currentPage?.id === 'login' ||
+    specialMode === SpecialMode.LOGIN ||
+    specialMode === SpecialMode.LOGIN_MAIL ||
+    specialMode === SpecialMode.LOGIN_KEY_PAIR;
+  // The page of the key pair login carries the name of its tile.
   const authTitle = translate(
     'screens/home',
-    connectTo?.type === WalletType.MAIL ||
-      currentPage?.id === 'login' ||
-      specialMode === SpecialMode.LOGIN ||
-      specialMode === SpecialMode.LOGIN_MAIL
-      ? 'Log in to DFX'
-      : 'Connect your wallet',
+    onKeyPairLogin
+      ? AuthTileLabelOverrides[KEY_PAIR_LOGIN_TILE]
+      : isLoginTitle
+        ? 'Log in to DFX'
+        : 'Connect your wallet',
   );
   const authDescription = translate(
     'screens/home',
@@ -547,7 +555,7 @@ function HomeScreenContent(): JSX.Element {
           )}
         </div>
       )}
-      {!connectTo && image && !usesAuthSurface && (
+      {!connectContent && image && !usesAuthSurface && (
         <div className="absolute bottom-0 w-full">
           <img src={image} className="w-full" />
         </div>

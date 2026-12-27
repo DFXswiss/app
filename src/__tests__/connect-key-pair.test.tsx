@@ -178,6 +178,7 @@ describe('ConnectKeyPair', () => {
   });
 
   it.each([
+    [400, 'The public key or the signature is not valid.'],
     [401, 'Login failed. Sign the new challenge and try again.'],
     [429, 'Too many attempts. Please wait a moment and try again.'],
     [403, 'Something went wrong. Please try again.'],

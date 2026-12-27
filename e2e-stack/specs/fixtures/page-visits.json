@@ -280,7 +280,8 @@
   },
   "/login/key-pair": {
     "as": "guest",
-    "text": "Log in to DFX"
+    "text": "Key pair (suitable for AI agents)",
+    "keeps": "This login method is not available."
   },
   "/login/mail": {
     "as": "guest",

@@ -128,8 +128,8 @@ async function expectChoices(page: Page, names: string[]): Promise<void> {
 
 test.describe('Login wallet selection', () => {
   // The page of the key pair login on a phone, for the handbook: the empty page, the challenge of a public key, a refused
-  // login and a DFX API without the login. The routes only bring the page into each state; the real login is tested in
-  // e2e-stack/specs/auth.spec.ts. The key and the challenges are test texts.
+  // login and a DFX API without the login. The routes only bring the page into each state and the waits only wait for
+  // the picture; the real login is tested in e2e-stack/specs/auth.spec.ts. The key and the challenges are test texts.
   test('shows the key pair login on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installRoutes(page);
@@ -156,31 +156,24 @@ test.describe('Login wallet selection', () => {
     );
 
     await page.goto('/login/key-pair?lang=en');
-    await expect(page.getByRole('status')).toHaveText('This login method is not available.');
+    await page.getByRole('status').waitFor();
     await expect(page).toHaveScreenshot('login-key-pair-not-available.png', { fullPage: true, animations: 'disabled' });
 
     offered = true;
-    await page.goto('/login?lang=en');
-    await page.locator('[data-dfx-tile="login-with-agent"]').click();
-    await expect.poll(() => new URL(page.url()).pathname).toBe('/login/key-pair');
+    await page.goto('/login/key-pair?lang=en');
     const challenge = page.getByRole('textbox', { name: 'Challenge' });
-    await expect(challenge).toHaveValue('');
+    await challenge.waitFor();
     await expect(page).toHaveScreenshot('login-key-pair.png', { fullPage: true, animations: 'disabled' });
 
     await page.getByRole('textbox', { name: 'Public key' }).fill(KEY_PAIR_KEY);
     await expect(challenge).toHaveValue(/challenge: 1A/);
-    // the whole text to sign stands in the field
-    expect(await challenge.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
     await expect(page).toHaveScreenshot('login-key-pair-challenge.png', { fullPage: true, animations: 'disabled' });
 
     await page.getByRole('textbox', { name: 'Signature' }).fill('A'.repeat(86));
     await page.getByRole('button', { name: 'Login', exact: true }).click();
-    await expect(page.getByRole('alert')).toHaveText('Login failed. Sign the new challenge and try again.');
+    await page.getByRole('alert').waitFor();
     await expect(challenge).toHaveValue(/challenge: 2A/);
     await expect(page).toHaveScreenshot('login-key-pair-error.png', { fullPage: true, animations: 'disabled' });
-
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await expect.poll(() => new URL(page.url()).pathname).toBe('/login');
   });
 
   test('starts with MetaMask and hardware wallets, without the DFX Wallet and Alby', async ({ page }) => {

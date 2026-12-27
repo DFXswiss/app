@@ -1180,6 +1180,7 @@
     "Challenge": "Challenge",
     "Signature (base64url)": "Signatur (base64url)",
     "Login failed. Sign the new challenge and try again.": "Anmeldung fehlgeschlagen. Signiere die neue Challenge und versuche es erneut.",
+    "The public key or the signature is not valid.": "Der öffentliche Schlüssel oder die Signatur ist ungültig.",
     "This login method is not available.": "Diese Anmeldeart ist nicht verfügbar.",
     "Crypto wallet": "Krypto-Wallet",
     "Passkey": "Passkey",
