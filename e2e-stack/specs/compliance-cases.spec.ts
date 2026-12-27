@@ -1363,6 +1363,75 @@ test.describe('Compliance area (cases)', () => {
     );
   });
 
+  test('/compliance/user/:id offers no second route change after a tab switch while the first one runs', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-tab');
+
+    // The change waits on its way to the API until the test releases it.
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sentBodies: unknown[] = [];
+    await page.route(
+      (url) => url.pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+      async (route) => {
+        if (route.request().method() === 'PUT') {
+          sentBodies.push(route.request().postDataJSON());
+          await released;
+        }
+        await route.continue();
+      },
+    );
+
+    const transactionPdf = page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true });
+    const changeRoute = page.getByRole('button', { name: 'Change route', exact: true });
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click({ timeout: 20000 });
+    await changeRoute.click();
+    await page.getByLabel('Neue Kaufroute').selectOption(String(to.buyId));
+    await changeRoute.last().click();
+    await expect.poll(() => sentBodies).toEqual([{ buyId: to.buyId }]);
+
+    // The dialog covers the page while the change runs, but the keyboard reaches the tabs behind it.
+    await page.getByRole('button', { name: /^KYC Steps \(/ }).press('Enter');
+    await expect(page.getByText(tx.uid, { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Route ändern', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Transactions \(/ }).click();
+
+    // Back on the tab, the row opens again and shows its actions, but offers no second change.
+    await expect(async () => {
+      if (!(await transactionPdf.isVisible())) await page.getByText(tx.uid, { exact: true }).click();
+      await expect(transactionPdf).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await expect(changeRoute).toHaveCount(0);
+    const before = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
+      tx.buyCryptoId,
+    ]);
+    expect(before?.buyId).toBe(from.buyId);
+
+    release();
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "buyId" = $2 AND "outputAssetId" = $3`,
+      [tx.buyCryptoId, to.buyId, to.assetId],
+      15000,
+    );
+
+    // Reloaded, the row shows the new route and offers the next change from it.
+    await expect(page.locator('tr', { hasText: tx.uid }).first()).toContainText(to.assetName, { timeout: 15000 });
+    await expect(changeRoute).toBeVisible({ timeout: 15000 });
+    await changeRoute.click();
+    await expect(page.getByText(`Aktuelle Route: #${to.buyId} · `)).toBeVisible();
+    expect(sentBodies).toHaveLength(1);
+  });
+
   test('/compliance/user/:id does not offer a route change for a stopped BuyCrypto', async ({ page }) => {
     test.setTimeout(120000);
     const { jwt, userId } = await loginAs('Compliance');
