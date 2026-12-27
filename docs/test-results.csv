@@ -48,7 +48,7 @@ e2e/wallet connections,2026-12-27T13:02:39Z,423.783,8,pass,
 e2e/wallet entry points,2026-12-27T07:39:34Z,141.672,16,pass,
 e2e/wallet support,2026-12-27T12:06:53Z,152.847,8,pass,
 e2e/widget,2026-12-24T17:05:53Z,38.780,4,pass,
-handbook image,2026-12-27T14:01:24Z,11.360,8,pass,
+handbook image,2026-12-27T14:01:24Z,11.360,8,pass,2027-01-10T00:00:00Z
 jest/account,2026-12-27T06:15:28Z,5.117,8,pass,
 jest/account settings,2026-12-24T20:45:03Z,2.822,4,pass,
 jest/app shell,2026-12-27T06:35:55Z,7.628,2,pass,
@@ -93,7 +93,7 @@ visual/account,2026-12-27T09:44:20Z,132.783,8,pass,
 visual/buy and sell,2026-12-27T15:31:51Z,134.547,16,pass,
 visual/compliance,2026-12-27T14:00:22Z,132.389,8,pass,
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
-visual/kyc,2026-12-27T14:02:35Z,143.432,8,pass,
+visual/kyc,2026-12-27T14:02:35Z,143.432,8,pass,2027-01-10T00:00:00Z
 visual/layout,2026-12-27T14:54:05Z,179.351,8,pass,
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/partner dashboard,2026-12-27T14:09:27Z,138.802,16,pass,
