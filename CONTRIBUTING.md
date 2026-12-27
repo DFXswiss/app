@@ -48,6 +48,9 @@ alone. In this repository:
 - `node scripts/test-runs/list.js --ignore "<run>" <time>` and
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
+- `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
+  commands above; a change of their output or of what they need changes it and `scripts/measuring-setup.sh` as well.
+  CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
 
 ## Complete test coverage is mandatory
 
@@ -346,7 +349,7 @@ In this app the model covers the switches in the files; a feature that depends o
 feature switch exists only once](#a-feature-switch-exists-only-once)).
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-seven runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+eight runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -357,9 +360,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
 switches `walletPasskeyTilePrompt` off under the same condition; `window.__dfxWalletExpertModeOff` (`expertModeOn`
 in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition;
-and `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
+`window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
 takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
-build with the switch off has them; the routes of the support pages follow the switch alone.
+build with the switch off has them; the routes of the support pages follow the switch alone;
+and `window.__dfxWalletSellFlowOff` (`walletSellFlowOn` in `src/components/home/wallet/passkey-sell-switch.ts`)
+switches `walletSellFlow` off under the same condition, so the visual gate and a full-stack case run `/wallet/sell` as a
+build with the switch off has it.
 `window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -564,6 +570,29 @@ build with the switch off has them; the routes of the support pages follow the s
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletSellFlow` (only together with `walletTradePages`): when it is on, `/wallet/sell` shows the wallet's own bank
+  sale (`src/components/home/wallet-sell/`) in two steps and a confirmation: the amount with what the wallet can spend,
+  the payout currency, the payout account, whose menu opens at its row, and the exchange rate, whose details open in
+  place; then the review of the sale with "Sell now", the one action that pays it from the wallet; then the
+  confirmation, whose title is the payment's state at wallet-api. A signed payment whose submit got no answer is kept
+  and shows only its order and "Try again", as on the app's sell form. The page fills the screen without scrolling
+  (`FitScreen` of `src/components/home/wallet-trade-kit/`, checked by `e2e/wallet-sell-flow.spec.ts` on the ten sizes
+  of the wallet buy); where even the compact density step does not fit, the content area scrolls instead of cutting
+  anything off, which the spec checks for every state on the eleven low sizes of the wallet buy. Verification, a
+  limit, missing data and the restrictions of the account show a notice without a button, and none of them opens a
+  page of the app. The notice of the name screening on the review comes from the capability `screeningNoticeRequired`
+  of `GET /v2/user`, never from a KYC level (a missing value: no notice), and the confirmation promises a mail only
+  where that user has an e-mail address. The code of the page loads as soon as `/wallet/sell` is the page
+  (`WalletBuyPreload` of `src/components/home/wallet-trade.tsx`, which loads the code of either page). When it is off, `/wallet/sell` frames the app's
+  sell form as before. Both positions run the same logic (`src/hooks/sell-shared.hook.ts`: the lists, the quote with
+  its exact price, what an answer means, the balance and the payment from the wallet), and neither has a route of its
+  own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
+  accounts, and pay through wallet-api. The one request only the position on sends is the confirmation's read of the
+  payment's state at wallet-api (`loadPasskeyPaymentStatus`, the read of the wallet's transaction page); a payment it
+  names as refused, not sent or cancelled shows that state alone, without the payout. `window.__dfxWalletSellFlowOff` switches it off at runtime,
+  never on (above). `src/__tests__/wallet-trade.test.tsx` and `src/__tests__/wallet-trade-sell-switch.test.ts` test
+  both positions; `e2e/wallet-sell-bank-account-dialog.spec.ts`, `e2e/wallet-trade-unavailable.spec.ts` and the
+  full-stack cases named "switch walletSellFlow off" run the position off with that override.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
@@ -2795,6 +2824,14 @@ Continue to transfer; it offers no collection IBAN of its own (REVIEW.md, "The a
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
 yet": no sentence under "Continue to transfer", "I have transferred" or "Check again".
+With the switch `walletSellFlow` on, `/wallet/sell` shows the wallet's own bank sale instead
+(`src/components/home/wallet-sell/`, also outside the wallet folder). It keeps none of these exceptions either (owner
+decision of 2026-12-17): verification, a limit, missing data and the restrictions of the account show a notice without
+a button, by the quote's own code and never by a KYC level, and the button of the step stays off; a refused DFX login
+shows "Back to wallet", and the wallet signs in again; "Add bank account" opens a dialog on the page with the IBAN
+form (`AddBankAccount` with `withoutExits`), whose refusals of a multi-account IBAN and of an account without a wallet
+name their cause without the link to the support issue or to `/connect`. A refusal that is no coded reason shows the
+API's message as it came, except where DFX could not be reached, as for the wallet buy.
 The same decision keeps the fees out of the line under the exchange rate (only the opened details list them, with their
 total) and shows the recipient of the transfer in five lines that are copied one by one (recipient, address, postal
 code, city, country; a line without a value is left out).
@@ -4356,7 +4393,15 @@ content:
   the platform screens (system too old, wrong host, blocked, in-app browser)
   lead "Back to DFX" (see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
-  On `/login/passkey` the arrow of the app header is their way back.
+  On `/login/passkey` the arrow of the app header is their way back, and no step draws
+  a second one: also the welcome, password and e-mail steps take no `back`
+  there (the e-mail step keeps "Use a passkey instead" among its actions). The
+  unlock step of a session a reload reopened offers "Use another passkey" there
+  (an e-mail account: "Use a passkey instead") as an action below its form: the
+  header's arrow keeps that session, so choosing Passkey again would only show
+  the same step, while the action leaves it in place for the login card, whose
+  pending return opens the passkey prompt. Every other password step ends its
+  session when the arrow removes it, so it offers no such action.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
@@ -4398,13 +4443,30 @@ Enforced by tests:
 - `src/__tests__/home-screen.test.tsx`, "the way back of a sign-in step in the
   auth card": the step's way back is the first element of the card's header,
   before its title, exactly once, with no row of its own below the title, and
-  it follows the step's label and handler.
+  it follows the step's label and handler (a new handler under the same label
+  keeps the same button and only the newest handler runs).
 - `e2e/wallet-entry.spec.ts`, "/wallet sign-in: the way back at the very top
   left of the card" (visual gate): measured in the browser at 390 px and
-  1280 px on the login card, the error card, the choice and a blocked platform
-  (also with the German title), nothing of the card lies above the way back or
-  to its left, the title does not touch it, its touch target is 44 px, and its
-  arrow stands at the card's left content edge.
+  1280 px on the login card (also with the longest title, the French one), the
+  error card, a blocked platform (also with the German title), the choice after
+  a dismissed prompt and the welcome step, nothing of the card lies above the
+  way back or to its left, the title does not touch it and its first line
+  (also of a wrapped title) stands beside it on the right, its touch target is
+  44 px, its focus ring - the wallet shell's 3 px ring, which the way back draws
+  inside its touch target (`outline-offset: -3px`, as the rate details and the
+  rows of a support card do), read with the button focused by the keyboard -
+  lies inside the card's border, and its arrow stands at the card's left
+  content edge.
+- `src/__tests__/connect-passkey.test.tsx`, "outside a wallet page", and the
+  unit tests of the welcome, password and e-mail steps: on `/login` the choice,
+  welcome, password and e-mail steps draw no way back of their own, neither in
+  the card's header nor inline; the e-mail step keeps "Use a passkey instead"
+  among its actions.
+- `src/__tests__/connect-passkey.test.tsx`, "ConnectPasskey after a reload":
+  on `/login` the unlock step of a kept wallet offers "Use another passkey"
+  (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off and a
+  pending `loginReturn`), and the unlock step of a fresh sign-in and the set
+  step after a registration do not.
 
 ## Colours come from the Tailwind theme
 

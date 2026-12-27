@@ -598,7 +598,8 @@
   },
   "/wallet/sell": {
     "as": "wallet",
-    "text": "Complete transaction in your wallet"
+    "text": "Exchange rate",
+    "keeps": "0"
   },
   "/wallet/send": {
     "as": "wallet",

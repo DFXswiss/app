@@ -1079,7 +1079,19 @@ describe('HomeScreen', () => {
       redraw();
 
       expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
-      fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' }));
+      const button = within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' });
+      fireEvent.click(button);
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(first).not.toHaveBeenCalled();
+
+      // the same label with a new handler: the same button stays, and only the newest handler runs
+      const third = jest.fn();
+      mockState.flowStep = { label: 'Back', onClick: third };
+      redraw();
+      const same = within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' });
+      expect(same).toBe(button);
+      fireEvent.click(same);
+      expect(third).toHaveBeenCalledTimes(1);
       expect(second).toHaveBeenCalledTimes(1);
       expect(first).not.toHaveBeenCalled();
     });

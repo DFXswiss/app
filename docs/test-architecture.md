@@ -169,6 +169,16 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `POST /v1/support/debug` with a fixed three-row result, a 400 with two validation messages and a 403
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
   `e2e-stack/specs/support-debug.spec.ts` runs the page against the real API.
+- **The App column cases of the support lists write the RealUnit wallet and the RealUnit customer as starting rows.**
+  `e2e-stack/specs/support-dashboard.spec.ts` and `e2e-stack/specs/realunit.spec.ts` open a ticket through the real
+  `POST /v1/support/issue` with the X-Client `realunit-app`, as the RealUnit app does, and read its source on the
+  screen. The API attributes such a ticket to the wallet named `RealUnit`, which production has and the database of
+  the stack has no seed of: `createSupportIssue` (`e2e-stack/specs/fixtures/factories.ts`) writes it once by SQL and
+  keeps it for the run, so every spec that runs later in the same run sees that `RealUnit` wallet row as well. The
+  RealUnit list case also sets the `RealUnit` service provider on the customer's account by
+  SQL, the scope of `GET /v1/realunit/support/list`. A green run does not prove that the RealUnit app sends that
+  header, how the account of a real RealUnit customer gets its service provider, or that production's wallet carries
+  the name the API looks for.
 - **The full-stack debug-query case switches the endpoint off through a planted setting.**
   `e2e-stack/specs/support-debug.spec.ts` adds `SupportDebug` to the list in the `disabledProcess` setting row as the
   starting state of its 403 case and restores the row afterwards, so a green run proves the page shows the API's
@@ -305,12 +315,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **Loading and saving the RealUnit transfer cost limits have no full-stack case.** The API mounts
-  `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit`, which is off in
-  `ENVIRONMENT=loc` as in every other environment, so both answer `404`. `e2e-stack/specs/realunit.spec.ts`
-  (`/realunit/treasury: the transfer cost limits show as not available while the API does not serve them`) proves that
-  answer and the panel without a form. A green run does not prove that the panel loads or saves the two limits against
-  the real API; that case is added when the backend turns `realUnit` on in `loc`.
+- **Loading and saving the RealUnit transfer cost limits run only while the API serves them.** The API mounts
+  `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and answers `404`
+  otherwise. `e2e-stack/specs/realunit.spec.ts` reads the position from the API and records it in the annotation
+  `switch`: `/realunit/treasury: the panel of the transfer cost limits follows whether the API serves them` runs in both
+  positions, `/realunit/treasury: saved transfer cost limits are still there after a reload` only while the limits are
+  served and is skipped with its reason otherwise. A green run in which it was skipped does not prove that the panel
+  loads or saves the two limits against the real API.
 - **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switches `realUnitStaffDashboard` and
   `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979), so DFXswiss/backend mounts its RealUnit staff
@@ -3197,6 +3208,30 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The wallet sell flow visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-sell-flow.spec.ts` opens
+  the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX API of `/wallet/sell` with the synthetic
+  fixtures of `e2e/helpers/wallet-sell-fixtures.ts`: the DFX sign-in as for the wallet buy (or a `503` for the sign-in
+  case), `GET /v2/user` (KYC level 50, or 10 for the verification case and the case of the screening notice, with the
+  `capabilities` the API derives from that level, which the wallet reads instead of the level), `GET /v1/asset` with
+  one BitcoinRegtest BTC (not sellable for the case of the chain DFX sells nothing on), `GET /v1/fiat` (CHF and EUR),
+  `GET /v1/bankAccount` with two accounts of placeholder IBANs of zeros (or none, or a `503`),
+  `PUT /v1/bankAccount/:id`, `/v1/sell/address-check`, `PUT /v1/sell/paymentInfos` with a quote whose deposit is the
+  fixture wallet's payment destination (or `AmountTooLow`, `KycRequired`, `LimitExceeded`, a `400`, a `503`, or no
+  answer at all) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets `404` and fails the test.
+  wallet-api is the fixture wallet's: it prepares a payment of 0.0005 BTC the device verifies, confirms it with the
+  desk passkey and accepts its submit (or refuses it, or leaves it without a definite answer for the kept payment), and
+  after the submit its account answer names the payment as broadcast. A green run proves that every step and state of
+  the sale fits the ten sizes of the wallet buy without scrolling, that on its eleven low sizes the content area may
+  scroll and nothing is cut off, that the open account menu lies inside the window, and how the screens look. It does
+  not prove a quote, a fee, a bank account or a payment of the real API and wallet-api, nor that DFX books the sale; a
+  refused DFX login (`401`) is no state of the page here, since the app ends the session, and
+  `src/__tests__/wallet-sell-flow.test.tsx` covers its notice. The real tests are the sell cases of
+  `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-transaction-confirmation.spec.ts`, which quote
+  against the real API and pay the quoted deposit address from a real regtest wallet; no real bank payout is part of
+  either. The cases of the app's sell form in the wallet page (`e2e/wallet-sell-bank-account-dialog.spec.ts`, the sell
+  case of `e2e/wallet-trade-unavailable.spec.ts` and the failed sign-in of `e2e/passkey-wallet-states.spec.ts`) set
+  `window.__dfxWalletSellFlowOff` before the page loads (`switchSellFlowOff`), so they show `/wallet/sell` as a build
+  with the switch `walletSellFlow` off has it.
 - **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
@@ -3800,12 +3835,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
-  renewal. It also proves that a renewal whose token another tab replaced by a new proven token (the test's auth state
-  sets that token) ends to the open screen without a further prompt while it checks or reads its status, waits for the
-  page to come in front, loads its login options or verifies a touch, that its open prompt is aborted (the stubbed
-  prompt's `AbortSignal`) without a cancelled screen, and that a signature of the helper and a WebAuthn registration of
-  a renewal run on. It does not prove the API's answers, the helper's behaviour, how a real browser shares a token
-  between tabs or the browser's access to the loopback port.
+  renewal. It also proves how a running renewal reacts when the test's auth state sets a new proven token (the tests
+  call it "another tab"): it ends to the open screen without a further prompt while it checks or reads its status,
+  waits for the page to come in front, loads its login options or verifies a touch, also after the fall-back from an
+  outdated helper to WebAuthn (waiting on `confirm`, or loading the login options while the API's approval switch is
+  on); its open prompt is aborted (the stubbed prompt's `AbortSignal`) without a cancelled screen; a signature of the
+  helper and a WebAuthn registration of a renewal run on. These tests prove the gate's reaction only: the gate of a
+  running tab today does not see a token another tab renewed (`@dfx.swiss/react` reads the stored token only while its
+  tab has none, and the one path that takes the stored token into a running tab, `src/contexts/wallet.context.tsx` after
+  a failed passkey wallet sign-in, runs where no gate is mounted). It does not prove the API's answers, the helper's behaviour or
+  the browser's access to the loopback port.
   The outdated helper is a stubbed status without `namespaces` and a stubbed refusal with the code `namespace_refused`;
   a green run proves which path and which screens follow from those answers, not that a real outdated helper gives
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including

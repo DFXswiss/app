@@ -214,6 +214,11 @@ function endUnlessKept(session: OpenPasskey): void {
   if (!keptSessions.has(session.token)) endWalletSession(session);
 }
 
+// The locked session of the password step is one a reload reopened (its entry stays when the step is left).
+function restoredLocked(session: OpenPasskey | undefined): boolean {
+  return session !== undefined && keptSessions.has(session.token);
+}
+
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
 // ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
 // answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
@@ -820,6 +825,15 @@ export default function ConnectPasskey(
     setPasswordError(undefined);
     setPasswordNotice(undefined);
     setView(restView());
+  }
+
+  // "Use another passkey" of the password step on /login/passkey (an e-mail account: "Use a passkey instead"): the step
+  // is left as with Cancel, in place, and this click asks for the passkey prompt of the page, as leaveEmail() does. An
+  // e-mail account leaves past its e-mail step as well.
+  function leavePasswordForPasskey(): void {
+    if (lockedSessionRef.current?.email) setEmailLockLeft(true);
+    cancelPassword();
+    if (loginTo !== undefined && !promptedRef.current) setLoginStart(true);
   }
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, automatic: boolean): void {
@@ -1565,6 +1579,8 @@ export default function ConnectPasskey(
         onCreate={startEmailCreate}
         onSwitch={(address) => openEmail(emailView === 'email-login' ? 'email-create' : 'email-login', address)}
         onBack={leaveEmail}
+        // On /login/passkey the arrow of the app header is the way back (signInBack()); the passkey stays one of the actions.
+        backAtTopLeft={onWalletPage}
       />
     );
   }
@@ -1589,7 +1605,19 @@ export default function ConnectPasskey(
         remember={rememberDevice}
         onRememberChange={setRememberDevice}
         onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
-        onCancel={cancelPassword}
+        // Only on a wallet page, as signInBack(): on /login/passkey the arrow of the app header is the way back, and the
+        // removal of this screen gives the password step up (the layout clean-up above).
+        onCancel={onWalletPage ? cancelPassword : undefined}
+        // On /login/passkey the unlock step of a session a reload reopened offers the other login as an action of its own, as
+        // the e-mail step's "Use a passkey instead" does: the header's arrow leaves the page but keeps that session (its
+        // entry stays), so choosing Passkey again would only restore this step. Every other password step ends its
+        // session when the arrow removes it (endUnlessKept), and a reload keeps only a wallet that opened, whose seed is
+        // set, so the set step never comes back by itself.
+        onOtherLogin={
+          !onWalletPage && mode === 'unlock' && restoredLocked(lockedSessionRef.current)
+            ? leavePasswordForPasskey
+            : undefined
+        }
         accountId={lockedSessionRef.current?.accountId}
         email={lockedSessionRef.current?.email !== undefined}
       />
@@ -1748,8 +1776,9 @@ export default function ConnectPasskey(
           setWalletNameError(undefined);
         }}
         onCreate={startRegister}
-        // On /wallet/new the welcome step is the start: its way back is the login of an existing wallet.
-        onBack={newEntry ? toExistingLogin : backFromWelcome}
+        // On /wallet/new the welcome step is the start: its way back is the login of an existing wallet. Only on a wallet
+        // page, as signInBack(): on /login the arrow of the app header is the way back, one control at the top left.
+        onBack={newEntry ? toExistingLogin : onWalletPage ? backFromWelcome : undefined}
         onEmail={emailOffered ? () => openEmail('email-create') : undefined}
         onExisting={newEntry ? toExistingLogin : undefined}
       />
