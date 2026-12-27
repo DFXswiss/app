@@ -12,8 +12,8 @@
  * What a case proves, through the browser and Postgres:
  * - the route opens the page in the wallet, under its own title, and signs in to DFX with the wallet's own login
  *   address (one POST /v1/auth with that address);
- * - the flow starts on the page and its contact step sends the page itself (`/wallet/kyc?return=buy` on this origin)
- *   as the return page of the confirmation mail; with the mail of a verified account the API sends the merge mail,
+ * - the flow starts on the page and its contact step sends the page itself (`/wallet/kyc?return=buy` on the app's public
+ *   address, which in production is the wallet's own origin) as the return page of the confirmation mail; with the mail of a verified account the API sends the merge mail,
  *   whose `/account-merge` link carries exactly that page as `return-url`;
  * - Back returns to the buy page, and the page opened again continues with the state the API keeps;
  * - after the merge is confirmed (in another browser, as a mail app opens the link) OK on the page ends the merged-away
@@ -321,6 +321,11 @@ function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
 }
 
+/** The app's public address, as the build bakes it in (REACT_APP_PUBLIC_URL, read by appOrigin of the app). */
+function appUrl(): string {
+  return (process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test').replace(/\/+$/, '');
+}
+
 test.describe('Identity verification inside the passkey wallet', () => {
   test.afterEach(async () => {
     await cleanupCreatedData();
@@ -378,7 +383,11 @@ test.describe('Identity verification inside the passkey wallet', () => {
       const contactResponse = await contactPut;
       expect(contactResponse.ok(), `contact data PUT returned ${contactResponse.status()}`).toBe(true);
       const sent = contactResponse.request().postDataJSON() as { redirectUri?: string };
-      expect(sent.redirectUri).toBe(`${origin}/wallet/kyc?return=buy`);
+      // The app's public address (appOrigin, REACT_APP_PUBLIC_URL of the build), which the mail link opens: in production
+      // the wallet's own origin; here the wallet runs on localhost:3001 (its relying party), the public address is the
+      // frontend's (E2E_FRONTEND_URL).
+      expect(sent.redirectUri).toBe(`${appUrl()}/wallet/kyc?return=buy`);
+      expect(new URL(page.url()).origin).toBe(origin);
 
       // The mail of a verified account: the API sends the merge mail; its link returns to this page.
       await expect(

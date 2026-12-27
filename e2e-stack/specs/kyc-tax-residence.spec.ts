@@ -1749,7 +1749,10 @@ test.describe('KYC step TaxResidence', () => {
       return { address, userDataId: user.userDataId, device };
     }
 
-    test('/wallet/buy without the self-certification shows the hint, and Declare tax residence opens the step', async ({
+    // The bank purchase of the wallet is its own flow (walletBuyFlow, #2449): it explains the refusal in its own notice,
+    // opens no page of the app and starts no KYC step (WALLET_KYC_TEXTS of wallet-buy-flow.tsx, owner decision of
+    // 2026-12-17); the app's own buy page keeps the hint and its button (the cases of /buy above).
+    test('/wallet/buy without the self-certification explains it in the wallet and starts no step', async ({
       page,
     }) => {
       test.setTimeout(420_000);
@@ -1765,8 +1768,26 @@ test.describe('KYC step TaxResidence', () => {
           message: `PUT /v1/buy/paymentInfos of /wallet/buy must be answered with ${TAX_RESIDENCE_REQUIRED}`,
         })
         .toContain(TAX_RESIDENCE_REQUIRED);
-      await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
-      await expectHintOpensStep(page, wallet.userDataId);
+      const buy = walletPage(page, 'Buy');
+      if (!switchOn('walletBuyFlow')) {
+        // without the switch the page holds the app's buy form, whose hint starts the step
+        await expect(buy.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+        await expectHintOpensStep(page, wallet.userDataId);
+        return;
+      }
+      const notice = buy.getByTestId('wallet-buy-kyc');
+      await expect(notice).toContainText('This purchase needs your tax residence. The wallet cannot record it yet.', {
+        timeout: 30_000,
+      });
+      await expect(notice.getByRole('button')).toHaveCount(0);
+      await expect(buy.getByRole('button', { name: 'Declare tax residence' })).toHaveCount(0);
+      await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/);
+      const steps = await queryOne<{ n: string }>(
+        `SELECT COUNT(*) AS n FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence'`,
+        [wallet.userDataId],
+      );
+      expect(Number(steps?.n)).toBe(0);
     });
 
     test('/wallet/sell without the self-certification shows the hint, and Declare tax residence opens the step', async ({
