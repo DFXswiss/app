@@ -1,10 +1,13 @@
 const mockAuth = { session: { role: 'Compliance' as string } };
+// What the API says about storing the note of an AML decision; false or undefined (absent) means the app logs it.
+const mockApi: { canSendAmlNote?: boolean } = { canSendAmlNote: true };
 
 // The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockAuth.
 jest.mock('src/contexts/session-user.context', () => ({
-  useSessionUser: () => ({
-    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.session?.role),
-  }),
+  useSessionUser: () => {
+    const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
+    return { user: { capabilities: { ...staffCapabilitiesForRole(mockAuth.session?.role), ...mockApi } } };
+  },
 }));
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -149,6 +152,14 @@ const data = {
   },
 } as ComplianceUserData;
 
+function noteField(): HTMLTextAreaElement {
+  return screen.getByRole('textbox', { name: 'Notiz *' }) as HTMLTextAreaElement;
+}
+
+function typeNote(note: string): void {
+  fireEvent.change(noteField(), { target: { value: note } });
+}
+
 describe('AmlCheckPendingPanel AML reset', () => {
   beforeEach(() => {
     mockAuth.session = { role: 'Compliance' };
@@ -159,47 +170,35 @@ describe('AmlCheckPendingPanel AML reset', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it('resets a non-completed BuyCrypto with an existing AML result after confirmation', async () => {
-    const onReviewReset = jest.fn().mockResolvedValue(undefined);
+    const onReset = jest.fn().mockResolvedValue(true);
     jest.spyOn(window, 'confirm').mockReturnValue(true);
 
-    render(
-      <AmlCheckPendingPanel
-        data={data}
-        isSaving={false}
-        onUpdate={jest.fn()}
-        onReset={jest.fn()}
-        onReviewReset={onReviewReset}
-      />,
-    );
+    render(<AmlCheckPendingPanel data={data} isSaving={false} onUpdate={jest.fn()} onReset={onReset} />);
 
     expect(screen.getByText('BuyCrypto 130504')).toBeInTheDocument();
     expect(screen.getByText('Transaction 326324 · AML Pass · NA · Status MissingLiquidity')).toBeInTheDocument();
+    expect(screen.getByText('Editor:')).toBeInTheDocument();
+    typeNote('  documents checked\n');
     fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
 
     expect(window.confirm).toHaveBeenCalledWith(
       'AML-Check für BuyCrypto 130504 wirklich zurücksetzen?\n\nDer Status Pass wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.',
     );
-    await waitFor(() => expect(onReviewReset).toHaveBeenCalledWith(buyCrypto));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled());
+    await waitFor(() => expect(onReset).toHaveBeenCalledWith(buyCrypto, 'documents checked', undefined));
+    await waitFor(() => expect(noteField()).toHaveValue(''));
   });
 
   it('does not reset when confirmation is rejected', () => {
-    const onReviewReset = jest.fn().mockResolvedValue(undefined);
+    const onReset = jest.fn();
     jest.spyOn(window, 'confirm').mockReturnValue(false);
 
-    render(
-      <AmlCheckPendingPanel
-        data={data}
-        isSaving={false}
-        onUpdate={jest.fn()}
-        onReset={jest.fn()}
-        onReviewReset={onReviewReset}
-      />,
-    );
+    render(<AmlCheckPendingPanel data={data} isSaving={false} onUpdate={jest.fn()} onReset={onReset} />);
 
+    typeNote('documents checked');
     fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
 
-    expect(onReviewReset).not.toHaveBeenCalled();
+    expect(onReset).not.toHaveBeenCalled();
+    expect(noteField()).toHaveValue('documents checked');
   });
 
   it('allows review reset when KYC is not Check', () => {
@@ -209,11 +208,11 @@ describe('AmlCheckPendingPanel AML reset', () => {
         isSaving={false}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
       />,
     );
 
     expect(screen.queryByText(/KYC-Status auf Check/)).not.toBeInTheDocument();
+    typeNote('documents checked');
     expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
   });
 
@@ -230,7 +229,6 @@ describe('AmlCheckPendingPanel AML reset', () => {
         isSaving={false}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
       />,
     );
 
@@ -256,7 +254,6 @@ describe('AmlCheckPendingPanel AML reset', () => {
         isSaving={false}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
       />,
     );
 
@@ -277,7 +274,6 @@ describe('AmlCheckPendingPanel AML reset', () => {
         isSaving={false}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
       />,
     );
 
@@ -295,7 +291,6 @@ describe('AmlCheckPendingPanel AML reset', () => {
         isSaving={false}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
       />,
     );
 
@@ -312,7 +307,6 @@ describe('AmlCheckPendingPanel AML reset', () => {
         isSaving={false}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
       />,
     );
 
@@ -333,7 +327,6 @@ describe('AmlCheckPendingPanel AML reset', () => {
         isSaving={false}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
       />,
     );
 
@@ -360,18 +353,16 @@ function held(comment: string, ...amlHolds: TransactionAmlHold[]): TransactionIn
 function renderPanel(
   overrides: Partial<ComplianceUserData> = {},
   handlers: Partial<{
-    onUpdate: (...args: never[]) => Promise<void>;
-    onReset: (...args: never[]) => Promise<void>;
-    onReviewReset: (...args: never[]) => Promise<void>;
+    onUpdate: (...args: never[]) => Promise<boolean>;
+    onReset: (...args: never[]) => Promise<boolean>;
     isSaving: boolean;
   }> = {},
 ) {
   const props = {
     data: { ...data, transactions: [pendingTx], ...overrides } as ComplianceUserData,
     isSaving: handlers.isSaving ?? false,
-    onUpdate: handlers.onUpdate ?? jest.fn().mockResolvedValue(undefined),
-    onReset: handlers.onReset ?? jest.fn().mockResolvedValue(undefined),
-    onReviewReset: handlers.onReviewReset ?? jest.fn().mockResolvedValue(undefined),
+    onUpdate: handlers.onUpdate ?? jest.fn().mockResolvedValue(true),
+    onReset: handlers.onReset ?? jest.fn().mockResolvedValue(true),
   };
   const view = render(<AmlCheckPendingPanel {...props} />);
   return { ...view, props };
@@ -394,6 +385,7 @@ describe('AmlCheckPendingPanel pending decision form', () => {
   it('disables saving while the clerk name is loading', () => {
     mockStaffName.isLoading = true;
     renderPanel();
+    typeNote('checked');
 
     expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
   });
@@ -402,13 +394,14 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     mockStaffName.isLoading = false;
     mockStaffName.name = undefined;
     renderPanel();
+    typeNote('checked');
 
     expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
   });
 
   it('hides AmlReason and priceDefinitionAllowedDate once Reset is selected and saves through onReset', async () => {
-    const onReset = jest.fn().mockResolvedValue(undefined);
-    const onUpdate = jest.fn().mockResolvedValue(undefined);
+    const onReset = jest.fn().mockResolvedValue(true);
+    const onUpdate = jest.fn().mockResolvedValue(true);
     const { props } = renderPanel({}, { onReset, onUpdate });
 
     expect(screen.getAllByRole('combobox')).toHaveLength(2);
@@ -422,11 +415,12 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     expect(screen.queryByText('priceDefinitionAllowedDate setzen')).not.toBeInTheDocument();
     expect(screen.getByText(/Reset entfernt AmlCheck, AmlReason und priceDefinitionAllowedDate/)).toBeInTheDocument();
 
+    typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
-    await waitFor(() => expect(onReset).toHaveBeenCalledWith(props.data.transactions[0], 'Alice'));
+    await waitFor(() => expect(onReset).toHaveBeenCalledWith(props.data.transactions[0], 'checked', undefined));
     expect(onUpdate).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Speichern' })).toBeEnabled());
+    await waitFor(() => expect(noteField()).toHaveValue(''));
   });
 
   it('lists NA first and the remaining AmlReasons alphabetically', () => {
@@ -459,29 +453,28 @@ describe('AmlCheckPendingPanel pending decision form', () => {
   });
 
   it('saves Fail with the chosen AmlReason and without a priceDefinitionAllowedDate', async () => {
-    const onUpdate = jest.fn().mockResolvedValue(undefined);
-    const onReset = jest.fn().mockResolvedValue(undefined);
+    const onUpdate = jest.fn().mockResolvedValue(true);
+    const onReset = jest.fn().mockResolvedValue(true);
     const { props } = renderPanel({}, { onUpdate, onReset });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Fail' } });
     fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'NA' } });
+    typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate).toHaveBeenCalledWith(
-      props.data.transactions[0],
-      { amlCheck: 'Fail', amlReason: 'NA', priceDefinitionAllowedDate: undefined },
-      'Alice',
-    );
+    const decision = { amlCheck: 'Fail', amlReason: 'NA', priceDefinitionAllowedDate: undefined, note: 'checked' };
+    expect(onUpdate).toHaveBeenCalledWith(props.data.transactions[0], decision, undefined);
     expect(onReset).not.toHaveBeenCalled();
   });
 
   it('drops a previously ticked priceDefinitionAllowedDate when saving as Fail', async () => {
-    const onUpdate = jest.fn().mockResolvedValue(undefined);
+    const onUpdate = jest.fn().mockResolvedValue(true);
     renderPanel({}, { onUpdate });
 
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.change(amlCheckSelect(), { target: { value: 'Fail' } });
+    typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
@@ -489,35 +482,36 @@ describe('AmlCheckPendingPanel pending decision form', () => {
       amlCheck: 'Fail',
       amlReason: 'ManualCheck',
       priceDefinitionAllowedDate: undefined,
+      note: 'checked',
     });
   });
 
   it('saves Pass with a priceDefinitionAllowedDate when Admin ticks the checkbox', async () => {
     mockAuth.session = { role: 'Admin' };
-    const onUpdate = jest.fn().mockResolvedValue(undefined);
+    const onUpdate = jest.fn().mockResolvedValue(true);
     const { props } = renderPanel({}, { onUpdate });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Pass' } });
     fireEvent.click(screen.getByRole('checkbox'));
+    typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate).toHaveBeenCalledWith(
-      props.data.transactions[0],
-      {
-        amlCheck: 'Pass',
-        amlReason: 'ManualCheck',
-        priceDefinitionAllowedDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-      },
-      'Alice',
-    );
+    const decision = {
+      amlCheck: 'Pass',
+      amlReason: 'ManualCheck',
+      priceDefinitionAllowedDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      note: 'checked',
+    };
+    expect(onUpdate).toHaveBeenCalledWith(props.data.transactions[0], decision, undefined);
   });
 
   it('saves without a priceDefinitionAllowedDate when the checkbox stays unticked', async () => {
-    const onUpdate = jest.fn().mockResolvedValue(undefined);
+    const onUpdate = jest.fn().mockResolvedValue(true);
     renderPanel({}, { onUpdate });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Fail' } });
+    typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
@@ -525,24 +519,61 @@ describe('AmlCheckPendingPanel pending decision form', () => {
       amlCheck: 'Fail',
       amlReason: 'ManualCheck',
       priceDefinitionAllowedDate: undefined,
+      note: 'checked',
     });
   });
 
   it('shows the saving state while the update is running', async () => {
-    let resolveUpdate: () => void = () => undefined;
-    const onUpdate = jest.fn().mockImplementation(() => new Promise<void>((resolve) => (resolveUpdate = resolve)));
+    let resolveUpdate: (saved: boolean) => void = () => undefined;
+    const onUpdate = jest.fn().mockImplementation(() => new Promise<boolean>((resolve) => (resolveUpdate = resolve)));
     renderPanel({}, { onUpdate });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Fail' } });
+    typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
 
     expect(await screen.findByRole('button', { name: 'Speichern...' })).toBeDisabled();
-    resolveUpdate();
+    resolveUpdate(true);
+    await waitFor(() => expect(noteField()).toHaveValue(''));
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+  });
+
+  it.each(['Pass', 'Fail', 'Pending', 'Reset'])('needs a note for %s, not only whitespace', (decision) => {
+    mockAuth.session = { role: 'Admin' };
+    const { props } = renderPanel();
+    fireEvent.change(amlCheckSelect(), { target: { value: decision } });
+    const button = screen.getByRole('button', { name: 'Speichern' });
+
+    expect(noteField()).toBeRequired();
+    expect(noteField()).toHaveAttribute('maxLength', '500');
+    expect(button).toBeDisabled();
+    typeNote(' \n\t ');
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    fireEvent.keyDown(noteField(), { key: 'Enter' });
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(props.onReset).not.toHaveBeenCalled();
+
+    typeNote('checked');
+    expect(button).toBeEnabled();
+  });
+
+  it.each(['Fail', 'Reset'])('keeps the typed note when %s was not saved', async (decision) => {
+    const refuse = jest.fn().mockResolvedValue(false);
+    renderPanel({}, { onUpdate: refuse, onReset: refuse });
+
+    fireEvent.change(amlCheckSelect(), { target: { value: decision } });
+    typeNote('checked');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
     await waitFor(() => expect(screen.getByRole('button', { name: 'Speichern' })).toBeEnabled());
+    expect(refuse).toHaveBeenCalledTimes(1);
+    expect(noteField()).toHaveValue('checked');
   });
 
   it('disables saving while the parent is saving', () => {
     renderPanel({}, { isSaving: true });
+    typeNote('checked');
 
     expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
   });
@@ -550,6 +581,7 @@ describe('AmlCheckPendingPanel pending decision form', () => {
   it('disables saving when no decision is selected', () => {
     renderPanel();
 
+    typeNote('checked');
     fireEvent.change(amlCheckSelect(), { target: { value: '' } });
 
     expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
@@ -557,12 +589,13 @@ describe('AmlCheckPendingPanel pending decision form', () => {
 
   it('blocks a manual Pass when the role drops below Admin before saving', async () => {
     mockAuth.session = { role: 'Admin' };
-    const onUpdate = jest.fn().mockResolvedValue(undefined);
+    const onUpdate = jest.fn().mockResolvedValue(true);
     const { rerender, props } = renderPanel({}, { onUpdate });
 
     fireEvent.change(amlCheckSelect(), { target: { value: 'Pass' } });
     mockAuth.session = { role: 'Compliance' };
     rerender(<AmlCheckPendingPanel {...props} />);
+    typeNote('checked');
 
     const button = screen.getByRole('button', { name: 'Speichern' });
     expect(button).toBeEnabled();
@@ -680,6 +713,22 @@ describe('AmlCheckPendingPanel pending decision form', () => {
     expect(screen.getByText('Keine pendenten AML-Prüfungen vorhanden.')).toBeInTheDocument();
   });
 
+  it.each([
+    ['skips the entry of a call without its note', '', 'note of the AML action'],
+    ['shows the entry of a call with its note', '; comment: no answer', /comment: no answer/],
+  ])('%s', (_case, suffix, shown) => {
+    const call = `Services - ManualCheckPhone; Editor: Alice; result: userData-phoneCallStatus-Unavailable${suffix}`;
+    renderPanel({
+      transactions: [],
+      kycLogs: [
+        { id: 1, type: 'ManualLog', comment: 'note of the AML action', created: '2026-01-01T00:00:00.000Z' },
+        { id: 2, type: 'ManualLog', comment: call, created: '2026-01-01T00:00:01.000Z' },
+      ],
+    });
+
+    expect(screen.getByText(shown)).toBeInTheDocument();
+  });
+
   it('lists call-queue transactions with a deep link to the queue', () => {
     renderPanel({
       transactions: [
@@ -718,6 +767,51 @@ describe('AmlCheckPendingPanel pending decision form', () => {
   });
 });
 
+// An API that does not say it stores the note (canSendAmlNote off, or an older API without it): the panel names the clerk
+// of the log entry the screen then writes. The note stays required.
+describe.each([
+  ['off', false],
+  ['absent', undefined],
+])('AmlCheckPendingPanel with canSendAmlNote %s', (_state, canSendAmlNote) => {
+  beforeEach(() => {
+    mockAuth.session = { role: 'Compliance' };
+    mockApi.canSendAmlNote = canSendAmlNote;
+    mockStaffName.name = 'Alice';
+    mockStaffName.isLoading = false;
+  });
+
+  afterEach(() => {
+    mockApi.canSendAmlNote = true;
+    jest.restoreAllMocks();
+  });
+
+  it.each(['Fail', 'Reset'])('names the clerk with the decision %s', async (decision) => {
+    const { props } = renderPanel();
+    fireEvent.change(amlCheckSelect(), { target: { value: decision } });
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+    typeNote(' checked ');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await waitFor(() => expect(noteField()).toHaveValue(''));
+    const [tx] = props.data.transactions;
+    if (decision === 'Reset') expect(props.onReset).toHaveBeenCalledWith(tx, 'checked', 'Alice');
+    else expect(props.onUpdate).toHaveBeenCalledWith(tx, expect.objectContaining({ note: 'checked' }), 'Alice');
+  });
+
+  it.each([
+    ['BuyCrypto', buyCrypto],
+    ['BuyFiat', failedBuyFiat],
+  ])('names the clerk with the %s reset', async (_name, tx) => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const { props } = renderPanel({ transactions: [tx] });
+    typeNote('checked');
+    fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
+
+    await waitFor(() => expect(noteField()).toHaveValue(''));
+    expect(props.onReset).toHaveBeenCalledWith(tx, 'checked', 'Alice');
+  });
+});
+
 describe('AmlCheckPendingPanel BuyFiat reset entry', () => {
   beforeEach(() => {
     mockStaffName.name = 'Alice';
@@ -726,27 +820,27 @@ describe('AmlCheckPendingPanel BuyFiat reset entry', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('confirms the reset and signs it with the visible editor', async () => {
-    let resolveReset: () => void = () => undefined;
-    const onReset = jest.fn().mockImplementation(() => new Promise<void>((resolve) => (resolveReset = resolve)));
-    const onReviewReset = jest.fn();
+  it('confirms the reset, shows the editor and sends the note', async () => {
+    let resolveReset: (saved: boolean) => void = () => undefined;
+    const onReset = jest.fn().mockImplementation(() => new Promise<boolean>((resolve) => (resolveReset = resolve)));
     jest.spyOn(window, 'confirm').mockReturnValue(true);
-    renderPanel({ transactions: [failedBuyFiat] }, { onReset, onReviewReset });
+    renderPanel({ transactions: [failedBuyFiat] }, { onReset });
 
     expect(screen.getByRole('heading', { name: 'BuyFiat 90001' })).toBeInTheDocument();
     expect(screen.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeInTheDocument();
     expect(screen.getByText('Editor:')).toBeInTheDocument();
     expect(screen.getByText('Alice')).toBeInTheDocument();
+    typeNote(' checked ');
     fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
 
     expect(window.confirm).toHaveBeenCalledWith(
       'AML-Check für BuyFiat 90001 wirklich zurücksetzen?\n\nDer Status Fail wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.',
     );
-    expect(onReset).toHaveBeenCalledWith(failedBuyFiat, 'Alice');
+    expect(onReset).toHaveBeenCalledWith(failedBuyFiat, 'checked', undefined);
     expect(screen.getByRole('button', { name: 'Wird zurückgesetzt...' })).toBeDisabled();
-    resolveReset();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled());
-    expect(onReviewReset).not.toHaveBeenCalled();
+    resolveReset(true);
+    await waitFor(() => expect(noteField()).toHaveValue(''));
+    expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
   });
 
   it('does not reset when confirmation is declined and omits a missing reason', () => {
@@ -755,16 +849,10 @@ describe('AmlCheckPendingPanel BuyFiat reset entry', () => {
     renderPanel({ transactions: [{ ...failedBuyFiat, amlReason: undefined }] }, { onReset });
 
     expect(screen.getByText('Transaction 326400 · AML Fail')).toBeInTheDocument();
+    typeNote('checked');
     fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
+    expect(window.confirm).toHaveBeenCalledTimes(1);
     expect(onReset).not.toHaveBeenCalled();
-  });
-
-  it.each(['saving', 'loading', 'missing clerk'])('disables the reset while %s', (state) => {
-    mockStaffName.isLoading = state === 'loading';
-    mockStaffName.name = state === 'missing clerk' ? undefined : 'Alice';
-    renderPanel({ transactions: [failedBuyFiat] }, { isSaving: state === 'saving' });
-
-    expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
   });
 
   it.each<Partial<TransactionInfo>>([
@@ -810,7 +898,7 @@ describe('AmlCheckPendingPanel BuyFiat reset entry', () => {
   });
 });
 
-describe('AmlCheckPendingPanel review reset entry', () => {
+describe('AmlCheckPendingPanel BuyCrypto reset entry', () => {
   beforeEach(() => {
     mockStaffName.name = 'Alice';
     mockStaffName.isLoading = false;
@@ -818,22 +906,57 @@ describe('AmlCheckPendingPanel review reset entry', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  it('shows the processing state while the review reset is running', async () => {
-    let resolveReset: () => void = () => undefined;
-    const onReviewReset = jest.fn().mockImplementation(() => new Promise<void>((resolve) => (resolveReset = resolve)));
+  it('shows the processing state and keeps the typed note when the reset was not saved', async () => {
+    let resolveReset: (saved: boolean) => void = () => undefined;
+    const onReset = jest.fn().mockImplementation(() => new Promise<boolean>((resolve) => (resolveReset = resolve)));
     jest.spyOn(window, 'confirm').mockReturnValue(true);
-    renderPanel({ transactions: [{ ...buyCrypto, amlReason: undefined }] }, { onReviewReset });
+    renderPanel({ transactions: [{ ...buyCrypto, amlReason: undefined }] }, { onReset });
 
     expect(screen.getByText('Transaction 326324 · AML Pass · Status MissingLiquidity')).toBeInTheDocument();
+    typeNote('checked');
     fireEvent.click(screen.getByRole('button', { name: 'AML-Check zurücksetzen' }));
 
     expect(await screen.findByRole('button', { name: 'Wird zurückgesetzt...' })).toBeDisabled();
-    resolveReset();
+    resolveReset(false);
     await waitFor(() => expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled());
+    expect(noteField()).toHaveValue('checked');
+  });
+});
+
+describe.each([
+  ['BuyCrypto', buyCrypto],
+  ['BuyFiat', failedBuyFiat],
+])('AmlCheckPendingPanel %s reset button', (_source, tx) => {
+  beforeEach(() => {
+    mockStaffName.name = 'Alice';
+    mockStaffName.isLoading = false;
   });
 
-  it('disables the review reset while the parent is saving', () => {
-    renderPanel({ transactions: [buyCrypto] }, { isSaving: true });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('needs a note, not only whitespace', () => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+    const { props } = renderPanel({ transactions: [tx] });
+    const button = screen.getByRole('button', { name: 'AML-Check zurücksetzen' });
+
+    expect(noteField()).toBeRequired();
+    expect(button).toBeDisabled();
+    typeNote(' \n\t ');
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    fireEvent.keyDown(noteField(), { key: 'Enter' });
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(props.onReset).not.toHaveBeenCalled();
+
+    typeNote('checked');
+    expect(button).toBeEnabled();
+  });
+
+  it.each(['saving', 'loading', 'missing clerk'])('stays disabled with a note while %s', (state) => {
+    mockStaffName.isLoading = state === 'loading';
+    mockStaffName.name = state === 'missing clerk' ? undefined : 'Alice';
+    renderPanel({ transactions: [tx] }, { isSaving: state === 'saving' });
+    typeNote('checked');
 
     expect(screen.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
   });
@@ -853,7 +976,6 @@ describe('AmlCheckPendingPanel referrer waiver row', () => {
         isSaving={true}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
         onRefUserKycCleared={onRefUserKycCleared}
       />,
     );
@@ -892,7 +1014,6 @@ describe('AmlCheckPendingPanel Scorechain acknowledgement row', () => {
         isSaving={true}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
         onScorechainCleared={onScorechainCleared}
       />,
     );
@@ -1045,7 +1166,6 @@ describe('AmlCheckPendingPanel monthly limit acknowledgement row', () => {
         isSaving={true}
         onUpdate={jest.fn()}
         onReset={jest.fn()}
-        onReviewReset={jest.fn()}
         onScorechainCleared={onScorechainCleared}
       />,
     );
