@@ -1361,7 +1361,7 @@ How the workflows of this repository keep it:
    listed under [The gate](#the-gate) and [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
-The A38 method exempts release pull requests and the pull requests of measuring runs from this rule,
+The exceptions from this rule are in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
 
 **Release pull requests** are the exception the workflows of this repository keep.
@@ -1373,7 +1373,8 @@ job checks through the API that the pull request is the release pull request bef
 [Test and review protocol](#test-and-review-protocol)).
 
 **Pull requests of measuring runs** exist for this repository as well (`.agent/measuring.json`). The Hub of
-agent.dfx.swiss starts their light checks as the A38 method says; no workflow of this repository starts them.
+agent.dfx.swiss starts their light checks, and those of a pull request no task leads, without a Review 1 as the A38
+method says; no workflow of this repository starts them.
 
 What a **Review 1 record for the head** is says the A38 method,
 [Review records](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#review-records). A bot's association counts for nothing: no comment counts as a Review 1,
@@ -1386,7 +1387,8 @@ The budget is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
 How each automatic event of this repository stays within the budget (how to count: [docs/ci-runner-budget.md](docs/ci-runner-budget.md)):
 
-- **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1:
+- **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1, or without one when it
+  is of a measuring run or no task leads it ([CI start rule](#ci-start-rule)):
   `Lint and Markdown format` (eslint and the checks that take seconds) and `Build and test` (the type check of the app build,
   `scripts/checks/type-check.sh`, and Jest in its scope, the whole suite where the scope asks for it). It builds
   nothing: both builds take longer than the budget leaves beside a whole Jest suite, and they run on `develop`, before
@@ -1440,7 +1442,8 @@ The gate of the Hub of agent.dfx.swiss starts the light checks; no workflow of t
 nothing and runs no code of the pull request. When the Hub stored a Review 1 record as above for the current head
 without a merge blocker, it checks that the pull request is open, its head branch is in this repository, its base is
 `develop`, and its head branch is none of `develop`, `staging` or `main`; the label `ci` is no condition. Then it
-starts every light workflow on the head branch with the inputs `pr`, `head` and `base`:
+starts every light workflow on the head branch with the inputs `pr`, `head` and `base`. A pull request of a measuring
+run and one no task leads need no such record ([CI start rule](#ci-start-rule)). The command is:
 
 ```sh
 gh workflow run pr.yml --repo DFXswiss/app --ref <head branch> -f pr=<number> -f head=<head sha> -f base=develop
@@ -1519,7 +1522,7 @@ other.
 
 | Workflow                                                                                                          | Kind      | On a pull request                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub after Review 1, or by a person; no `pull_request` trigger (a release pull request shows the checks of the push runs of its head); also `push` of `develop` and `main` |
+| `pr.yml` (PR CI)                                                                                                  | light     | dispatched by the Hub (CI start rule) or by a person; no `pull_request` trigger (a release pull request shows the checks of the push runs of its head); also `push` of `develop` and `main` |
 | `light-cancel-pr-ci.yml` (`cancel light PR CI`)                                                                   | canceller | `push` of any other branch and a closed pull request; cancels the light run of that branch, its job is always skipped (no runner)                                                           |
 | `heavy-cancel-*.yml` (one per heavy suite)                                                                        | canceller | `push` of any branch but `develop`, `staging` and `main`, and a closed pull request; cancels the heavy run of that branch, its job is always skipped (no runner)                            |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                              |
@@ -1563,7 +1566,8 @@ GitHub would treat it as the release branch in every expression. No two branches
 `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy
 groups, and a push of one would cancel the runs of the other.
 
-**A newer commit, or closing the pull request, cancels the older run,** within its limits: skip
+**A newer commit, or closing the pull request, cancels the older run,** but never a running release
+gate (item 4 of the [CI start rule](#ci-start-rule)), and within its limits: skip
 instructions in a commit message (the trailer `skip-checks: true` included), the close of a conflicted pull request
 and a release pull request that a newer commit leaves conflicted (all below), and a branch from before this rule until
 `develop` is merged into it (**Where the workflows run from** above). The
@@ -1622,7 +1626,8 @@ the full-stack E2E's (`inputs.app`, else `inputs.branch`), in its group `heavy:f
 branch named `1872`. Group names compare case-insensitively, so branches that differ only in case share
 their groups; that is why such branch names are not allowed (**Branch names** above).
 
-**What still runs before Review 1:** no check, build, test or signal run of a pull request. No workflow of this
+**What still runs before Review 1:** no check, build, test or signal run of a pull request outside the exceptions
+of the [CI start rule](#ci-start-rule). No workflow of this
 repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the
 `local_ci` record without a runner of this repository.
 
@@ -1650,7 +1655,8 @@ its own repository-wide group per environment, in which a newer push cancels the
 older deploy never goes live after a newer one).
 
 **Merging.** A required check that is skipped is no green evidence: GitHub counts it as passing, the Hub does not. A pull request is merged only when its newest light checks on the final head ended with `success`, which needs a
-Review 1 record for that head, draft or not, or a light run a person started by hand.
+Review 1 record for that head, draft or not, an exception of the [CI start rule](#ci-start-rule), or a light run a
+person started by hand.
 
 `scripts/checks/ci-start-rule.test.mjs` enforces the rule in the lint job. It parses every workflow and fails when
 
@@ -1692,9 +1698,9 @@ Review 1 record for that head, draft or not, or a light run a person started by 
 - any job condition, or the condition of a light job's first step, contains `${{` without being exactly one `${{ … }}`
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
-- this file lacks a pinned sentence: the rule items 1 to 5 (no runner before Review 1 for the current head, the label
+- this file lacks a pinned sentence: the rule items 1 to 5 (which runs the rule covers, the label
   `ci` does not lift it, `ci` is no condition, heavy suites only by hand, a newer commit
-  cancels the older one, deploys keep their serialization), the release exception, the bot rule (a bot's association
+  cancels the older one but never a running release gate, deploys keep their serialization), the release exception, the bot rule (a bot's association
   counts for nothing), the draft rule (no label `ci` needed by the gate), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on comments of the review process before
   Review 1, on the Review 1 record in clear, on the heavy groups and their cancellers, on the Hub and the release pull
@@ -3259,7 +3265,8 @@ workflow, script or `.github/` file unreviewed.
 This is this repository's row of the
 [A38 test and review protocol](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#test-and-review-protocol).
 
-- **Stage 1, feature pull request into `develop`.** After the Review 1 record of the head the light checks of PR CI
+- **Stage 1, feature pull request into `develop`.** After the Review 1 record of the head, or without one for the
+  exceptions of the [CI start rule](#ci-start-rule), the light checks of PR CI
   run (`Lint and Markdown format`, and `Build and test`: the type check and Jest; the builds and the release gate tests
   run in the full run, see [Default CI budget](#default-ci-budget)). `Build and test` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
   `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
@@ -3445,7 +3452,7 @@ placeholder (#1702). Hold the answer in a deferred promise, wait until the
 request was made, then settle it and assert the result.
 
 PR CI runs under the [CI start rule](#ci-start-rule): only after the Review 1
-record for the current head, draft or not, started by
+record for the current head, draft or not, or without one for the exceptions of that rule, started by
 the Hub of agent.dfx.swiss, or by a person by hand. Held fork runs are approved
 only as [A38](#a38) says: by a maintainer with write access after the review
 records exist, until the Hub releases them itself. When the job runs for a pull request into `develop` (the
