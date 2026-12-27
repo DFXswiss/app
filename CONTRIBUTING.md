@@ -3628,18 +3628,30 @@ commit in your pull request:
   `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
   that is no gate spec there; the input reaches no script but through the
   environment. The parts `Render part <n>/<m>` (three specs each, one after
-  another) render only those specs, and the commit job takes the list of names
-  from `Resolve the branch`, never from an upload: it refuses a file of a spec
-  that was not named, and a named spec that rendered nothing, so a skipped test
-  never removes its baselines. A spec that no longer takes screenshots, or a
+  another) render only those specs, each selected exactly (Playwright reads a
+  file argument as a regular expression, so the parts pass `/e2e/<name>$` with
+  escaped dots), and the commit job takes the list of names from
+  `Resolve the branch`, never from an upload: it refuses a file of a spec that
+  was not named, and a named spec that rendered nothing, so a named spec whose
+  tests were all skipped keeps all its baselines. That protects a whole spec
+  only: within a named spec that rendered at least one screenshot, the baseline
+  of a test that was skipped or failed to capture is removed like one no test
+  takes any more, as in the full run. Look at the commit of a partial run as at
+  the commit of a full run. A spec that no longer takes screenshots, or a
   deleted spec, loses its baselines in the full run.
 - A failed run is continued, not started anew: "Re-run failed jobs" on the run
   page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
   shard stops none of the others, every green shard keeps its uploaded
   screenshots for the re-run, a re-run shard replaces the upload of its own
-  earlier attempt, and the commit job then takes all of them. A push of the
-  branch cancels the run; its re-run cannot commit any more (the branch is no
-  longer at the rendered commit), so start a new run then.
+  earlier attempt, and the commit job then takes all of them. The uploads are
+  kept for seven days; after that the re-run finds no screenshots of the green
+  shards, so start a new run then. A push of the branch cancels the run; its
+  re-run cannot commit any more (the branch is no longer at the rendered
+  commit), so start a new run then.
+- Because a failing shard stops none of the others, a full run that fails in
+  every shard (for example a broken install) still runs all remaining shards,
+  up to about 17 times 7 runner minutes. Cancel such a run by hand:
+  `gh run cancel <run id> --repo DFXswiss/app`.
 - A visual regression run (`visual.yml`) on the new head stays the authority:
   the update renders baselines, it tests nothing.
 - GitHub does not run the workflows of the baseline commits by itself: their
