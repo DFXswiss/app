@@ -36,11 +36,11 @@ e2e/passkey wallet,2026-12-27T07:41:57Z,1098.400,16,fail,2027-01-24T00:00:00Z
 e2e/payment chain,0,0,0,,2027-01-09T00:00:00Z
 e2e/payment links,2026-12-27T00:54:37Z,322.880,4,pass,
 e2e/realunit,2026-12-27T04:29:55Z,177.363,16,pass,
-e2e/sell and swap,2026-12-27T16:52:44Z,352.854,16,pass,
+e2e/sell and swap,2026-12-27T19:32:26Z,330.127,16,pass,
 e2e/sell from a wallet,2026-12-27T15:30:27Z,51.967,16,pass,
 e2e/sign-in,2026-12-27T16:05:27Z,280.585,8,pass,
 e2e/sign-in with a wallet,2026-12-27T16:10:08Z,119.030,8,pass,
-e2e/stack setup,2026-12-27T16:36:46Z,989.478,16,pass,
+e2e/stack setup,2026-12-27T19:15:09Z,1069.614,16,pass,
 e2e/staff hardware key,2026-12-27T11:19:53Z,1624.007,4,pass,
 e2e/support,2026-12-27T06:37:25Z,192.238,16,pass,
 e2e/transactions,2026-12-27T14:29:15Z,74.248,8,pass,
