@@ -10,7 +10,9 @@
  * send; fixtures/environment.ts blocks every other one before it leaves.
  *
  * A spec file holds either only shared tests (they only read, need no login, database or test data, trigger nothing
- * on the server, and the running environment shows the same) or only ci-only tests. The shared files live in
+ * on the server, and the running environment shows the same; the exceptions on dev are the writes of
+ * WRITING_ENVIRONMENTS below: the passkey wallet, the key pair login and the company sign-in) or only ci-only tests.
+ * The shared files live in
  * e2e-stack/specs/shared/ (SHARED_DIR): only a file there may be true for dev, stg or prd, and every file there passes
  * the check of a real environment (checkEnvironmentSpecs) even while all its values are false.
  *

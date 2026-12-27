@@ -880,19 +880,23 @@ a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `s
 
 To add a test to an environment:
 
-1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data. Take `test`,
+1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions on dev
+   are the passkey wallet, the key pair login and the company sign-in, see
+   [docs/test-environments.md](../docs/test-environments.md#when-a-test-may-run-on-dev-stg-or-prd)). Take `test`,
    `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`, and give it its
    topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
-   there. The list of dev may also name the writes of the passkey wallet and the key pair login (`WRITING_ENVIRONMENTS`,
-   [docs/test-environments.md](../docs/test-environments.md#the-passkey-wallet-on-dev)), each as an entry whose reason
+   there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
+   (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
+   [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
+   [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
    says so. A test that needs a passkey asks for the fixture `virtualPasskey`.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
 public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
-mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the key pair login). Its run-mode path is proven against the local stand-in only.
+mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key pair login and the company sign-in, see [docs/test-environments.md](../docs/test-environments.md#the-company-sign-in-on-dev)). Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
 mode, except those it skips with a reason, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
