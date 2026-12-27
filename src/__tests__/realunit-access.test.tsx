@@ -73,6 +73,18 @@ describe('realunitCapabilities', () => {
     ['a user without capabilities', {}],
     ['an older API without the fields', { capabilities: { canEditName: true } }],
     [
+      'an API that offers none of them',
+      {
+        capabilities: {
+          realUnitStaffDashboard: { available: false },
+          realUnitQuotes: { available: false },
+          canConfirmRealUnitPayment: false,
+          canGrantRealUnitManualPrize: false,
+          canManageRealUnitTransferCostLimits: false,
+        },
+      },
+    ],
+    [
       'malformed values',
       {
         capabilities: {
