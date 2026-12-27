@@ -283,6 +283,9 @@ describe('SparPlaceMap', () => {
       'Pay with Bitcoin at the checkout.',
       'shopping',
     ]);
+    const description = (mockSetDOMContent.mock.calls[0][0] as HTMLElement).children[2] as HTMLElement;
+    expect(description.style.maxHeight).toBe('96px');
+    expect(description.style.overflowY).toBe('auto');
     expect(popupLines[1]).toEqual(['SPAR Teil', 'Hauptstrasse', 'shopping']);
     expect(popupLines[2]).toEqual(['SPAR Stadt', 'Bern', 'shopping']);
     const labels = mockMarker.mock.calls.map(([options]) =>
