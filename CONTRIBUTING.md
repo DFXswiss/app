@@ -273,7 +273,9 @@ and any comparable on/off value per environment. In this repository:
 
 #### The DFX feature configuration model
 
-The DFX team rule set describes how a DFX repository keeps its feature switches, "the DFX feature configuration model":
+The general rules of a feature switch are in the A38 method,
+[Feature switches](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches). This
+model holds what this repository adds to them; points 5 and 7 name only the local part:
 
 1. One versioned file per environment (`dev`, `stg`, `prd`, and `loc` for local runs and tests where a repository needs
    one) that holds only non-secret boolean switches; secrets and connection settings stay in environment variables.
@@ -283,11 +285,11 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 3. The environment is selected once (at build time for a browser app); a missing or unknown value fails hard and never
    falls back to a permissive default.
 4. Code reads a switch only through one accessor, never the file directly.
-5. A switched-off feature is off everywhere: entry points refuse, no route, no menu entry, no request to its backend
-   endpoint; its jobs, observers, alerts and logs are off; tests cover both positions.
+5. What a switched-off feature does and which positions the tests cover says the method. Here it also has no route,
+   no menu entry and no request to its backend endpoint, and its observers and logs are off.
 6. Runtime overrides may only switch further off, never on.
-7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
-   and a test checks it.
+7. The value of a new switch in each environment and that `stg` equals `prd` are rules of the method. Here the `loc`
+   file is excluded from both, and a test checks the equality.
 
 In this app the model covers the switches in the files; a feature that depends on the backend gets none there (see [A
 feature switch exists only once](#a-feature-switch-exists-only-once)).
@@ -375,8 +377,8 @@ build with the switch off has it.
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- The staff sign-in with a YubiKey has no switch of this app: a feature that spans the API and the app has its switch
-  only in the API, and the app adapts to it (owner rule of 2026-12-15). The API's switch `hardwareKeyLogin` decides
+- The staff sign-in with a YubiKey has no switch of this app, because it depends on the API
+  ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The API's switch `hardwareKeyLogin` decides
   whether the proof is required; the API serves its hardware-key routes (status, registration, sign-in and the
   administration of the keys) in both positions. So the routes `/hardware-key`, `/hardware-key/add` and
   `/admin/hardware-keys`, their menu entries ("Hardware keys" for Admin, "Staff sign-in" for a pending session, "Add a
@@ -634,8 +636,8 @@ build with the switch off has it.
   [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
-- The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
-  feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
+- The pre-computed portfolio of the passkey desk has no switch in this app, because it depends on wallet-api
+  ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
   (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-feature-switch.ts`, the one reader of wallet-api's
   features). While that answer has it
@@ -646,7 +648,7 @@ build with the switch off has it.
   switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
   the feature off; a production build ignores it.
 - The wallet's own Lightning address on the Receive screen (Spark family, wallet-api
-  `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, by the same owner rule. It follows
+  `GET /v1/wallet/spark/lightning-address`) has no switch in this app either, for the same reason. It follows
   wallet-api's feature `lightningAddress`, read with `isWalletFeatureEnabled` from `features` of `GET /v1/wallet/config`:
   while that answer has it on, the desk passes the Receive panel a reader of the address; while it has it off or names
   no `features`, or before it arrives, the panel gets no reader. The reader (`wallet-client.ts`) asks
@@ -889,8 +891,8 @@ build with the switch off has it.
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 - Spark and Lightning in the DFX Web Wallet (the device session, the Lightning balance, receiving and paying) have no
-  switch in this app (owner rule of 2026-12-15: a switch of a feature that spans wallet-api and this app exists only in
-  wallet-api, and the app adapts to it). They follow wallet-api's spark family alone (its switch
+  switch in this app, because they depend on wallet-api
+  ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). They follow wallet-api's spark family alone (its switch
   `walletFamilies.spark`, read as `families.spark` of `GET /v1/wallet/config`). While that answer has the family off,
   or before it arrives, the wallet offers no Spark family (no Lightning choice on Receive, no Lightning row on the
   home, no section Lightning payments in the History), builds no `SparkDeviceSession`, sends no request to
@@ -1327,26 +1329,35 @@ The rule is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
 How the workflows of this repository keep it:
 
-1. Here the rule covers every run that takes a runner: the light checks, the control and signal workflows
-   (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller. The label `ci` does not
-   lift this. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
+1. Here the rule covers every run that takes a runner on a pull request: the light checks, the control and signal
+   workflows (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller. The label
+   `ci` does not lift this. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
    its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
 2. A draft is treated like any other pull request. The label `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
    agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
 4. That a newer commit cancels the runs of the older one says the A38 method,
-   [Full suite after Review 1](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#full-suite-after-review-1). The
+   [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
+   On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running
+   release gate (`release-gate-main.yml`): that runs to its end (see [What runs where](#what-runs-where)). The
    limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included;
    the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
    listed under [The gate](#the-gate) and [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
-The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
-`auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate runs
+The A38 method exempts release pull requests and the pull requests of measuring runs from this rule,
+[Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
+
+**Release pull requests** are the exception the workflows of this repository keep.
+Here it holds for the release pull requests `develop` -> `staging` and `staging` -> `main` that
+`auto-release-pr.yaml` opens from this repository's own branches. They get no review records in this repository and
+keep these checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate runs
 when that pull request opens or gets a commit, and when a person re-runs it, for seconds and without a checkout, and its
 job checks through the API that the pull request is the release pull request before it sets anything (see
 [Test and review protocol](#test-and-review-protocol)).
+
+**Pull requests of measuring runs** exist for this repository as well (`.agent/measuring.json`). The Hub of
+agent.dfx.swiss starts their light checks as the A38 method says; no workflow of this repository starts them.
 
 What a **Review 1 record for the head** is says the A38 method,
 [Review records](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#review-records). A bot's association counts for nothing: no comment counts as a Review 1,
@@ -2850,9 +2861,8 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
 ## E-mail and password account (wallet-api feature `emailPasswordLogin`)
 
 The wallet of an e-mail address and a password, without a passkey (DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
-DFXswiss/packages#356), is a wallet-api feature, and this app has no switch of its own for it (owner rule of
-2026-12-15: a feature switch never exists twice across repositories; the switch of a wallet feature lives only in
-wallet-api). The app reads wallet-api's effective state from `features.emailPasswordLogin` of the public
+DFXswiss/packages#356), is a wallet-api feature, and this app has no switch of its own for it
+([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The app reads wallet-api's effective state from `features.emailPasswordLogin` of the public
 `GET /v1/wallet/config` (`isLoadedWalletFeatureEnabled` in `src/components/home/wallet/passkey-wallet-features.ts`,
 which answers through `isWalletFeatureEnabled` from the config it loads once per page and keeps in the tab's memory,
 since the sign-in screens have no config of their own); wallet-api reports it true only while its e-mail routes work. It builds
