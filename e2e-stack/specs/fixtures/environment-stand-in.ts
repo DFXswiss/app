@@ -185,7 +185,16 @@ export async function startStandIn(): Promise<StandIn> {
       });
     } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
     else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
-    else if (url.pathname === '/v1/reset') {
+    else if (url.pathname === '/v1/trickle') {
+      // An answer that never completes: the headers at once, then one byte every 100 ms, so the connection is never
+      // idle. Its end is a hit of its own (`CLOSED /v1/trickle`): the client gave up and closed the connection.
+      response.writeHead(200, { 'content-type': 'text/plain' });
+      const timer = setInterval(() => response.write('.'), 100);
+      response.on('close', () => {
+        clearInterval(timer);
+        hits.push('CLOSED /v1/trickle');
+      });
+    } else if (url.pathname === '/v1/reset') {
       // Every first, third, ... request loses its connection before any answer: what a client may retry.
       resets += 1;
       if (resets % 2 === 1) request.socket.destroy();
@@ -252,6 +261,7 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/v1/read', why: 'a read' },
     { method: 'GET', host, path: '/v1/slow', why: 'a read above 100 ms' },
     { method: 'GET', host, path: '/v1/delayed', why: 'a read that answers after the test ended' },
+    { method: 'GET', host, path: '/v1/trickle', why: 'a read whose answer never completes' },
     { method: 'GET', host, path: '/v1/reset', why: 'a read whose first connection is reset' },
     { method: 'GET', host, path: '/redirect-n/*', why: 'a chain of n redirects' },
   ];
@@ -360,6 +370,8 @@ export async function runStandIn(options: {
   apiUrl?: string;
   /** How long the end of a test waits for its requests still running (the guard's own limit by default). */
   settleLimitMs?: number;
+  /** How long the guard's own client waits for a complete answer (the guard's own limit by default). */
+  requestLimitMs?: number;
   env?: Record<string, string | undefined>;
 }): Promise<StandInRun> {
   const { standIn } = options;
@@ -383,6 +395,7 @@ export async function runStandIn(options: {
       allowedRequests,
       outputDir: path.join(dir, 'output'),
       settleLimitMs: options.settleLimitMs,
+      requestLimitMs: options.requestLimitMs,
       answeredByGuard: options.answered,
     }),
   );
