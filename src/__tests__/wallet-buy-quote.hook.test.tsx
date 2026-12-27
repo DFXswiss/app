@@ -32,6 +32,7 @@ let mockSessionUser: unknown = 'mirror';
 let mockSessionKey: string | undefined = 's7';
 
 jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('../test-utils/personal-iban-sdk-mock').personalIbanSdkMock,
   AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
   FiatPaymentMethod: { BANK: 'Bank' },
   PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },

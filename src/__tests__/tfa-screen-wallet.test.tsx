@@ -136,6 +136,21 @@ describe('TfaScreen in the wallet', () => {
     expect(mockGoBack).not.toHaveBeenCalled();
   });
 
+  it('hands nothing back when the verification ends after Back closed the screen', async () => {
+    let verified: () => void = () => undefined;
+    mockKycVerify2fa.mockReturnValue(new Promise<void>((resolve) => (verified = resolve)));
+    const view = render(<TfaScreen wallet={wallet} />);
+    await screen.findByText('Next');
+
+    await act(async () => screen.getByText('Next').click());
+    view.unmount();
+    await act(async () => verified());
+
+    expect(mockKycVerify2fa).toHaveBeenCalledWith('WALLET_CODE', '123456');
+    expect(mockOnDone).not.toHaveBeenCalled();
+    expect(mockGoBack).not.toHaveBeenCalled();
+  });
+
   it('marks a wrong code and stays', async () => {
     mockKycVerify2fa.mockRejectedValue({ statusCode: 403, message: 'Invalid' });
     render(<TfaScreen wallet={wallet} />);
