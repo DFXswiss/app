@@ -454,6 +454,57 @@ describe('NoteList', () => {
     expect(screen.queryByText('Note not found')).not.toBeInTheDocument();
   });
 
+  // A failure an action overtook still shows when that action shows or clears no message of its own.
+  it('shows a late load error when the newer action has no message of its own', async () => {
+    let rejectLoad: (e: Error) => void = () => undefined;
+    mockGetSupportNote.mockReturnValue(new Promise((_, reject) => (rejectLoad = reject)));
+    render(<NoteList notes={[note({ id: 1 }), note({ id: 2, content: 'Text B' })]} onChange={jest.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Text anzeigen' }));
+    fireEvent.click(screen.getAllByTitle('Edit')[1]);
+    await screen.findByDisplayValue('Text B');
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await act(async () => rejectLoad(new Error('Note not found')));
+
+    expect(screen.getByText('Note not found')).toBeInTheDocument();
+  });
+
+  // A delete owns the message too: a text load answering late does not replace the delete's error.
+  it('keeps a newer delete error when a pending text load fails late', async () => {
+    let rejectLoad: (e: Error) => void = () => undefined;
+    mockGetSupportNote.mockReturnValue(new Promise((_, reject) => (rejectLoad = reject)));
+    mockDeleteSupportNote.mockRejectedValue(new Error('Forbidden'));
+    render(<NoteList notes={[note({ id: 1 }), note({ id: 2, content: 'Text B' })]} onChange={jest.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Text anzeigen' }));
+    fireEvent.click(screen.getAllByTitle('Delete')[1]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+    });
+    expect(screen.getByText('Forbidden')).toBeInTheDocument();
+
+    await act(async () => rejectLoad(new Error('Note not found')));
+
+    expect(screen.getByText('Forbidden')).toBeInTheDocument();
+    expect(screen.queryByText('Note not found')).not.toBeInTheDocument();
+  });
+
+  // Of two overlapping text loads, the newer one owns the message, whichever answers first.
+  it('keeps the error of the newer of two text loads', async () => {
+    const rejecters: Record<number, (e: Error) => void> = {};
+    mockGetSupportNote.mockImplementation((id: number) => new Promise((_, reject) => (rejecters[id] = reject)));
+    render(<NoteList notes={[note({ id: 1 }), note({ id: 2 })]} onChange={jest.fn()} />);
+
+    const [showA, showB] = screen.getAllByRole('button', { name: 'Text anzeigen' });
+    fireEvent.click(showA);
+    fireEvent.click(showB);
+    await act(async () => rejecters[2](new Error('Note B not found')));
+    await act(async () => rejecters[1](new Error('Note A not found')));
+
+    expect(screen.getByText('Note B not found')).toBeInTheDocument();
+    expect(screen.queryByText('Note A not found')).not.toBeInTheDocument();
+  });
+
   it('does not open the editor when the text cannot be loaded', async () => {
     mockGetSupportNote.mockRejectedValue(new Error('Note not found'));
     render(<NoteList notes={[note()]} onChange={jest.fn()} />);
