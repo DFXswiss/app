@@ -781,7 +781,7 @@ test.describe('Passkey wallet', () => {
       await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
       await amount.getByLabel('Amount (BTC)').blur();
       await expect(amount.getByLabel('Amount (BTC)')).toHaveCSS('border-width', '2px');
-      await expect(amount.getByLabel('Amount (BTC)')).toHaveCSS('border-radius', '16px');
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveCSS('border-radius', '26px');
       await expect(amount.locator('.passkey-amount-field')).toHaveCSS('border-width', '0px');
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-dust'), amount);
     });

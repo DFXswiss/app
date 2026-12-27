@@ -949,15 +949,15 @@ export async function captureManualRecipient(page: Page, device: BankBaselineDev
 }
 
 export async function expectPrimaryLook(button: Locator, enabled: boolean): Promise<void> {
-  const fill = await button.evaluate((node, active) => {
-    const glass = getComputedStyle(node, '::after');
-    return active ? glass.backgroundImage : glass.backgroundColor;
-  }, enabled);
-  if (enabled) {
-    expect(fill).toContain('linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))');
-  } else {
-    expect(fill).toBe('rgb(232, 237, 244)');
-  }
+  // Polled: right after a press the fill is still on its way to the colour of the new state.
+  const fill = () =>
+    button.evaluate((node, active) => {
+      const glass = getComputedStyle(node, '::after');
+      return active ? glass.backgroundImage : glass.backgroundColor;
+    }, enabled);
+  await expect
+    .poll(fill)
+    .toContain(enabled ? 'linear-gradient(rgb(30, 110, 247), rgb(11, 87, 207))' : 'rgb(232, 237, 244)');
   await expect(button).toHaveCSS('color', enabled ? 'rgb(255, 255, 255)' : 'rgb(86, 97, 116)');
 }
 

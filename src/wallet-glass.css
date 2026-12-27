@@ -193,8 +193,8 @@
     box-shadow: none;
   }
 
-  .dfx-wallet-glass [data-testid='passkey-cancel-payment'] > dl.bg-dfxGray-300,
-  .dfx-wallet-glass [data-testid='passkey-speed-up'] > .bg-dfxGray-300,
+  .dfx-wallet-glass .dfx-wallet-content [data-testid='passkey-cancel-payment'] > dl.bg-dfxGray-300,
+  .dfx-wallet-glass .dfx-wallet-content [data-testid='passkey-speed-up'] > .bg-dfxGray-300,
   .dfx-wallet-glass #passkey-speed-up-rate {
     background: var(--glass-ground);
   }
@@ -2022,6 +2022,7 @@
   }
 
   .dfx-wallet-glass .wtk-rate {
+    position: relative; /* holds the visually hidden "Details" of the densest steps while the content scrolls */
     border-radius: var(--glass-group-radius);
 
     &:focus-visible {
@@ -2079,8 +2080,9 @@
     }
   }
 
-  /* One card for the bank details and the recipient while they stand below each other (wallet-trade-kit.css). */
-  @media (min-height: 501px), (max-aspect-ratio: 4/3), (max-width: 479.98px) {
+  /* One card for the bank details and the recipient while they stand below each other (wallet-trade-kit.css). A window
+     of exactly 4:3 (480 x 360) shows them in two columns, so the ratio ends just below it. */
+  @media (min-height: 501px), (max-aspect-ratio: 1333/1000), (max-width: 479.98px) {
     .dfx-wallet-glass .wtk-fit:has(.wtk-recipient) .wtk-list:not(.wtk-recipient) {
       border-end-start-radius: 0;
       border-end-end-radius: 0;
@@ -2134,8 +2136,12 @@
   }
 
   .dfx-wallet-glass .wsf-account {
-    min-block-size: 60px;
     padding: 8px var(--glass-gutter);
+  }
+
+  /* The two densest steps give the height back, so the form with its open fee details fits 320 x 568. */
+  .dfx-wallet-glass .wtk-fit:not([data-density='3'], [data-density='4']) .wsf-account {
+    min-block-size: 60px;
   }
 
   .dfx-wallet-glass .wsf-account-iban {

@@ -2289,6 +2289,7 @@ test.describe('Passkey cancel payment', () => {
     await expect(review.getByText('Network fee paid so far', { exact: true })).toBeVisible();
     await expect(review.getByText('Refund to your wallet', { exact: true })).toBeVisible();
     await expect(review.getByText('New network fee', { exact: true })).toBeVisible();
+    await expect(review.locator('dl').first()).toHaveCSS('background-color', 'rgb(242, 242, 247)');
     await showCancelCard(page);
     await shot(page, 'passkey-tx-cancel-review-proven.png');
   });
@@ -2594,7 +2595,7 @@ test.describe('Passkey speed up', () => {
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
     // A white card of the glass design, with its facts and its field on the ground colour.
     await expect(review(page)).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    for (const inner of ['#passkey-speed-up-rate', 'dl', '[data-testid="passkey-speed-up-hint"]']) {
+    for (const inner of ['#passkey-speed-up-rate', 'dl']) {
       await expect(review(page).locator(inner).first()).toHaveCSS('background-color', 'rgb(242, 242, 247)');
     }
     await shot(page, 'passkey-tx-speed-up-review.png');
@@ -2810,6 +2811,7 @@ test.describe('Passkey speed up', () => {
     await pending.click();
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeVisible();
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCSS('background-color', 'rgb(242, 242, 247)');
     await showReview(page, 'Current fee rate', 'New fee rate', 'New total network fee', 'Stays in your wallet');
     await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeInViewport({ ratio: 1 });
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });

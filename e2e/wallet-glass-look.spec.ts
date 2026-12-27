@@ -46,8 +46,10 @@ const layout = (page: Page) =>
       }),
   );
 
-// The layout once nothing moves any more: a chat still scrolls to its last message when it appears.
+// The layout once nothing moves any more: the fonts are there (a title gets wider with its own), and a chat has scrolled
+// to its last message.
 async function layoutAtRest(page: Page): Promise<string[]> {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   let last = await layout(page);
   await expect(async () => {
     const before = last;
