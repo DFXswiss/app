@@ -15,6 +15,7 @@ import {
   BankTxUnassignedTypes,
   boolBadge,
   buildAddress,
+  amlDecisionLogResults,
   buildKycLogMessage,
   DEFAULT_REF,
   DetailRow,
@@ -449,6 +450,41 @@ describe('buildAddress', () => {
   it('gives - without an address part', () => {
     expect(buildAddress()).toBe('-');
     expect(buildAddress({})).toBe('-');
+  });
+});
+
+describe('amlDecisionLogResults', () => {
+  const tx = { table: 'buyCrypto' as const, id: 12, transactionId: 7, amlCheck: 'Pending', amlReason: 'ManualCheck' };
+  const text = (...args: Parameters<typeof amlDecisionLogResults>) =>
+    amlDecisionLogResults(...args).map((r) => `${r.table}-${r.column}-${r.value}`);
+
+  it('names the transaction and what the decision set', () => {
+    expect(text(tx, { amlCheck: 'Pass', amlReason: 'NA', priceDefinitionAllowedDate: '2026-02-01' })).toEqual([
+      'buyCrypto-id-12',
+      'transaction-id-7',
+      'buyCrypto-amlCheck-Pass',
+      'buyCrypto-amlReason-NA',
+      'buyCrypto-priceDefinitionAllowedDate-2026-02-01',
+    ]);
+  });
+
+  it('names what a reset removed', () => {
+    expect(text(tx, { amlCheck: 'Reset' })).toEqual([
+      'buyCrypto-id-12',
+      'transaction-id-7',
+      'buyCrypto-amlCheck-Reset',
+      'buyCrypto-previousAmlCheck-Pending',
+      'buyCrypto-previousAmlReason-ManualCheck',
+    ]);
+  });
+
+  it('says none for a reset of a transaction without a check or a reason, and leaves an unknown transaction out', () => {
+    expect(text({ table: 'buyFiat', id: 13 }, { amlCheck: 'Reset' })).toEqual([
+      'buyFiat-id-13',
+      'buyFiat-amlCheck-Reset',
+      'buyFiat-previousAmlCheck-none',
+      'buyFiat-previousAmlReason-none',
+    ]);
   });
 });
 

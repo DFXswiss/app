@@ -7,6 +7,8 @@ let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockch
 let mockAuth: { isInitialized: boolean; session?: { account: number } };
 // the pending-invite requests stay unanswered here (set in beforeEach: Jest resets mocks)
 const mockCall = jest.fn();
+// getInviteConfig of the package sends this request
+const mockGetInviteConfig = () => mockCall({ url: 'auth/invite/config', method: 'GET', token: false });
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
@@ -14,6 +16,7 @@ jest.mock('@dfx.swiss/react', () => ({
   // a session these cases set is a live one (SEC-275 treats an expired session at the start apart)
   useAuthContext: () => ({ isLoggedIn: Boolean(mockAuth.session), ...mockAuth }),
   useApi: () => ({ call: mockCall }),
+  useAuth: () => ({ getInviteConfig: mockGetInviteConfig }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({

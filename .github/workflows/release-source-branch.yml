@@ -12,12 +12,15 @@
 # runs the same script on every push to develop or staging, is the signal.
 # GitHub has no native source-branch restriction; this job is the gate.
 #
-# CI start rule (CONTRIBUTING.md, "CI start rule"): no run before Review 1, and
-# the release pull requests are its only exception. The job therefore runs only
+# The CI start rule is in the A38 method
+# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks);
+# in this repository the release pull requests are its only exception
+# (CONTRIBUTING.md, "CI start rule"). The job therefore runs only
 # for a release pull request (head develop into staging, or staging into main,
 # from this repository); any other pull request into staging or main gets a
 # skipped job (no runner), and GitHub counts a skipped check as passing. Such a
-# pull request is not allowed (every pull request targets develop) and gets no
+# pull request is not allowed
+# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#branch-flow) and gets no
 # CI from the Hub's gate (it dispatches only for develop); neither
 # staging nor main requires this check today (CONTRIBUTING.md, "Branches and
 # environments"). The step below keeps its own head check as a second line.

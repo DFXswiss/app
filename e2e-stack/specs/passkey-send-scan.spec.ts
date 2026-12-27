@@ -18,6 +18,7 @@
 import { expect, test } from './fixtures';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import {
+  chooseDeskAction,
   backToDesk,
   installPrfAuthenticator,
   openReceiveAddress,
@@ -70,7 +71,7 @@ test.describe('Passkey wallet: send to a scanned QR code', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await chooseDeskAction(page, 'Send');
     // The camera reads the code on its own: no button, no typing. Before the reader of this page, this browser showed
     // "QR scanning is not available in this browser." and never reached the amount page this way.
     const amount = page.getByTestId('passkey-send-amount');

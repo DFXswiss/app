@@ -3,6 +3,36 @@ set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
+# The switch set of the run (CONTRIBUTING.md, "The switch set of a run"): `test` (the default) builds every app image with
+# the tests' own set src/config/features/test.json and runs wallet-api of the loc app in its `loc` environment, as
+# before; `prd` builds them with the file of Production src/config/features/prd.json of this checkout and runs that
+# wallet-api in its `loc` environment with STG's test profile (WALLET_LOC_PROFILE=stg, DFXswiss/wallet-api#232): STG's
+# switches, which equal Production's, and loc's chain list with BitcoinRegtest (a hosted environment never answers
+# regtest). The relying party of the loc app's page http://localhost:3001 is then wallet-api's second relying party
+# `localhost` (PASSKEY_LOCAL_ORIGIN), which only the `stg` and `dev` profiles accept. Any other value stops here. The
+# values go to .env.generated below, so every later compose call (the tests, the builds) resolves the same ones.
+E2E_SWITCH_SET="${E2E_SWITCH_SET:-test}"
+case "$E2E_SWITCH_SET" in
+  test)
+    E2E_WALLET_API_LOC_PROFILE=
+    E2E_WALLET_API_RP_ID=localhost
+    E2E_WALLET_API_ORIGIN=http://localhost:3001
+    E2E_WALLET_API_LOCAL_ORIGIN=
+    ;;
+  prd)
+    E2E_WALLET_API_LOC_PROFILE=stg
+    E2E_WALLET_API_RP_ID=stg-app.dfx.swiss
+    E2E_WALLET_API_ORIGIN=https://stg-app.dfx.swiss
+    E2E_WALLET_API_LOCAL_ORIGIN=http://localhost:3001
+    ;;
+  *)
+    log_error "E2E_SWITCH_SET must be test or prd (got '${E2E_SWITCH_SET}')."
+    exit 1
+    ;;
+esac
+export E2E_SWITCH_SET E2E_WALLET_API_LOC_PROFILE E2E_WALLET_API_RP_ID E2E_WALLET_API_ORIGIN E2E_WALLET_API_LOCAL_ORIGIN
+log_info "Switch set: ${E2E_SWITCH_SET} (app src/config/features/${E2E_SWITCH_SET}.json, wallet-api of the loc app: loc, profile ${E2E_WALLET_API_LOC_PROFILE:-none})."
+
 # The three backends of the stack: the DFX API, wallet-api (the passkey wallet's backend, with electrs, the chain
 # index of its sync service) and front-api (the public entry in front of both). For each, a prebuilt image wins
 # (E2E_API_IMAGE, E2E_WALLET_API_IMAGE and E2E_ELECTRS_IMAGE, E2E_FRONT_API_IMAGE); otherwise it is built from a
@@ -148,6 +178,12 @@ printf 'E2E_TESTS_IMAGE=%s\n' "$E2E_TESTS_IMAGE" >> "$generated_env"
 printf 'E2E_WALLET_API_IMAGE=%s\n' "$E2E_WALLET_API_IMAGE" >> "$generated_env"
 printf 'E2E_ELECTRS_IMAGE=%s\n' "$E2E_ELECTRS_IMAGE" >> "$generated_env"
 printf 'E2E_FRONT_API_IMAGE=%s\n' "$E2E_FRONT_API_IMAGE" >> "$generated_env"
+# The switch set and what follows from it (top of this file): the builds, wallet-api and the tests read them.
+printf 'E2E_SWITCH_SET=%s\n' "$E2E_SWITCH_SET" >> "$generated_env"
+printf 'E2E_WALLET_API_LOC_PROFILE=%s\n' "$E2E_WALLET_API_LOC_PROFILE" >> "$generated_env"
+printf 'E2E_WALLET_API_RP_ID=%s\n' "$E2E_WALLET_API_RP_ID" >> "$generated_env"
+printf 'E2E_WALLET_API_ORIGIN=%s\n' "$E2E_WALLET_API_ORIGIN" >> "$generated_env"
+printf 'E2E_WALLET_API_LOCAL_ORIGIN=%s\n' "$E2E_WALLET_API_LOCAL_ORIGIN" >> "$generated_env"
 printf 'E2E_FRONT_API_FEATURE_ENV=%s\n' "$E2E_FRONT_API_FEATURE_ENV" >> "$generated_env"
 printf 'E2E_FRONT_API_COMMIT=%s\n' "$E2E_FRONT_API_COMMIT" >> "$generated_env"
 # A fresh PIV attestation test chain for this run, made in memory and never committed: the API's local environment
