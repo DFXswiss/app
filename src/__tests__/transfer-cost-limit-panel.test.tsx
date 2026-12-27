@@ -174,15 +174,57 @@ describe('RealunitTransferCostLimitPanel', () => {
     expect(mockUpdateTransferCostLimit).not.toHaveBeenCalled();
   });
 
-  it('does not save when CHF is 1.123', async () => {
+  it.each([
+    [CHF_LABEL, '1.123'],
+    [CHF_LABEL, "1'0000"],
+    [CHF_LABEL, "1'00"],
+    [CHF_LABEL, "1000'000"],
+    [CHF_LABEL, "0'100"],
+    [CHF_LABEL, "1'000’000"],
+    [CHF_LABEL, '1,000'],
+    [CHF_LABEL, "1.0'0"],
+    [ETH_LABEL, '0.0000000000000000001'],
+  ])('does not save when %s is %s', async (label, value) => {
     mockGetTransferCostLimit.mockResolvedValue({ maxEthPerTransfer: '0.02', maxChfPerCustomerMonth: '25.00' });
     render(<RealunitTransferCostLimitPanel translate={translate} />);
     await waitForSaveEnabled();
-    fireEvent.change(screen.getByLabelText(CHF_LABEL), { target: { value: '1.123' } });
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
     const save = screen.getByRole('button', { name: 'Save' });
     expect(save).toBeDisabled();
     fireEvent.click(save);
     expect(mockUpdateTransferCostLimit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["1'000", "1'000.50", '1000', '1000.50'],
+    ['1’000', '1’000’000', '1000', '1000000'],
+    [' 0.000000000000000001 ', ' 1000 ', '0.000000000000000001', '1000'],
+  ])('saves %s ETH and %s CHF as %s and %s', async (eth, chf, maxEthPerTransfer, maxChfPerCustomerMonth) => {
+    render(<RealunitTransferCostLimitPanel translate={translate} />);
+    await waitForLoaded();
+    fireEvent.change(screen.getByLabelText(ETH_LABEL), { target: { value: eth } });
+    fireEvent.change(screen.getByLabelText(CHF_LABEL), { target: { value: chf } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(mockUpdateTransferCostLimit).toHaveBeenCalledWith({ maxEthPerTransfer, maxChfPerCustomerMonth }),
+    );
+    await waitFor(() => expect(screen.getByLabelText(ETH_LABEL)).toHaveValue('0'));
+  });
+
+  it.each(['saved', 'refused'])('locks both fields while a save runs and opens them once it is %s', async (end) => {
+    const deferred = deferredLimit();
+    mockGetTransferCostLimit.mockResolvedValue({ maxEthPerTransfer: '0.02', maxChfPerCustomerMonth: '25.00' });
+    mockUpdateTransferCostLimit.mockReturnValueOnce(deferred.promise);
+    render(<RealunitTransferCostLimitPanel translate={translate} />);
+    await waitForSaveEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByLabelText(ETH_LABEL)).toBeDisabled();
+    expect(screen.getByLabelText(CHF_LABEL)).toBeDisabled();
+
+    if (end === 'saved') deferred.resolve({ maxEthPerTransfer: '0.02', maxChfPerCustomerMonth: '25.00' });
+    else deferred.reject(new Error('save-fail'));
+    await waitFor(() => expect(screen.getByLabelText(ETH_LABEL)).toBeEnabled());
+    expect(screen.getByLabelText(CHF_LABEL)).toBeEnabled();
   });
 
   it('submits 0 and 0 as those two strings', async () => {
