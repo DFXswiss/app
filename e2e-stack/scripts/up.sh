@@ -768,6 +768,22 @@ if ! wait_for_healthy frontend-pages 330; then
   exit 1
 fi
 
+# The widget host (compose.tests.yml, frontend-widget; widget.spec.ts): it depends on nothing, and the tests service
+# waits for it to be healthy. Started here, its start and its wait are part of the start of the stack, not of the first
+# test run (scripts/test-runs/start.js times them as the setup of the stack); `compose run tests` then finds it healthy.
+# Its healthcheck budget (compose.tests.yml): start_period 5s + retries 10 * (interval 5s + timeout 3s) = 85s, rounded up.
+log_info "Starting frontend-widget..."
+if ! compose up -d --no-deps frontend-widget; then
+  log_error "frontend-widget did not start. Recent logs:"
+  service_logs --tail=200 frontend-widget || true
+  exit 1
+fi
+if ! wait_for_healthy frontend-widget 120; then
+  log_error "frontend-widget failed to become healthy. Recent logs:"
+  service_logs --tail=200 frontend-widget || true
+  exit 1
+fi
+
 # frontend healthcheck budget (compose.yml): start_period 5s + retries 10 * (interval 5s +
 # timeout 3s) = 85s, rounded up.
 if ! wait_for_healthy frontend 120; then
