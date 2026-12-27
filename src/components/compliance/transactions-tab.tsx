@@ -129,6 +129,8 @@ export function TransactionsTable({
   const {
     stopsInFlight,
     setStopsInFlight,
+    resumesInFlight,
+    setResumesInFlight,
     refundsInFlight,
     setRefundsInFlight,
     routeChangesInFlight,
@@ -171,8 +173,18 @@ export function TransactionsTable({
       });
       setTxDetailError(uid, e instanceof Error ? e.message : failureMessage);
     }
+    newestLoadsRef.current.delete(uid);
     setTxDetailLoading((current) => (current === uid ? undefined : current));
   }
+
+  // On the return from another tab the kept details may be old. The expanded row shows them until its reload answers,
+  // and a load that still runs, such as the reload after an action, is not doubled; any other row loads again when opened.
+  useEffect(() => {
+    setTxDetailCache((prev) => new Map(Array.from(prev).filter(([uid]) => uid === expandedTxUid)));
+    if (expandedTxUid && txDetailCache.has(expandedTxUid) && !newestLoadsRef.current.has(expandedTxUid)) {
+      void loadTxDetail(expandedTxUid, 'Failed to refresh transaction details');
+    }
+  }, []);
 
   // After a stop, resume, refund or route change, also a refused one: the API may know a newer status than this screen.
   // Settles once both the list and the detail have reloaded. A row whose list reload failed is marked stale as soon as
@@ -222,7 +234,12 @@ export function TransactionsTable({
     }
   }
 
-  async function confirmResume(txId: number): Promise<void> {
+  // The row is marked like that of a stop, so it offers no second resume after a switch to another tab and back.
+  function confirmResume(txId: number): Promise<void> {
+    return markWhile(txId, setResumesInFlight, () => resume(txId));
+  }
+
+  async function resume(txId: number): Promise<void> {
     const tx = transactions.find((t) => t.id === txId);
     setResumingTxId(txId);
     setResumeErrors((prev) => withoutTxError(prev, txId));
@@ -816,7 +833,7 @@ export function TransactionsTable({
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                           onClick={() => openResume(tx.id)}
-                                          disabled={resumingTxId === tx.id}
+                                          disabled={resumesInFlight.has(tx.id)}
                                         >
                                           {resumingTxId === tx.id ? 'Resuming...' : 'Resume'}
                                         </button>
@@ -833,6 +850,7 @@ export function TransactionsTable({
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxRed-100 hover:bg-dfxRed-100/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                           onClick={() => setChargebackTxId(tx.id)}
+                                          disabled={refundsInFlight.has(tx.id)}
                                         >
                                           Chargeback
                                         </button>

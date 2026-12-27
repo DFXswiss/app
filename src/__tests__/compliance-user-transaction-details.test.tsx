@@ -5,6 +5,7 @@ let mockUserDataId = '12';
 const mockGetUserData = jest.fn();
 const mockGetTransactionByUid = jest.fn();
 const mockStopTransaction = jest.fn();
+const mockResumeTransaction = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   TransactionState: {
@@ -52,7 +53,14 @@ jest.mock('src/components/compliance/support-issues-panel', () => ({ SupportIssu
 jest.mock('src/components/compliance/support-user-overview-panel', () => ({ SupportUserOverviewPanel: () => null }));
 jest.mock('src/components/compliance/user-data-panel', () => ({ UserDataPanel: () => null }));
 jest.mock('src/components/compliance/change-route-dialog', () => ({ ChangeRouteDialog: () => null }));
-jest.mock('src/components/compliance/chargeback-modal', () => ({ ChargebackModal: () => null }));
+jest.mock('src/components/compliance/chargeback-modal', () => ({
+  ChargebackModal: ({ isOpen, onSuccess }: any) =>
+    isOpen ? (
+      <button type="button" onClick={onSuccess}>
+        confirm Chargeback
+      </button>
+    ) : null,
+}));
 jest.mock('src/components/compliance/recall-modal', () => ({ RecallModal: () => null }));
 jest.mock('src/components/compliance/recall-details-modal', () => ({ RecallDetailsModal: () => null }));
 jest.mock('src/components/confirm-dialog', () => ({
@@ -65,7 +73,11 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, key: string) => key }),
 }));
 jest.mock('src/hooks/compliance.hook', () => ({
-  useCompliance: () => ({ getUserData: mockGetUserData, stopTransaction: mockStopTransaction }),
+  useCompliance: () => ({
+    getUserData: mockGetUserData,
+    stopTransaction: mockStopTransaction,
+    resumeTransaction: mockResumeTransaction,
+  }),
 }));
 jest.mock('src/hooks/guard.hook', () => ({ useSupportDashboardGuard: () => undefined }));
 jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
@@ -153,17 +165,21 @@ beforeEach(() => {
 });
 
 describe('the expanded transaction of the customer page across a tab switch', () => {
-  it('still shows its details, without a second request', async () => {
-    mockGetTransactionByUid.mockResolvedValue(detail('Processing'));
+  it('still shows its details at once, and then what changed meanwhile', async () => {
+    const refresh = deferred<Transaction>();
+    mockGetTransactionByUid.mockResolvedValueOnce(detail('CheckPending')).mockReturnValueOnce(refresh.promise);
     await renderScreen();
     await click(screen.getByText(UID));
-    expect(screen.getByText('details: Processing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chargeback' })).toBeEnabled();
 
     await openUsersTab();
     await openTransactionsTab();
+    expect(screen.getByText('details: CheckPending')).toBeInTheDocument();
 
-    expect(screen.getByText('details: Processing')).toBeInTheDocument();
-    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+    await act(async () => refresh.resolve(detail('Returned')));
+    expect(screen.getByText('details: Returned')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Chargeback' })).not.toBeInTheDocument();
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
   });
 
   it('still shows why its details failed to load', async () => {
@@ -196,7 +212,7 @@ describe('the expanded transaction of the customer page across a tab switch', ()
   it('shows the new state when a stop ends while another tab is open', async () => {
     const stop = deferred<void>();
     mockStopTransaction.mockReturnValue(stop.promise);
-    mockGetTransactionByUid.mockResolvedValueOnce(detail('Processing')).mockResolvedValueOnce(detail('Stopped'));
+    mockGetTransactionByUid.mockResolvedValueOnce(detail('Processing')).mockResolvedValue(detail('Stopped'));
     await renderScreen();
     await click(screen.getByText(UID));
     await click(screen.getByRole('button', { name: 'Stop' }));
@@ -209,6 +225,43 @@ describe('the expanded transaction of the customer page across a tab switch', ()
     expect(screen.getByText('details: Stopped')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stopped' })).toBeDisabled();
   });
+
+  it.each([
+    { action: 'Resume', before: 'Stopped', after: 'Processing' },
+    { action: 'Chargeback', before: 'CheckPending', after: 'Returned' },
+  ])('offers no second $action while the details still reload after the first', async ({ action, before, after }) => {
+    const reload = deferred<Transaction>();
+    mockResumeTransaction.mockResolvedValue(undefined);
+    mockGetTransactionByUid.mockResolvedValueOnce(detail(before)).mockReturnValueOnce(reload.promise);
+    await renderScreen();
+    await click(screen.getByText(UID));
+    await click(screen.getByRole('button', { name: action }));
+    await click(screen.getByRole('button', { name: `confirm ${action}` }));
+
+    await openUsersTab();
+    await openTransactionsTab();
+    expect(screen.getByRole('button', { name: action })).toBeDisabled();
+
+    await act(async () => reload.resolve(detail(after)));
+    expect(screen.getByText(`details: ${after}`)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: action })).not.toBeInTheDocument();
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+  });
+});
+
+it('a closed transaction loads its details again after a tab switch', async () => {
+  mockGetTransactionByUid.mockResolvedValueOnce(detail('CheckPending')).mockResolvedValueOnce(detail('Returned'));
+  await renderScreen();
+  await click(screen.getByText(UID));
+  await click(screen.getByText(UID));
+  expect(screen.queryByText(/^details:/)).not.toBeInTheDocument();
+
+  await openUsersTab();
+  await openTransactionsTab();
+  expect(mockGetTransactionByUid).toHaveBeenCalledTimes(1);
+  await click(screen.getByText(UID));
+
+  expect(screen.getByText('details: Returned')).toBeInTheDocument();
 });
 
 describe('the details of a transaction after an account switch', () => {
@@ -263,5 +316,20 @@ describe('the details of a transaction after an account switch', () => {
     await act(async () => newer.resolve(detail('Stopped')));
     expect(screen.getByText('details: Stopped')).toBeInTheDocument();
     expect(screen.queryByText('Old load failed')).not.toBeInTheDocument();
+  });
+
+  it('are loaded again when an old load answers before the transaction is opened again', async () => {
+    const older = deferred<Transaction>();
+    mockGetTransactionByUid.mockReturnValueOnce(older.promise).mockResolvedValueOnce(detail('Stopped'));
+    const { openAccount } = await renderScreen();
+    await click(screen.getByText(UID));
+
+    await openAccount('13');
+    await openAccount('12');
+    await act(async () => older.resolve(detail('Processing')));
+    await click(screen.getByText(UID));
+
+    expect(screen.getByText('details: Stopped')).toBeInTheDocument();
+    expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
   });
 });

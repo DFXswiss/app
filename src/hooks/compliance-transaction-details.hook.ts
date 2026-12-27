@@ -13,7 +13,7 @@ export interface TransactionDetails {
   setTxDetailLoading: Dispatch<SetStateAction<string | undefined>>;
   txDetailErrors: ReadonlyMap<string, string>;
   setTxDetailErrors: Dispatch<SetStateAction<ReadonlyMap<string, string>>>;
-  /** The newest load of each transaction: an answer of any other load is dropped. */
+  /** The newest load of each transaction while it runs: an answer of any other load is dropped. */
   newestLoadsRef: RefObject<Map<string, symbol>>;
 }
 
