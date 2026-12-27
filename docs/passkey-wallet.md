@@ -23,12 +23,13 @@ unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder
 **Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
 nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
 Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
-Anmeldekarte mit **Log in**, ebenso über **DFX Web Wallet** der Wallet-Auswahl, solange kein frisches Ziel wartet
-(siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
-`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, melden dich **Passkey**
-und **DFX Web Wallet** der Wallet-Auswahl direkt in `/login` an, mit oder ohne den Schalter: Die Passkey-Abfrage
-öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
-sich beide wie ohne Ziel.
+Anmeldekarte mit **Log in**, ebenso über **DFX Web Wallet** einer Wallet-Auswahl, die diese Kachel führt (etwa
+`/connect`, `/?mode=wallets`, Kaufen und Verkaufen → Bitcoin; die Wallet-Auswahl des Logins führt sie nicht), solange
+kein frisches Ziel wartet (siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung
+geschickt (heute nur `/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt,
+meldet dich **Passkey** direkt in `/login` an und **DFX Web Wallet** an Ort und Stelle auf der Wallet-Auswahl, auf
+der die Kachel steht, mit oder ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung
+kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
@@ -564,7 +565,8 @@ payment of this wallet is being prepared. Please try again in a moment.** (eine 
 Bitte fragt die Prüfung nie von selbst noch einmal (CONTRIBUTING.md, «Where the logic lives»). Wie oft sie wallet-api
 um eine Vorbereitung bittet, folgt allein den Klicks: eine beim Klick auf **Speed up** der Seite (das Öffnen), eine je
 **Apply**, und beim Bestätigen (**Speed up** der Prüfung) die eigene Vorbereitung des Wallet-Pakets und nur dann eine
-weitere, wenn deren Angaben von den gezeigten abweichen oder das Gerät sie ablehnt (`speed-up-mismatch`); diese zeigt die
+weitere, wenn deren Angaben von den gezeigten abweichen oder das Gerät sie ablehnt (`speed-up-mismatch`, oder
+`prepare-changed`, siehe «Prüfung vor der Signatur»); diese zeigt die
 neuen Angaben zur erneuten Bestätigung und ist keine Wiederholung nach einer Bitte zu warten. Bei einer eingehenden
 Zahlung steht der Hinweis, dass der Betrag nicht beschleunigt werden muss, um verwendet zu werden, erst, wenn wallet-api ein Weitersenden vorbereitet hat
 (siehe oben), und nur, solange er wahr ist: nicht mehr, während die Beschleunigung gesendet wird, und nicht nach einem
@@ -576,8 +578,9 @@ offline. Sending, receiving and changes need a connection.**; **Keep as it is** 
 von wallet-api neu und ist `bitcoinSpeedUp` danach aus (oder schlägt das Lesen fehl), endet eine offene Prüfung, in der
 noch nichts signiert ist, mit **Speeding up is not available right now. Nothing was sent.** (bis die Seite **Speed up**
 wieder anbietet, siehe die Regel oben), und ihre Vorbereitung wird freigegeben; eine Bestätigung, die gerade vorbereitet wird, lehnt das Gerät vor der Passkey- oder Passwortabfrage ab.
-Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (das Wallet-Paket signiert direkt nach
-der Abfrage); wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
+Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (zwischen der Abfrage und der Signatur
+prüft das Gerät nur die Vorbereitung selbst und ob die Sitzung noch offen ist, siehe «Prüfung vor der Signatur»);
+wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
 es steht **The speed-up was not sent. Nothing changed for this transaction.** Eine schon signierte und eingereichte
 Beschleunigung behält **Try again**.
 
@@ -1379,6 +1382,50 @@ Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bl
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
 DFX Web Wallet nicht bezahlt.
 
+### Prüfung vor der Signatur
+
+Zwischen deiner Bestätigung (der Prüfung und, mit `transactionPasskeyConfirmation`, dem Passkey oder dem Passwort) und
+der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.swiss/wallet` 2.0.0-beta.10,
+DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
+der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX (auch auf der Seite **/sell-info**), eine Zahlung einer
+importierten Wallet, die Stornierung einer Zahlung und ihre Beschleunigung, für eine PRF- und eine Passwort-Wallet
+gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
+bei wallet-api freigegeben oder läuft mit ihrer Gültigkeit ab, wenn
+
+- ihre Gültigkeit nach der Uhr des Geräts abgelaufen ist: **This payment has expired. Nothing was sent. Please start it
+  again.** Geht die Uhr des Geräts der von wallet-api um mehr als die Gültigkeit einer Vorbereitung voraus, endet so
+  jede Zahlung, bis die Uhr stimmt;
+- sie sich nach deiner Prüfung geändert hat: **The payment no longer matches what you confirmed. Nothing was sent.
+  Please start the payment again.**;
+- die Prüfung der App ablehnt: Die App fragt nichts bei wallet-api nach und entscheidet nichts von wallet-api. Sie
+  prüft nur, was das Gerät selbst weiss: dass die Sitzung, für die die Zahlung gebaut wurde, in diesem Tab noch offen
+  ist und ihr Schlüsselbund nicht gelöscht wurde. Wurde die Wallet während der Passkey-Abfrage gesperrt oder
+  abgemeldet, zeigt die Wallet ihre Anmeldung statt des Desks; eine Seite, die dann noch offen ist (die Aufträge der
+  EUR- und CHF-Guthaben, die Seite **/sell-info** eines Verkaufs), sagt **This payment can no longer be signed. Nothing
+  was sent. Please start it again.**
+
+Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet
+und die Aufträge der EUR- und CHF-Guthaben zeigen den übersetzten Satz der App (die Aufträge der Guthaben für eine in der
+Zwischenzeit freigegebene Zahlung **The payment was cancelled. Nothing was sent.**). Auf **/sell-info** steht er unter
+dem Button, der Auftrag und sein Kurs bleiben; ein neuer Klick bereitet eine neue Zahlung vor. Blieb das Einreichen
+einer signierten Zahlung dort ohne Antwort, steht **The payment may have been sent.**, und der Button bleibt weg, damit
+keine zweite Zahlung entsteht, und der Auftrag bleibt ohne neuen Kurs; kommt die Zahlung bei DFX an, zeigt die Seite den
+Abschluss. Eine andere Wallet als die DFX Web Wallet zeigt dort nach einem Fehler **Transaction failed. Click Retry to
+see the deposit address for manual transfer.** mit **Retry**, wie **/sell**.
+
+Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation has expired. Nothing
+was sent. Cancel payment prepares a new one.**, **This cancellation no longer matches what you confirmed. Nothing was
+sent. Cancel payment prepares a new one.** und **The cancellation was not sent. The payment is still waiting for
+confirmation.**; bei einem Verkauf mit **Cancel sale** statt **Cancel payment** und **The sale is still waiting for
+confirmation.** In keinem dieser Fälle gibt es **Try again**: nichts wurde signiert.
+
+Bei **Speed up** stehen sie in den Worten der Beschleunigung: Ist die Vorbereitung abgelaufen, endet die Prüfung mit
+**This speed-up has expired. Nothing was sent.** (darunter **Speed up prepares a new one.**, solange die Seite **Speed
+up** anbietet); hat sie sich geändert, bereitet die Prüfung die Beschleunigung zur selben Rate neu vor und zeigt sie mit
+**The details of the speed-up changed. Check them and confirm again.**, signiert wird erst nach deiner neuen Bestätigung;
+lehnt die Prüfung der App ab, steht **This speed-up can no longer be signed. Nothing was sent, and this transaction stays
+as it is. Please start the speed-up again.** Auch hier gibt es kein **Try again**.
+
 ## Waystone (nur DEV)
 
 Die Wallet zeigt Waystone in der gemeinsamen Anlagenliste von Testnet und die Transaktionen im gemeinsamen
@@ -1521,6 +1568,14 @@ Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Kaufen bzw. Verkaufe
 Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into this wallet is not available yet.** bzw.
 **Selling from this wallet is not available yet.**
 
+Für **Buy** gilt dieser Abschnitt, solange der Schalter `walletBuyFlow` aus ist. Ist er an, ist /wallet/buy der eigene
+Ablauf der Wallet, beschrieben unter [Buy mit dem Schalter walletBuyFlow](#buy-mit-dem-schalter-walletbuyflow). Seine
+Stellung je Umgebung steht in `src/config/features/`.
+
+Für **Sell** gilt dasselbe mit dem Schalter `walletSellFlow`: Solange er aus ist, gilt dieser Abschnitt; ist er an, ist
+/wallet/sell der eigene Ablauf der Wallet, beschrieben unter
+[Sell mit dem Schalter walletSellFlow](#sell-mit-dem-schalter-walletsellflow).
+
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen
   DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
@@ -1536,12 +1591,101 @@ Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into thi
   nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
   zurück zur Wallet-Startseite.
 
+### Buy mit dem Schalter walletBuyFlow
+
+Mit `walletBuyFlow` an ist /wallet/buy nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
+einer Bestätigung (`src/components/home/wallet-buy/`). Er öffnet keine Seite der App: kein KYC, kein Profil, kein
+Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
+
+- **Schritt 1, der Betrag:** der Betrag in einer der Währungen, die die DFX API für den Kauf anbietet (Auswahl unter
+  dem Betrag, zum Beispiel CHF, EUR und GBP), darunter die geschätzte Menge
+  Bitcoin und die Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. **Continue to
+  transfer** ist erst frei, wenn das Angebot gültig ist. Unter dem Minimum oder über dem Maximum nennt die Seite die
+  Grenze. Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
+  das ohne Knopf, und **Continue to transfer** bleibt gesperrt. Antwortet DFX auf eine Anfrage nach einem Angebot nicht
+  innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Die eine Ausnahme ist die Schätzung,
+  die ein Angebot zeigt, das erst nach einer Identifizierung möglich ist: kommt sie nicht innert dieser Frist, bleibt der
+  Hinweis zur Identifizierung ohne Kurs und Gebühren stehen, ohne **DFX could not be reached**. Ohne Betrag steht in der
+  Kurszeile **Enter an amount**, und **Continue to transfer** bleibt gesperrt.
+- **Schritt 2, die Überweisung:** Betrag, Verwendungszweck, IBAN und BIC und der Empfänger in fünf Zeilen (Name,
+  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar. Die Zeile **Remittance info** und der
+  Hinweis **The remittance info is important.** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
+  Überweisung auf eine persönliche IBAN kann ohne Verwendungszweck kommen, weil die IBAN die Zahlung selbst zuordnet;
+  dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
+  unique to this asset, no remittance info is required.**). Ohne Verwendungszweck zahlbar ist ein Angebot nur, wenn die
+  API es ausdrücklich als persönliche IBAN kennzeichnet. Hat das Konto die Berechtigung der API für Bank Frick, fragt
+  der Kauf Bank Frick nur in den Währungen an, für die `GET /v1/fiat` `personalIbanAvailable` meldet, wie die Kaufseite
+  der App (`personalIbanCurrencies`). Lehnt die API das trotzdem ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
+  right now** steht nur, wenn diese Antwort keine persönliche IBAN ist. Statt
+  der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
+  ihn zum Angebot liefert. **I have
+  transferred** bestätigt den Kauf. Kommt darauf keine eindeutige Antwort (keine Antwort in der Frist, die Antwort eines
+  Gateways oder die Antwort der API, dass sie nichts geändert hat), steht dort **Result unknown** mit **Check again**, bis
+  DFX für dieses Angebot eindeutig antwortet. Bis dahin zeigt Schritt 1 nach Zurück genau diese Überweisung: ihren
+  Betrag, ihre Währung, ihr Asset und ihre Kurszeile, die Eingaben gesperrt, dazu den Hinweis **The result of your
+  confirmation is not known yet. Continue to check it on the transfer.** und als einzigen Knopf **Continue to
+  transfer**, der diese Überweisung mit derselben IBAN wieder öffnet. Ein neues Angebot, sein Fehler oder eine Grenze
+  erscheinen in dieser Zeit nicht; einen neuen Kauf beginnt erst, wer die Seite mit dem Pfeil oben links verlässt.
+  Kommt die Antwort auf eine Bestätigung erst nach der Frist, zählt sie trotzdem: eine Bestätigung führt zu **Purchase
+  confirmed** bzw. **Purchase confirmed before**, auf Schritt 2 wie auf Schritt 1 nach Zurück; ein nicht mehr gültiges
+  Angebot zeigt auf Schritt 2 seinen Hinweis mit **New offer** und gibt auf Schritt 1 den gewöhnlichen Schritt 1 frei.
+  Läuft gerade **Check again**, wartet die Seite dessen Ende ab und zeigt dann die zuerst eingegangene eindeutige
+  Antwort; **To the wallet** erscheint nie, solange eine Bestätigung läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
+  nie wieder eine Überweisung.
+- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
+  before**.
+
+Der Ablauf scrollt nicht. Nur wo selbst die dichteste Darstellung nicht passt, scrollt der Inhaltsbereich, bei jeder
+Fenstergrösse und Ausrichtung; Kopfzeile und Hauptknopf bleiben sichtbar, die Seite selbst scrollt nie.
+
 Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die DFX Web Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
 Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
 Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
-moment.** und **Try again**. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
+moment.** und **Try again**. Konnte die Wallet ihre Konfiguration nicht laden, steht im selben Rahmen **This wallet
+could not be loaded. Please try again.** mit **Try again** als Hauptknopf. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
 **Back** ist gesperrt; danach meldet sie sich von selbst an.
+
+### Sell mit dem Schalter walletSellFlow
+
+Mit `walletSellFlow` an ist /wallet/sell nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
+einer Bestätigung (`src/components/home/wallet-sell/`), mit denselben Bausteinen wie der Kauf
+(`src/components/home/wallet-trade-kit/`). Der Schalter zählt nur zusammen mit `walletTradePages`. Der Ablauf öffnet
+keine Seite der App: kein KYC, kein Profil, kein Support. Der einzige Weg zurück ist der Pfeil oben links in der
+Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik wie im Formular der App
+(`src/hooks/sell-shared.hook.ts`).
+
+- **Schritt 1, der Betrag (Sell):** der Betrag in Bitcoin unter **You sell**, darunter **You get about** mit dem
+  geschätzten Erlös in der Auszahlungswährung, die die DFX API für den Verkauf anbietet, das Auszahlungskonto und die
+  Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. Ohne verkaufbaren Betrag steht in
+  der Kurszeile **Enter an amount**. Das Betragsfeld nimmt nur Ziffern mit
+  einem Dezimalpunkt oder Komma und höchstens acht Nachkommastellen. Unter dem Betrag steht das verfügbare Guthaben
+  (**Available … BTC**); ein Betrag über dem Guthaben (**More than your balance of … BTC**) oder unter dem Minimum
+  sperrt **Continue to review**. Das Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
+  account**), die ein Klick daneben oder Escape schliesst; sie zeigt nur die Bankkonten des eigenen DFX-Kontos der
+  Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank
+  account yet** mit **Add bank account**. Braucht der Verkauf eine Identifizierung, Personendaten, ein höheres Limit
+  oder Ähnliches, erklärt ein Hinweis das ohne Knopf, und **Continue to review** bleibt gesperrt. Antwortet DFX auf
+  eine Anfrage nach einem Angebot nicht innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Ist die
+  DFX-Anmeldung abgelaufen, steht dort **Your login has expired. Please sign in again.** mit **Back to wallet**.
+- **Schritt 2, die Prüfung (Check the sale):** was die Wallet an DFX sendet, das Auszahlungskonto, der Kurs, die
+  Gebühren, die DFX vom Erlös abzieht (**Total fee** mit ihren Teilen), und getrennt davon die Netzwerkgebühr der
+  eigenen Zahlung (**Network fee of your wallet**), die die Wallet zusätzlich zahlt. **Sell now** zahlt aus der Wallet über dieselbe
+  Zahlungsstrecke wie ein Senden, bestätigt mit dem Passkey bzw. dem Passwort der Wallet. Schlägt die Zahlung fehl,
+  steht der Grund auf diesem Schritt; eine manuelle Überweisung, eine Einzahlungsadresse oder einen QR-Code zeigt der
+  Ablauf nie. Scheitert eine schon unterschriebene Zahlung beim Einreichen, zeigt die Seite nur noch diesen Auftrag
+  (**You send to DFX**) mit **The payment may have been sent.** bzw. **The payment was refused.** und **Try again**,
+  das genau diese Zahlung erneut einreicht; das gilt auch nach dem Verlassen und erneuten Öffnen der Seite, solange
+  die Wallet offen bleibt.
+- **Bestätigung:** der Titel nennt den Stand der Zahlung bei wallet-api, darunter der geschätzte Erlös, **Payout in
+  preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Der Hinweis auf eine
+  Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. Meldet wallet-api die Zahlung als
+  abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz. **To
+  the wallet** führt zurück zur Wallet-Startseite.
+
+Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht dort wie ohne den Schalter **Selling
+from this wallet is not available yet.** Für das Scrollen, die Anmeldung bei DFX beim direkten Öffnen der Seite und
+eine nicht geladene Konfiguration gilt dasselbe wie beim Kauf.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
@@ -1695,7 +1839,7 @@ Nachricht auf dem Weg, die Eingabezeile, solange die Datei einer Nachricht geles
 message is still here, please try again.** nach einer Datei, die sich nicht lesen ließ; die Eingabezeile des Chats mit
 getipptem Text (**Send** aktiv); ein geschlossenes Ticket, das eine Nachricht des Kunden wieder geöffnet hat (das
 Abzeichen wird **Open**, der Hinweis des geschlossenen Tickets geht); jede Support-Seite ab 640 px Breite (die
-zentrierte Spalte von 560 px von `main.passkey-support-main`); **Open your passkey wallet first.** auf einer
+zentrierte Spalte von 560 px von `main.passkey-support-main`); **Open your DFX Web Wallet first.** auf einer
 Support-Seite; und die Einstellungen ohne `walletSettingsGroups` mit der Zeile **Contact support**. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
 ihr **Back** hält, statt der Offline-Ansicht stehen und zeigt ihr Ergebnis, bis sie verlassen wird; eine Support-Seite,
 die nichts hält, macht der Offline-Ansicht Platz.

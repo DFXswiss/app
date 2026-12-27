@@ -36,6 +36,7 @@ import {
   entryLine,
   environmentCheckedSpecs,
   fulfilOrAborted,
+  GuardTimeout,
   loadAllowedRequests,
   loadRunTestEnvironments,
   loadTestEnvironments,
@@ -51,7 +52,11 @@ import {
   selectedSpecs,
   specFilesIn,
   SPECS_DIR,
+  unansweredRecord,
+  uncheckedRecord,
+  withLimit,
   writeNotices,
+  WRITING_ENVIRONMENTS,
   type AllowedRequest,
   type SpecPlaces,
 } from './fixtures/test-environments';
@@ -663,13 +668,21 @@ test.describe('allowed-requests.json', () => {
   test('the versioned lists load and allow only what they name', () => {
     const lists = loadAllowedRequests();
     expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
-    // Whatever the lists name today: reads only, and each entry allows what it names, over HTTPS, and no write there.
+    // Whatever the lists name today: reads only on stg and prd; on dev a write only as an entry that says so and names
+    // the owner's decision. Each entry allows what it names, over HTTPS, and no write it does not name.
+    expect(WRITING_ENVIRONMENTS).toEqual(['dev']);
     for (const environment of REAL_ENVIRONMENTS) {
       for (const entry of lists[environment]) {
-        expect(['GET', 'HEAD'], `${environment} ${entry.method} ${entry.host}${entry.path}`).toContain(entry.method);
+        const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
+        const read = ['GET', 'HEAD'].includes(entry.method);
+        if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
+        else if (!read) expect(entry.why, at).toContain('a write (owner decision of 2026-12-27, dev only)');
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
         expect(allowedEntry(lists[environment], entry.method, `https://${named}?q=1`, true)).toBeDefined();
-        expect(allowedEntry(lists[environment], 'POST', `https://${named}`, true)).toBeUndefined();
+        const postNamed = lists[environment].some(
+          (other) => other.method === 'POST' && other.host === entry.host && other.path === entry.path,
+        );
+        if (!postNamed) expect(allowedEntry(lists[environment], 'POST', `https://${named}`, true)).toBeUndefined();
         expect(allowedEntry(lists[environment], entry.method, `http://${named}`, true)).toBeUndefined();
       }
     }
@@ -711,6 +724,85 @@ test.describe('allowed-requests.json', () => {
     ]);
     // A test-only stand-in list may name it.
     expect(checkAllowedList([quote], 'allowedRequests').errors).toEqual([]);
+    // The versioned file: stg and prd refuse a write, dev may name one (WRITING_ENVIRONMENTS).
+    const reads = { method: 'GET', host: 'api.dfx.swiss', path: '/v1/fiat', why: 'the currencies' };
+    const file = (lists: Record<string, unknown[]>): string => {
+      const target = path.join(os.tmpdir(), `allowed-requests-${process.pid}-${Object.keys(lists).join('')}.json`);
+      fs.writeFileSync(target, JSON.stringify(lists));
+      return target;
+    };
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [quote], prd: [reads] }))).toThrow(
+      /stg\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+    );
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [quote] }))).toThrow(
+      /prd\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+    );
+    const three = file({ dev: [quote], stg: [reads], prd: [reads] });
+    expect(loadAllowedRequests(three).dev).toEqual([quote]);
+    fs.rmSync(three, { force: true });
+  });
+
+  test('the writes of dev are exactly those of the passkey wallet test, and every other write stays blocked', () => {
+    const dev = loadAllowedRequests().dev;
+    const writes = dev
+      .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
+      .map((entry) => `${entry.method} ${entry.host}${entry.path}`);
+    // The whole exception, entry by entry: a new write is a decision of the owner and a change of this list.
+    expect(writes.sort()).toEqual(
+      [
+        'DELETE dev.api.dfx.swiss/v1/historyGrant/*',
+        'DELETE dev.api.dfx.swiss/v1/wallet/spark/session',
+        'POST dev.api.dfx.swiss/v1/auth',
+        'POST dev.api.dfx.swiss/v1/historyGrant',
+        'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
+        'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
+        'POST dev.api.dfx.swiss/v1/wallet/register/begin',
+        'POST dev.api.dfx.swiss/v1/wallet/register/finish',
+        'POST dev.api.dfx.swiss/v1/wallet/session/activity',
+        'POST dev.api.dfx.swiss/v1/wallet/session/reload-secret',
+        'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
+        'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
+        'PUT dev.api.dfx.swiss/v1/wallet/addresses',
+        'PUT dev.api.dfx.swiss/v1/wallet/dfx-link',
+        'PUT dev.api.dfx.swiss/v1/wallet/spark/session',
+      ].sort(),
+    );
+    // No write of dev covers all of wallet-api or all of the API.
+    for (const entry of dev) {
+      if (['GET', 'HEAD'].includes(entry.method)) continue;
+      expect(['/*', '/v1/*', '/v1/wallet/*', '/v1/wallet/bitcoin/*', '/v1/wallet/spark/*']).not.toContain(entry.path);
+    }
+    const sent = (method: string, pathname: string) =>
+      allowedEntry(dev, method, `https://dev.api.dfx.swiss${pathname}`, true);
+    // What the test sends passes.
+    expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
+    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction or another setting.
+    for (const [method, pathname] of [
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/submit'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare/1/confirm/begin'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare/1/cancel'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/incoming/abc/speed-up'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
+      ['POST', '/v1/wallet/bitcoin/Testnet/account'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
+      ['POST', '/v1/wallet/settings'],
+      ['POST', '/v1/wallet/spark/sends'],
+      ['POST', '/v1/wallet/spark/payments'],
+      ['PUT', '/v1/wallet/settings'],
+      ['PUT', '/v1/wallet/spark/session/x'],
+      ['DELETE', '/v1/wallet/addresses'],
+      ['DELETE', '/v1/wallet/dfx-link'],
+      ['PATCH', '/v1/wallet/settings'],
+      ['POST', '/v1/bankAccount'],
+      ['PUT', '/v1/sell/quote'],
+      ['PUT', '/v1/sell/paymentInfos'],
+      ['PUT', '/v1/buy/quote'],
+    ] as const) {
+      expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
+    }
   });
 });
 
@@ -784,6 +876,139 @@ test.describe('the run and its log', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('settleLimitMs and requestLimitMs of a test-only configuration are whole milliseconds; dev, stg and prd set neither', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'environment-config-'));
+    try {
+      const write = (limits: Record<string, unknown>): string => {
+        const config = path.join(dir, 'c.json');
+        fs.writeFileSync(
+          config,
+          JSON.stringify({
+            name: 'stand-in',
+            appUrl: 'http://127.0.0.1:1/',
+            apiUrl: 'http://127.0.0.1:1/',
+            switchSet: 'test',
+            specsDir: dir,
+            specs: {},
+            allowedRequests: [{ method: 'GET', host: '127.0.0.1:1', path: '/', why: 'x' }],
+            outputDir: dir,
+            ...limits,
+          }),
+        );
+        return config;
+      };
+      const env = (config: string) => ({ E2E_RUN_ENVIRONMENT: 'stand-in', E2E_ENVIRONMENT_TEST_CONFIG: config });
+      expect(resolveEnvironmentRun(env(write({ settleLimitMs: 100, requestLimitMs: 1000 }))).requestLimitMs).toBe(1000);
+      expect(resolveEnvironmentRun(env(write({ settleLimitMs: 100 }))).settleLimitMs).toBe(100);
+      const neither = resolveEnvironmentRun(env(write({})));
+      expect('settleLimitMs' in neither || 'requestLimitMs' in neither).toBe(false);
+      for (const name of ['settleLimitMs', 'requestLimitMs']) {
+        for (const value of [0, -1, 1.5, 60_001, '1000', null]) {
+          expect(() => resolveEnvironmentRun(env(write({ [name]: value }))), `${name} ${String(value)}`).toThrow(
+            `${name} must be a whole number of milliseconds from 1 to 60000`,
+          );
+        }
+      }
+      for (const environment of REAL_ENVIRONMENTS) {
+        const run = resolveEnvironmentRun({ E2E_RUN_ENVIRONMENT: environment });
+        expect(run.settleLimitMs).toBeUndefined();
+        expect(run.requestLimitMs).toBeUndefined();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('withLimit gives the work its result before the limit and a GuardTimeout with its message after it', async () => {
+    expect(await withLimit(Promise.resolve('headers'), 1000, 'no headers')).toBe('headers');
+    // A failure of the work itself stays that failure, no GuardTimeout.
+    const failed = await withLimit(Promise.reject(new Error('closed')), 1000, 'no headers').catch((error) => error);
+    expect(failed).not.toBeInstanceOf(GuardTimeout);
+    expect((failed as Error).message).toBe('closed');
+    // Work that never ends is ended at the limit, not later.
+    const start = Date.now();
+    const timedOut = await withLimit(new Promise<never>(() => undefined), 200, 'no headers within 200 ms').catch(
+      (error) => error,
+    );
+    const waited = Date.now() - start;
+    expect(timedOut).toBeInstanceOf(GuardTimeout);
+    expect((timedOut as Error).message).toBe('no headers within 200 ms');
+    expect(waited).toBeGreaterThanOrEqual(190);
+    expect(waited).toBeLessThan(1000);
+  });
+
+  test('a routed request the guard could not answer: timed_out for a limit of the guard, failed otherwise', () => {
+    const url = 'https://app.example.test/images/picture.svg?token=secret-value';
+    expect(unansweredRecord('GET', url, new GuardTimeout('no complete answer within 30000 ms'))).toEqual({
+      record: requestRecord({
+        source: 'browser',
+        method: 'GET',
+        url,
+        timing: 'none',
+        outcome: 'timed_out',
+        reason: 'no complete answer within 30000 ms',
+      }),
+      abort: 'timedout',
+    });
+    const failed = unansweredRecord('GET', url, new Error('connect ECONNREFUSED'));
+    expect(failed.abort).toBe('failed');
+    expect(failed.record).toMatchObject({
+      outcome: 'failed',
+      reason: 'connect ECONNREFUSED',
+      url: 'https://app.example.test/images/picture.svg?token=%5Bremoved%5D',
+      status: null,
+      timing: 'none',
+    });
+    expect(Object.keys(failed.record)).toEqual(REQUEST_KEYS);
+    expect(unansweredRecord('GET', url, 'not an error').record.reason).toBe('not an error');
+  });
+
+  test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {
+    const run = {
+      name: 'stand-in',
+      allowed: [{ method: 'GET', host: '127.0.0.1:1', path: '/images/*', why: 'pictures' }],
+      requireHttps: false,
+    };
+    const sent = (method: string, url: string, startTime: number) => ({
+      method: () => method,
+      url: () => url,
+      timing: () => ({ startTime }),
+    });
+    const start = Date.parse('2026-12-26T10:00:00.000Z');
+    const listed = uncheckedRecord(sent('GET', 'http://127.0.0.1:1/images/a.svg', start), run, start + 1234);
+    expect(listed.violation).toBeNull();
+    expect(listed.record).toMatchObject({
+      source: 'browser',
+      method: 'GET',
+      url: 'http://127.0.0.1:1/images/a.svg',
+      status: null,
+      start: '2026-12-26T10:00:00.000Z',
+      wait_ms: 1234,
+      total_ms: null,
+      timing: 'none',
+      outcome: 'unchecked',
+      reason: "the browser sent it without the guard's route",
+    });
+    expect(Object.keys(listed.record)).toEqual(REQUEST_KEYS);
+    // Playwright gives no start time (0 or -1): no start and no wait, never an estimate.
+    for (const none of [0, -1]) {
+      expect(uncheckedRecord(sent('GET', 'http://127.0.0.1:1/images/a.svg', none), run, start).record).toMatchObject({
+        start: null,
+        wait_ms: null,
+      });
+    }
+    const outside = uncheckedRecord(
+      sent('POST', 'http://127.0.0.1:1/images/a.svg?token=secret-value', start),
+      run,
+      start,
+    );
+    expect(outside.violation).toBe('unchecked POST http://127.0.0.1:1/images/a.svg?token=%5Bremoved%5D');
+    expect(outside.record.reason).toBe(
+      "the browser sent it without the guard's route, to an address not in the allowed requests of stand-in " +
+        '(e2e-stack/allowed-requests.json)',
+    );
   });
 
   test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {
@@ -1385,6 +1610,36 @@ test.describe('the run mode against a local stand-in', () => {
         `unfinished GET ${standIn.url.replace(/[.]/g, '\\.')}/v1/delayed: still running 100 ms after the test ended, no answer after \\d+ ms`,
       ),
     );
+  });
+
+  test('an answer that keeps trickling is ended at the limit for the whole request and logged timed_out', async () => {
+    // /v1/trickle sends a byte every 100 ms, so the idle limit of the connection never comes; the guard's client waits
+    // 1000 ms here instead of its own 30 s.
+    standIn.hits.length = 0;
+    const start = Date.now();
+    const result = await runStandIn({ standIn, specs: { 'trickle.check.ts': true }, requestLimitMs: 1000 });
+    // The check's own assertion (the fetch failed with the guard's reason) passed, and the run with it.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.lines.filter((line) => line.type === 'request' && String(line.url).includes('/v1/trickle'))).toEqual([
+      expect.objectContaining({
+        source: 'fetch',
+        method: 'GET',
+        url: `${standIn.url}/v1/trickle`,
+        status: null,
+        timing: 'none',
+        outcome: 'timed_out',
+        reason: 'no complete answer within 1000 ms',
+      }),
+    ]);
+    // Sent once, and the guard closed the connection: the stand-in saw it end.
+    await expect
+      .poll(() => standIn.hits.filter((hit) => hit.endsWith(' /v1/trickle')))
+      .toEqual(['GET /v1/trickle', 'CLOSED /v1/trickle']);
+    expect(Date.now() - start, "the run did not wait for the guard's own 30 s").toBeLessThan(30_000);
   });
 
   test('a request refused in the final afterAll is logged and fails the run, also when the hook catches it', async () => {

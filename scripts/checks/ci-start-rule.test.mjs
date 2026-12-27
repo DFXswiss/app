@@ -268,7 +268,7 @@ export const LIGHT_JOB_ENV = {};
 // The actions a light job may use, exactly with their refs. Any other action could run a `pre:` hook (JS `runs.pre`,
 // container `pre-entrypoint`) before the fail-closed first step and write BASH_ENV or PATH through $GITHUB_ENV or
 // $GITHUB_PATH, or start a container (`runs.using: docker`); local actions and `docker://` images included.
-export const LIGHT_ACTIONS = { 'pr.yml': ['actions/checkout@v4', 'actions/setup-node@v4'] };
+export const LIGHT_ACTIONS = { 'pr.yml': ['actions/checkout@v7', 'actions/setup-node@v7'] };
 // The runner of every light job, exactly: another runner (a self-hosted one with its own environment) could change how
 // the fail-closed first step runs. That step's whole `run` text is pinned by STALE_STEP (exact equality after trimming),
 // so an early `exit 0` on GITHUB_ACTIONS or RUNNER_OS, or a conditional `exit 1`, fails the test.
@@ -419,7 +419,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual-update.yml': '8bd5e68e84db457934493e3ae6488a6a2d66d8faf4c6e5076ab94fc282c9f933',
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
-  'release-source-branch.yml': 'f2023da2b9c1784c652a5daef6271d10b396ebb25cf2cd8c8fed06e76bb37572',
+  'release-source-branch.yml': '432bdd0895dd52ef1ff7b992aa8da40c393d2951d7ce93cc70d7ac6b9bf2da0c',
   'release-gate-main.yml': '02943af6b0afb2086b7d90c00e8916ce1c1b29a358a5a850641bdb582c47a209',
 };
 export const normaliseFile = (text) =>
@@ -1273,9 +1273,9 @@ export const RULE_ITEM_SENTENCES = [
   'A new commit voids it until a Review 1 record names the new head.',
   'Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically.',
   'The label `ci` is no condition of the gate.',
-  'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent for the work of its authorized task.',
-  'A newer commit cancels everything of the older one at once.',
-  'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
+  'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says.',
+  'That a newer commit cancels the runs of the older one says the A38 method, [Full suite after Review 1](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#full-suite-after-review-1).',
+  'The limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
   'By the rule of this repository they get no review records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
   "A bot's association counts for nothing: no comment counts as a Review 1, whatever its author, also not one of `dfx-agent[bot]`.",
@@ -1338,7 +1338,7 @@ export function docListProblems(text) {
 // the same rule.
 export const RULE_DOC_SECTIONS = [
   ['### CI start rule', '### Every pull request is self-contained'],
-  ['#### Updating baselines', '#### Passkey wallet coverage'],
+  ['#### Updating baselines', '#### DFX Web Wallet coverage'],
   ['### Test and review protocol', '### Test architecture'],
 ];
 export const DECISION_DATE = /\b\d{4}-\d{2}-\d{2}\b|decided by the owner|owner decision/i;
@@ -3123,7 +3123,7 @@ export const MUTATIONS = [
     '      - name: Image\n        uses: docker://alpine:3\n      - name: Run linter\n        run: npm run lint',
     ['b'],
   ],
-  ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v4', 'uses: actions/checkout@main', ['b']],
+  ['W04 checkout at another ref', 'pr.yml', 'uses: actions/checkout@v7', 'uses: actions/checkout@main', ['b']],
   // The whole run text of the fail-closed first step and the runner.
   [
     'Y01 first step exits early on GITHUB_ACTIONS',
@@ -3331,8 +3331,8 @@ export const MUTATIONS = [
   [
     'F01 lint without the stale step',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    '      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run',
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
+    '      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run',
     ['c'],
   ],
   [
@@ -3359,8 +3359,8 @@ export const MUTATIONS = [
   [
     'F05 the stale step after the checkout',
     'pr.yml',
-    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
-    `      - name: Checkout\n        uses: actions/checkout@v4\n\n${STALE_YAML}      # The mode of this run`,
+    `${STALE_YAML}      - name: Checkout\n        uses: actions/checkout@v7\n        with:\n          fetch-depth: 2\n\n      # The mode of this run`,
+    `      - name: Checkout\n        uses: actions/checkout@v7\n\n${STALE_YAML}      # The mode of this run`,
     ['c'],
   ],
   [
@@ -3755,7 +3755,7 @@ test('(b) a light job with services, a container or Docker fails', () => {
     /\(b\) light job lint has a container/,
   );
   assert.match(
-    light(lightGood.replace('      - run: npm test', '      - uses: docker/build-push-action@v6')).join('\n'),
+    light(lightGood.replace('      - run: npm test', '      - uses: docker/build-push-action@v7')).join('\n'),
     /\(b\) .*Docker action/,
   );
   assert.match(
@@ -3965,8 +3965,8 @@ test('(h) control jobs run no build or test tool and only their pinned actions',
     /\(h\) control job release-source runs a build or test tool/,
   );
   assert.match(
-    problems('release-source-branch.yml', signal('      - uses: actions/setup-node@v4\n')).join('\n'),
-    /\(h\) control job release-source uses actions\/setup-node@v4/,
+    problems('release-source-branch.yml', signal('      - uses: actions/setup-node@v7\n')).join('\n'),
+    /\(h\) control job release-source uses actions\/setup-node@v7/,
   );
   assert.match(
     problems(

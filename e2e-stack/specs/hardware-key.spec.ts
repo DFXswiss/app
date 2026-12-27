@@ -19,11 +19,14 @@
  * fixtures/hardware-key-webauthn.ts sends the page's API requests there and stands in for the YubiKey only: it answers
  * navigator.credentials with a packed attestation of that chain and with assertions of the credential's own key. Real
  * ceremonies run through the gate, the API and the database: adding the first key with a touch, signing in with a touch
- * (the stored counter grows) on a confirm screen without an add button, a further YubiKey on /hardware-key/add for a
- * proven session (menu) and for a pending one (the link of the wrong-key screen), a credential that is not the
- * account's (wrong-key screen), a cancelled prompt and "Try again" for a sign-in, a first registration and
- * /hardware-key/add, /hardware-key/add with the registered YubiKey (already registered), a stored registration whose
- * answer the page never receives (connection problem, then "Try again" and the touch), and the renewal by touch. The
+ * whose prompt starts by itself, without a click and without an add button (the stored counter grows), a page in the
+ * background whose confirmation waits without a button and starts once the page is visible and focused, a further
+ * YubiKey on /hardware-key/add for a proven session (menu) and for a pending one (the link of the wrong-key screen), a
+ * credential that is not the account's (wrong-key screen), a cancelled prompt that starts nothing by itself and "Try
+ * again" for a sign-in, a first registration and /hardware-key/add, /hardware-key/add with the registered YubiKey
+ * (already registered), a stored registration whose answer the page never receives (connection problem, then "Try
+ * again" and the touch), and the renewal by touch of a tab that comes back to the front. A case that wants the waiting
+ * screen of the confirmation sets the page's visibility and focus itself (controlPageFront). The
  * helper path of /hardware-key/add adds a new YubiKey for a pending session and signs in with it. One case keeps the api
  * service behind the page: its WebAuthn routes answer HardwareKeyWebAuthnUnavailable (503), and the gate stays on its
  * explanation until the helper answers. The registration of the account's own Pending key that the API refuses
@@ -130,9 +133,11 @@ import {
 } from './fixtures/hardware-key-approval';
 import { testChainAttestation } from './fixtures/hardware-key-attestation';
 import {
+  controlPageFront,
   FakeYubiKey,
   plantWebAuthnKey,
   serveFakeWebAuthn,
+  setPageFront,
   useWebAuthnApi,
   webAuthnApiUrl,
 } from './fixtures/hardware-key-webauthn';
@@ -364,7 +369,7 @@ test.describe('Staff hardware-key login', () => {
     await waitForPath(page, '/compliance', 'the staff sign-in opens the compliance dashboard after the proof');
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
-    await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
+    await expect(page.getByTestId('hardware-key-gate-confirm')).toHaveCount(0);
   });
 
   test('the gate of a staff area signs in with the active key while the API requires the proof', async ({ page }) => {
@@ -782,17 +787,16 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
     });
 
-    test('without the helper, a registered YubiKey signs in with a touch and its stored counter grows', async ({
+    test('without the helper, a registered YubiKey signs in with a touch, without a click, and its stored counter grows', async ({
       page,
     }) => {
       const yubiKey = new FakeYubiKey();
       const staff = await staffWithWebAuthn(page, 92, yubiKey);
       const keyId = await plantWebAuthnKey(staff.account, yubiKey);
-
-      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
       const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/verify'));
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      // the page is in front: the prompt starts by itself, no screen of the gate has a button for it
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
 
       expect((await verified).ok()).toBe(true);
       await expectComplianceDashboard(page);
@@ -812,13 +816,11 @@ test.describe('Staff hardware-key login', () => {
       const staff = await staffWithWebAuthn(page, 90, registered);
       const registeredId = await plantWebAuthnKey(staff.account, registered);
 
+      // the confirmation starts by itself and signs in; the sign-in registers nothing
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
-      await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
       await expectComplianceDashboard(page);
       await expect.poll(() => loginCount(registeredId)).toBe(1);
+      expect(staff.webAuthn.created).toEqual([]);
 
       // the new YubiKey is plugged in; the proven session opens the page from the menu
       staff.webAuthn.key = plugged;
@@ -858,11 +860,10 @@ test.describe('Staff hardware-key login', () => {
       const foreign = new FakeYubiKey();
       const staff = await staffWithWebAuthn(page, 91, foreign);
       const registeredId = await plantWebAuthnKey(staff.account, registered);
-
-      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
       const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/verify'));
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+
+      // the prompt starts by itself and the foreign YubiKey answers it
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
 
       // the API knows no such credential of the account
       const answer = await verified;
@@ -894,8 +895,9 @@ test.describe('Staff hardware-key login', () => {
       expect(tokenClaims(staff.jwt).hardwareKeyUser).toEqual(expect.any(Number));
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
-      await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'This is not your registered YubiKey' })).toBeVisible({
+        timeout: 15000,
+      });
       await page.getByRole('link', { name: 'Add a further YubiKey' }).click();
 
       await waitForPath(page, '/hardware-key/add', 'the link opens the page for a further YubiKey');
@@ -915,6 +917,8 @@ test.describe('Staff hardware-key login', () => {
       await expectComplianceDashboard(page);
     });
 
+    // the prompt that started by itself is cancelled (also the answer of a browser that opens no prompt without a click):
+    // nothing starts again by itself, and the click on "Try again" starts the touch
     test('without the helper, a cancelled touch is asked again with "Try again" and signs in', async ({ page }) => {
       const yubiKey = new FakeYubiKey();
       const staff = await staffWithWebAuthn(page, 64, yubiKey);
@@ -922,17 +926,60 @@ test.describe('Staff hardware-key login', () => {
       staff.webAuthn.mode = 'cancel';
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
-      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(
+        page.getByText(
+          'The YubiKey was not touched in time, the window of the browser was closed, or the browser did not open its window. Try again.',
+        ),
+      ).toBeVisible();
       // "Try again" only: the screen names the page for a further YubiKey and adds none itself
       await expect(page.getByRole('button', { name: 'Add this YubiKey' })).toHaveCount(0);
       await expect(page.getByRole('link', { name: 'Add a further YubiKey' })).toBeVisible();
       expect(staff.webAuthn.asserted).toEqual([]);
       expect(await loginRecorded(keyId)).toBe(false);
+      // the one prompt of the arrival; the screen stays and asks for no other one by itself
+      await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible();
+      expect(staff.webAuthn.requests).toHaveLength(1);
 
       staff.webAuthn.mode = 'touch';
       await page.getByRole('button', { name: 'Try again' }).click();
 
+      await expectComplianceDashboard(page);
+      expect(staff.webAuthn.asserted).toEqual([yubiKey.id]);
+      expect(staff.webAuthn.requests).toHaveLength(2);
+      await expect.poll(() => loginCount(keyId)).toBe(1);
+    });
+
+    // a page in the background (another tab, or a window without the focus) waits without a button and starts the prompt
+    // once it is visible and focused
+    test('without the helper, a page in the background waits and starts the touch once it is in front', async ({
+      page,
+    }) => {
+      const yubiKey = new FakeYubiKey();
+      const staff = await staffWithWebAuthn(page, 9439, yubiKey);
+      const keyId = await plantWebAuthnKey(staff.account, yubiKey);
+      await controlPageFront(page);
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(
+        page.getByText(
+          'Plug in your YubiKey: the YubiKey prompt of your browser starts as soon as this page is in front. If nothing happens, click into this page.',
+        ),
+      ).toBeVisible();
+      await expect(page.getByTestId('hardware-key-gate-confirm').getByRole('button')).toHaveCount(0);
+      expect(staff.webAuthn.requests).toEqual([]);
+
+      // visible, but the window has no focus: still waiting
+      await setPageFront(page, { visible: true, focused: false });
+      await expect(page.getByTestId('hardware-key-gate-confirm')).toBeVisible();
+      expect(staff.webAuthn.requests).toEqual([]);
+
+      const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/verify'));
+      await setPageFront(page, { visible: true, focused: true });
+      expect((await verified).ok()).toBe(true);
       await expectComplianceDashboard(page);
       expect(staff.webAuthn.asserted).toEqual([yubiKey.id]);
       await expect.poll(() => loginCount(keyId)).toBe(1);
@@ -980,8 +1027,8 @@ test.describe('Staff hardware-key login', () => {
       expect(await keyCount(staff.account)).toBe(1);
 
       await page.getByRole('button', { name: 'To the staff sign-in' }).click();
+      // the sign-in's prompt starts by itself
       await waitForPath(page, '/hardware-key', 'the page leads to the staff sign-in');
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
 
       await expectComplianceDashboard(page);
       expect(await keyCount(staff.account)).toBe(1);
@@ -989,11 +1036,13 @@ test.describe('Staff hardware-key login', () => {
     });
 
     // the API stores the first key and signs the registration in, but its answer never reaches the page: a connection
-    // problem, and "Try again" reads the status, which names the stored credential, so the touch screen follows
+    // problem, and "Try again" reads the status, which names the stored credential, so the confirmation follows. The page
+    // is in the background, so the confirmation waits for it (its prompt would start by itself on a page in front)
     test('without the helper, a lost answer of a stored registration leads to the touch, which signs in', async ({
       page,
     }) => {
       const staff = await staffWithWebAuthn(page, 49);
+      await controlPageFront(page);
       // no re-check by itself: "Try again" is the step under test, so the clock is paused once the page is open
       // (install() alone keeps it running in real time); the helper stand-in refuses at once and needs no timer
       await page.clock.install();
@@ -1041,7 +1090,7 @@ test.describe('Staff hardware-key login', () => {
       // content only after a timer (React's fallback throttle), so with the clock still paused the dashboard never
       // shows (release run 50355202890, shard 7: the path was /compliance, "Database search" never appeared).
       await page.clock.resume();
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      await setPageFront(page, { visible: true, focused: true });
 
       await expectComplianceDashboard(page);
       expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
@@ -1258,15 +1307,19 @@ test.describe('Staff hardware-key login', () => {
       expect(await keyCount(account)).toBe(2);
     });
 
+    // The renewal of a tab in the background waits over the open page and starts its prompt once the tab is in front.
+    // The case needs that wait as well: the page's clock runs ahead to the renewal, and a touch before it is set back to
+    // the API's time would read the new proof as running out at once.
     test('without the helper, the proof is renewed with a touch over the open page, which stays', async ({ page }) => {
       const yubiKey = new FakeYubiKey();
       const staff = await staffWithWebAuthn(page, 67, yubiKey);
       const keyId = await plantWebAuthnKey(staff.account, yubiKey);
+      await controlPageFront(page, { visible: true, focused: true });
       await page.clock.install();
       const verified = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/verify') && r.ok());
 
+      // the page is in front: the first prompt starts by itself
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click({ timeout: 15000 });
       const { accessToken } = (await (await verified).json()) as { accessToken: string };
       await expectComplianceDashboard(page);
       await expect.poll(() => loginCount(keyId)).toBe(1);
@@ -1275,13 +1328,18 @@ test.describe('Staff hardware-key login', () => {
 
       const exp = tokenClaims(accessToken).exp;
       if (exp == null) throw new Error('the proven token has no expiry');
-      // to shortly before the end of the proof: the renewal opens the touch screen over the page
+      // the person works in another tab; to shortly before the end of the proof: the renewal waits over the page
+      await setPageFront(page, { visible: false, focused: false });
       await page.clock.fastForward(exp * 1000 - Date.now() - 9 * 60_000);
+      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible();
       await expect(page.getByText('Your YubiKey confirmation runs out soon.', { exact: false })).toBeVisible();
+      await expect(page.getByTestId('hardware-key-gate-confirm').getByRole('button')).toHaveCount(0);
+      expect(staff.webAuthn.asserted).toEqual([yubiKey.id]);
       // back to the API's time: the new proof runs twelve hours from the API's clock
       await page.clock.setSystemTime(Date.now());
       const renewed = page.waitForResponse((r) => r.url().includes('auth/hardwareKey/webAuthn/verify') && r.ok());
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      // the person comes back to the tab: the prompt starts by itself
+      await setPageFront(page, { visible: true, focused: true });
 
       await renewed;
       await expectComplianceDashboard(page);
@@ -2312,10 +2370,9 @@ test.describe('Staff hardware-key login', () => {
       await expectPendingToken(page, staff.jwt, staff.account);
       expect(webAuthn.asserted).toEqual([]);
 
+      // after the approval the status read of "Check again" reaches the confirmation, whose prompt starts by itself
       await approveAsOtherAdmin(stored.id);
       await page.getByRole('button', { name: 'Check again' }).click();
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 
       await expectComplianceDashboard(page);
       expect(webAuthn.asserted).toEqual([webAuthn.key.id]);
@@ -2334,6 +2391,8 @@ test.describe('Staff hardware-key login', () => {
       test.setTimeout(180000);
       const staff = await staffWithOutdatedHelper(page, 9432, 'refuse-enrollment');
       await useApprovalApi(page);
+      // the window has no focus, so the confirmation after the approval waits and shows its screen
+      await controlPageFront(page, { visible: true, focused: false });
       const helperRequests: string[] = [];
       const apiRequests: string[] = [];
       let statusReads = 0;
@@ -2419,7 +2478,8 @@ test.describe('Staff hardware-key login', () => {
       expect(apiRequests.slice(apiMark).filter((r) => r.endsWith('/challenge'))).toEqual([]);
       expect(staff.webAuthn.asserted).toEqual([]);
 
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      // the person clicks into the window: the prompt starts by itself
+      await setPageFront(page, { visible: true, focused: true });
 
       await expectComplianceDashboard(page);
       expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
@@ -2441,6 +2501,8 @@ test.describe('Staff hardware-key login', () => {
       test.setTimeout(180000);
       const staff = await staffWithOutdatedHelper(page, 9433, 'refuse-enrollment');
       await useApprovalApi(page);
+      // the window has no focus, so the confirmation after the approval waits and shows its screen
+      await controlPageFront(page, { visible: true, focused: false });
 
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
       await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
@@ -2474,7 +2536,8 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
       expect(staff.webAuthn.asserted).toEqual([]);
 
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      // the person clicks into the window: the prompt starts by itself
+      await setPageFront(page, { visible: true, focused: true });
 
       await expectComplianceDashboard(page);
       expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
@@ -2497,6 +2560,8 @@ test.describe('Staff hardware-key login', () => {
       test.setTimeout(240000);
       const staff = await staffWithOutdatedHelper(page, 9434, 'refuse-enrollment');
       await useApprovalApi(page);
+      // the window has no focus, so the confirmation after the approval waits and shows its screen
+      await controlPageFront(page, { visible: true, focused: false });
       const helperRequests: string[] = [];
       const apiRequests: string[] = [];
       let statusReads = 0;
@@ -2573,7 +2638,8 @@ test.describe('Staff hardware-key login', () => {
       expect(helperRequests).toHaveLength(checkAgainProbes);
       expect(staff.webAuthn.asserted).toEqual([]);
 
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      // the person clicks into the window: the prompt starts by itself
+      await setPageFront(page, { visible: true, focused: true });
 
       await expectComplianceDashboard(page);
       expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
@@ -2596,6 +2662,8 @@ test.describe('Staff hardware-key login', () => {
       test.setTimeout(180000);
       const staff = await staffWithOutdatedHelper(page, 9437, 'refuse-enrollment');
       await useApprovalApi(page);
+      // the window has no focus, so the confirmation after the approval waits and shows its screen
+      await controlPageFront(page, { visible: true, focused: false });
       const helperRequests: string[] = [];
       page.on('request', (r) => {
         const url = new URL(r.url());
@@ -2650,7 +2718,8 @@ test.describe('Staff hardware-key login', () => {
       await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
       expect(staff.webAuthn.asserted).toEqual([]);
 
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
+      // the person clicks into the window: the prompt starts by itself
+      await setPageFront(page, { visible: true, focused: true });
 
       await expectComplianceDashboard(page);
       expect(staff.webAuthn.asserted).toEqual([staff.webAuthn.key.id]);
@@ -3329,9 +3398,8 @@ test.describe('Staff hardware-key login', () => {
         if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.method() === 'GET') ownKeyReads.push(r.url());
       });
 
+      // the prompt starts by itself
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 
       await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible({
         timeout: 15000,
@@ -3391,9 +3459,8 @@ test.describe('Staff hardware-key login', () => {
         if (new URL(r.url()).pathname.endsWith('/auth/hardwareKey') && r.method() === 'GET') reads++;
       });
 
+      // the prompt starts by itself
       await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
-      await expect(page.getByRole('heading', { name: 'Confirm with your YubiKey' })).toBeVisible({ timeout: 15000 });
-      await page.getByRole('button', { name: 'Confirm with YubiKey' }).click();
 
       await expect(page.getByRole('heading', { name: 'The confirmation was cancelled' })).toBeVisible({
         timeout: 15000,

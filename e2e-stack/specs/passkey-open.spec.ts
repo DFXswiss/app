@@ -1,7 +1,7 @@
 /**
  * Every opening of the app or the website asks for the passkey (switch `walletPasskeyOnOpen`, followed in the switch set
  * of the run; owner
- * order of 2026-12-15, CONTRIBUTING.md "Reload of the passkey wallet"), against the real wallet-api: a closed and
+ * order of 2026-12-15, CONTRIBUTING.md "Reload of the DFX Web Wallet"), against the real wallet-api: a closed and
  * reopened tab, a new tab, a closed and reopened browser with its profile and its restored tab, the installed app
  * started again, a link into the wallet and a return through Back from another site each show the passkey sign-in and
  * open nothing before it; the entry a reload would open is gone from the browser and its session is ended on

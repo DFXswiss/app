@@ -278,6 +278,11 @@
     "as": "guest",
     "text": "Choose how to continue"
   },
+  "/login/key-pair": {
+    "as": "guest",
+    "text": "Key pair (suitable for AI agents)",
+    "keeps": "This login method is not available."
+  },
   "/login/mail": {
     "as": "guest",
     "text": "Email address"
@@ -301,6 +306,10 @@
   "/notes": {
     "as": "Support",
     "text": "+ Neue Notiz"
+  },
+  "/partner-dashboard": {
+    "as": "guest",
+    "text": "Sign in with the company address in your browser wallet to open the WalletPartner statistics."
   },
   "/partner/onboarding-fee": {
     "as": "Admin",
@@ -556,7 +565,7 @@
   },
   "/wallet/buy": {
     "as": "wallet",
-    "text": "Payment Information"
+    "text": "You spend"
   },
   "/wallet/fiat-balance": {
     "as": "customer",
@@ -566,6 +575,10 @@
   "/wallet/hardware": {
     "as": "wallet",
     "text": "Choose your hardware wallet"
+  },
+  "/wallet/kyc": {
+    "as": "wallet",
+    "text": "KYC level"
   },
   "/wallet/new": {
     "as": "wallet",
@@ -585,7 +598,8 @@
   },
   "/wallet/sell": {
     "as": "wallet",
-    "text": "Complete transaction in your wallet"
+    "text": "Exchange rate",
+    "keeps": "0"
   },
   "/wallet/send": {
     "as": "wallet",
@@ -600,6 +614,19 @@
   "/wallet/tx/{txid}": {
     "as": "wallet",
     "text": "Chain transactions"
+  },
+  "/wallet/support": {
+    "as": "wallet",
+    "text": "Generic issue"
+  },
+  "/wallet/support/new": {
+    "as": "wallet",
+    "text": "You already have a ticket about this. Your message will be added to it.",
+    "keeps": "You already have a ticket about this."
+  },
+  "/wallet/support/ticket": {
+    "as": "wallet",
+    "text": "Where is my payment?"
   },
   "/wallet/ultra": {
     "as": "wallet",

@@ -85,7 +85,7 @@ export const WORKFLOWS = {
   'auto-release-pr.yaml': { ...cells(NONE, 'push', 'push'), digest: '1752b9f8c6e0f52b' },
   'codeql.yml': { ...OFF, digest: 'ff6b21ca1ecafe83' },
   'dev.yml': { ...cells(NONE, NONE, 'push'), digest: '98af066b5012525d' },
-  'full-stack-e2e.yml': { ...OFF, digest: '7a1ab72e24a2d5af' },
+  'full-stack-e2e.yml': { ...OFF, digest: '67326ee0406bb585' },
   'handbook-check.yaml': { ...OFF, digest: 'c4a313e3701a4505' },
   'handbook-deploy.yaml': { ...OFF, digest: 'c1d3944fec7a0c99' },
   'heavy-cancel-codeql.yml': { ...OFF, digest: 'c3a733b550af8b5e' },
@@ -101,8 +101,8 @@ export const WORKFLOWS = {
   'release-gate-main.yml': { ...cells('release PR', NONE, NONE), digest: '8b5d80b540a2d5a8' },
   'release-source-branch.yml': { ...RELEASE, digest: '3072d6a8cdfbb813' },
   'stg.yml': { ...cells(NONE, 'push', NONE), digest: 'ec4acf581509ea06' },
-  'visual-update.yml': { ...OFF, digest: 'f2139db40aa0b782' },
-  'visual.yml': { ...OFF, digest: '1555e158341f9d73' },
+  'visual-update.yml': { ...OFF, digest: 'fcb2cda1b1424746' },
+  'visual.yml': { ...OFF, digest: '6701a5035e452ff8' },
 };
 
 // The workflows the Hub of agent.dfx.swiss replaced, by file and name: the A38 guard and its pull request signal, and

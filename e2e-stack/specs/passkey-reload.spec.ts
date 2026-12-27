@@ -1,6 +1,6 @@
 /**
  * A page reload of the passkey wallet against the real wallet-api (switch `walletReload` in the switch set of the run;
- * CONTRIBUTING.md, "Reload of the passkey wallet"): a reload keeps the open wallet without a passkey sign-in while its
+ * CONTRIBUTING.md, "Reload of the DFX Web Wallet"): a reload keeps the open wallet without a passkey sign-in while its
  * session is valid, a new tab while the first holds the wallet reopens nothing (one tab, M-07), the words of a wallet
  * whose seed comes from the passkey are kept only under the session's reload secret and a non-extractable key of the
  * browser, and signing out or a session wallet-api ended opens nothing. The device is a Chromium virtual authenticator

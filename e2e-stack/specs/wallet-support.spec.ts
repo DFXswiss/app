@@ -790,7 +790,7 @@ test.describe('Passkey wallet support', () => {
 
     // A reload of the chat never keeps the chosen ticket: it lives only in the memory of the page. Whether the reload
     // keeps the wallet follows the app switch walletReload and the loc wallet-api's sessionReloadSecret
-    // (CONTRIBUTING.md, "Reload of the passkey wallet"): with both on it opens again by itself, otherwise the visitor
+    // (CONTRIBUTING.md, "Reload of the DFX Web Wallet"): with both on it opens again by itself, otherwise the visitor
     // signs in with the passkey. Either way the list takes the chat's place.
     const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
     await page.reload();

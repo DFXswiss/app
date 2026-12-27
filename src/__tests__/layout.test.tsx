@@ -102,7 +102,7 @@ jest.mock('src/components/navigation', () => {
 });
 
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
-import { MutableRefObject, ReactNode, useLayoutEffect } from 'react';
+import { MutableRefObject, ReactNode, type JSX, useLayoutEffect } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Layout } from 'src/components/layout';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
@@ -418,6 +418,53 @@ describe('Layout', () => {
     Object.assign(mockAppParams, params);
     renderLayout({ path });
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+  });
+
+  it('leaves out the wallet design and its page heading while the WalletPartner dashboard shows', () => {
+    renderLayout({
+      path: '/partner-dashboard',
+      config: { title: 'Non-Custodial WalletPartner Program', noMaxWidth: true, noWalletDesign: true },
+      children: <WalletDesignProbe />,
+    });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
+    expect(document.querySelector('.dfx-wallet-page-heading')).toBeNull();
+  });
+
+  // Without the API's signal /partner-dashboard shows the app's screen for an unknown path; the layout around it must be
+  // that of a truly unknown path, so nothing in the layout may tell that the WalletPartner statistics exist.
+  it('lays out /partner-dashboard without the signal exactly like an unknown path', () => {
+    const layoutShape = () => ({
+      rootClass: appRoot().className,
+      wallet: appRoot().getAttribute('data-dfx-wallet'),
+      content: contentColumn().className,
+      width: contentColumn().getAttribute('data-dfx-width'),
+      padding: contentColumn().getAttribute('data-dfx-padding'),
+      designContext: screen.getByTestId('page-content').getAttribute('data-wallet-design-context'),
+      heading: document.querySelector('.dfx-wallet-page-heading')?.textContent ?? null,
+    });
+    const errorScreenConfig = { title: 'Error' };
+
+    const { unmount } = renderLayout({
+      path: '/partner-dashboard?lang=en',
+      config: errorScreenConfig,
+      children: <WalletDesignProbe />,
+    });
+    const dashboardPath = layoutShape();
+    unmount();
+
+    renderLayout({
+      path: '/partner-dashboard-unknown?lang=en',
+      config: errorScreenConfig,
+      children: <WalletDesignProbe />,
+    });
+    expect(dashboardPath).toEqual(layoutShape());
+    expect(dashboardPath.wallet).toBe('standalone');
+  });
+
+  it('keeps the wallet design on a non-partner route with the same prefix', () => {
+    renderLayout({ path: '/partnership' });
+    expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
   });
 
   it.each(['/pl', '/pl?merchant=', '/plausible?merchant=SPAR', '/account?merchant=SPAR'])(

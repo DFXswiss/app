@@ -78,6 +78,7 @@ import {
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import { expectWalletFeatureDisabled, WALLET_API_FEATURES_OF } from './fixtures/switch-off';
 import { TEST_IBAN } from './fixtures/test-data';
+import { reviewSale, walletSellFlowOn } from './fixtures/wallet-sell';
 import {
   countPaymentConfirmations,
   isSubmit,
@@ -293,19 +294,46 @@ async function closeCancel(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
-/** The wallet's sell page with a DFX account ready to trade and a deposit address; answers that address. */
+/**
+ * The wallet's sell page with a DFX account ready to trade and a deposit address, up to the one action that pays the
+ * sale (saleReady, through makeTradeReady); answers that address.
+ */
 async function openSale(page: Page, wallet: Wallet): Promise<string> {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
   await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
   const deposit = await seedRegtestDeposit();
+  // Ends with the reload of the sell page, up to the action that pays the sale (reloadSell).
   await makeTradeReady(page, wallet.address);
-  await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
   return deposit;
 }
 
+/**
+ * The sell page up to the person's one action that pays the sale. With the wallet's own sale (walletSellFlowOn of
+ * fixtures/wallet-sell.ts: the switches walletTradePages and walletSellFlow of the test switch set, recorded on the
+ * case) that is the review of the exact quote; while it is off, the app's sell form with its payment text.
+ */
+async function saleReady(page: Page): Promise<void> {
+  if (walletSellFlowOn()) await reviewSale(page);
+  else await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+}
+
+// The person's one action that pays the sale: "Sell now" of the review of the wallet's own sale, or the button of the
+// app's sell form.
 const completeSale = (page: Page) =>
-  walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' });
+  walletSellFlowOn()
+    ? walletPage(page, 'Check the sale').getByRole('button', { name: 'Sell now' })
+    : walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' });
+
+/** The paid sale: the confirmation of the wallet's own sale, or the completion of the app's sell form. */
+async function expectSold(page: Page): Promise<void> {
+  if (walletSellFlowOn()) {
+    await expect(page.getByTestId('wallet-sell-done')).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText('Payout in preparation')).toBeVisible();
+  } else {
+    await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
+  }
+}
 
 /** A sent payment of the desk: Payment sent, then back to the desk. */
 async function expectSent(page: Page): Promise<void> {
@@ -640,7 +668,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       // Confirmed: the wallet pays the deposit address.
       await reloadSell(page);
       await completeSale(page).click();
-      await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
+      await expectSold(page);
       await expectNoPasswordPrompt(page);
       const [sent] = await waitFor(
         'the sale to be broadcast',
@@ -827,15 +855,16 @@ async function makeTradeReady(page: Page, address: string): Promise<void> {
 }
 
 /**
- * Reloads the wallet's sell page and waits for its form. Where the harness's wallet-api has `sessionReloadSecret` on, the
- * reload opens the wallet again by itself (CONTRIBUTING.md, "Reload of the passkey wallet"); where the page asks for the
- * passkey instead, the person signs in with it.
+ * Reloads the wallet's sell page and waits for it up to the action that pays the sale (saleReady). Where the harness's
+ * wallet-api has `sessionReloadSecret` on, the reload opens the wallet again by itself (CONTRIBUTING.md, "Reload of the
+ * DFX Web Wallet"); where the page asks for the passkey instead, the person signs in with it.
  */
 async function reloadSell(page: Page): Promise<void> {
   await page.reload();
   const login = page.getByRole('button', { name: 'Log in' });
-  const form = walletPage(page, 'Sell').getByTestId('wallet-sell-info');
+  const form = walletPage(page, 'Sell').getByTestId(walletSellFlowOn() ? 'wallet-sell-form' : 'wallet-sell-info');
   await expect(login.or(form).first()).toBeVisible({ timeout: 60_000 });
   if (await login.isVisible()) await login.click();
   await expect(form).toBeVisible({ timeout: 60_000 });
+  await saleReady(page);
 }

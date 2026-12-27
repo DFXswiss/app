@@ -1,6 +1,6 @@
 /**
  * Reload of the passkey wallet on every wallet page, for a PRF and a password account, against the real wallet-api
- * (switch `walletReload` of the app, wallet-api's `sessionReloadSecret`; CONTRIBUTING.md, "Reload of the passkey wallet"
+ * (switch `walletReload` of the app, wallet-api's `sessionReloadSecret`; CONTRIBUTING.md, "Reload of the DFX Web Wallet"
  * and "Password wallets are equal to PRF wallets"). passkey-reload.spec.ts covers the reload of /wallet for a PRF
  * account, the kept entry, the offline copy beside it and a session that ended; this file adds the wallet pages, the
  * password account, the tabs, the lock and the outages.
@@ -166,7 +166,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   });
 
   // The intended behaviour behind the load and reload of each page (passkey-load-reload-pages.spec.ts; CONTRIBUTING.md,
-  // "Reload of the passkey wallet" and "Password wallets are equal to PRF wallets"): a reload of a kept password wallet
+  // "Reload of the DFX Web Wallet" and "Password wallets are equal to PRF wallets"): a reload of a kept password wallet
   // opens it without the password while its session is valid, however often it reloads, as a PRF wallet does. Before
   // DFXswiss/app#2088 was fixed a load read the seed twice, wallet-api's seed budget answered 429 around the 15th load,
   // and the password step showed.
@@ -211,7 +211,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     // Within the open page (a load of its own would ask for the password, as the reload below does).
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
-    // The entry holds the session, not the seed and no data key (CONTRIBUTING.md, "Reload of the passkey wallet": for a
+    // The entry holds the session, not the seed and no data key (CONTRIBUTING.md, "Reload of the DFX Web Wallet": for a
     // password wallet nothing of its seed), and the device keeps no data key of the account without "Keep the wallet
     // unlocked".
     const token = await keptEntry(page);
@@ -242,7 +242,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
     // The next load of this tab, a reload (no opening with walletPasskeyOnOpen on, CONTRIBUTING.md "Passkey on every
     // opening"), opens the kept entry with the data key the device now keeps: the same page, no password step and no
-    // passkey ceremony (CONTRIBUTING.md, "Reload of the passkey wallet"). No wait is needed before it: the kept entry is
+    // passkey ceremony (CONTRIBUTING.md, "Reload of the DFX Web Wallet"). No wait is needed before it: the kept entry is
     // the one this reload restored (the password opens the same session, which keepOpenPasskey does not write again),
     // and the password step stores the data key before it opens the wallet (openWithPassword of wallet-client.ts awaits
     // rememberOnDevice), so both are there once /wallet/send shows.

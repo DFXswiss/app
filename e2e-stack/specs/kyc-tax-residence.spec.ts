@@ -41,7 +41,8 @@
  * form by its placeholder (`0.00`) and the target asset of the swap by the picker's text (`Select...`).
  * The quote gate is checked on /buy, /buy/info, /sell, /sell/info and /swap, on the passkey wallet's own pages
  * /wallet/buy and /wallet/sell (a wallet the case registers with a virtual passkey, as passkey-wallet.spec.ts does; they
- * follow the app switch walletTradePages), and in the order forms of the Safe (deposit, withdrawal, swap). Four of
+ * follow the app switch walletTradePages, and /wallet/buy also walletBuyFlow: the wallet's own purchase names the missing
+ * tax residence without a way into the step), and in the order forms of the Safe (deposit, withdrawal, swap). Four of
  * these cases need more than the harness supplies, ask the API first and are skipped with the reason it gave:
  * - /swap needs the swap routes mounted (feature flag `swap`) and the process Swap on (`!Swap` in
  *   DISABLED_PROCESSES): the case asks PUT /v1/swap/paymentInfos and is skipped on the unmounted-route answer (404)
@@ -93,12 +94,14 @@ import {
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { testEmail } from './fixtures/test-data';
+import { walletBuyFlowOn } from './fixtures/wallet-buy';
 import {
   setWalletApiReachable,
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
+import { pickSaleFlow, SALE_FLOW_TITLES, SALE_FLOWS, type SaleFlow } from './fixtures/wallet-sell';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1698,7 +1701,8 @@ test.describe('KYC step TaxResidence', () => {
       expect(step.status).toBe('InProgress');
     }
 
-    // The passkey wallet's own pages /wallet/buy and /wallet/sell hold the same buy and sell forms (wallet-trade.tsx).
+    // The passkey wallet's own pages /wallet/buy and /wallet/sell hold the same buy and sell forms (wallet-trade.tsx);
+    // with the switch walletBuyFlow on, /wallet/buy shows the wallet's own purchase instead (wallet-buy-flow.tsx).
     // The wallet is registered with a virtual passkey and signs in to the DFX API with its own address, as in
     // passkey-wallet.spec.ts; its DFX account is then made ready for trading by SQL, without a TaxResidence step.
 
@@ -1762,10 +1766,14 @@ test.describe('KYC step TaxResidence', () => {
       return { address, userDataId: user.userDataId, device };
     }
 
-    test('/wallet/buy without the self-certification shows the hint, and Declare tax residence opens the step', async ({
+    // Follows the switch walletBuyFlow of the test switch set. On: the wallet's own purchase has no way into the main app,
+    // it names the missing tax residence in a notice without a button and keeps its main button off. Off: the page holds
+    // the app's buy form, whose hint opens the KYC step.
+    test('/wallet/buy without the self-certification names the missing tax residence, and only the app form opens the step', async ({
       page,
     }) => {
       test.setTimeout(420_000);
+      const ownPurchase = walletBuyFlowOn();
       const wallet = await tradeReadyWallet(page, 'E2E tax buy wallet');
       if (!wallet) return;
 
@@ -1778,14 +1786,36 @@ test.describe('KYC step TaxResidence', () => {
           message: `PUT /v1/buy/paymentInfos of /wallet/buy must be answered with ${TAX_RESIDENCE_REQUIRED}`,
         })
         .toContain(TAX_RESIDENCE_REQUIRED);
-      await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+      const buy = walletPage(page, 'Buy');
+      if (ownPurchase) {
+        const notice = buy.getByTestId('wallet-buy-kyc');
+        await expect(notice).toContainText('This purchase needs your tax residence. The wallet cannot record it yet.', {
+          timeout: 30_000,
+        });
+        await expect(notice.getByRole('button')).toHaveCount(0);
+        await expect(notice.getByRole('link')).toHaveCount(0);
+        await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+        await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/);
+        return;
+      }
+      await expect(buy.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
       await expectHintOpensStep(page, wallet.userDataId);
     });
 
-    test('/wallet/sell without the self-certification shows the hint, and Declare tax residence opens the step', async ({
-      page,
-    }) => {
+    // Both positions of the switch walletSellFlow. The hint with its way into the KYC step is the app's sell form's
+    // ('form', the page as a build with the switch off has it). The wallet's own sale ('own') has no way into the main
+    // app: it names the missing tax residence in a notice without a button and keeps its button off.
+    for (const flow of SALE_FLOWS) {
+      test(`/wallet/sell without the self-certification ${flow === 'own' ? 'names the missing tax residence without a way into the app' : 'shows the hint, and Declare tax residence opens the step'}${SALE_FLOW_TITLES[flow]}`, async ({
+        page,
+      }) => {
+        await sellWithoutSelfCertification(page, flow);
+      });
+    }
+
+    async function sellWithoutSelfCertification(page: Page, flow: SaleFlow): Promise<void> {
       test.setTimeout(420_000);
+      await pickSaleFlow(page, flow);
       const wallet = await tradeReadyWallet(page, 'E2E tax sell wallet');
       if (!wallet) return;
 
@@ -1814,15 +1844,29 @@ test.describe('KYC step TaxResidence', () => {
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+      const sell = walletPage(page, 'Sell');
+      // The wallet's own sale asks for an offer once it has an amount; the app's sell form asks with its own.
+      if (flow === 'own') await sell.getByRole('textbox', { name: 'You sell' }).fill('0.001');
       await expect
         .poll(() => answers, {
           timeout: 60_000,
           message: `PUT /v1/sell/paymentInfos of /wallet/sell must be answered with ${TAX_RESIDENCE_REQUIRED}`,
         })
         .toContain(TAX_RESIDENCE_REQUIRED);
-      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toHaveCount(0);
+      if (flow === 'own') {
+        const notice = sell.getByTestId('wallet-sell-kyc');
+        await expect(notice).toContainText('This sale needs your tax residence. The wallet cannot record it yet.', {
+          timeout: 30_000,
+        });
+        await expect(notice.getByRole('button')).toHaveCount(0);
+        await expect(notice.getByRole('link')).toHaveCount(0);
+        await expect(sell.getByTestId('wallet-sell-primary')).toBeDisabled();
+        await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
+        return;
+      }
+      await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
       await expectHintOpensStep(page, wallet.userDataId);
-    });
+    }
 
     // The order forms of the Safe (deposit, withdrawal, swap) show the same hint from the answer of the custody order
     // (useOrder). The Safe sends an order with the token of its custody user (POST /v1/custody/order, a route of the

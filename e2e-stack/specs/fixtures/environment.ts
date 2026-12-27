@@ -48,6 +48,7 @@ import {
   type APIResponse,
   type Browser,
   type BrowserContext,
+  type CDPSession,
   type Page,
   type Request,
   type Route,
@@ -58,13 +59,18 @@ import { recordVisitedRoute } from './routes';
 import { runSwitchSet, switchSet } from './switch-sets';
 import {
   allowedEntry,
+  blockedReason,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
+  GuardTimeout,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
+  unansweredRecord,
+  uncheckedRecord,
+  withLimit,
   type AllowedRequest,
   type EnvironmentRun,
   type LogRecord,
@@ -243,10 +249,6 @@ class TestLog {
 /** How long the end of a test waits for its requests still running: longer than the guard's own request timeout. */
 const SETTLE_LIMIT_MS = REQUEST_TIMEOUT_MS + 5_000;
 
-function blockedReason(run: EnvironmentRun): string {
-  return `not in the allowed requests of ${run.name} (e2e-stack/allowed-requests.json)`;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The guard's HTTP client for the browser's allowed requests
 // ---------------------------------------------------------------------------------------------------------------------
@@ -263,24 +265,22 @@ interface Passed {
   total: number;
 }
 
-class GuardTimeout extends Error {}
-
-/** How long the guard waits for the browser to hand it the headers of a request it routes. */
+/** How long the guard waits for the browser to hand it the headers of a request it routes (withLimit). */
 const HEADERS_TIMEOUT_MS = 10_000;
 
-/** The work's result, or a GuardTimeout with `message` after `limitMs`. */
-async function withLimit<T>(work: Promise<T>, limitMs: number, message: string): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new GuardTimeout(message)), limitMs);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+/**
+ * How long the guard's own client waits for a complete answer: REQUEST_TIMEOUT_MS, or the shorter limit a test-only
+ * configuration names (requestLimitMs, never on dev, stg or prd).
+ */
+function requestLimitMs(): number {
+  return CURRENT.run?.requestLimitMs ?? REQUEST_TIMEOUT_MS;
+}
+
+/** Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord). */
+async function endUnanswered(route: Route, log: TestLog, method: string, url: string, error: unknown): Promise<void> {
+  const { record, abort } = unansweredRecord(method, url, error);
+  log.add(record);
+  await route.abort(abort).catch(() => undefined);
 }
 
 /** The path of the app's error report (reportClientError, src/util/client-error.ts); it is a write and stays blocked. */
@@ -349,10 +349,11 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     const t0 = performance.now();
     let connected: number | null = null;
     let sent: number | null = null;
+    const limit = requestLimitMs();
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
     // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass.
     const outgoing = NODE_GUARD.allow(() =>
-      client.request(target, { method, headers, agent: false, timeout: REQUEST_TIMEOUT_MS }, (response) => {
+      client.request(target, { method, headers, agent: false, timeout: limit }, (response) => {
         const first = performance.now();
         const chunks: Buffer[] = [];
         let size = 0;
@@ -399,12 +400,12 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     // keep the request (and the browser's request behind it) open without end. The whole request has the same limit.
     // It rejects itself too: once the answer has started, destroying the request need not reach this promise.
     const deadline = setTimeout(() => {
-      const error = new GuardTimeout(`no complete answer within ${REQUEST_TIMEOUT_MS} ms`);
+      const error = new GuardTimeout(`no complete answer within ${limit} ms`);
       reject(error);
       outgoing.destroy(error);
-    }, REQUEST_TIMEOUT_MS);
+    }, limit);
     outgoing.on('close', () => clearTimeout(deadline));
-    outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${REQUEST_TIMEOUT_MS} ms`)));
+    outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${limit} ms`)));
     outgoing.on('error', reject);
     if (body && body.length > 0) outgoing.end(body);
     else outgoing.end();
@@ -493,6 +494,9 @@ function hopRecord(
 const guardedContexts = new WeakMap<BrowserContext, () => Request[]>();
 let contextsOfThisTest: BrowserContext[] = [];
 
+/** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
+const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSession>>();
+
 async function guardContext(context: BrowserContext, run: EnvironmentRun, log: TestLog): Promise<void> {
   if (guardedContexts.has(context)) return;
   const routed = new WeakSet<Request>();
@@ -537,17 +541,7 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
         `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
       );
     } catch (error) {
-      log.add(
-        requestRecord({
-          source: 'browser',
-          method,
-          url,
-          timing: 'none',
-          outcome: error instanceof GuardTimeout ? 'timed_out' : 'failed',
-          reason: (error as Error).message,
-        }),
-      );
-      await route.abort(error instanceof GuardTimeout ? 'timedout' : 'failed').catch(() => undefined);
+      await endUnanswered(route, log, method, url, error);
       return;
     }
     let body: Buffer | null = request.postDataBuffer();
@@ -556,18 +550,7 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       try {
         passed = await passOn(method, url, headers, body);
       } catch (error) {
-        const timedOut = error instanceof GuardTimeout;
-        log.add(
-          requestRecord({
-            source: 'browser',
-            method,
-            url,
-            timing: 'none',
-            outcome: timedOut ? 'timed_out' : 'failed',
-            reason: (error as Error).message,
-          }),
-        );
-        await route.abort(timedOut ? 'timedout' : 'failed').catch(() => undefined);
+        await endUnanswered(route, log, method, url, error);
         return;
       }
       const location = passed.headers.location;
@@ -662,31 +645,43 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
     value: guardApi(context.request, run, log, 'request', contextBaseURL(context)),
     writable: false,
   });
+  // The guard keeps the one use of the DevTools protocol a run has, for itself: the virtual passkey device of the
+  // fixture `virtualPasskey` below. A spec never gets a session.
+  devToolsOf.set(context, context.newCDPSession.bind(context));
   lock(context, [...ROUTING, 'newCDPSession'], run, 'context');
+}
+
+/**
+ * A passkey device for the page, as a phone or laptop has one: a Chromium virtual authenticator with resident keys,
+ * user verification and the PRF extension, which answers every passkey prompt by itself. The same device as
+ * fixtures/passkey-wallet.ts gives the ci-only passkey specs; here it is all a spec gets (no session, no handle).
+ */
+async function installVirtualPasskey(page: Page): Promise<void> {
+  const context = page.context();
+  const open = devToolsOf.get(context) ?? ((target: Page) => context.newCDPSession(target));
+  const session = await open(page);
+  await session.send('WebAuthn.enable');
+  await session.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      hasPrf: true,
+      automaticPresenceSimulation: true,
+    },
+  });
 }
 
 /** Logs the requests the contexts of this test sent without the guard's route; one outside the list fails the test. */
 function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
   for (const context of contextsOfThisTest) {
     for (const request of guardedContexts.get(context)?.() ?? []) {
-      const allowed = allowedEntry(run.allowed, request.method(), request.url(), run.requireHttps) !== undefined;
-      // When the browser announced it (Playwright's start time, epoch ms) and how long it has waited since; the guard
-      // never answered it, so no first byte came from the guard.
-      const announced = request.timing().startTime;
-      const start = announced > 0 ? announced : null;
-      log.add(
-        requestRecord({
-          source: 'browser',
-          method: request.method(),
-          url: request.url(),
-          start,
-          wait: start === null ? null : Date.now() - start,
-          timing: 'none',
-          outcome: 'unchecked',
-          reason: `the browser sent it without the guard's route${allowed ? '' : `, to an address ${blockedReason(run)}`}`,
-        }),
-      );
-      if (!allowed) log.violation(`unchecked ${request.method()} ${redactUrl(request.url())}`);
+      const { record, violation } = uncheckedRecord(request, run, Date.now());
+      log.add(record);
+      if (violation) log.violation(violation);
     }
   }
   contextsOfThisTest = [];
@@ -1395,7 +1390,11 @@ function takeNodeRefusals(log: TestLog): void {
   }
 }
 
-type EnvironmentFixtures = { environmentLog: TestLog | undefined };
+type EnvironmentFixtures = {
+  environmentLog: TestLog | undefined;
+  /** Asked for by a test that needs a passkey: its page then has a virtual passkey device (installVirtualPasskey). */
+  virtualPasskey: void;
+};
 type EnvironmentWorkerFixtures = { refusedAfterTests: void };
 
 export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>({
@@ -1503,6 +1502,11 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       }
     });
     await use(page);
+  },
+
+  virtualPasskey: async ({ page }, use) => {
+    await installVirtualPasskey(unshield(page) as Page);
+    await use();
   },
 
   request: async ({ request, environmentLog, baseURL }, use) => {

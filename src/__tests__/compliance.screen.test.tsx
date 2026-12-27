@@ -1,12 +1,11 @@
 // Unit tests for ComplianceScreen: the database search with its result tables (customers incl.
-// the KYC level column, bank transactions), the search hints, the file download, and the dashboard
+// the KYC level column, bank transactions), the search hints, and the dashboard
 // sections below the search. Heavy deps are mocked so the screen renders under
 // @testing-library/react without the full app shell.
 
 const mockUseComplianceGuard = jest.fn();
 const mockNavigate = jest.fn();
 let mockSearch = jest.fn();
-const mockDownloadUserFiles = jest.fn();
 const mockGetPendingReviews = jest.fn();
 const mockGetPendingTransactions = jest.fn();
 const mockGetCallQueues = jest.fn();
@@ -120,7 +119,6 @@ jest.mock('src/contexts/settings.context', () => ({
 jest.mock('src/hooks/compliance.hook', () => ({
   useCompliance: () => ({
     search: mockSearch,
-    downloadUserFiles: mockDownloadUserFiles,
     getPendingReviews: mockGetPendingReviews,
     getPendingTransactions: mockGetPendingTransactions,
     getCallQueues: mockGetCallQueues,
@@ -215,7 +213,6 @@ describe('ComplianceScreen', () => {
     mockLocation.search = '';
     mockSearch = jest.fn();
     mockSearch.mockResolvedValue(result());
-    mockDownloadUserFiles.mockResolvedValue(undefined);
     mockGetPendingReviews.mockResolvedValue([{ id: 1 }]);
     mockGetPendingTransactions.mockResolvedValue([{ txId: 1 }, { txId: 2 }]);
     mockGetCallQueues.mockResolvedValue([]);
@@ -281,28 +278,16 @@ describe('ComplianceScreen', () => {
     expect(second.className).not.toContain('bg-dfxRed-100');
   });
 
-  it('navigates to KYC and Details and downloads the user files', async () => {
+  it('opens the customer through a single forward arrow', async () => {
     mockSearch.mockResolvedValue(result({ userDatas: [user({ id: 7, name: 'Anna' })] }));
     await renderScreen();
     await submitSearch('Anna');
     await waitFor(() => expect(screen.getByText('Anna')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'KYC' }));
-    expect(mockNavigate).toHaveBeenCalledWith('compliance/user/7/kyc');
-    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
-    expect(mockNavigate).toHaveBeenCalledWith('compliance/user/7');
-
-    let finishDownload: () => void = () => undefined;
-    mockDownloadUserFiles.mockImplementationOnce(() => new Promise<void>((resolve) => (finishDownload = resolve)));
-    fireEvent.click(screen.getByTestId('icon-file'));
-    expect(mockDownloadUserFiles).toHaveBeenCalledWith([7]);
-    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'true');
-    finishDownload();
-    await waitFor(() => expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false'));
-
-    mockDownloadUserFiles.mockRejectedValueOnce(new Error('download failed'));
-    fireEvent.click(screen.getByTestId('icon-file'));
-    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('download failed'));
+    const buttons = within(rowOf('Anna')).getAllByRole('button');
+    expect(buttons).toEqual([within(rowOf('Anna')).getByTestId('icon-forward')]);
+    fireEvent.click(buttons[0]);
+    expect(mockNavigate).toHaveBeenLastCalledWith('compliance/user/7');
   });
 
   it('lists bank transactions and opens one through the cache', async () => {

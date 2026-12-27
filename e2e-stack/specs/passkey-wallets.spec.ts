@@ -640,7 +640,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
     // While walletReload is on and wallet-api hands out the session's reload secret (passkey-reload.spec.ts), a reload
     // keeps the open wallet without a passkey sign-in. The further wallets are not kept: they need the passkey's slot
-    // key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the passkey wallet"), so Settings offers no
+    // key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the DFX Web Wallet"), so Settings offers no
     // "Manage wallets" in the restored session. Without the kept wallet a reload asks for the passkey.
     const signIns = countPasskeySignIns(page);
     const reloadSwitch = followSwitch('walletReload');
