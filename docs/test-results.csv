@@ -10,7 +10,7 @@ e2e/compliance cases,2026-12-26T22:04:42Z,1119.358,16,pass,
 e2e/financial dashboard,2026-12-26T20:30:10Z,1253.718,16,pass,
 e2e/harness,2026-12-26T11:43:46Z,592.405,16,fail,2027-01-24T00:00:00Z
 e2e/invoices and sepa,2026-12-26T10:06:41Z,540.277,16,pass,
-e2e/kyc,2026-12-26T23:54:31Z,667.186,4,pass,
+e2e/kyc,2026-12-26T23:54:31Z,667.186,4,pass,2027-01-03T00:00:00Z
 e2e/lightning,2026-12-24T21:24:13Z,1513.635,16,pass,
 e2e/navigation,2026-12-26T10:15:42Z,594.098,16,pass,
 e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass,
