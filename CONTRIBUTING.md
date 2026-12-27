@@ -985,6 +985,11 @@ build with the switch off has them; the routes of the support pages follow the s
   `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
   and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
   both positions of the switch, and `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
+- `sparPlaceDetails` (the owner's order of 2026-12-26): when it is on, the SPAR map on `/pl` asks the OpenCryptoPay
+  place API for `shopType=SPAR` and shows the address and the description of a shop in its popup, and the address in
+  the name of its pin. When it is off, the map asks for `shopName=SPAR` and shows neither. The place API belongs to
+  OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
+  `src/__tests__/spar-place-map.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
