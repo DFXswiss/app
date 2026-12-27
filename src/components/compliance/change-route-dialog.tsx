@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
-import type { BuyRouteInfo } from 'src/hooks/compliance.hook';
+import type { BuyCryptoRouteChangeRefusal, BuyRouteInfo } from 'src/hooks/compliance.hook';
 import { formatBuyRouteOption, getRouteChangeRefusalText } from 'src/util/buy-crypto-route-change.util';
 
 interface ChangeRouteDialogProps {
@@ -15,7 +15,7 @@ interface ChangeRouteDialogProps {
   /** False once the reloaded transaction no longer allows the change, or while a stop or refund of it reloads. */
   isOffered: boolean;
   /** The API's reason why the change is not allowed. */
-  refusal?: string;
+  refusal?: BuyCryptoRouteChangeRefusal;
   /** The list reload after a change, stop, refund or refusal failed: the shown data are older than that action. */
   reloadFailed?: boolean;
   error?: string;

@@ -43,10 +43,8 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       test.setTimeout(150_000);
 
       await page.goto('/wallet?lang=en');
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
-      // A device without a passkey of this site: Log in finds none and offers a new wallet.
-      await page.getByRole('button', { name: 'Log in' }).click();
+      // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
       await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
       await page.getByLabel('Wallet name').fill('Live check');
@@ -55,12 +53,19 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       // The open wallet: its settings and its two actions.
       await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
       const actions = page.getByRole('navigation', { name: 'Actions' });
-      await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-      await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+      // With the glass design (switch walletGlassDesign) the two actions also name the bank business they lead to.
+      const send = actions.getByRole('button', { name: /^Send( or sell)?$/ });
+      await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeVisible();
+      await expect(send).toBeVisible();
 
-      // Into the sale as a customer goes: Send, then "To bank", which signs the wallet in at DFX and opens /wallet/sell.
-      await actions.getByRole('button', { name: 'Send', exact: true }).click();
-      await page.getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+      // Into the sale as a customer goes: Send, then "To bank" of the Send page or, with the glass design, "Sell" of the
+      // choice Send opens; either signs the wallet in at DFX and opens /wallet/sell.
+      await send.click();
+      const choice = page.getByRole('dialog', { name: 'Send', exact: true });
+      const toBank = page.getByRole('button', { name: 'To bank', exact: true });
+      await expect(choice.or(toBank).first()).toBeVisible({ timeout: 30_000 });
+      if (await choice.isVisible()) await choice.getByRole('button', { name: /^Sell / }).click();
+      else await toBank.click();
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
       const form = page.getByTestId('wallet-sell-form');
       await expect(form).toBeVisible({ timeout: 60_000 });

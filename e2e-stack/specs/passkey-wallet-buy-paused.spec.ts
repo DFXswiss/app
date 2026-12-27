@@ -19,6 +19,7 @@ import {
   openReceiveAddress,
   openWallet,
   registerWallet,
+  SIGN_IN,
   walletPage,
 } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -58,7 +59,7 @@ test.describe('Passkey wallet: own bank purchase while buying is paused', () => 
     await backToDesk(page, 'Receive');
     await makeBuyReady(page, address, async () => {
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Log in' }).click();
       await deskAfterReload(page);
     });

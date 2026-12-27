@@ -116,13 +116,26 @@ test.describe('Home toolbox Wallet tile', () => {
   test('opens the passkey wallet on /wallet from the Wallet tile', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);
+    // The device leaves the prompt open, which /wallet opens by itself.
+    await page.addInitScript(() => {
+      navigator.credentials.get = (() => new Promise(() => undefined)) as CredentialsContainer['get'];
+    });
+    await page.route('**/v1/wallet/authenticate/begin', (route) =>
+      fulfillJson(route, {
+        challengeId: '11111111-1111-4111-8111-111111111111',
+        challenge: Buffer.from(Array.from({ length: 32 }, (_, index) => index + 1)).toString('base64url'),
+        rpId: 'localhost',
+        timeout: 600000,
+      }),
+    );
     await page.goto('/?feature=Passkey&lang=en');
 
     await page.getByAltText('Wallet').click();
 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(page.getByAltText('Wallet')).toHaveCount(0);
   });
 });

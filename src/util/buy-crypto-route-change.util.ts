@@ -1,4 +1,4 @@
-import type { BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
+import type { BuyCryptoRouteChangeRefusal, BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 
 export type RouteChangeableTransaction = TransactionInfo & { buyCryptoId: number };
 
@@ -21,15 +21,18 @@ export function getCurrentBuyRoute(
   return buyRoutes?.find((route) => route.id === tx.buyCryptoBuyId);
 }
 
-/** The wording of the API's reasons (buyCryptoRouteChangeRefusal) why a route change is not allowed. */
-const ROUTE_CHANGE_REFUSAL_TEXTS: Record<string, string> = {
+/**
+ * The wording of the API's reasons (buyCryptoRouteChangeRefusal) why a route change is not allowed. Partial, because a
+ * newer API may send a reason this app does not know yet.
+ */
+const ROUTE_CHANGE_REFUSAL_TEXTS: Partial<Record<BuyCryptoRouteChangeRefusal, string>> = {
   PayoutStarted: 'die Auszahlung läuft oder ist abgeschlossen',
   Stopped: 'die Transaktion ist gestoppt, zuerst fortsetzen',
   Batched: 'die Transaktion ist einem Auszahlungs-Batch zugeordnet',
   RefundStarted: 'die Rückerstattung ist ausgelöst oder abgeschlossen',
 };
 
-export function getRouteChangeRefusalText(refusal: string | undefined): string {
+export function getRouteChangeRefusalText(refusal: BuyCryptoRouteChangeRefusal | undefined): string {
   const reason = refusal ? ROUTE_CHANGE_REFUSAL_TEXTS[refusal] : undefined;
   return reason
     ? `Die Route kann nicht mehr geändert werden: ${reason}.`

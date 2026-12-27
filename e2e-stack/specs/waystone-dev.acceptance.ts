@@ -5,6 +5,7 @@ import {
   installPrfAuthenticator,
   loginWallet,
   registerWallet,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixtures/waystone-triple-witness';
 
@@ -232,7 +233,7 @@ async function newWallet(browser: Browser, name: 'A' | 'B', run: string): Promis
   );
   await page.goto(`${DEV_ORIGIN}/wallet?lang=en`);
   onDev(page);
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
   await registerWallet(page, `Waystone ${name} ${run}`);
   TESTNET_NETWORKS = testnetNetworksOf(await (await config).json());
   expect(TESTNET_NETWORKS, "DEV's wallet-api offers Waystone").toContain('waystone');
@@ -244,7 +245,7 @@ async function newWallet(browser: Browser, name: 'A' | 'B', run: string): Promis
 
 /** After a reload: the login form or the desk, whichever the page shows, then the desk. */
 async function afterReload(page: Page): Promise<void> {
-  const login = page.getByText('Log in with your passkey');
+  const login = page.getByText(SIGN_IN);
   const desk = page.getByRole('button', { name: 'Settings' });
   await expect(login.or(desk).first()).toBeVisible({ timeout: 60_000 });
   if (await login.isVisible()) await loginWallet(page);

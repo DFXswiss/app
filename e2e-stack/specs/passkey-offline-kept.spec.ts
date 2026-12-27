@@ -65,11 +65,13 @@ import {
   clickOfflineAction,
   backToDesk,
   expectDesk,
+  expectSignInUnreachable,
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
   registerWallet,
   reloadUntilShown,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { expectWalletApiRefuses, walletApiFeatureOn } from './fixtures/password-wallet';
 import { installClock } from './fixtures/passkey-open';
@@ -122,13 +124,13 @@ async function keptWallet(page: Page, name: string): Promise<{ origin: string; a
 /**
  * One of the app switches `walletReload` and `walletOfflineView`, or wallet-api's feature `sessionReloadSecret`, off:
  * nothing is kept for the offline view, and a reload while wallet-api cannot be reached shows no offline view, only the
- * passkey login form.
+ * passkey sign-in.
  */
 async function expectNoKeptOfflineView(page: Page): Promise<void> {
   expect(await keptDisplayCopy(page)).toBeUndefined();
   await setWalletApiReachable(false, ENV);
   await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+  await expectSignInUnreachable(page);
   await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
   await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
   expect(await keptDisplayCopy(page)).toBeUndefined();
@@ -225,7 +227,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     // seconds ago: the view ends and the login form shows; the marker, the entry and its copy are gone.
     await page.clock.runFor(90_000);
     await page.clock.resume();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
@@ -236,7 +238,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     // wallet-api answers again: the next load opens nothing of the ended view, the passkey is asked for.
     await setWalletApiReachable(true, ENV);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   });
@@ -276,7 +278,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
 
     // This tab follows without a reload: the view ends and the login form shows.
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await reloadMarker(page)).toBeNull();
     await expect.poll(async () => (await keptReloadEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
@@ -286,7 +288,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     // wallet-api answers again: a reload opens nothing, the passkey is asked for.
     await setWalletApiReachable(true, ENV);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   });
 
@@ -384,7 +386,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
       // Switch walletPasskeyOnOpen on: the opening asks for the passkey, also offline (CONTRIBUTING.md, "Passkey on
       // every opening"): the sign-in shows and nothing else, no offline view, and the kept entry, its display copy and
       // the reload marker are gone from the browser at once.
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expectSignInUnreachable(page);
       await expect(notice).toHaveCount(0);
       await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
