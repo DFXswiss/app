@@ -119,7 +119,9 @@ export function judgeSellAnswer(sell: Sell, amount: number): WalletSellQuoteStat
 // The quote of the passkey wallet's own sale on /wallet/sell (switch walletSellFlow): the asset of the wallet's chain,
 // the amount, the payout account and currency, the wallet's balance and DFX's quote with its exact price. The lists,
 // the quote's request and what an answer means are the app's sell form's (sell-shared.hook.ts).
-export function useWalletSellQuote(blockchain: Blockchain): WalletSellQuote {
+// `paused`: the page shows no offer (a payment is kept or went through), so none is asked for; the offer is asked for
+// again once the form shows again.
+export function useWalletSellQuote(blockchain: Blockchain, paused = false): WalletSellQuote {
   const { currency: prefCurrency } = useSettingsContext();
   const { session } = useAuthContext();
   const { assets: assetMap, assetsLoading, getAssets } = useAssetContext();
@@ -186,7 +188,7 @@ export function useWalletSellQuote(blockchain: Blockchain): WalletSellQuote {
   // The quote belongs to exactly this amount, currency, account and DFX session: a change of any of them asks anew,
   // and an answer to an earlier request is dropped.
   const request =
-    asset && currency && account && amountValue !== undefined && !overBalance
+    !paused && asset && currency && account && amountValue !== undefined && !overBalance
       ? JSON.stringify({
           amount: amountValue,
           currency: currency.name,
