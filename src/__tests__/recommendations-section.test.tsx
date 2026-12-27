@@ -102,9 +102,11 @@ function Section(): JSX.Element {
 }
 
 async function renderSection(): Promise<void> {
-  render(<Section />);
-  await waitFor(() => expect(mockGetRecommendations).toHaveBeenCalledTimes(1));
-  await act(async () => undefined);
+  // inside act, so that the answer of the list is drawn before the test goes on, also on a busy machine
+  await act(async () => {
+    render(<Section />);
+  });
+  expect(mockGetRecommendations).toHaveBeenCalledTimes(1);
 }
 
 describe('RecommendationsSection', () => {

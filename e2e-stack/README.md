@@ -73,6 +73,15 @@ One-shot run (bring the stack up, run the tests, tear everything down):
 npm run e2e:stack
 ```
 
+`scripts/run.sh` takes the machine's lock, runs `scripts/up.sh` (which also starts `frontend-widget` and waits for it),
+`scripts/reset.sh` (it empties the `e2e-test-results` and `e2e-playwright-report` volumes, so the route gate reads this
+run's navigations alone), then `scripts/tests.sh` (the tests and, after whole spec files, the route gate) and
+`scripts/down.sh`. The runs of `docs/test-results.csv` started together with `node scripts/test-runs/start.js` share one
+stack instead: it takes the same lock, runs `up.sh` once; before each run it checks every container of the stack with
+`scripts/healthy.sh` (one that is not running or is unhealthy brings the stack down and up again) and runs `reset.sh`,
+then `tests.sh`; and it runs `down.sh` once at the end. The time of a run is that of its `tests.sh` alone; every up,
+check, reset and down is the row `e2e/stack setup` (CONTRIBUTING.md, "Heavy tests and response times").
+
 Manual exploration (leave the stack up, poke around, then tear down):
 
 ```bash
@@ -783,7 +792,7 @@ meet (only the browser stays, in Playwright's cache). The DFX API runs with the 
 off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
 `page-stack-bank.js` for the bank that issues personal IBANs: its IBANs have a bank code no bank has, and no real one is
 ever asked. The time a stand-in saves against the real service is not in the measured time. The Docker stack is one per
-machine: a second `scripts/run.sh` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
+machine: a second `scripts/run.sh` or `scripts/test-runs/start.js` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
 needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX API, of front-api
 and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT_API_REPO` and `E2E_WALLET_API_REPO`:
 
@@ -1030,7 +1039,7 @@ docker compose -p dfx-e2e-stack logs
 
 Playwright writes artifacts inside the `tests` container to `/work/test-results` and `/work/playwright-report`. Those paths are backed by named Docker volumes (`e2e-test-results`, `e2e-playwright-report` in `compose.tests.yml`). Bind mounts are not used and are not supported in the environments this harness must run in.
 
-`scripts/run.sh` starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes.
+`scripts/tests.sh` (called by `run.sh`) starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes. The next run on the same stack empties them as well (`scripts/reset.sh`).
 
 Volume names include the Compose project prefix (`<project>_<name>`; default project `dfx-e2e-stack`). Confirm with `docker volume ls | grep e2e-` if unsure.
 
