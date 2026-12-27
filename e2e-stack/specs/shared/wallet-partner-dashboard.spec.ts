@@ -99,7 +99,7 @@ test.describe('WalletPartner dashboard', () => {
       await signIn.click();
       const challengeResponse = await challenge;
       expect(new URL(challengeResponse.url()).searchParams.get('address')?.toLowerCase()).toBe(address);
-      expect(challengeResponse.status(), 'the company challenge refuses an address that is no company wallet').toBe(400);
+      expect(challengeResponse.status(), 'the challenge refuses an address that is no company wallet').toBe(400);
 
       await expect(page.getByRole('alert')).toHaveText('This address is not linked to a WalletPartner account.');
       await expect(signIn).toBeEnabled();
