@@ -61,7 +61,9 @@ export function dashboardCopy(language: Language): DashboardCopy {
       'Amounts are exact in the selected currency and include only payments in that currency. Crypto swaps count without an amount.',
     ),
     signOut: translate('Sign out'),
-    signInIntro: translate('Sign in with the company address in your browser wallet to open the WalletPartner statistics.'),
+    signInIntro: translate(
+      'Sign in with the company address in your browser wallet to open the WalletPartner statistics.',
+    ),
     signIn: translate('Sign in with wallet'),
     noWallet: translate('No browser wallet found. Install MetaMask or a compatible wallet.'),
     addressNotRegistered: translate('This address is not linked to a WalletPartner account.'),

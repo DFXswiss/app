@@ -103,7 +103,9 @@ describe('WalletPartnerDashboard', () => {
 
   it('loads once per period, currency and granularity combination and reuses its cache', async () => {
     const loadPaymentSummary = jest.fn().mockResolvedValue(summary());
-    render(<WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />);
+    render(
+      <WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />,
+    );
     await screen.findByTestId('kpi-grid');
     fireEvent.click(screen.getByTestId('period-90'));
     await waitFor(() => expect(loadPaymentSummary).toHaveBeenCalledTimes(2));
@@ -147,7 +149,9 @@ describe('WalletPartnerDashboard', () => {
 
   it('shows a translated error and retries the selected query', async () => {
     const loadPaymentSummary = jest.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValueOnce(summary());
-    render(<WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />);
+    render(
+      <WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />,
+    );
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('The WalletPartner statistics could not be loaded.');
     expect(error).not.toHaveTextContent('private');

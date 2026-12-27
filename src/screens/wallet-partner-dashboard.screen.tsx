@@ -3,7 +3,10 @@ import { type JSX, useCallback, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useMetaMask } from 'src/hooks/wallets/metamask.hook';
-import { dashboardLanguage, WalletPartnerDashboardController } from 'src/wallet-partner-dashboard/wallet-partner-dashboard-controller';
+import {
+  dashboardLanguage,
+  WalletPartnerDashboardController,
+} from 'src/wallet-partner-dashboard/wallet-partner-dashboard-controller';
 import { dashboardCopy } from 'src/wallet-partner-dashboard/copy';
 import ErrorScreen from 'src/screens/error.screen';
 

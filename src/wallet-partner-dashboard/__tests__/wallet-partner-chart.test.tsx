@@ -83,7 +83,11 @@ describe('WalletPartnerChart helpers', () => {
     expect(formatWalletPartnerChartDate(bucket, 'month', 'en-US')).toBe('Nov 2026');
     expect(formatWalletPartnerChartDate(bucket, 'month', 'en-US', true)).toBe('November 2026');
     expect(
-      formatWalletPartnerChartDate({ from: '2026-12-07T23:00:00.000Z', to: '2026-12-08T22:59:59.999Z' }, 'day', 'en-US'),
+      formatWalletPartnerChartDate(
+        { from: '2026-12-07T23:00:00.000Z', to: '2026-12-08T22:59:59.999Z' },
+        'day',
+        'en-US',
+      ),
     ).toBe('Dec 8');
   });
 
@@ -94,7 +98,9 @@ describe('WalletPartnerChart helpers', () => {
     expect(walletPartnerChartDisplayValue(buckets[0], 'volume', 'buy')).toBe('1000.00');
     expect(walletPartnerChartDisplayValue(buckets[0], 'volume', 'swap')).toBe('0.00');
     expect(walletPartnerChartDisplayValue(buckets[0], 'transactions', 'swap')).toBe(1);
-    expect(formatWalletPartnerChartValue('90071992547409.93', 'volume', 'en-US', 'CHF')).toBe('90,071,992,547,409.93 CHF');
+    expect(formatWalletPartnerChartValue('90071992547409.93', 'volume', 'en-US', 'CHF')).toBe(
+      '90,071,992,547,409.93 CHF',
+    );
     expect(formatWalletPartnerChartValue('1000.00', 'volume', 'en-US', 'CHF')).toBe('1,000.00 CHF');
     expect(formatWalletPartnerChartValue(1234.5, 'transactions', 'en-US', 'CHF')).toBe('1,235');
     expect(() => formatWalletPartnerChartValue(1000, 'volume', 'en-US', 'CHF')).toThrow('exact decimal string');
@@ -123,10 +129,7 @@ describe('WalletPartnerChart helpers', () => {
       x: { formatter: (value: number | string, context?: { dataPointIndex?: number }) => string };
       y: { formatter: (value: number, context?: { dataPointIndex?: number; seriesIndex?: number }) => string };
     };
-    expect(options.colors).toEqual([
-      'var(--wallet-partner-chart-buy)',
-      'var(--wallet-partner-chart-sell)',
-    ]);
+    expect(options.colors).toEqual(['var(--wallet-partner-chart-buy)', 'var(--wallet-partner-chart-sell)']);
     expect(options.stroke?.dashArray).toEqual([0, 0]);
     expect(options.legend?.show).toBe(true);
     expect(xAxis.categories).toEqual(['3. Nov.', '4. Nov.']);
@@ -156,7 +159,10 @@ describe('WalletPartnerChart helpers', () => {
       from: new Date(Date.UTC(2026, 10, index + 1)).toISOString(),
       to: new Date(Date.UTC(2026, 10, index + 1, 23, 59, 59, 999)).toISOString(),
     }));
-    const weekOptions = buildWalletPartnerChartOptions({ ...baseProps, buckets: longBuckets, granularity: 'week' }, 'volume');
+    const weekOptions = buildWalletPartnerChartOptions(
+      { ...baseProps, buckets: longBuckets, granularity: 'week' },
+      'volume',
+    );
     const weekXAxis = weekOptions.xaxis as { overwriteCategories: string[] };
     const mobileXAxis = (weekOptions.responsive?.[0].options?.xaxis ?? {}) as { overwriteCategories?: string[] };
     expect(weekXAxis.overwriteCategories.filter(Boolean)).toHaveLength(4);

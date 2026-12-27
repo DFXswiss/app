@@ -2954,6 +2954,7 @@
     "Sign in with wallet": "Accedi con il wallet",
     "No browser wallet found. Install MetaMask or a compatible wallet.": "Nessun wallet del browser trovato. Installa MetaMask o un wallet compatibile.",
     "This address is not linked to a WalletPartner account.": "Questo indirizzo non è associato a un account WalletPartner.",
+    "Wallet connection rejected. Approve the connection in your wallet to sign in.": "Connessione al wallet rifiutata. Conferma la connessione nel tuo wallet per accedere.",
     "Signature rejected.": "Firma rifiutata.",
     "Sign-in failed. Please try again.": "Accesso non riuscito. Riprova.",
     "Session expired. Please sign in again.": "Sessione scaduta. Accedi di nuovo.",

@@ -453,7 +453,11 @@ describe('Layout', () => {
     const dashboardPath = layoutShape();
     unmount();
 
-    renderLayout({ path: '/partner-dashboard-unknown?lang=en', config: errorScreenConfig, children: <WalletDesignProbe /> });
+    renderLayout({
+      path: '/partner-dashboard-unknown?lang=en',
+      config: errorScreenConfig,
+      children: <WalletDesignProbe />,
+    });
     expect(dashboardPath).toEqual(layoutShape());
     expect(dashboardPath.wallet).toBe('standalone');
   });

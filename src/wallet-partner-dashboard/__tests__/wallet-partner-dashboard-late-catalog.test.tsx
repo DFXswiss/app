@@ -13,6 +13,7 @@ jest.mock('../wallet-partner-chart', () => ({
   WalletPartnerChart: ({ labels }: WalletPartnerChartProps) => <h2>{labels.volumeTitle}</h2>,
 }));
 
+import { dashboardCopy } from '../copy';
 import { WalletPartnerDashboard } from '../wallet-partner-dashboard';
 import { WalletPartnerDashboardController } from '../wallet-partner-dashboard-controller';
 
@@ -94,5 +95,25 @@ describe('WalletPartner dashboard with a catalog that arrives late', () => {
     expect(await screen.findByText('Volume totale')).toBeInTheDocument();
     expect(screen.queryByText('Total volume')).not.toBeInTheDocument();
     expect(screen.queryByText('Bank transfer')).not.toBeInTheDocument();
+  });
+
+  it('names a swap with one German term in the note and in the chart', async () => {
+    await catalogArrives('de');
+    const copy = dashboardCopy('de');
+    expect(copy.chart.swap).toBe('Tausch');
+    expect(copy.amountsNote).toContain('Krypto-Tausch');
+    expect(`${copy.amountsNote} ${copy.chart.swap}`).not.toMatch(/swap/i);
+  });
+
+  it('has its own text for a refused wallet connection in every language', async () => {
+    const texts: Record<string, string> = {
+      de: 'Wallet-Verbindung abgelehnt. Bestätige die Verbindung in deiner Wallet, um dich anzumelden.',
+      fr: 'Connexion au portefeuille refusée. Confirmez la connexion dans votre portefeuille pour vous connecter.',
+      it: 'Connessione al wallet rifiutata. Conferma la connessione nel tuo wallet per accedere.',
+    };
+    for (const [language, text] of Object.entries(texts)) {
+      await catalogArrives(language);
+      expect(dashboardCopy(language as 'de' | 'fr' | 'it').connectionRejected).toBe(text);
+    }
   });
 });

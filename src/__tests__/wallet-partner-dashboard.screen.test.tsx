@@ -63,7 +63,12 @@ jest.mock('src/hooks/wallets/metamask.hook', () => ({
 }));
 
 jest.mock('src/wallet-partner-dashboard/wallet-partner-dashboard', () => ({
-  WalletPartnerDashboard: ({ language, loadPaymentSummary, onLanguageChange, onSignOut }: WalletPartnerDashboardProps) => {
+  WalletPartnerDashboard: ({
+    language,
+    loadPaymentSummary,
+    onLanguageChange,
+    onSignOut,
+  }: WalletPartnerDashboardProps) => {
     const { useState } = jest.requireActual<typeof import('react')>('react');
     const [summaryError, setSummaryError] = useState(false);
     return (

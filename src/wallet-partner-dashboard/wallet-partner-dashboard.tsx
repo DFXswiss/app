@@ -156,7 +156,11 @@ export function WalletPartnerDashboard({
             ) : null}
 
             {visibleState.status === 'loading' ? (
-              <div className="wallet-partner-state wallet-partner-loading" data-testid="dashboard-loading" role="status">
+              <div
+                className="wallet-partner-state wallet-partner-loading"
+                data-testid="dashboard-loading"
+                role="status"
+              >
                 <span className="wallet-partner-spinner" aria-hidden="true" />
                 {copy.loading}
               </div>

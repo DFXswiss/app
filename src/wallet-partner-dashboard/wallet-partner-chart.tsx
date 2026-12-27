@@ -162,7 +162,12 @@ export function buildWalletPartnerChartOptions(
           const bucket = context?.dataPointIndex === undefined ? undefined : buckets[context.dataPointIndex];
           const key = context?.seriesIndex === undefined ? undefined : keys[context.seriesIndex];
           if (!bucket || !key) return '';
-          return formatWalletPartnerChartValue(walletPartnerChartDisplayValue(bucket, metric, key), metric, locale, currency);
+          return formatWalletPartnerChartValue(
+            walletPartnerChartDisplayValue(bucket, metric, key),
+            metric,
+            locale,
+            currency,
+          );
         },
       },
     },
