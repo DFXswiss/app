@@ -40,7 +40,7 @@ e2e/sell and swap,2026-12-26T21:57:55Z,317.760,4,pass,
 e2e/sell from a wallet,2026-12-26T22:03:15Z,14.459,4,pass,
 e2e/sign-in,2026-12-26T19:51:14Z,228.000,8,pass,
 e2e/sign-in with a wallet,2026-12-26T22:09:27Z,75.306,4,pass,
-e2e/stack setup,0,0,0,,2027-01-02T00:00:00Z
+e2e/stack setup,2026-12-27T00:52:45Z,1032.181,16,pass,
 e2e/staff hardware key,2026-12-26T19:45:52Z,1336.923,8,pass,
 e2e/support,2026-12-26T02:11:22Z,582.611,16,pass,
 e2e/transactions,2026-12-26T16:19:35Z,1453.590,8,pass,
