@@ -205,10 +205,13 @@ test.describe('WalletPartner dashboard', () => {
       if (signalExpected()) {
         expect(body.capabilities?.canViewPaymentSummary, 'the API grants the dashboard on dev').toBe(true);
         await expect(page.getByTestId('wallet-partner-dashboard-root')).toBeVisible();
-        await expect.poll(() => summaryStatuses.length, 'the dashboard requests the payment summary').toBeGreaterThan(0);
-        expect(summaryStatuses.every((status) => status === 200), `summary answers ${summaryStatuses.join(', ')}`).toBe(
-          true,
-        );
+        await expect
+          .poll(() => summaryStatuses.length, 'the dashboard requests the payment summary')
+          .toBeGreaterThan(0);
+        expect(
+          summaryStatuses.every((status) => status === 200),
+          `summary answers ${summaryStatuses.join(', ')}`,
+        ).toBe(true);
         await expect(page.getByRole('heading', { name: UNKNOWN_PATH_HEADING })).toHaveCount(0);
         await expect(page.getByRole('alert')).toHaveCount(0);
         return;

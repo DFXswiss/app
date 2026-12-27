@@ -43,9 +43,9 @@ const ROUND_CONSTANTS = [
 ];
 
 // The rotation of lane (x, y), at index x + 5 * y.
-const ROTATIONS = [
-  0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14,
-].map(BigInt);
+const ROTATIONS = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14].map(
+  BigInt,
+);
 
 const RATE_BYTES = 136;
 
@@ -131,9 +131,7 @@ function add(a: Point | undefined, b: Point | undefined): Point | undefined {
   if (!b) return a;
   if (a.x === b.x && mod(a.y + b.y, P) === 0n) return undefined;
   const slope =
-    a.x === b.x
-      ? mod(3n * a.x * a.x * inverse(2n * a.y, P), P)
-      : mod((b.y - a.y) * inverse(mod(b.x - a.x, P), P), P);
+    a.x === b.x ? mod(3n * a.x * a.x * inverse(2n * a.y, P), P) : mod((b.y - a.y) * inverse(mod(b.x - a.x, P), P), P);
   const x = mod(slope * slope - a.x - b.x, P);
   return { x, y: mod(slope * (a.x - x) - a.y, P) };
 }
@@ -186,7 +184,8 @@ export function checksumAddress(address: string): string {
   if (!/^[0-9a-f]{40}$/.test(lower)) throw new Error('An address is 20 bytes in hex');
   const hash = hex(keccak256(Uint8Array.from(Buffer.from(lower, 'ascii'))));
   let out = '0x';
-  for (let i = 0; i < 40; i++) out += parseInt(hash.charAt(i), 16) >= 8 ? lower.charAt(i).toUpperCase() : lower.charAt(i);
+  for (let i = 0; i < 40; i++)
+    out += parseInt(hash.charAt(i), 16) >= 8 ? lower.charAt(i).toUpperCase() : lower.charAt(i);
   return out;
 }
 
