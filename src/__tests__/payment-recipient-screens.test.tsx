@@ -124,7 +124,7 @@ jest.mock('src/util/utils', () => ({
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import InvoiceScreen from 'src/screens/invoice.screen';
 import StickersScreen from 'src/screens/stickers.screen';
 
@@ -370,5 +370,36 @@ describe('StickersScreen', () => {
 
     fireEvent.click(screen.getByText('Download'));
     expect(mockGetPaymentStickers).not.toHaveBeenCalled();
+  });
+});
+
+// The navigation rule (CONTRIBUTING.md, "Navigation: the way back"): a screen that takes its parameters from the URL
+// clears them by replacing its history entry. A push left a second entry of the same page, so the first Back stayed
+// on it (/invoice on DEV). The screens run in a data router here, which records the kind of its last navigation.
+describe('clearing the URL parameters', () => {
+  it.each([
+    ['/invoice', '?recipient=shop', InvoiceScreen],
+    ['/stickers', '?route=shop&externalIds=1', StickersScreen],
+  ])('%s replaces its history entry and keeps the page before it', async (path, search, Screen) => {
+    mockGetPaymentRecipient.mockResolvedValue({ currency: { name: 'CHF' } });
+    mockFetchJson.mockResolvedValue({});
+    const router = createMemoryRouter(
+      [
+        { path: '/', element: <p>start</p> },
+        { path, element: <Screen /> },
+      ],
+      { initialEntries: ['/', `${path}${search}`], initialIndex: 1 },
+    );
+    render(<RouterProvider router={router} />);
+
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(router.state.location.pathname).toBe(path);
+    expect(router.state.historyAction).toBe('REPLACE');
+
+    // One step back leaves the page.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    expect(router.state.location.pathname).toBe('/');
   });
 });

@@ -1,6 +1,7 @@
 import { storageGetJson, storageSetJson } from './safe-storage';
 
-// Outlives logouts and launches like the invite itself; only a reset of the DFX storage removes it.
+// Outlives logouts and launches (the invite itself ends at the next change of the DFX session, SEC-275); only a reset
+// of the DFX storage removes it.
 const DELIVERED_INVITE_KEY = 'dfx.srv.deliveredInvite';
 
 // Every invite a sign-in carried, as a JSON list; a value that is no list of names counts as none.

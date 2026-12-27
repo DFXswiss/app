@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Accessibility', () => {
   test('homepage should have proper document structure', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Prüfe ob HTML lang Attribut gesetzt ist
@@ -16,7 +16,7 @@ test.describe('Accessibility', () => {
   });
 
   test('images should have alt attributes', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     const images = page.locator('img');
@@ -35,7 +35,7 @@ test.describe('Accessibility', () => {
   });
 
   test('page should be keyboard navigable', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Tab durch die Seite
@@ -49,7 +49,7 @@ test.describe('Accessibility', () => {
   });
 
   test('color contrast should be sufficient', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Prüfe ob Text lesbar ist (vereinfachter Test)
@@ -60,7 +60,7 @@ test.describe('Accessibility', () => {
 
 test.describe('SEO', () => {
   test('should have meta description', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     
     const metaDescription = await page.locator('meta[name="description"]').getAttribute('content');
     expect(metaDescription).toBeTruthy();
@@ -68,7 +68,7 @@ test.describe('SEO', () => {
   });
 
   test('should have Open Graph tags', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     
     // Twitter Card
     const twitterCard = await page.locator('meta[name="twitter:card"]').getAttribute('content');
@@ -76,7 +76,7 @@ test.describe('SEO', () => {
   });
 
   test('should have proper heading hierarchy', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Prüfe ob H1 vorhanden ist (oder gleichwertige Struktur)

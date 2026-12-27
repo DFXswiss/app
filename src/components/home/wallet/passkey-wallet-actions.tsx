@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
 // Each action opens its page (/wallet/receive, /wallet/send). Address routes stay reachable on their own.
 export type WalletAction = 'Receive' | 'Send';
@@ -13,8 +14,8 @@ interface PasskeyWalletActionsProps {
 
 const actions: WalletAction[] = ['Receive', 'Send'];
 const icons: Record<WalletAction, string> = {
-  Receive: 'M17 7L7 17M15 17H7V9',
-  Send: 'M7 17L17 7M9 7h8v8',
+  Receive: RECEIVE_ICON,
+  Send: SEND_ICON,
 };
 
 export default function PasskeyWalletActions({ busy, focused, onAction }: PasskeyWalletActionsProps): JSX.Element {

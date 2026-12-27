@@ -51,3 +51,18 @@ describe('cascade layers of the app CSS', () => {
     expect(byName('components/home/wallet-transfer.css').endsWith('}')).toBe(true);
   });
 });
+
+// The class a wallet page's frame takes for the distance of its title bar from the top edge on a phone
+// (passkey-desk.test.tsx checks which frames have it): the rule of the bank purchase page, below sm only.
+describe('top distance of a wallet page on a phone', () => {
+  it('gives passkey-page-top the safe area plus the clamp, below sm only, in one rule', () => {
+    const css = byName('components/home/wallet-transfer.css');
+    expect(css).toMatch(
+      /@media \(max-width: 639px\) \{\s*main\.passkey-page-top \{\s*padding-top: calc\(env\(safe-area-inset-top, 0px\) \+ clamp\(8px, 2\.6dvh, 28px\)\);\s*\}\s*\}/,
+    );
+    expect(files.filter((f) => f.code.includes('passkey-page-top')).map((f) => f.name)).toEqual([
+      'components/home/wallet-transfer.css',
+    ]);
+    expect(css.match(/passkey-page-top/g)).toHaveLength(1);
+  });
+});

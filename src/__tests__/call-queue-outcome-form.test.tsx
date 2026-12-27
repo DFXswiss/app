@@ -3,6 +3,16 @@
 // for the queues the API excludes from its AML recheck. Every other outcome keeps the selector.
 
 const mockAuth = { session: { role: 'Compliance' as string } };
+// What the API says about storing the note of an AML action; false or undefined (absent) means the app logs it.
+const mockApi: { canSendAmlNote?: boolean } = { canSendAmlNote: true };
+
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockAuth.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => {
+    const { staffCapabilitiesForRole } = jest.requireActual('src/__fixtures__/staff-capabilities');
+    return { user: { capabilities: { ...staffCapabilitiesForRole(mockAuth.session?.role), ...mockApi } } };
+  },
+}));
 
 jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => mockAuth,
@@ -216,6 +226,7 @@ describe('CallQueueOutcomeForm AmlCheck action', () => {
 
   beforeEach(() => {
     mockAuth.session = { role: 'Compliance' };
+    mockApi.canSendAmlNote = true;
     jest.clearAllMocks();
     mockSaveCallOutcome.mockResolvedValue({ success: true, completedSteps: ['transaction', 'userData', 'log'] });
   });
@@ -234,6 +245,7 @@ describe('CallQueueOutcomeForm AmlCheck action', () => {
         signature: 'JR',
         comment: 'called',
         amlAction: 'Reset',
+        canSendAmlNote: true,
       });
     },
   );
@@ -262,6 +274,22 @@ describe('CallQueueOutcomeForm AmlCheck action', () => {
     await waitFor(() => expect(mockSaveCallOutcome).toHaveBeenCalledTimes(1));
     expect(mockSaveCallOutcome.mock.calls[0][1]).toBe(CallOutcome.UNAVAILABLE);
     expect(submittedAmlAction()).toBe('Fail');
+  });
+
+  // off, or absent in the answer of an older API: the save must log the note itself
+  it.each([false, undefined])('passes on that the API does not store the note (%s)', async (canSendAmlNote) => {
+    mockApi.canSendAmlNote = canSendAmlNote;
+    renderForm(TX_CONTEXT);
+
+    fillAndSubmit(CallOutcome.UNAVAILABLE, 'Fail');
+
+    await waitFor(() => expect(mockSaveCallOutcome).toHaveBeenCalledTimes(1));
+    expect(mockSaveCallOutcome.mock.calls[0][2]).toEqual({
+      signature: 'JR',
+      comment: 'called',
+      amlAction: 'Fail',
+      canSendAmlNote: false,
+    });
   });
 
   it('hides Pass for Compliance (Admin-only; API enforces)', () => {

@@ -14,6 +14,13 @@ import { createContext, PropsWithChildren, useContext, useEffect, useState } fro
 interface SessionUserInterface {
   // The user loaded for the current session, undefined while it is not (yet) known.
   user?: User;
+  // Whether the load for the current session has finished, with a user or without one (a failed or empty answer).
+  // A reader that must not wait forever tells "still loading" (false) from "no user for this session" (true and no
+  // user); false while logged out.
+  isSettled?: boolean;
+  // The identity of the current session (sessionIdentity), undefined while logged out: a reader that waits for the user
+  // binds its wait to it, so a wait of a session left behind never counts for the next one.
+  session?: string;
 }
 
 const SessionUserContext = createContext<SessionUserInterface>({});
@@ -55,6 +62,7 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
       })
       .catch(() => {
         // A failed load hands out no user; the next session change loads again.
+        if (isCurrent) setAnswer({ key, user: undefined });
       });
     return () => {
       isCurrent = false;
@@ -63,7 +71,8 @@ export function SessionUserProvider({ children }: PropsWithChildren): JSX.Elemen
 
   // The answer is checked against the session of this render too: in the render of a switch, before
   // the effect cleared it, the previous session's answer is already withheld.
-  const value = { user: answer && answer.key === key ? answer.user : undefined };
+  const current = answer !== undefined && answer.key === key;
+  const value = { user: current ? answer.user : undefined, isSettled: current, session: key };
 
   return <SessionUserContext.Provider value={value}>{children}</SessionUserContext.Provider>;
 }

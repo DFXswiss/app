@@ -6,7 +6,6 @@ import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { quoteIsDeactivated } from 'src/dto/realunit.dto';
 import { useClipboard } from 'src/hooks/clipboard.hook';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { blankedAddress, formatSwissDateTimeWithSeconds } from 'src/util/utils';
@@ -16,8 +15,6 @@ const tdClass = 'px-3 py-2 text-left text-sm text-dfxBlue-800 whitespace-nowrap'
 const tdNumericClass = `${tdClass} text-right tabular-nums`;
 
 export default function RealunitScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { copy } = useClipboard();

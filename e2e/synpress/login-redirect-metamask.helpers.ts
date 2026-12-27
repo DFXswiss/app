@@ -5,7 +5,7 @@
  */
 
 import { expect, type BrowserContext, type Locator, type Page, type Response } from '@playwright/test';
-import type { MetaMask } from '@synthetixio/synpress/playwright';
+import type { MetaMask } from './metamask-driver';
 
 const DEV_API_ORIGIN = 'https://dev.api.dfx.swiss';
 

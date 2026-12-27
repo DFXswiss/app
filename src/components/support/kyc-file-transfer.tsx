@@ -1,8 +1,9 @@
-import { useAuthContext, UserRole } from '@dfx.swiss/react';
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'react-router-dom';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useSupportDashboard } from 'src/hooks/support-dashboard.hook';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 
 // Survives unmount: ticket switch remounts this component (`key={id}` + spinner), and a PUT
 // started on A must still block a second transfer after A→B→A. Notify so a remount during the
@@ -37,9 +38,6 @@ export function resetKycTransfers(): void {
 // stays in the ticket; the customer has to resend it as PDF.
 const TRANSFERABLE_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
 
-// Mirrors the API guard on PUT support/issue/:id/message/:messageId/kycFile (Compliance and above).
-const TRANSFER_ROLES: string[] = [UserRole.ADMIN, UserRole.COMPLIANCE];
-
 const UMLAUTS: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' };
 
 // Mirrors SupportKycFileService.toKycFileName: the descriptive part of the stored
@@ -66,7 +64,8 @@ interface KycFileTransferMessage {
 // click. Renders nothing for messages without an attachment, outside a ticket route, or for roles the
 // API would refuse anyway; a transferred attachment shows the name it got in the KYC file instead.
 export function KycFileTransfer({ message }: { message: KycFileTransferMessage }): JSX.Element | null {
-  const { session } = useAuthContext();
+  // The API decides who may use PUT support/issue/:id/message/:messageId/kycFile (capabilities of the session's user).
+  const { user: staffUser } = useSessionUser();
   const { id: routeIssueId } = useParams();
   const { translate } = useSettingsContext();
   const { transferMessageFileToKycFile } = useSupportDashboard();
@@ -90,8 +89,7 @@ export function KycFileTransfer({ message }: { message: KycFileTransferMessage }
     routeIssueId !== boundIssueId ||
     messageId == null ||
     !fileName ||
-    !session?.role ||
-    !TRANSFER_ROLES.includes(session.role)
+    !staffSessionCapabilities(staffUser).canTransferMessageFileToKycFile
   )
     return null;
   // Narrowed copies for the submit closure (control-flow narrowing does not reach into it).

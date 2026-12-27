@@ -2,12 +2,9 @@ import { RealunitPromoPanel } from 'src/components/realunit/promo-panel';
 import { RealunitReferralRelations } from 'src/components/realunit/referral-relations';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RealUnitCodeKind } from 'src/dto/realunit-referral.dto';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 
 export default function RealunitPromoScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
 
   useLayoutOptions({

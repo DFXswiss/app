@@ -32,6 +32,8 @@ import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay
 import { EditBankAccount } from 'src/components/overlay/edit-bank-overlay';
 import { EditOverlay } from 'src/components/overlay/edit-overlay';
 import { AddBankAccount } from 'src/components/payment/add-bank-account';
+import { OptionalMailsSetting } from 'src/components/settings/optional-mails-setting';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { addressLabel, PhoneCallTimeLabels } from 'src/config/labels';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
@@ -139,8 +141,12 @@ export default function SettingsScreen(): JSX.Element {
   const { bankAccounts, updateAccount, isLoading: isLoadingBankAccounts } = useBankAccountContext();
   const { isEmbedded } = useAppHandlingContext();
 
+  // The anchor scroll waits until every section that loads on its own has its final height: the bank accounts
+  // above the anchor and the Emails section below it. A section that grows after the scroll moves the anchor, or,
+  // at the end of a short page, leaves the scroll short of the place it can reach.
+  const [isMailsLoaded, setIsMailsLoaded] = useState(!FeatureFlags.optionalMails);
   const verificationCallRef = useRef<HTMLHeadingElement>(null);
-  useAnchor('call', verificationCallRef, !isUserLoading);
+  useAnchor('call', verificationCallRef, !isUserLoading && !isLoadingBankAccounts && isMailsLoaded);
 
   const [overlayData, setOverlayData] = useState<UserAddress | BankAccount>();
   const [overlayType, setOverlayType] = useState<OverlayType>(OverlayType.NONE);
@@ -160,8 +166,23 @@ export default function SettingsScreen(): JSX.Element {
   const selectedPreferredPhoneTimes = useWatch({ control, name: 'preferredPhoneTimes' });
   const acceptCall = useWatch({ control, name: 'acceptCall' });
 
+  // The language the screen itself shows: the context's, which can change after the first render (the account's
+  // language arrives after the browser's, languageFromAccount). Only a selection other than it is the customer's
+  // choice; the screen's own copy of the context language is never sent to the account.
+  const shownLanguage = useRef<Language>();
+
+  // Declared before the field follows the context below: in a render where both changed, the field still holds the
+  // language shown before, which is no choice.
   useEffect(() => {
-    if (language && !selectedLanguage) setValue('language', language);
+    if (selectedLanguage && selectedLanguage.id !== shownLanguage.current?.id) {
+      changeLanguage(selectedLanguage);
+      flashLanguage();
+    }
+  }, [selectedLanguage]);
+
+  useEffect(() => {
+    shownLanguage.current = language;
+    if (language && selectedLanguage?.id !== language.id) setValue('language', language);
   }, [language]);
 
   useEffect(() => {
@@ -180,13 +201,6 @@ export default function SettingsScreen(): JSX.Element {
       setValue('acceptCall', value);
     }
   }, [user?.kyc.phoneCallAccepted]);
-
-  useEffect(() => {
-    if (selectedLanguage && selectedLanguage?.id !== language?.id) {
-      changeLanguage(selectedLanguage);
-      flashLanguage();
-    }
-  }, [selectedLanguage]);
 
   useEffect(() => {
     if (selectedCurrency && selectedCurrency?.id !== currency?.id) {
@@ -392,51 +406,54 @@ export default function SettingsScreen(): JSX.Element {
           {!isUserLoading &&
             (!user?.kyc.phoneCallStatus ||
               ![PhoneCallStatus.COMPLETED, PhoneCallStatus.FAILED].includes(user.kyc.phoneCallStatus)) && (
-            <StyledVerticalStack full gap={2}>
-              <h1
-                ref={verificationCallRef}
-                className="text-dfxGray-800 font-semibold text-base flex justify-center items-center"
-              >
-                {translate('screens/settings', 'Verification Call')}
-              </h1>
+              <StyledVerticalStack full gap={2}>
+                <h1
+                  ref={verificationCallRef}
+                  className="text-dfxGray-800 font-semibold text-base flex justify-center items-center"
+                >
+                  {translate('screens/settings', 'Verification Call')}
+                </h1>
 
-              <StyledVerticalStack full gap={4}>
-                <p className="text-dfxGray-700 text-sm text-center">
-                  {translate('screens/settings', 'Verification may require a phone call. Should we call you?')}
-                </p>
+                <StyledVerticalStack full gap={4}>
+                  <p className="text-dfxGray-800 text-sm text-center">
+                    {translate('screens/settings', 'Verification may require a phone call. Should we call you?')}
+                  </p>
 
-                <Form control={control} errors={errors}>
-                  <StyledDropdown<boolean>
-                    rootRef={rootRef}
-                    name="acceptCall"
-                    label={translate('screens/settings', 'Phone verification')}
-                    smallLabel={true}
-                    placeholder={translate('general/actions', 'Select') + '...'}
-                    items={[true, false]}
-                    labelFunc={(item) =>
-                      item
-                        ? translate('screens/settings', 'Yes, call me')
-                        : translate('screens/settings', "No, don't call me")
-                    }
-                  />
-                </Form>
-
-                {acceptCall && (
                   <Form control={control} errors={errors}>
-                    <StyledDropdownMultiChoice<PhoneCallTime>
+                    <StyledDropdown<boolean>
                       rootRef={rootRef}
-                      name="preferredPhoneTimes"
-                      label={translate('screens/settings', 'Preferred call time')}
+                      name="acceptCall"
+                      label={translate('screens/settings', 'Phone verification')}
                       smallLabel={true}
                       placeholder={translate('general/actions', 'Select') + '...'}
-                      items={Object.values(PhoneCallTime)}
-                      labelFunc={(item) => translate('screens/settings', PhoneCallTimeLabels[item])}
+                      items={[true, false]}
+                      labelFunc={(item) =>
+                        item
+                          ? translate('screens/settings', 'Yes, call me')
+                          : translate('screens/settings', "No, don't call me")
+                      }
                     />
                   </Form>
-                )}
+
+                  {acceptCall && (
+                    <Form control={control} errors={errors}>
+                      <StyledDropdownMultiChoice<PhoneCallTime>
+                        rootRef={rootRef}
+                        name="preferredPhoneTimes"
+                        label={translate('screens/settings', 'Preferred call time')}
+                        smallLabel={true}
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={Object.values(PhoneCallTime)}
+                        labelFunc={(item) => translate('screens/settings', PhoneCallTimeLabels[item])}
+                      />
+                    </Form>
+                  )}
+                </StyledVerticalStack>
               </StyledVerticalStack>
-            </StyledVerticalStack>
-          )}
+            )}
+
+          {/* off: no section and no request to /v1/mailPreference */}
+          {FeatureFlags.optionalMails && <OptionalMailsSetting onLoaded={() => setIsMailsLoaded(true)} />}
 
           <StyledVerticalStack full gap={2}>
             <button
@@ -451,7 +468,7 @@ export default function SettingsScreen(): JSX.Element {
             {open && isEmbedded && <SettingsFrameNote />}
             {open && !isEmbedded && (
               <StyledVerticalStack full gap={4}>
-                <p className="text-dfxGray-700 text-sm text-center">
+                <p className="text-dfxGray-800 text-sm text-center">
                   {translate(
                     'screens/settings',
                     'Deleting your account ends our business relationship. Under Swiss law we are required to retain all data for 10 years and then permanently delete it.',

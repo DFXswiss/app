@@ -10,7 +10,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { AdminHolder, HolderRegistration, PageInfo, PaginationDirection } from 'src/dto/realunit.dto';
 import { useClipboard } from 'src/hooks/clipboard.hook';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
@@ -24,8 +23,6 @@ const emptyPageInfo: PageInfo = {
 };
 
 export default function RealunitHoldersScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { copy } = useClipboard();

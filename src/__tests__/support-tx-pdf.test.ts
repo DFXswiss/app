@@ -114,6 +114,12 @@ describe('generateTransactionPdf', () => {
         { buyCryptoId: undefined, buyFiatId: 9002, type: 'CryptoInputReturn', isCompleted: true },
         'done · returned to sender',
       ],
+      [
+        'a failed sell returned by payout order',
+        'offramp',
+        { buyCryptoId: undefined, buyFiatId: 9002, type: 'BuyFiat', isCompleted: true, isReturned: true },
+        'done · returned to sender',
+      ],
       ['an open return', 'offramp', { type: 'CryptoInputReturn', amlCheck: 'Fail' }, 'Fail'],
     ])('prints %s', (_label, ramp, txOverrides, expected) => {
       const [body] = generate({ ramp }, txOverrides);

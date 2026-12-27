@@ -26,7 +26,7 @@ test.describe('Error Handling', () => {
 
 test.describe('Browser Compatibility', () => {
   test('should handle page refresh', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     await page.reload();
@@ -36,7 +36,7 @@ test.describe('Browser Compatibility', () => {
   });
 
   test('should handle back/forward navigation', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     await page.goto('/buy');
@@ -68,7 +68,7 @@ test.describe('Browser Compatibility', () => {
 test.describe('Loading States', () => {
   test('should show loading state initially', async ({ page }) => {
     // Navigate but don't wait for network idle
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/?lang=en', { waitUntil: 'domcontentloaded' });
     
     // Check for loading indicator or content
     const body = page.locator('body');
@@ -78,7 +78,7 @@ test.describe('Loading States', () => {
   test('should complete loading within reasonable time', async ({ page }) => {
     const startTime = Date.now();
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     const loadTime = Date.now() - startTime;
@@ -92,7 +92,7 @@ test.describe('Memory & Performance', () => {
   test('should not leak memory on navigation', async ({ page }) => {
     // Navigate multiple times
     for (let i = 0; i < 5; i++) {
-      await page.goto('/');
+      await page.goto('/?lang=en');
       await page.waitForLoadState('networkidle');
       
       await page.goto('/buy');

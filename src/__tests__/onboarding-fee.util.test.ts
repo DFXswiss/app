@@ -50,7 +50,7 @@ describe('onboarding fee range', () => {
 describe('parseOnboardingFeeAmount', () => {
   it.each<[string, string | number | undefined | null, number | undefined]>([
     ['plain digits', '14000', 14000],
-    ['a suggested amount', '400', 400],
+    ['a three-digit amount', '400', 400],
     ['the lower bound', '1', 1],
     ['the upper bound', '1000000', 1000000],
     ['surrounding whitespace', '  14000\t', 14000],

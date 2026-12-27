@@ -95,6 +95,7 @@ async function installDeletedAddressRoutes(page: Page): Promise<void> {
         currency: { id: 1, name: 'CHF' },
         language: { id: 2, name: 'English', symbol: 'EN' },
         kyc: { level: 20, status: 'Completed' },
+        capabilities: { screeningNoticeRequired: true },
         disabledAddresses: [],
       });
     }

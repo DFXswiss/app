@@ -1,6 +1,12 @@
 // Display currency of the passkey wallet. Display only: every fiat value the wallet shows comes from
 // wallet-api (the balance and BTC price histories) for the chosen currency. Nothing here reads a price
 // or converts an amount.
+//
+// Where the choice lives: while the switch walletDataCentral is off, in the localStorage key below (a known
+// violation of "The device never stores wallet data", CONTRIBUTING.md). While it is on, wallet-api stores it
+// (GET and POST /v1/wallet/settings, its feature walletSettings; passkey-desk.tsx), the app never reads or
+// writes that key, and forgetWalletCurrency removes what an earlier build kept (owner decision of 2026-12-12:
+// deleted, not uploaded).
 
 export type WalletCurrency = 'CHF' | 'EUR' | 'USD';
 export const WALLET_CURRENCIES: readonly WalletCurrency[] = ['CHF', 'EUR', 'USD'];
@@ -31,6 +37,15 @@ export function storeWalletCurrency(currency: WalletCurrency): void {
     localStorage.setItem(WALLET_CURRENCY_KEY, currency);
   } catch {
     // Keep the selection in memory when storage is unavailable.
+  }
+}
+
+// Removes the choice an earlier build kept on this device (switch walletDataCentral on). Best effort.
+export function forgetWalletCurrency(): void {
+  try {
+    localStorage.removeItem(WALLET_CURRENCY_KEY);
+  } catch {
+    // Nothing reads it while the switch is on; the next start tries again.
   }
 }
 

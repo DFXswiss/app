@@ -2,7 +2,6 @@
 
 const mockNavigate = jest.fn();
 const mockFetchQuotes = jest.fn();
-const mockUseRealunitQuotesGuard = jest.fn();
 
 let mockContext: {
   quotes: any[];
@@ -45,10 +44,6 @@ jest.mock('src/hooks/clipboard.hook', () => ({
 
 jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitQuotesGuard: (...args: unknown[]) => mockUseRealunitQuotesGuard(...args),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -97,11 +92,6 @@ describe('RealunitQuotesScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setContext();
-  });
-
-  it('calls the quotes guard on render', () => {
-    render(<RealunitQuotesScreen />);
-    expect(mockUseRealunitQuotesGuard).toHaveBeenCalledWith();
   });
 
   it('shows the loading spinner when loading and empty', () => {

@@ -9,6 +9,7 @@ import {
   quoteFixture,
   type TradeMode,
 } from './helpers/handbook-api-fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * Handbook-only visual baselines for the standalone trade design.
@@ -103,6 +104,8 @@ function visualUser(kycLevel: number): Record<string, unknown> {
     currency: CHF,
     language: LANGUAGES[0],
     kyc: { level: kycLevel, status: kycLevel === 0 ? 'NA' : 'Completed', hash: '' },
+    // the API's answer for an account below the identification level
+    capabilities: { screeningNoticeRequired: kycLevel < 30 },
     tradingLimit: { limit: 50000, period: 'Month' },
     disabledAddresses: [],
   };
@@ -111,7 +114,7 @@ function visualUser(kycLevel: number): Record<string, unknown> {
 async function installOfflineRoutes(
   page: Page,
   mode: TradeMode,
-  options: { kycRequired?: boolean } = {},
+  options: { kycRequired?: boolean; holdExactPrice?: boolean } = {},
 ): Promise<RouteState> {
   const state: RouteState = { quoteRequests: [], unexpectedRequests: [] };
   const quotePath = `/v1/${mode}/paymentInfos`;
@@ -125,6 +128,7 @@ async function installOfflineRoutes(
   };
 
   await page.route('**/*', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
@@ -144,13 +148,29 @@ async function installOfflineRoutes(
         return fulfillJson(route, { result: 'Ok' });
       }
       if (method === 'GET' && path === '/v1/wallet/config') {
-        return fulfillJson(route, { families: { bitcoin: false, evm: true, spark: false } });
+        return fulfillJson(route, {
+          networks: {
+            Bitcoin: true,
+            BitcoinMutinynet: true,
+            BitcoinTestnet4: true,
+            BitcoinRegtest: true,
+            Spark: true,
+            Lightning: true,
+            Ethereum: true,
+            Waystone: true,
+          },
+          families: { bitcoin: false, evm: true, spark: false },
+        });
       }
       if (method === 'GET' && path === '/v2/user') {
         return fulfillJson(route, visualUser(options.kycRequired ? 0 : 30));
       }
       if (method === 'PUT' && path === quotePath) {
-        state.quoteRequests.push({ method, path, body: request.postDataJSON() });
+        const body = request.postDataJSON();
+        state.quoteRequests.push({ method, path, body });
+        // An exact price that never answers keeps the quote unfinished, so the confirmation stays disabled.
+        const exactPrice = body?.exactPrice === true || url.searchParams.get('exactPrice') === 'true';
+        if (options.holdExactPrice && exactPrice) return;
         return fulfillJson(route, quoteFixture(mode, options.kycRequired === true, {}, PAYOUT_IBAN));
       }
       if (method === 'POST' && path === '/v1/log/clientError') {
@@ -174,7 +194,7 @@ async function openQuotedTrade(
   page: Page,
   mode: TradeMode,
   viewport: ViewportName,
-  options: { kycRequired?: boolean } = {},
+  options: { kycRequired?: boolean; holdExactPrice?: boolean } = {},
 ): Promise<RouteState> {
   await page.setViewportSize(VIEWPORTS[viewport]);
   const state = await installOfflineRoutes(page, mode, options);
@@ -384,4 +404,23 @@ test.describe('standalone trade design handbook baselines', () => {
       });
     });
   }
+
+  test('sell desktop: a disabled primary action looks disabled', async ({ page }) => {
+    // The exact price is held, so the confirmation waits for the final quote and is disabled.
+    await openQuotedTrade(page, 'sell', 'desktop', { holdExactPrice: true });
+    const confirm = page.locator('.dfx-wallet-shell .dfx-wallet-content button.dfx-wallet-primary-action');
+    await expect(confirm).toHaveCount(1);
+    await expect(confirm).toBeDisabled();
+    await expect(confirm).toHaveCSS('background-color', 'rgb(232, 237, 244)');
+    await expect(confirm).toHaveCSS('color', 'rgb(116, 128, 149)');
+    await expect(confirm).toHaveCSS('cursor', 'not-allowed');
+  });
+
+  test('sell desktop: an enabled primary action keeps the accent', async ({ page }) => {
+    await openQuotedTrade(page, 'sell', 'desktop');
+    const confirm = page.locator('.dfx-wallet-shell .dfx-wallet-content button.dfx-wallet-primary-action');
+    await expect(confirm).toBeEnabled();
+    await expect(confirm).not.toHaveCSS('background-color', 'rgb(232, 237, 244)');
+    await expect(confirm).toHaveCSS('color', 'rgb(255, 255, 255)');
+  });
 });

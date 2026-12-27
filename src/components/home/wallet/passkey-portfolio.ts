@@ -14,7 +14,7 @@ import BigNumber from 'bignumber.js';
 import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
 import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 
-// The pre-computed portfolio of wallet-api (switch `portfolioHistory` there, `walletPortfolio` here), read with
+// The pre-computed portfolio of wallet-api (its feature `portfolioHistory`, the only switch of it), read with
 // the calls of `useWalletApi`:
 //
 //   getPortfolio(currency)                 GET wallet/portfolio?currency=          -> WalletPortfolio
@@ -141,7 +141,25 @@ export interface FiatHoldingRow {
 
 export type PortfolioRow = AssetRow | FiatHoldingRow;
 
-export function isFiatHoldingRow(row: PortfolioRow): row is FiatHoldingRow {
+// What the asset list (passkey-asset-list.tsx) reads of a row, and all the offline display copy keeps of one: the
+// asset's name, network id, symbol and decimals, the network's name (and, in the open wallet, its family, whose address
+// the row shows), and the holding's asset id, source, balance, value and state.
+export type ShownHolding = Pick<WalletPortfolioAsset, 'assetId' | 'source' | 'balance' | 'value' | 'state'>;
+
+export interface ShownAssetRow {
+  asset: Pick<WalletRegistryAsset, 'name' | 'network' | 'symbol' | 'decimals'>;
+  network?: Pick<WalletRegistryNetwork, 'name'> & Partial<Pick<WalletRegistryNetwork, 'family'>>;
+  holding: ShownHolding;
+}
+
+export interface ShownFiatHoldingRow {
+  fiat: FiatHoldingCurrency;
+  holding: ShownHolding;
+}
+
+export type ShownPortfolioRow = ShownAssetRow | ShownFiatHoldingRow;
+
+export function isFiatHoldingRow(row: ShownPortfolioRow): row is ShownFiatHoldingRow {
   return 'fiat' in row;
 }
 
@@ -152,8 +170,15 @@ function fiatHoldingCurrency(holding: WalletPortfolioAsset): FiatHoldingCurrency
 }
 
 // The registry rows, then the fiat balances in the order of the portfolio.
-export function assetRows(portfolio: WalletPortfolio, registry: WalletAssetRegistry): PortfolioRow[] {
+// `offered`: whether wallet-api offers the registry network of an asset (`networks` of GET /v1/wallet/config); a holding
+// on a network it does not offer has no row. Fiat balances belong to no network.
+export function assetRows(
+  portfolio: WalletPortfolio,
+  registry: WalletAssetRegistry,
+  offered: (network: string) => boolean = () => true,
+): PortfolioRow[] {
   const registryRows: PortfolioRow[] = registry.assets.flatMap((asset) => {
+    if (!offered(asset.network)) return [];
     const network = registry.networks.find((item) => item.id === asset.network);
     return portfolio.assets
       .filter((holding) => holding.assetId === asset.id)
@@ -172,7 +197,7 @@ export function formatFiatHolding(balance: string, fiat: FiatHoldingCurrency, lo
 }
 
 // "0.0015 BTC": the balance of the smallest unit in the asset's own unit, as wallet-api names it.
-export function formatAssetBalance(balance: string, asset: WalletRegistryAsset): string {
+export function formatAssetBalance(balance: string, asset: Pick<WalletRegistryAsset, 'symbol' | 'decimals'>): string {
   return `${new BigNumber(balance).shiftedBy(-asset.decimals).toFixed()} ${asset.symbol}`;
 }
 

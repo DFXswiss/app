@@ -17,7 +17,7 @@ import { MrosStatus } from 'src/dto/mros.dto';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { useNavigation } from 'src/hooks/navigation.hook';
+import { useBackNavigation } from 'src/hooks/back-navigation.hook';
 import { todayAsString } from 'src/util/compliance-helpers';
 
 interface FormData {
@@ -33,7 +33,7 @@ export default function ComplianceMrosCreateScreen(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { createMros } = useCompliance();
   const { getProfile } = useUser();
-  const { navigate } = useNavigation();
+  const back = useBackNavigation();
   const { rootRef } = useLayoutContext();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -91,11 +91,6 @@ export default function ComplianceMrosCreateScreen(): JSX.Element {
           <h2 className="text-dfxBlue-800 text-xl font-semibold mb-4">
             {translate('screens/compliance', 'MROS created successfully')}
           </h2>
-          <StyledButton
-            label={translate('general/actions', 'Back')}
-            onClick={() => navigate(-1)}
-            width={StyledButtonWidth.MD}
-          />
         </div>
       </StyledVerticalStack>
     );
@@ -156,7 +151,7 @@ export default function ComplianceMrosCreateScreen(): JSX.Element {
 
         <StyledButton
           label={translate('general/actions', 'Cancel')}
-          onClick={() => navigate(-1)}
+          onClick={back}
           width={StyledButtonWidth.FULL}
           color={StyledButtonColor.WHITE}
         />

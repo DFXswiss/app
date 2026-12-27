@@ -1,8 +1,8 @@
 import { Transaction } from '@dfx.swiss/react';
 import { MrosStatus } from 'src/dto/mros.dto';
-import { KycStepInfo } from 'src/hooks/compliance.hook';
+import { KycStepInfo, TransactionAmlHold } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
-import { hasScorechainHighRisk, scorechainHighlightValue } from 'src/util/scorechain.util';
+import { scorechainHighlightValue } from 'src/util/scorechain.util';
 import { formatSwissDate, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export function DetailRow({
@@ -46,6 +46,7 @@ export function TransactionDetailRows({
   comment,
   chargebackAllowedDate,
   chargebackAllowedDateUser,
+  amlHolds,
   scorechainLink,
 }: {
   tx: Transaction;
@@ -54,22 +55,22 @@ export function TransactionDetailRows({
   comment?: string;
   chargebackAllowedDate?: string;
   chargebackAllowedDateUser?: string;
-  // When set AND `comment` carries the ScorechainHighRisk token, the Comment value deep-links into the
+  amlHolds?: TransactionAmlHold[];
+  // When set AND the API reports the ScorechainHighRisk hold, the Comment value deep-links into the
   // customer's Scorechain screenings. Omit it and this component renders exactly as before.
   scorechainLink?: { userDataId: number; buyCryptoId?: number; buyFiatId?: number };
 }): JSX.Element {
   const { navigate } = useNavigation();
 
-  const showScorechainLink = scorechainLink != null && hasScorechainHighRisk(comment);
-  function goToScorechain(): void {
-    if (scorechainLink == null) return;
+  const scorechainTarget = amlHolds?.includes('ScorechainHighRisk') === true ? scorechainLink : undefined;
+  function goToScorechain(target: NonNullable<typeof scorechainLink>): void {
     const value = scorechainHighlightValue({
-      buyCryptoId: scorechainLink.buyCryptoId,
-      buyFiatId: scorechainLink.buyFiatId,
+      buyCryptoId: target.buyCryptoId,
+      buyFiatId: target.buyFiatId,
     });
     navigate(
       {
-        pathname: `/compliance/scorechain/user/${scorechainLink.userDataId}`,
+        pathname: `/compliance/scorechain/user/${target.userDataId}`,
         search: value ? `?highlight=${value}` : '',
       },
       { clearParams: ['status', 'search'] },
@@ -83,11 +84,14 @@ export function TransactionDetailRows({
         <DetailRow label="Type" value={tx.type} />
         <DetailRow label="AmlCheck" value={amlCheck} />
         <DetailRow label="AmlReason" value={amlReason} />
-        {showScorechainLink ? (
+        {scorechainTarget ? (
           <tr>
             <td className="pr-3 py-0.5 font-medium whitespace-nowrap">Comment:</td>
             <td className="py-0.5">
-              <button className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-left" onClick={goToScorechain}>
+              <button
+                className="text-dfxBlue-300 underline hover:text-dfxBlue-800 text-left"
+                onClick={() => goToScorechain(scorechainTarget)}
+              >
                 {comment}
               </button>
             </td>
@@ -134,17 +138,13 @@ export function TransactionDetailRows({
         )}
         {tx.chargebackAmount != null && (
           <>
-            {tx.chargebackAmount != null && (
-              <>
-                <DetailRow label="Chargeback Amount" value={`${tx.chargebackAmount} ${tx.chargebackAsset ?? ''}`} />
-                <DetailRow label="Chargeback Target" value={tx.chargebackTarget} />
-                <DetailRow label="Chargeback TX" value={tx.chargeBackTxId} url={tx.chargeBackTxUrl} mono />
-                <DetailRow
-                  label="Chargeback Date"
-                  value={tx.chargebackDate ? formatSwissDateTimeWithSeconds(tx.chargebackDate) : undefined}
-                />
-              </>
-            )}
+            <DetailRow label="Chargeback Amount" value={`${tx.chargebackAmount} ${tx.chargebackAsset ?? ''}`} />
+            <DetailRow label="Chargeback Target" value={tx.chargebackTarget} />
+            <DetailRow label="Chargeback TX" value={tx.chargeBackTxId} url={tx.chargeBackTxUrl} mono />
+            <DetailRow
+              label="Chargeback Date"
+              value={tx.chargebackDate ? formatSwissDateTimeWithSeconds(tx.chargebackDate) : undefined}
+            />
             <DetailRow
               label="Chargeback Allowed Date Compliance"
               value={chargebackAllowedDate ? formatSwissDateTimeWithSeconds(chargebackAllowedDate) : undefined}
@@ -265,14 +265,26 @@ export function refName(ref?: { name?: string; symbol?: string }): string {
   return ref?.name ?? ref?.symbol ?? '-';
 }
 
-// Resolve the legal entity for a user from the latest LegalEntity KYC step result.
+// The KYC step of a name that the compliance review shows, decides and reads, in this order:
+// 1. a step in ManualReview before any other, so an open review is never hidden behind another step;
+// 2. the account's own steps (sequenceNumber >= 0) before the rows an account merge left behind
+//    (the API keeps their id and gives them a negative sequenceNumber);
+// 3. the highest id, the newest row.
+// The sequenceNumber alone does not order steps of one name: the API counts it per name and type, so a new
+// SumsubVideo ident can have a lower number than an older SumsubAuto ident.
+// Every tab, panel and header of the review resolves its step through this function, so they all speak about
+// the same step.
+export function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
+  const rank = (s: KycStepInfo): number => (s.status === 'ManualReview' ? 2 : 0) + (s.sequenceNumber >= 0 ? 1 : 0);
+  return kycSteps.filter((s) => s.name === stepName).sort((a, b) => rank(b) - rank(a) || b.id - a.id)[0];
+}
+
+// Resolve the legal entity for a user from the LegalEntity KYC step the review shows (findLatestStep).
 // Sole proprietorships are treated as Einzelunternehmen without a step lookup.
 export function extractLegalEntity(kycSteps: KycStepInfo[], accountType?: string): string {
   if (accountType === 'SoleProprietorship') return 'Einzelunternehmen';
 
-  const legalEntityStep = kycSteps
-    .filter((s) => s.name === 'LegalEntity')
-    .sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
+  const legalEntityStep = findLatestStep(kycSteps, 'LegalEntity');
 
   if (legalEntityStep?.result) {
     try {

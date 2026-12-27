@@ -137,6 +137,22 @@ describe('BankAccountSelector', () => {
     expect(mockOnChange).toHaveBeenCalledWith(only);
   });
 
+  it('offers and chooses from the accounts the page passes instead of the app-wide ones', () => {
+    const own = account(7, 'CH4431999123000889012', { label: 'Own', default: true });
+    render(
+      <BankAccountSelector
+        placeholder="IBAN"
+        onChange={mockOnChange}
+        onModalToggle={mockOnModalToggle}
+        isModalOpen
+        accounts={[own]}
+      />,
+    );
+    expect(mockOnChange).toHaveBeenCalledWith(own);
+    expect(screen.getByTestId('pick-7')).toHaveTextContent('Own');
+    expect(screen.queryByTestId('pick-1')).not.toBeInTheDocument();
+  });
+
   it('selects the default account when no bank-account param is set', () => {
     render(<BankAccountSelector placeholder="IBAN" onChange={mockOnChange} onModalToggle={mockOnModalToggle} />);
     expect(mockOnChange).toHaveBeenCalledWith(existing);

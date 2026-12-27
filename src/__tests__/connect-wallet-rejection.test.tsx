@@ -12,7 +12,15 @@ const mockOnSwitch = jest.fn();
 const mockWagmiConnect = jest.fn();
 const mockWagmiDisconnect = jest.fn();
 const mockWagmiSignMessage = jest.fn();
-const mockConnector = { id: 'walletConnect', getProvider: () => Promise.resolve({ events: { on: () => undefined } }) };
+const mockConnector = {
+  id: 'walletConnect',
+  uid: 'walletConnect-uid',
+  getProvider: () =>
+    Promise.resolve({
+      events: { on: () => undefined, removeListener: () => undefined },
+      session: { topic: 'session' },
+    }),
+};
 
 interface MockAdapter {
   readyState: string;
@@ -111,7 +119,9 @@ jest.mock('../wagmi.config', () => ({ config: {}, WALLET_CONNECT_PROJECT_ID: 'te
 
 jest.mock('@wagmi/core', () => ({
   BaseError: class BaseError extends Error {},
-  getAccount: () => ({ isDisconnected: false }),
+  getConnection: () => ({ isDisconnected: false }),
+  // the connection the connect made, with its account
+  getConnections: () => [{ connector: mockConnector, accounts: ['0x1234567890123456789012345678901234567890'] }],
   getConnectors: () => [mockConnector],
   connect: (...args: unknown[]) => mockWagmiConnect(...args),
   disconnect: (...args: unknown[]) => mockWagmiDisconnect(...args),
@@ -162,11 +172,11 @@ import { Blockchain } from '@dfx.swiss/react';
 import { WalletConnectionError as SolanaConnectionError, WalletSignMessageError } from '@solana/wallet-adapter-base';
 import { getDefaultNormalizer, render, screen, waitFor } from '@testing-library/react';
 import { WalletConnectionError as TronConnectionError } from '@tronweb3/tronwallet-abstract-adapter';
-import { createRef } from 'react';
+import { createRef, type JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { UserRejectedRequestError } from 'viem';
-import Web3 from 'web3';
 import ConnectMetaMask from '../components/home/wallet/connect-metamask';
+import { FeatureFlags } from '../config/feature-flags';
 import ConnectPhantom from '../components/home/wallet/connect-phantom';
 import ConnectTronLinkTrx from '../components/home/wallet/connect-tronlink-trx';
 import ConnectTrustSol from '../components/home/wallet/connect-trust-sol';
@@ -207,7 +217,7 @@ async function expectCancelled() {
 
 async function expectFailed(message: string) {
   expect(await screen.findByText('Connection failed!')).toBeInTheDocument();
-  // web3 appends the data of a failure on new lines, which the default matcher would collapse
+  // the data of a failure is appended on new lines, as web3 did, which the default matcher would collapse
   const normalizer = getDefaultNormalizer({ collapseWhitespace: false, trim: false });
   expect(screen.getByText(message, { normalizer })).toBeInTheDocument();
   await waitFor(() => expect(mockReportClientError).toHaveBeenCalledTimes(1));
@@ -245,15 +255,24 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-describe('MetaMask and other injected EVM wallets (through web3)', () => {
+describe('MetaMask and other injected EVM wallets', () => {
   // How an injected wallet rejects: a plain object, not an Error, carrying the EIP-1193 code and often data.
-  // web3 turns such an object into a new Error with the data appended to the message and drops the code.
+  // The app turns such an object into a new Error with the data appended to the message and without the code, as
+  // web3 did, except for a rejection by the user, which keeps its code.
   function rejection(code: number, message: string, data?: unknown) {
     return data === undefined ? { code, message } : { code, message, data };
   }
 
   let provider: { request: jest.Mock; on: jest.Mock; isMetaMask: boolean };
-  let givenProvider: unknown;
+
+  // these cases cover the earlier MetaMask screen; connect-injected.test.tsx covers the screen of walletLoginResilience
+  const resilience = FeatureFlags.walletLoginResilience;
+  beforeAll(() => {
+    FeatureFlags.walletLoginResilience = false;
+  });
+  afterAll(() => {
+    FeatureFlags.walletLoginResilience = resilience;
+  });
 
   function answer(method: string, handler: () => Promise<unknown>) {
     const previous = provider.request.getMockImplementation();
@@ -278,15 +297,10 @@ describe('MetaMask and other injected EVM wallets (through web3)', () => {
     });
 
     (window as any).ethereum = provider;
-    // its keccak rejects the Uint8Array of jsdom, and the address is checksummed already
-    jest.spyOn(Web3.utils, 'toChecksumAddress').mockImplementation((address: string) => address);
-    givenProvider = (Web3 as any).givenProvider;
-    (Web3 as any).givenProvider = provider;
   });
 
   afterEach(() => {
     delete (window as any).ethereum;
-    (Web3 as any).givenProvider = givenProvider;
   });
 
   it.each([
@@ -341,7 +355,17 @@ describe('MetaMask and other injected EVM wallets (through web3)', () => {
 
     renderConnect(ConnectMetaMask, WalletType.META_MASK, Blockchain.ETHEREUM);
 
-    await expectFailed('There is already a request pending. Please confirm it in your MetaMask and retry.');
+    await expectFailed('Please confirm or close the pending request in your wallet.');
+  });
+
+  it('a pending request that carries data shows the pending-request hint', async () => {
+    answer('eth_requestAccounts', () =>
+      Promise.reject(rejection(-32603, 'Already processing unlock. Please wait.', { origin: 'dfx' })),
+    );
+
+    renderConnect(ConnectMetaMask, WalletType.META_MASK, Blockchain.ETHEREUM);
+
+    await expectFailed('Please confirm or close the pending request in your wallet.');
   });
 
   it('a failed request to add the chain is still shown and reported', async () => {

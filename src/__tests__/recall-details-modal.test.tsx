@@ -35,7 +35,7 @@ describe('RecallDetailsModal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('shows the recall in a named dialog that its close control, its Close button, Escape and the backdrop close', () => {
+  it('shows the recall in a named dialog that its close control at the top left, Escape and the backdrop close', () => {
     const onClose = jest.fn();
     renderInLayout(<RecallDetailsModal isOpen recall={RECALL} onClose={onClose} />);
 
@@ -46,15 +46,13 @@ describe('RecallDetailsModal', () => {
 
     fireEvent.click(screen.getByTestId('modal-close'));
     expect(onClose).toHaveBeenCalledTimes(1);
-    // the header row's close control comes first, the dialog's own Close button after the content
-    const [headerClose, ownClose] = screen.getAllByRole('button', { name: 'Close' });
-    expect(headerClose).toBe(screen.getByTestId('modal-close'));
-    fireEvent.click(ownClose);
-    expect(onClose).toHaveBeenCalledTimes(2);
+    // read only: the close control of the header row is its one Close, no Close at the bottom (CONTRIBUTING.md,
+    // "Navigation: the way back")
+    expect(screen.getAllByRole('button', { name: 'Close' })).toEqual([screen.getByTestId('modal-close')]);
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(3);
+    expect(onClose).toHaveBeenCalledTimes(2);
     fireEvent.mouseDown(screen.getByTestId('modal-backdrop'));
     fireEvent.click(screen.getByTestId('modal-backdrop'));
-    expect(onClose).toHaveBeenCalledTimes(4);
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 });

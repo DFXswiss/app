@@ -1,4 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
+import { withStaffCapabilities } from './helpers/staff-capabilities';
+
+const STAFF_ROLE = 'Admin';
 
 // A value jwt-decode cannot read is removed on boot. The expiry is in the future. The signature is not checked.
 function adminToken(): string {
@@ -6,7 +9,7 @@ function adminToken(): string {
   return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
     account: 1,
     user: 1,
-    role: 'Admin',
+    role: STAFF_ROLE,
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
     blockchains: [],
     exp: 4102444800,
@@ -15,12 +18,15 @@ function adminToken(): string {
 
 const ADMIN_TOKEN = adminToken();
 
-const VISUAL_USER = {
-  mail: 'user@example.com',
-  language: { id: 2, name: 'English', symbol: 'EN' },
-  kyc: { hash: '' },
-  addresses: [],
-};
+const VISUAL_USER = withStaffCapabilities(
+  {
+    mail: 'user@example.com',
+    language: { id: 2, name: 'English', symbol: 'EN' },
+    kyc: { hash: '' },
+    addresses: [],
+  },
+  STAFF_ROLE,
+);
 
 const LANGUAGES = [
   { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },

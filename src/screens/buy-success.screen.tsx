@@ -42,7 +42,6 @@ export default function BuySuccessScreen(): JSX.Element {
 
   useLayoutOptions({
     title: translate('screens/buy', ckoId ? 'Buy' : 'Done!'),
-    backButton: false,
     textStart: true,
   });
 

@@ -1,5 +1,6 @@
 // Component-level: the CLI wallet uses the real ConnectBase with replaced contexts and controls.
 
+import type { JSX } from 'react';
 import { Control, FieldValues } from 'react-hook-form';
 
 const mockLogin = jest.fn();
@@ -12,6 +13,8 @@ const mockSetParams = jest.fn();
 const mockOnSwitch = jest.fn();
 let mockActiveWallet: string | undefined;
 let mockSession: { address?: string } | undefined;
+// a live DFX session (isLoggedIn): a sign-in outside connect then replaces it (SEC-275)
+let mockIsLoggedIn = false;
 let mockLanguage: { symbol: string } | undefined;
 const mockReportDisplayedError = jest.fn();
 let mockApplyRules = true;
@@ -26,7 +29,6 @@ jest.mock('@dfx.swiss/react', () => ({
     ZANO: 'Zano',
     INTERNET_COMPUTER: 'InternetComputer',
     CARDANO: 'Cardano',
-    ARWEAVE: 'Arweave',
     SOLANA: 'Solana',
     TRON: 'Tron',
     SPARK: 'Spark',
@@ -43,7 +45,7 @@ jest.mock('@dfx.swiss/react', () => ({
     Custom: (validate: unknown) => ({ validate }),
   },
   useAuthContext: () => ({ session: mockSession }),
-  useSessionContext: () => ({ logout: mockLogout }),
+  useSessionContext: () => ({ logout: mockLogout, isLoggedIn: mockIsLoggedIn }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -52,7 +54,20 @@ jest.mock('@dfx.swiss/react-components', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { useController } = require('react-hook-form');
   const FormControl = React.createContext(null);
-  const Field = ({ name, label, items }: { name: string; label: string; items?: string[] }) => {
+  // The attributes the real StyledInput passes on to its input (its spread of further props, and `type`).
+  const INPUT_ATTRIBUTES = ['type', 'autoComplete', 'autoCapitalize', 'autoCorrect', 'spellCheck', 'style'];
+  const Field = ({
+    name,
+    label,
+    items,
+    ...props
+  }: { name: string; label: string; items?: string[] } & Record<string, unknown>) => {
+    const attributes: Record<string, unknown> = Object.fromEntries(
+      Object.entries(props).filter(([key]) => INPUT_ATTRIBUTES.includes(key) || key.startsWith('data-')),
+    );
+    // jsdom drops -webkit-text-security from the style, so the stand-in shows the masking as an attribute.
+    const textSecurity = (props.style as { WebkitTextSecurity?: string } | undefined)?.WebkitTextSecurity;
+    if (textSecurity) attributes['data-text-security'] = textSecurity;
     const { control, rules } = React.useContext(FormControl) as {
       control: Control<FieldValues>;
       rules: Record<string, object | undefined>;
@@ -61,7 +76,7 @@ jest.mock('@dfx.swiss/react-components', () => {
     if (fieldState.error) {
       return (
         <>
-          <input aria-label={label} {...field} value={field.value ?? ''} />
+          <input aria-label={label} {...attributes} {...field} value={field.value ?? ''} />
           <span>{`${name} error: ${fieldState.error.message}`}</span>
         </>
       );
@@ -75,7 +90,7 @@ jest.mock('@dfx.swiss/react-components', () => {
         ))}
       </select>
     ) : (
-      <input aria-label={label} {...field} value={field.value ?? ''} />
+      <input aria-label={label} {...attributes} {...field} value={field.value ?? ''} />
     );
   };
   return {
@@ -136,7 +151,6 @@ jest.mock('../contexts/wallet.context', () => {
     CLI_ZANO: 'ZANO',
     CLI_ICP: 'ICP',
     CLI_ADA: 'ADA',
-    CLI_AR: 'AR',
     CLI_SOL: 'SOL',
     CLI_TRX: 'TRX',
     CLI_SPARK: 'SPARK',
@@ -152,7 +166,6 @@ jest.mock('../contexts/wallet.context', () => {
     ZANO: ['Zano'],
     ICP: ['InternetComputer'],
     ADA: ['Cardano'],
-    AR: ['Arweave'],
     SOL: ['Solana'],
     TRX: ['Tron'],
     SPARK: ['Spark'],
@@ -203,6 +216,17 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ComponentProps, createRef } from 'react';
 import ConnectCli from '../components/home/wallet/connect-cli';
 import { WalletType } from '../contexts/wallet.context';
+import { FeatureFlags } from '../config/feature-flags';
+
+// These cases pin the login arguments of the earlier path; connect-base.test.tsx covers the bounded path of the switch
+// walletLoginResilience, which hands the login its steps as one more argument.
+const resilience = FeatureFlags.walletLoginResilience;
+beforeAll(() => {
+  FeatureFlags.walletLoginResilience = false;
+});
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
 
 function renderCli(overrides: Partial<ComponentProps<typeof ConnectCli>> = {}) {
   return render(
@@ -254,6 +278,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockActiveWallet = undefined;
   mockSession = { address: 'session-address' };
+  mockIsLoggedIn = false;
   mockLanguage = undefined;
   mockApplyRules = true;
   mockLogin.mockResolvedValue(undefined);
@@ -326,7 +351,6 @@ describe('ConnectCli content', () => {
     [WalletType.CLI_ZANO, Blockchain.ZANO, `Z${'a'.repeat(96)}`],
     [WalletType.CLI_ICP, Blockchain.INTERNET_COMPUTER, 'aaaaa-bbbbb'],
     [WalletType.CLI_ADA, Blockchain.CARDANO, 'addr1abc'],
-    [WalletType.CLI_AR, Blockchain.ARWEAVE, 'a'.repeat(43)],
     [WalletType.CLI_SOL, Blockchain.SOLANA, 'A'.repeat(43)],
     [WalletType.CLI_TRX, Blockchain.TRON, `T${'A'.repeat(32)}`],
     [WalletType.CLI_SPARK, Blockchain.SPARK, 'spark1abcdef'],
@@ -348,13 +372,18 @@ describe('ConnectCli content', () => {
   it.each<[WalletType, Blockchain, string]>([
     [WalletType.CLI_ICP, Blockchain.INTERNET_COMPUTER, 'aaaaa-bbbbb'],
     [WalletType.CLI_ADA, Blockchain.CARDANO, 'addr1abc'],
-    [WalletType.CLI_AR, Blockchain.ARWEAVE, 'a'.repeat(43)],
   ])('requires a key before requesting a sign message for %s', async (wallet, blockchain, address) => {
     await ready({ wallet, blockchain });
     await change('Address', address);
     expect(mockGetSignMessage).not.toHaveBeenCalled();
     await change('Key', 'public-key');
     await waitFor(() => expect(mockGetSignMessage).toHaveBeenCalledWith(address));
+    // The key is no username or password of this origin either.
+    const key = screen.getByLabelText('Key');
+    expect(key).toHaveAttribute('autocomplete', 'off');
+    expect(key).toHaveAttribute('data-1p-ignore', 'true');
+    expect(key).toHaveAttribute('data-lpignore', 'true');
+    expect(key).toHaveAttribute('data-form-type', 'other');
   });
 
   it('switches wallets and updates params when the selected blockchain changes', async () => {
@@ -378,6 +407,27 @@ describe('ConnectCli content', () => {
     expect(mockCopy).toHaveBeenCalledWith('sign this');
   });
 
+  // Chrome saved the address and the signature as a login of this origin and later offered to update it with the
+  // password of a passkey wallet: the CLI login has no username and no password field.
+  it('keeps the address and the signature out of the password manager', async () => {
+    await ready({ wallet: WalletType.CLI_BTC, blockchain: Blockchain.BITCOIN, isConnect: true });
+    await change('Address', btcAddress);
+    await screen.findByText('sign this');
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    const signature = screen.getByLabelText('Signature');
+    expect(signature).toHaveAttribute('type', 'text');
+    // Masked by style instead: the signature field also takes a custody provider key.
+    expect(signature).toHaveAttribute('data-text-security', 'disc');
+    expect(signature).toHaveStyle({ paddingLeft: '12px', paddingRight: '12px' });
+    expect(screen.getByLabelText('Address')).not.toHaveAttribute('data-text-security');
+    for (const field of [screen.getByLabelText('Address'), signature]) {
+      expect(field).toHaveAttribute('autocomplete', 'off');
+      expect(field).toHaveAttribute('data-1p-ignore', 'true');
+      expect(field).toHaveAttribute('data-lpignore', 'true');
+      expect(field).toHaveAttribute('data-form-type', 'other');
+    }
+  });
+
   it.each<[WalletType, Blockchain, string, string, string]>([
     [WalletType.CLI_BTC, Blockchain.BITCOIN, btcAddress, btcAddress, btcSignature],
     [WalletType.CLI_LN, Blockchain.LIGHTNING, 'alice@example.com', 'encoded:alice@example.com', lnSignature],
@@ -388,7 +438,15 @@ describe('ConnectCli content', () => {
     await change('Signature', signature);
     await clickLogin();
     await waitFor(() =>
-      expect(mockLogin).toHaveBeenCalledWith(wallet, encoded, blockchain, expect.any(Function), undefined, STATIC_INFO),
+      expect(mockLogin).toHaveBeenCalledWith(
+        wallet,
+        encoded,
+        blockchain,
+        expect.any(Function),
+        undefined,
+        STATIC_INFO,
+        false,
+      ),
     );
     await expect(mockLogin.mock.calls[0][3](encoded, 'message')).resolves.toBe(signature);
   });
@@ -415,6 +473,7 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         info,
+        false,
       ),
     );
   });
@@ -435,6 +494,7 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         STATIC_INFO,
+        false,
       ),
     );
     await expect(mockLogin.mock.calls[0][3]('encoded:alice@example.com', 'message')).resolves.toBe(lnSignature);
@@ -458,9 +518,33 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         STATIC_INFO,
+        false,
       ),
     );
     await expect(mockLogin.mock.calls[0][3](address, 'message')).resolves.toBe(btcSignature);
+  });
+
+  // SEC-275: outside connect over a live session, the sign-in logs that session out and replaces it
+  it('marks the sign-in outside connect over a live session as replacing it', async () => {
+    mockActiveWallet = WalletType.CLI_ETH;
+    mockIsLoggedIn = true;
+    await ready();
+    await change('Address', btcAddress);
+    await screen.findByText('sign this');
+    await change('Signature', btcSignature);
+    await clickLogin();
+    await waitFor(() =>
+      expect(mockLogin).toHaveBeenCalledWith(
+        WalletType.CLI_BTC,
+        btcAddress,
+        Blockchain.BITCOIN,
+        expect.any(Function),
+        undefined,
+        STATIC_INFO,
+        true,
+      ),
+    );
+    expect(mockLogout).toHaveBeenCalled();
   });
 
   it('submits form values when the active wallet has no session address', async () => {
@@ -480,6 +564,7 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         STATIC_INFO,
+        false,
       ),
     );
   });
@@ -769,7 +854,6 @@ describe('ConnectCli signature format', () => {
     [WalletType.CLI_ZANO, Blockchain.ZANO, `Z${'a'.repeat(96)}`, 'f'.repeat(128), 'f'.repeat(127)],
     [WalletType.CLI_ICP, Blockchain.INTERNET_COMPUTER, 'aaaaa-bbbbb', 'f'.repeat(144), 'f'.repeat(145)],
     [WalletType.CLI_ADA, Blockchain.CARDANO, 'addr1abc', 'a0'.repeat(80), 'z0'.repeat(80)],
-    [WalletType.CLI_AR, Blockchain.ARWEAVE, 'a'.repeat(43), `${'a-_'.repeat(227)}aa`, 'a+'.repeat(342)],
     [WalletType.CLI_SOL, Blockchain.SOLANA, 'A'.repeat(43), 'A'.repeat(88), 'O'.repeat(88)],
     [WalletType.CLI_BTC, Blockchain.BITCOIN, btcAddress, masterKey, `${masterKey}-`],
     [WalletType.CLI_LN, Blockchain.LIGHTNING, 'alice@example.com', masterKey, masterKey.replace(/-/g, ' ')],

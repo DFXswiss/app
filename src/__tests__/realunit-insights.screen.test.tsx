@@ -1,4 +1,3 @@
-const mockUseRealunitGuard = jest.fn();
 const mockFetchPriceHistory = jest.fn();
 const mockFetchBuyVolume = jest.fn();
 const mockFetchHolderCount = jest.fn();
@@ -30,10 +29,6 @@ jest.mock('src/components/realunit/holder-count-chart', () => ({
 }));
 jest.mock('src/components/realunit/registration-funnel', () => ({
   RegistrationFunnel: () => <div data-testid="registration-funnel" />,
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: (...args: unknown[]) => mockUseRealunitGuard(...args),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({

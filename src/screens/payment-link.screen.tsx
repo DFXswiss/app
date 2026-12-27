@@ -4,6 +4,9 @@ import {
   PaymentLink,
   PaymentLinkMode,
   PaymentLinkPaymentStatus,
+  PaymentLinkPayRequest,
+  PaymentLinkPayResponse,
+  PaymentStandard,
   PaymentStandardType,
   useApi,
   useAssetContext,
@@ -53,19 +56,14 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { usePaymentLinkContext } from 'src/contexts/payment-link.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
-import {
-  NoPaymentLinkPaymentStatus,
-  PaymentLinkPayRequest,
-  PaymentLinkPayTerminal,
-  PaymentLinkWalletPaymentState,
-  PaymentStandard,
-  WalletInfo,
-} from 'src/dto/payment-link.dto';
+import { NoPaymentLinkPaymentStatus, PaymentLinkWalletPaymentState, WalletInfo } from 'src/dto/payment-link.dto';
+import { useClipboard } from 'src/hooks/clipboard.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { usePaymentLinkWallets } from 'src/hooks/payment-link-wallets.hook';
 import { useWeb3 } from 'src/hooks/web3.hook';
 import { BadgeType } from 'src/util/app-store-badges';
 import { Evm } from 'src/util/evm';
+import { Lnurl } from 'src/util/lnurl';
 import { OpenCryptoPayUtils } from 'src/util/open-crypto-pay';
 import { TransferMethodInfo, Wallet } from 'src/util/payment-link-wallet';
 import { blankedAddress, formatAmountForDisplay, formatLocationAddress, formatUnits } from 'src/util/utils';
@@ -77,7 +75,60 @@ interface FormData {
   asset?: string;
 }
 
+// The page of /pl: the Lightning address of a passkey wallet when the link is the QR code of its Receive screen
+// (`lightningAddress` of the payment-link context), otherwise the payment link. The address page mounts none of the
+// payment page's hooks, so it loads nothing.
 export default function PaymentLinkScreen(): JSX.Element {
+  const { lightningAddress } = usePaymentLinkContext();
+  return lightningAddress ? <LightningAddressPage address={lightningAddress} /> : <PaymentLinkPage />;
+}
+
+// A passkey wallet's own Lightning address `name@domain`, opened from the QR code of its Receive screen with a phone
+// camera: the address, a button that opens it in a Lightning wallet (the `lightning:` URI of its LNURL, LUD-01) and one
+// that copies it. The amount is entered in that wallet. The page asks the address domain nothing and does not check
+// whether the address exists.
+function LightningAddressPage({ address }: { address: string }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { copy: copyAddress, isCopying } = useClipboard();
+  const lightningUri = `lightning:${Lnurl.addressToLnurl(address)}`;
+
+  useLayoutOptions({ backButton: false, smallMenu: true });
+
+  return (
+    <StyledVerticalStack full gap={6} center className="pt-8">
+      <div className="flex flex-col w-full gap-6 justify-center" data-testid="pl-lightning-address">
+        <p className="text-dfxBlue-800 font-bold text-xl">{translate('screens/home', 'Lightning address')}</p>
+        <div className="w-full h-[1px] bg-gradient-to-r bg-dfxGray-500 from-white via-dfxGray-500 to-white" />
+        <p className="text-dfxBlue-800 font-semibold text-lg break-all" data-testid="pl-lightning-address-value">
+          {address}
+        </p>
+        <p className="text-base text-dfxGray-700">
+          {translate(
+            'screens/payment',
+            'Open or paste this address in a Lightning wallet, where you enter the amount.',
+          )}
+        </p>
+      </div>
+      <StyledVerticalStack full gap={3} center>
+        <StyledButton
+          label={translate('screens/payment', 'Open in a Lightning wallet')}
+          onClick={() => window.open(lightningUri, '_self')}
+          color={StyledButtonColor.RED}
+          size={StyledButtonSize.DOUBLE}
+          width={StyledButtonWidth.FULL}
+        />
+        <StyledButton
+          label={translate('screens/home', isCopying ? 'Copied' : 'Copy address')}
+          onClick={() => copyAddress(address)}
+          color={StyledButtonColor.STURDY_WHITE}
+          width={StyledButtonWidth.FULL}
+        />
+      </StyledVerticalStack>
+    </StyledVerticalStack>
+  );
+}
+
+function PaymentLinkPage(): JSX.Element {
   const [searchParams, setSearchParams] = useSearchParams();
   const { translate } = useSettingsContext();
   const { toBlockchain } = useWeb3();
@@ -401,7 +452,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                               },
                               {
                                 label: translate('screens/payment', 'Tag'),
-                                text: payRequest.tag,
+                                text: paymentHasQuote(payRequest) && payRequest.tag,
                               },
                               {
                                 label: translate('screens/payment', 'Route'),
@@ -589,11 +640,14 @@ export default function PaymentLinkScreen(): JSX.Element {
                           'The exchange rate of {{rate}} {{currency}}/{{asset}} is fixed for {{timer}}, after which it will be recalculated.',
                           {
                             rate: (() => {
-                              const transferAmount = payRequest.transferAmounts
-                                .find((item) => item.method === selectedPaymentStandard?.blockchain)
-                                ?.assets.find((item) => item.asset === selectedAsset)?.amount;
+                              // the API sends the quoted amounts as decimal strings
+                              const transferAmount = Number(
+                                payRequest.transferAmounts
+                                  .find((item) => item.method === selectedPaymentStandard?.blockchain)
+                                  ?.assets.find((item) => item.asset === selectedAsset)?.amount,
+                              );
 
-                              return transferAmount && transferAmount > 0 && payRequest.requestedAmount.amount
+                              return transferAmount > 0 && payRequest.requestedAmount.amount
                                 ? Utils.formatAmount(payRequest.requestedAmount.amount / transferAmount)
                                 : 'N/A';
                             })(),
@@ -937,7 +991,13 @@ function WalletLogo({ wallet, size }: { wallet: WalletInfo; size: number }): JSX
   );
 }
 
-function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLinkPayTerminal }): JSX.Element {
+// the query that names the link of a public payment; the route is sent only when the API named one
+function publicPaymentQuery({ externalId, route }: PaymentLinkPayResponse): string {
+  return new URLSearchParams({ externalLinkId: externalId as string, ...(route && { route }) }).toString();
+}
+
+// Creating and cancelling a public payment: the SDK sends no `route` for these two yet.
+function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLinkPayResponse }): JSX.Element {
   const { call } = useApi();
   const { translate, translateError } = useSettingsContext();
   const [isActivating, setIsActivating] = useState(false);
@@ -955,15 +1015,13 @@ function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLi
     amount: [Validations.Required],
   });
 
+  const currency = paymentRequest.currency ?? '';
+
   const activate = (data: { amount: number }) => {
     setIsActivating(true);
-    const params = new URLSearchParams({
-      externalLinkId: paymentRequest.externalId as string,
-      route: paymentRequest.route,
-    });
 
     return call<PaymentLink>({
-      url: `paymentLink/payment?${params.toString()}`,
+      url: `paymentLink/payment?${publicPaymentQuery(paymentRequest)}`,
       method: 'POST',
       data: {
         amount: +data.amount,
@@ -990,12 +1048,12 @@ function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLi
           </p>
           <StyledInput
             label={translate('screens/payment', 'Amount in {{currencyName}}', {
-              currencyName: paymentRequest.currency,
+              currencyName: currency,
             })}
             name="amount"
             control={control}
             type="number"
-            placeholder={`10 ${paymentRequest.currency}`}
+            placeholder={`10 ${currency}`.trim()}
             full
           />
           <StyledButton
@@ -1014,7 +1072,7 @@ function CreatePublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLi
   );
 }
 
-function EditPublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLinkPayTerminal }): JSX.Element {
+function EditPublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLinkPayResponse }): JSX.Element {
   const { call } = useApi();
   const { translate, translateError } = useSettingsContext();
   const [isEditing, setIsEditing] = useState(false);
@@ -1026,13 +1084,9 @@ function EditPublicPaymentForm({ paymentRequest }: { paymentRequest: PaymentLink
 
   const edit = () => {
     setIsEditing(true);
-    const params = new URLSearchParams({
-      externalLinkId: paymentRequest.externalId as string,
-      route: paymentRequest.route,
-    });
 
     return call<PaymentLink>({
-      url: `paymentLink/payment?${params.toString()}`,
+      url: `paymentLink/payment?${publicPaymentQuery(paymentRequest)}`,
       method: 'DELETE',
     }).catch((error: ApiError) => {
       setError(error.message ?? 'Unknown error');

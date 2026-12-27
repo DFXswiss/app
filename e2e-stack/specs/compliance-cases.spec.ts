@@ -16,6 +16,10 @@
 
 import type { Locator, Page } from '@playwright/test';
 import {
+  apiGet,
+  apiPut,
+  autofill,
+  blockedBankIban,
   decryptPii,
   expect,
   loginAs,
@@ -23,6 +27,7 @@ import {
   openScreen,
   queryOne,
   queryRows,
+  required,
   test,
   waitForMatchingRow,
   waitForRow,
@@ -32,17 +37,53 @@ import {
   cleanupCreatedData,
   createBankAccount,
   createBankTx,
+  createBuy,
   createCallQueueEntry,
   createKycStep,
   createTransaction,
   createUser,
+  syntheticSwissIban,
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
+
+/**
+ * Whether the API grants the session the buy assignment of an unassigned credit (PUT bankTx/:id/assign), read from the
+ * capability canAssignBankTxToBuy of its GET /v2/user answer, as the app reads it.
+ */
+async function grantsBuyAssignment(jwt: string): Promise<boolean> {
+  const user = await apiGet<{ capabilities?: { canAssignBankTxToBuy?: unknown } }>('/user', { jwt, version: 'v2' });
+  return user.capabilities?.canAssignBankTxToBuy === true;
+}
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
   return new RegExp(`^${iban.replace(/\s+/g, '').split('').join('\\s*')}$`, 'i');
+}
+
+/**
+ * The note of an AML decision is in the customer's KYC log exactly once: written by the API where it says that it stores
+ * the note (canSendAmlNote), else by the app.
+ */
+async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<void> {
+  const sql = `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`;
+  const holdsNote = (row: { comment: string | null }): boolean => (decryptPii(row.comment) ?? '').includes(note);
+  await waitForMatchingRow<{ id: number; comment: string | null }>(sql, [userDataId], holdsNote, 15000);
+  const rows = await queryRows<{ id: number; comment: string | null }>(sql, [userDataId]);
+  expect(rows.filter(holdsNote)).toHaveLength(1);
+}
+
+/**
+ * Sets the asset the API takes from the buy route when it creates a buy_crypto; the seeded pending row has none. The API
+ * reads it after a manual Fail, and without it that request answers 500 although the decision is saved.
+ */
+async function setOutputAssetOfRoute(buyCryptoId: number | undefined): Promise<void> {
+  const rows = await queryRows<{ id: number }>(
+    `UPDATE buy_crypto bc SET "outputAssetId" = b."assetId" FROM buy b WHERE bc.id = $1 AND b.id = bc."buyId" RETURNING bc.id`,
+    [buyCryptoId],
+  );
+  expect(rows, `buy_crypto ${buyCryptoId} should have a buy route`).toHaveLength(1);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -60,6 +101,69 @@ async function ensureStaffReady(userId: number, surname = 'Compliance'): Promise
       [userId, surname],
     );
   });
+}
+
+interface BuyRouteFixture {
+  buyId: number;
+  assetId: number;
+  assetName: string;
+}
+
+/**
+ * A pending BuyCrypto of a fresh customer on one buy route, plus a second buy route of the same customer
+ * with another asset, and on request a third route the customer deactivated. The routes are created and
+ * deactivated through the customer's own API (POST /buy, PUT /buy/:id); the transaction rows are the
+ * starting state the disabled bank-tx cron would write (see createTransaction).
+ */
+async function pendingBuyCryptoWithSecondRoute(
+  tag: string,
+  options: { amlCheck?: string; withInactiveRoute?: boolean } = {},
+): Promise<{
+  customer: Awaited<ReturnType<typeof createUser>>;
+  from: BuyRouteFixture;
+  to: BuyRouteFixture;
+  inactive?: BuyRouteFixture;
+  tx: Awaited<ReturnType<typeof createTransaction>>;
+}> {
+  const customer = await createUser({ tag, kycLevel: 30, completePersonalData: true, language: 'EN' });
+
+  // The login wallet is EVM, so the customer may only hold buy routes on an EVM chain.
+  const assets =
+    await apiGet<{ id: number; name: string; blockchain?: string; buyable: boolean; comingSoon?: boolean }[]>('asset');
+  const candidates = assets.filter((a) => a.buyable && !a.comingSoon && a.blockchain === 'Ethereum');
+  expect(candidates.length, 'seed must include three buyable Ethereum assets').toBeGreaterThanOrEqual(3);
+  const [fromAsset, toAsset, inactiveAsset] = candidates;
+
+  const fromRoute = await createBuy(customer.jwt, { assetId: fromAsset.id });
+  const toRoute = await createBuy(customer.jwt, { assetId: toAsset.id });
+  expect(toRoute.buyId).not.toBe(fromRoute.buyId);
+
+  let inactive: BuyRouteFixture | undefined;
+  if (options.withInactiveRoute) {
+    const inactiveRoute = await createBuy(customer.jwt, { assetId: inactiveAsset.id });
+    await apiPut(`buy/${inactiveRoute.buyId}`, { active: false }, { jwt: customer.jwt });
+    await waitForRow(`SELECT id FROM buy WHERE id = $1 AND active = false`, [inactiveRoute.buyId], 15000);
+    inactive = { buyId: inactiveRoute.buyId, assetId: inactiveAsset.id, assetName: inactiveAsset.name };
+  }
+
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag,
+    userId: customer.userId,
+    userDataId: customer.userDataId,
+    jwt: customer.jwt,
+    buyId: fromRoute.buyId,
+    amlCheck: options.amlCheck,
+  });
+  expect(tx.buyCryptoId, 'pending buy must have a buy_crypto id').toBeTruthy();
+
+  return {
+    customer,
+    from: { buyId: fromRoute.buyId, assetId: fromAsset.id, assetName: fromAsset.name },
+    to: { buyId: toRoute.buyId, assetId: toAsset.id, assetName: toAsset.name },
+    inactive,
+    tx,
+  };
 }
 
 // The `onboardingFeeUsedRef` setting as it was before the first onboarding-fee test wrote it:
@@ -169,7 +273,9 @@ test.describe('Compliance area (cases)', () => {
     // Ensure verifiedName aligns with bank data name to avoid mismatch UI noise
     await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
 
-    const ba = await createBankAccount(customer.jwt, { iban: TEST_IBAN, label: 'E2E ManualReview BA' });
+    // The case approves the row, and an approved IBAN belongs to one account only: a fresh IBAN, not TEST_IBAN.
+    const iban = syntheticSwissIban();
+    const ba = await createBankAccount(customer.jwt, { iban, label: 'E2E ManualReview BA' });
     await queryRows(
       `UPDATE bank_data
        SET status = 'ManualReview', type = 'User', name = $1, approved = false
@@ -195,7 +301,7 @@ test.describe('Compliance area (cases)', () => {
 
     await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Checks', { exact: true })).toBeVisible();
-    await expect(page.getByText(ibanTextPattern(TEST_IBAN)).first()).toBeVisible();
+    await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
 
     await page
       .getByText('Die Bank-Daten werden:', { exact: true })
@@ -216,6 +322,150 @@ test.describe('Compliance area (cases)', () => {
     );
     expect(after.status).toBe('Completed');
     expect(after.approved).toBe(true);
+    // The API writes the decision's KYC log itself, with the verified name of the Compliance session.
+    await waitForMatchingRow<{ id: number; comment: string | null }>(
+      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (row) =>
+        /^Services - BankData; Editor: .+; result: bankData-approved-true, bankData-manualApproved-true, bankData-status-Completed$/.test(
+          decryptPii(row.comment) ?? '',
+        ),
+      15000,
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — customer-entered bank data (type User, no status): approve / reject via UI
+  // -------------------------------------------------------------------------
+
+  for (const [decision, expected] of [
+    ['Akzeptiert', { status: 'Completed', approved: true, manualApproved: true }],
+    ['Abgelehnt', { status: 'Failed', approved: false, manualApproved: false }],
+  ] as const) {
+    test(`/compliance/user/:id/kyc decides customer-entered bank data without status via UI: ${decision}`, async ({
+      page,
+    }) => {
+      const { jwt, userId } = await loginAs('Compliance');
+      await ensureStaffReady(userId);
+
+      const customer = await createUser({ tag: 'cmp-kyc-bd-user', kycLevel: 30, completePersonalData: true });
+      await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
+
+      // The customer enters the IBAN through the API, as on the account page. The API's verification job never
+      // checks type User, so the starting state is the one it leaves: no status and no decision. Each case takes a
+      // fresh IBAN: an approved IBAN belongs to one account only, and no other account's row may share it.
+      const iban = syntheticSwissIban();
+      const ba = await createBankAccount(customer.jwt, { iban, label: `E2E customer BA ${decision}` });
+      await queryRows(
+        `UPDATE bank_data SET type = 'User', status = NULL, approved = NULL, "manualApproved" = NULL, name = $1
+         WHERE id = $2`,
+        ['M E2E Tester', ba.bankAccountId],
+      );
+
+      await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+      await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+      const bankTab = page.getByRole('button', { name: /BankData Review/ });
+      await expect(bankTab).toBeVisible({ timeout: 15000 });
+      await bankTab.click();
+
+      await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
+      // No other account holds this IBAN, so the row offers no alternatives.
+      await expect(page.getByText('Alternative bankData mit gleicher IBAN:')).toHaveCount(0);
+      // The strict name match of the API fails for this sender name; the screen shows the mismatch question.
+      await expect(page.getByText(/Handelt es sich bei "E2E Tester" und "M E2E Tester"/)).toBeVisible();
+
+      await page
+        .getByText('Die Bank-Daten werden:', { exact: true })
+        .locator('xpath=following-sibling::select')
+        .selectOption(decision);
+      const saveBtn = page.getByRole('button', { name: 'Speichern', exact: true });
+      await expect(saveBtn).toBeEnabled({ timeout: 5000 });
+      await saveBtn.click();
+
+      const after = await waitForRow<{ status: string; approved: boolean; manualApproved: boolean }>(
+        `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1 AND status = $2`,
+        [ba.bankAccountId, expected.status],
+        20000,
+      );
+      expect(after).toEqual(expected);
+      await waitForMatchingRow<{ id: number; comment: string | null }>(
+        `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+        [customer.userDataId],
+        (row) =>
+          (decryptPii(row.comment) ?? '').includes(
+            `result: bankData-approved-${expected.approved}, bankData-manualApproved-${expected.manualApproved}, ` +
+              `bankData-status-${expected.status}`,
+          ),
+        15000,
+      );
+      // A decided row is no longer offered for a decision.
+      await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — a row Compliance rejected goes back to manual review ("Erneut prüfen", switch
+  // complianceBankDataReReview of the test switch set)
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id/kyc sends a rejected bank data row back to manual review via UI', async ({ page }) => {
+    test.skip(!testSwitch('complianceBankDataReReview'), 'the test switch set has complianceBankDataReReview off');
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-kyc-bd-rereview', kycLevel: 30, completePersonalData: true });
+    await queryRows(`UPDATE user_data SET "verifiedName" = $1 WHERE id = $2`, ['E2E Tester', customer.userDataId]);
+
+    // The state a Compliance rejection leaves: Failed, approved and manualApproved false.
+    const iban = syntheticSwissIban();
+    const ba = await createBankAccount(customer.jwt, { iban, label: 'E2E customer BA re-review' });
+    await queryRows(
+      `UPDATE bank_data SET type = 'BankIn', status = 'Failed', approved = false, "manualApproved" = false, name = $1
+       WHERE id = $2`,
+      ['E2E Tester', ba.bankAccountId],
+    );
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    const bankTab = page.getByRole('button', { name: /BankData Review/ });
+    await expect(bankTab).toBeVisible({ timeout: 15000 });
+    await bankTab.click();
+
+    // The rejected row is listed read only, without a decision form.
+    await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible();
+    await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+
+    const reReview = page.getByRole('button', { name: 'Erneut prüfen', exact: true });
+    await expect(reReview).toBeEnabled({ timeout: 5000 });
+    page.once('dialog', (dialog) => void dialog.accept());
+    await reReview.click();
+
+    // Only the status changes; the flags stay for the next decision to overwrite.
+    const after = await waitForRow<{ status: string; approved: boolean; manualApproved: boolean }>(
+      `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1 AND status = 'ManualReview'`,
+      [ba.bankAccountId],
+      20000,
+    );
+    expect(after).toEqual({ status: 'ManualReview', approved: false, manualApproved: false });
+    // The API writes the change's KYC log itself, with the verified name of the Compliance session.
+    await waitForMatchingRow<{ id: number; comment: string | null }>(
+      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (row) =>
+        /^Services - BankData; Editor: .+; result: bankData-approved-false, bankData-status-ManualReview$/.test(
+          decryptPii(row.comment) ?? '',
+        ),
+      15000,
+    );
+
+    // The row is pending again: the decision form is back and the rejected list is gone.
+    await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(ibanTextPattern(iban)).first()).toBeVisible();
+    await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toHaveCount(0);
   });
 
   // -------------------------------------------------------------------------
@@ -248,6 +498,9 @@ test.describe('Compliance area (cases)', () => {
     const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
     await expect(card.getByText(/AML Fail · HighRiskKycNeeded/)).toBeVisible();
     const resetButton = card.getByRole('button', { name: 'AML-Check zurücksetzen' });
+    const note = 'E2E sell reset: documents received';
+    await expect(resetButton).toBeDisabled();
+    await card.getByLabel('Notiz *').fill(note);
     await expect(resetButton).toBeEnabled();
     page.once('dialog', (d) => {
       expect(d.message()).toContain(`AML-Check für BuyFiat ${tx.buyFiatId} wirklich zurücksetzen?`);
@@ -256,13 +509,361 @@ test.describe('Compliance area (cases)', () => {
     await resetButton.click();
 
     await waitForRow(`SELECT id FROM buy_fiat WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyFiatId], 20000);
-    await waitForMatchingRow<{ id: number; comment: string | null }>(
-      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
-      [customer.userDataId],
-      (row) => (decryptPii(row.comment) ?? '').includes('result: buyFiat-amlCheck-Reset'),
-      15000,
-    );
+    // the entry leaves with the reload, after every request of the save
     await expect(heading).toHaveCount(0);
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    const after = await queryOne<{ comment: string | null }>(`SELECT comment FROM buy_fiat WHERE id = $1`, [
+      tx.buyFiatId,
+    ]);
+    expect(after?.comment ?? '').not.toContain(note);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — BuyCrypto AML reset and decision via UI, each with its note + DB and KYC log proof
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id/kyc resets a failed BuyCrypto AML check with a note via UI and logs it', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bc-reset', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bc-reset',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Fail',
+      amlReason: 'HighRiskKycNeeded',
+    });
+    expect(tx.buyCryptoId).toBeDefined();
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    const heading = page.getByRole('heading', { name: `BuyCrypto ${tx.buyCryptoId}`, exact: true });
+    await expect(heading).toBeVisible({ timeout: 20000 });
+    const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
+    const resetButton = card.getByRole('button', { name: 'AML-Check zurücksetzen' });
+    const note = 'E2E buy reset: documents received';
+    await card.getByLabel('Notiz *').fill('   ');
+    await expect(resetButton).toBeDisabled();
+    await card.getByLabel('Notiz *').fill(note);
+    await expect(resetButton).toBeEnabled();
+    page.once('dialog', (d) => void d.accept());
+    await resetButton.click();
+
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyCryptoId], 20000);
+    await expect(heading).toHaveCount(0);
+    await expectNoteLoggedOnce(customer.userDataId, note);
+  });
+
+  test('/compliance/user/:id/kyc fails a pending ManualCheck with a note via UI and logs it', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bc-decide', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bc-decide',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+    await setOutputAssetOfRoute(tx.buyCryptoId);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    // The decision form: after the Fail the transaction gets a reset card with a note field of its own on the same tab.
+    const form = page
+      .getByRole('heading', { name: 'Entscheid', exact: true })
+      .locator('xpath=ancestor::div[.//textarea][1]');
+    await expect(form).toBeVisible({ timeout: 20000 });
+    await form.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Fail');
+    await form
+      .getByText('AmlReason', { exact: true })
+      .locator('xpath=following-sibling::select')
+      .selectOption('HighRiskKycNeeded');
+    const save = form.getByRole('button', { name: 'Speichern', exact: true });
+    const note = 'E2E decision: source of funds not proven';
+    await expect(save).toBeDisabled();
+    await form.getByLabel('Notiz *').fill(note);
+    await expect(save).toBeEnabled();
+    const answer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
+    await save.click();
+    expect((await answer).status()).toBe(200);
+    // the form leaves with the reload, after every request of the save
+    await expect(form).toHaveCount(0);
+
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'HighRiskKycNeeded'`,
+      [tx.buyCryptoId],
+      20000,
+    );
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    // the comment column carries the AML errors the release matches on, never the note
+    const after = await queryOne<{ comment: string | null }>(`SELECT comment FROM buy_crypto WHERE id = $1`, [
+      tx.buyCryptoId,
+    ]);
+    expect(after?.comment ?? '').not.toContain(note);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — AML holds of a pending ManualCheck, derived by the API from the comment
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id/kyc shows the Scorechain hold, its Reset hint and link from the API holds', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-hold-scorechain', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-hold-scorechain',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+    expect(tx.buyCryptoId).toBeDefined();
+    // Starting state the AML run leaves: the comment lists the AML errors, ';'-separated, here with an unrelated one.
+    const comment = 'KycLevelTooLow;ScorechainHighRisk';
+    await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, [comment, tx.buyCryptoId]);
+
+    const supportResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    const body = (await (await supportResponse).json()) as {
+      transactions: { buyCryptoId?: number; comment?: string; amlHolds?: string[] }[];
+    };
+    const apiTx = body.transactions.find((t) => t.buyCryptoId === tx.buyCryptoId);
+    expect(apiTx?.comment).toBe(comment);
+    expect(apiTx?.amlHolds).toEqual(['ScorechainHighRisk']);
+
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Scorechain-Warnung blockiert die Zahlung', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Monatslimit quittieren', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben', exact: true })).toHaveCount(0);
+
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Reset');
+    await expect(
+      page.getByText(/Reset hilft hier nicht: Die Scorechain-Warnung kommt bei jeder Prüfung wieder/),
+    ).toBeVisible();
+
+    // The comment links to the Scorechain screening of this transaction.
+    await page.getByRole('button', { name: comment, exact: true }).click();
+    await expect
+      .poll(() => new URL(page.url()).pathname, { timeout: 15000 })
+      .toBe(`/compliance/scorechain/user/${customer.userDataId}`);
+    expect(new URL(page.url()).searchParams.get('highlight')).toBe(`buyCrypto:${tx.buyCryptoId}`);
+  });
+
+  test('/compliance/user/:id/kyc shows the monthly-limit and referrer holds of a BuyFiat from the API holds', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-hold-limit', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-hold-limit',
+      state: 'pending_sell',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+    expect(tx.buyFiatId).toBeDefined();
+    // The API trims the members of the comment.
+    const comment = 'InvalidKycStatusRefUser ; MonthlyLimitReached';
+    await queryRows(`UPDATE buy_fiat SET comment = $1 WHERE id = $2`, [comment, tx.buyFiatId]);
+
+    const supportResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    const body = (await (await supportResponse).json()) as {
+      transactions: { buyFiatId?: number; amlHolds?: string[] }[];
+    };
+    expect(body.transactions.find((t) => t.buyFiatId === tx.buyFiatId)?.amlHolds).toEqual([
+      'MonthlyLimitReached',
+      'InvalidKycStatusRefUser',
+    ]);
+
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Monatslimit blockiert die Zahlung', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Monatslimit quittieren', exact: true })).toBeVisible();
+    await expect(page.getByText('Empfehler blockiert die Zahlung', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren', exact: true })).toHaveCount(0);
+    // Without a Scorechain hold the comment is plain text, not a link.
+    await expect(page.getByText(comment, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: comment, exact: true })).toHaveCount(0);
+
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Reset');
+    await expect(
+      page.getByText(/Reset hilft hier nicht: Das Monatslimit kommt bei jeder Prüfung wieder/),
+    ).toBeVisible();
+    await expect(page.getByText(/Reset hilft hier nicht: Der Empfehler blockiert die Zahlung/)).toBeVisible();
+  });
+
+  test('/compliance/user/:id/kyc shows the Scorechain-unavailable row and the name-check hint from the API holds', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-hold-unavailable', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-hold-unavailable',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+    expect(tx.buyCryptoId).toBeDefined();
+    const comment = 'ScorechainUnavailable;NameCheckUnavailable';
+    await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, [comment, tx.buyCryptoId]);
+
+    const supportResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    const body = (await (await supportResponse).json()) as {
+      transactions: { buyCryptoId?: number; amlHolds?: string[] }[];
+    };
+    expect(body.transactions.find((t) => t.buyCryptoId === tx.buyCryptoId)?.amlHolds).toEqual([
+      'ScorechainUnavailable',
+      'NameCheckUnavailable',
+    ]);
+
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(
+      page.getByText('Der Namenscheck konnte nicht ausgeführt werden. Das ist kein Treffer. Reset wiederholt ihn.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText('Scorechain-Prüfung ohne Ergebnis', { exact: true })).toBeVisible();
+    await expect(page.getByText('Scorechain-Warnung blockiert die Zahlung', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Monatslimit quittieren', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben', exact: true })).toHaveCount(0);
+    // Only the high-risk hold links the comment to the screening.
+    await expect(page.getByText(comment, { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: comment, exact: true })).toHaveCount(0);
+
+    // Reset resolves both holds: no "Reset hilft hier nicht" hint, neither for Scorechain nor for the name check.
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Reset');
+    await expect(page.getByText(/Reset entfernt AmlCheck, AmlReason und priceDefinitionAllowedDate/)).toBeVisible();
+    await expect(page.getByText(/Reset hilft hier nicht/)).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id links the comment of an expanded transaction to its Scorechain screening', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-tx-scorechain', kycLevel: 30, completePersonalData: true });
+    // The second transaction takes the buy route of the first: the API refuses a second identical route (409).
+    const seed = (tag: string, buyId?: number) =>
+      createTransaction({
+        tag,
+        state: 'pending_buy',
+        userId: customer.userId,
+        userDataId: customer.userDataId,
+        jwt: customer.jwt,
+        buyId,
+        amlCheck: 'Pending',
+        amlReason: 'ManualCheck',
+      });
+    const held = await seed('cmp-tx-scorechain-held');
+    const plain = await seed('cmp-tx-scorechain-plain', held.buyId);
+    expect(held.buyCryptoId).toBeDefined();
+    expect(plain.buyCryptoId).toBeDefined();
+    await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, [
+      'KycLevelTooLow;ScorechainHighRisk',
+      held.buyCryptoId,
+    ]);
+    await queryRows(`UPDATE buy_crypto SET comment = $1 WHERE id = $2`, ['KycLevelTooLow', plain.buyCryptoId]);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByRole('button', { name: /Transactions \(/ }).click();
+
+    // Without the hold the comment of the expanded detail is plain text.
+    await page.getByText(plain.uid, { exact: true }).click();
+    const commentLabel = page.getByText('Comment:', { exact: true });
+    await expect(commentLabel).toBeVisible({ timeout: 20000 });
+    const plainComment = commentLabel.locator('xpath=following-sibling::td[1]');
+    await expect(plainComment).toHaveText('KycLevelTooLow');
+    await expect(plainComment.getByRole('button')).toHaveCount(0);
+
+    // With the hold the comment links to the screening of this transaction.
+    await page.getByText(held.uid, { exact: true }).click();
+    const heldComment = page.getByRole('button', { name: 'KycLevelTooLow;ScorechainHighRisk', exact: true });
+    await expect(heldComment).toBeVisible({ timeout: 20000 });
+    await heldComment.click();
+    await expect
+      .poll(() => new URL(page.url()).pathname, { timeout: 15000 })
+      .toBe(`/compliance/scorechain/user/${customer.userDataId}`);
+    expect(new URL(page.url()).searchParams.get('highlight')).toBe(`buyCrypto:${held.buyCryptoId}`);
+  });
+
+  test('/compliance/user/:id/kyc shows no referrer hold for the comment InvalidKycStatus', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-hold-none', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-hold-none',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+    expect(tx.buyCryptoId).toBeDefined();
+    await queryRows(`UPDATE buy_crypto SET comment = 'InvalidKycStatus' WHERE id = $1`, [tx.buyCryptoId]);
+
+    const supportResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    const body = (await (await supportResponse).json()) as {
+      transactions: { buyCryptoId?: number; amlHolds?: string[] }[];
+    };
+    expect(body.transactions.find((t) => t.buyCryptoId === tx.buyCryptoId)?.amlHolds).toEqual([]);
+
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    await expect(page.getByText('AmlCheck', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('InvalidKycStatus', { exact: true })).toBeVisible();
+    await expect(page.getByText('Empfehler blockiert die Zahlung', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Empfehler-Check aufheben', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Scorechain quittieren', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Monatslimit quittieren', exact: true })).toHaveCount(0);
+
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Reset');
+    await expect(page.getByText(/Reset entfernt AmlCheck, AmlReason und priceDefinitionAllowedDate/)).toBeVisible();
+    await expect(page.getByText(/Reset hilft hier nicht/)).toHaveCount(0);
   });
 
   // -------------------------------------------------------------------------
@@ -314,10 +915,65 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — a new video ident in ManualReview beside an older completed auto ident
+  // -------------------------------------------------------------------------
+
+  // The API counts the sequence number per account, name and type, so a new SumsubVideo ident starts at 0 while the
+  // older SumsubAuto ident has 1. The review must show the open video ident and let the clerk accept it (#2435).
+  test('/compliance/user/:id/kyc accepts a new video ident in ManualReview beside a completed auto ident', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-kyc-video-ident', kycLevel: 30, language: 'EN' });
+    const auto = await createKycStep(customer.userDataId, {
+      name: 'Ident',
+      type: 'SumsubAuto',
+      status: 'Completed',
+      sequenceNumber: 1,
+    });
+    const video = await createKycStep(customer.userDataId, {
+      name: 'Ident',
+      type: 'SumsubVideo',
+      status: 'ManualReview',
+      sequenceNumber: 0,
+    });
+    expect(video.kycStepId).toBeGreaterThan(auto.kycStepId);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+
+    // The tab speaks about the open video ident: not green, with the yellow dot of an open step
+    const identTab = page.getByRole('button', { name: /^Ident/ });
+    await expect(identTab).toBeVisible({ timeout: 15000 });
+    await expect(identTab).not.toHaveClass(/bg-dfxGreen-100\/20/);
+    await expect(identTab.locator('span.bg-dfxYellow-500')).toHaveCount(1);
+    await identTab.click();
+
+    const decision = page.getByText('Identifikation wird:', { exact: true }).locator('xpath=following-sibling::select');
+    await expect(decision).toBeVisible({ timeout: 15000 });
+    await decision.selectOption('Akzeptiert');
+
+    const saveBtn = page.getByRole('button', { name: 'Speichern', exact: true });
+    await expect(saveBtn).toBeEnabled({ timeout: 5000 });
+    await saveBtn.click();
+
+    await waitForRow(`SELECT id FROM kyc_step WHERE id = $1 AND status = 'Completed'`, [video.kycStepId], 20000);
+    const untouched = await queryOne<{ status: string }>(`SELECT status FROM kyc_step WHERE id = $1`, [auto.kycStepId]);
+    expect(untouched?.status).toBe('Completed');
+  });
+
+  // -------------------------------------------------------------------------
   // /compliance/bank-tx/unassigned — pending credit visible with role-based assignment action
   // -------------------------------------------------------------------------
 
-  test('/compliance/bank-tx/unassigned lists pending credits and gates assignment to admins', async ({ page }) => {
+  // The assignment of Compliance follows the capability canAssignBankTxToBuy the API grants the session in
+  // GET /v2/user: granted, Compliance assigns a credit to a buy route like Admin; refused, the list offers Compliance
+  // no assignment.
+  test('/compliance/bank-tx/unassigned lists pending credits with the assignment for Admin and Compliance', async ({
+    page,
+  }) => {
     const { jwt, userId } = await loginAs('Admin');
     await ensureStaffReady(userId);
 
@@ -338,11 +994,192 @@ test.describe('Compliance area (cases)', () => {
 
     const { jwt: complianceJwt, userId: complianceUserId } = await loginAs('Compliance');
     await ensureStaffReady(complianceUserId);
+    const granted = await grantsBuyAssignment(complianceJwt);
     await openScreen(page, '/compliance/bank-tx/unassigned', complianceJwt);
 
     const complianceBankTxRow = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
     await expect(complianceBankTxRow).toBeVisible({ timeout: 15000 });
-    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+    await expect(complianceBankTxRow.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(granted ? 1 : 0);
+  });
+
+  test('/compliance/bank-tx/unassigned suggests the route of the sender IBAN and Compliance assigns it', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    // the API stamps the clerk from the verified name of the staff account (StaffActorService)
+    await queryRows(
+      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+      [userId],
+    );
+
+    // Starting state: a customer with one buy route who entered the sender IBAN, and a credit from that IBAN whose
+    // reference carries no route code. Like every credit of a bank statement (TxAmt of the SEPA entry), it carries its
+    // transaction amount and currency: the buy the assignment creates takes txCurrency as its input asset
+    // (BuyCryptoService.createFromBankTx), and without it the API answered PUT bankTx/:id/assign with 500 (release run
+    // 50355202890, shard 4).
+    const customer = await createUser({ tag: 'cmp-btx-owner', kycLevel: 30, completePersonalData: true });
+    const iban = syntheticSwissIban();
+    await createBankAccount(customer.jwt, { iban });
+    const { buyId } = await createBuy(customer.jwt);
+    const btx = await createBankTx({ tag: 'cmp-btx-iban', amount: 250, type: 'Pending', iban });
+    trackRow('bank_tx', btx.bankTxId);
+    await queryRows(
+      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 250, "txCurrency" = 'CHF'
+       WHERE id = $2`,
+      [iban, btx.bankTxId],
+    );
+
+    const granted = await grantsBuyAssignment(jwt);
+    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
+
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    await expect(row).toBeVisible({ timeout: 15000 });
+
+    if (!granted) {
+      // Refused: the list offers Compliance no assignment, and the route of the buy assignment does not exist.
+      await expect(row.getByRole('button', { name: 'Assign', exact: true })).toHaveCount(0);
+      let status = 0;
+      await apiPut(
+        `/bankTx/${btx.bankTxId}/assign`,
+        { buyId },
+        { jwt, expectOk: false, onStatus: (code) => (status = code) },
+      );
+      expect(status, 'PUT bankTx/:id/assign without the capability').toBe(404);
+      return;
+    }
+
+    await expect(row.getByText('Sender IBAN', { exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: `Customer #${customer.userDataId}`, exact: true })).toBeVisible();
+
+    await row.getByRole('button', { name: 'Assign', exact: true }).click();
+    // the API sends the routes of the suggested customer (its loc configuration has bankTxRoutePicker on): the only
+    // route is preselected in the list
+    await expect(page.getByLabel('Buy route', { exact: true })).toHaveValue(String(buyId));
+    const assignAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
+    );
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    // the audited staff route answers the assignment with 200
+    expect((await assignAnswer).status()).toBe(200);
+
+    // the assigned credit leaves the list, and the API stored the assignment with its clerk
+    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
+      timeout: 20000,
+    });
+    const assigned = await waitForRow<{ type: string }>(
+      `SELECT type FROM bank_tx WHERE id = $1 AND type = 'BuyCrypto'`,
+      [btx.bankTxId],
+      20000,
+    );
+    expect(assigned.type).toBe('BuyCrypto');
+    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
+      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
+      [btx.bankTxId],
+      20000,
+    );
+    trackRow('buy_crypto', buyCrypto.id);
+    expect(buyCrypto.buyId).toBe(buyId);
+    // support_log.message is stored encrypted (PII column), so the entry is matched on its decrypted text, as the other
+    // support log checks of this file do; the clerk is the verified name this case gave the Compliance account above
+    const log = await waitForMatchingRow<{ id: number; clerk: string | null; message: string | null }>(
+      `SELECT id, clerk, message FROM support_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (entry) =>
+        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${buyId}`,
+      20000,
+    );
+    trackRow('support_log', log.id);
+    expect(log.clerk).toBe('E2E Compliance');
+  });
+
+  test('/compliance/bank-tx/unassigned searches the customer of an unknown sender and assigns a picked route', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    await queryRows(
+      `UPDATE user_data SET "verifiedName" = 'E2E Compliance' WHERE id = (SELECT "userDataId" FROM "user" WHERE id = $1)`,
+      [userId],
+    );
+
+    // Starting state: a customer with two buy routes of different assets, and a credit from an IBAN nobody entered
+    // whose reference carries no route code, so the list suggests no customer.
+    const customer = await createUser({ tag: 'cmp-btx-search', kycLevel: 30, completePersonalData: true });
+    const first = await createBuy(customer.jwt);
+    const otherAsset = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE buyable = true AND id <> (SELECT "assetId" FROM buy WHERE id = $1) ORDER BY id LIMIT 1`,
+      [first.buyId],
+    );
+    const second = await createBuy(customer.jwt, { assetId: otherAsset?.id });
+    const secondRoute = await queryOne<{ bankUsage: string }>(`SELECT "bankUsage" FROM buy WHERE id = $1`, [
+      second.buyId,
+    ]);
+    const btx = await createBankTx({ tag: 'cmp-btx-search', amount: 180, type: 'Pending' });
+    trackRow('bank_tx', btx.bankTxId);
+    await queryRows(
+      `UPDATE bank_tx SET "senderAccount" = $1, "remittanceInfo" = 'Eingang IP', "txAmount" = 180, "txCurrency" = 'CHF'
+       WHERE id = $2`,
+      [syntheticSwissIban(), btx.bankTxId],
+    );
+
+    await openScreen(page, '/compliance/bank-tx/unassigned', jwt);
+    const row = page.getByRole('cell', { name: String(btx.bankTxId), exact: true }).locator('..');
+    await expect(row).toBeVisible({ timeout: 15000 });
+    // Whether Compliance assigns at all is decided by the API (the capability canAssignBankTxToBuy of GET /v2/user) and
+    // tested by the cases above; this case needs the assignment.
+    const assign = row.getByRole('button', { name: 'Assign', exact: true });
+    test.skip((await assign.count()) === 0, 'Compliance has no assignment in this build');
+    await assign.click();
+
+    // no customer yet: Save stays off until a customer and a route are chosen
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(page.getByText('Choose a customer first', { exact: true })).toBeVisible();
+    await expect(save).toBeDisabled();
+
+    await page.getByLabel('Search customer', { exact: true }).fill(String(customer.userDataId));
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page
+      .getByRole('list', { name: 'Customers' })
+      .getByRole('button', { name: new RegExp(`^#${customer.userDataId}\\b`) })
+      .click();
+
+    // two routes: none is preselected, so Save waits for the pick
+    const routeSelect = page.getByLabel('Buy route', { exact: true });
+    await expect(routeSelect.locator('option')).toHaveCount(3, { timeout: 15000 });
+    await expect(routeSelect).toHaveValue('');
+    await expect(save).toBeDisabled();
+    await expect(routeSelect.locator('option', { hasText: secondRoute?.bankUsage })).toHaveCount(1);
+    await routeSelect.selectOption(String(second.buyId));
+
+    const assignAnswer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname.endsWith(`/bankTx/${btx.bankTxId}/assign`),
+    );
+    await save.click();
+    expect((await assignAnswer).status()).toBe(200);
+
+    await expect(page.getByRole('cell', { name: String(btx.bankTxId), exact: true })).toHaveCount(0, {
+      timeout: 20000,
+    });
+    const buyCrypto = await waitForRow<{ id: number; buyId: number }>(
+      `SELECT id, "buyId" FROM buy_crypto WHERE "bankTxId" = $1`,
+      [btx.bankTxId],
+      20000,
+    );
+    trackRow('buy_crypto', buyCrypto.id);
+    expect(buyCrypto.buyId).toBe(second.buyId);
+    const log = await waitForMatchingRow<{ id: number; message: string | null }>(
+      `SELECT id, message FROM support_log WHERE "userDataId" = $1`,
+      [customer.userDataId],
+      (entry) =>
+        decryptPii(entry.message) === `bankTx ${btx.bankTxId} assigned: type Pending -> BuyCrypto, buy ${second.buyId}`,
+      20000,
+    );
+    trackRow('support_log', log.id);
   });
 
   // -------------------------------------------------------------------------
@@ -541,6 +1378,715 @@ test.describe('Compliance area (cases)', () => {
   });
 
   // -------------------------------------------------------------------------
+  // /compliance/user/:id — change the buy route of a pending BuyCrypto
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id moves a pending BuyCrypto to another buy route of the customer', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, to, inactive, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change', {
+      withInactiveRoute: true,
+    });
+    expect(inactive, 'the case needs a deactivated route').toBeDefined();
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+
+    const txRow = page.locator('tr', { hasText: tx.uid }).first();
+    await expect(txRow).toBeVisible({ timeout: 20000 });
+    await expect(txRow).not.toContainText(to.assetName);
+
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Change route', exact: true }).click();
+    await expect(page.getByText('Route ändern', { exact: true })).toBeVisible();
+
+    // The API names the current route of the transaction.
+    await expect(page.getByText(`Aktuelle Route: #${from.buyId} · `)).toContainText(`${from.assetName} (Ethereum)`);
+
+    // The seeded buy's AML check is Pending, so the API says the change resets the mail send date.
+    await expect(page.getByText(/Die Änderung setzt das Mail-Versanddatum zurück/)).toBeVisible();
+
+    // The API offers the other active route of the customer only: not the current one, not the deactivated one.
+    const select = page.getByLabel('Neue Kaufroute');
+    await expect(select.locator('option', { hasText: `#${to.buyId} · ` })).toContainText(`${to.assetName} (Ethereum)`);
+    await expect(select.locator('option', { hasText: `#${from.buyId} · ` })).toHaveCount(0);
+    await expect(select.locator('option', { hasText: `#${inactive?.buyId} · ` })).toHaveCount(0);
+
+    const confirm = page.getByRole('button', { name: 'Change route', exact: true }).last();
+    await expect(confirm).toBeDisabled();
+    await select.selectOption(String(to.buyId));
+    await expect(confirm).toBeEnabled();
+
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
+    await confirm.click();
+    const response = await responsePromise;
+    expect(response.request().postDataJSON()).toEqual({ buyId: to.buyId });
+    expect(response.status()).toBe(200);
+
+    // The dialog closes and the reloaded list shows the asset of the new route as output.
+    await expect(page.getByText('Route ändern', { exact: true })).not.toBeVisible();
+    await expect(page.locator('tr', { hasText: tx.uid }).first()).toContainText(to.assetName, { timeout: 15000 });
+
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "buyId" = $2 AND "outputAssetId" = $3 AND "outputReferenceAssetId" = $3`,
+      [tx.buyCryptoId, to.buyId, to.assetId],
+      15000,
+    );
+  });
+
+  test('/compliance/user/:id does not offer a route change for a stopped BuyCrypto', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-stopped');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await expect(page.locator('tr', { hasText: tx.uid }).first()).toBeVisible({ timeout: 20000 });
+
+    // Stop the transaction through the screen's own Stop action.
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(page.getByText('Transaktion stoppen', { exact: true })).toBeVisible();
+    const stopResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/stop`,
+    );
+    const dossierReloadPromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
+    await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+    expect((await stopResponsePromise).status()).toBeLessThan(300);
+    expect((await dossierReloadPromise).status()).toBe(200);
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Stopped'`, [tx.buyCryptoId], 15000);
+
+    // The API refuses a route change for a stopped transaction (it would resume it), so the action is gone right
+    // after Stop ...
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+
+    // ... and after a reload of the customer.
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+
+    const row = await queryOne<{ buyId: number; status: string }>(
+      `SELECT "buyId" AS "buyId", status FROM buy_crypto WHERE id = $1`,
+      [tx.buyCryptoId],
+    );
+    expect(row).toEqual({ buyId: from.buyId, status: 'Stopped' });
+  });
+
+  test('/compliance/user/:id does not offer a route change for a BuyCrypto in a payout batch', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-batch');
+
+    // Starting state the disabled batch cron would write: the buy belongs to a payout batch whose
+    // liquidity is ordered; the API refuses the change for the batch link, not for that status.
+    const batch = await queryOne<{ id: number }>(
+      `INSERT INTO buy_crypto_batch (status, blockchain) VALUES ('PendingLiquidity', 'Ethereum') RETURNING id`,
+    );
+    expect(batch?.id, 'seeded batch must have an id').toBeTruthy();
+    trackRow('buy_crypto_batch', batch?.id as number);
+    await queryRows(`UPDATE buy_crypto SET "batchId" = $1, status = 'PendingLiquidity' WHERE id = $2`, [
+      batch?.id,
+      tx.buyCryptoId,
+    ]);
+
+    try {
+      await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+      await page.getByText(tx.uid, { exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+        timeout: 20000,
+      });
+      await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+
+      const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
+        tx.buyCryptoId,
+      ]);
+      expect(row?.buyId).toBe(from.buyId);
+    } finally {
+      // Unlink so teardown removes the batch without touching the buy through it.
+      await queryRows(`UPDATE buy_crypto SET "batchId" = NULL WHERE id = $1`, [tx.buyCryptoId]);
+    }
+  });
+
+  test('/compliance/user/:id shows the API refusal of a route change and keeps the route', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-refused');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await expect(page.locator('tr', { hasText: tx.uid }).first()).toBeVisible({ timeout: 20000 });
+
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Change route', exact: true }).click();
+    await page.getByLabel('Neue Kaufroute').selectOption(String(to.buyId));
+
+    // The payout starts while the dialog is open: the transaction is batched in the meantime.
+    await queryRows(`UPDATE buy_crypto SET status = 'Batched' WHERE id = $1`, [tx.buyCryptoId]);
+
+    const responsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
+    await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+    expect((await responsePromise).status()).toBe(400);
+
+    await expect(
+      page.getByText('Cannot update route: payout already in progress or completed', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Route ändern', { exact: true })).toBeVisible();
+
+    // The reloaded row carries the API's refusal: the open dialog names it, no longer offers the change and cannot
+    // be confirmed again.
+    await expect(
+      page.getByText('Die Route kann nicht mehr geändert werden: die Auszahlung läuft oder ist abgeschlossen.', {
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByLabel('Neue Kaufroute')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change route', exact: true }).last()).toBeDisabled();
+
+    const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
+      tx.buyCryptoId,
+    ]);
+    expect(row?.buyId).toBe(from.buyId);
+
+    // The refusal reloaded the row: without a new page load it no longer offers the change.
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Route ändern', { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0, { timeout: 15000 });
+
+    // Reloaded, the batched transaction still does not offer the change.
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id does not offer a route change to Support', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Support');
+    await ensureStaffReady(userId);
+
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-support');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+      timeout: 20000,
+    });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id offers no route change target when the customer has no other active buy route', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const { customer, from, to, tx } = await pendingBuyCryptoWithSecondRoute('cmp-route-change-none');
+    // The customer deactivates its second route through its own API; only the current route stays active.
+    await apiPut(`buy/${to.buyId}`, { active: false }, { jwt: customer.jwt });
+    await waitForRow(`SELECT id FROM buy WHERE id = $1 AND active = false`, [to.buyId], 15000);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Change route', exact: true }).click();
+
+    await expect(page.getByText('Keine andere wählbare Kaufroute vorhanden.', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Neue Kaufroute')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change route', exact: true }).last()).toBeDisabled();
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const row = await queryOne<{ buyId: number }>(`SELECT "buyId" AS "buyId" FROM buy_crypto WHERE id = $1`, [
+      tx.buyCryptoId,
+    ]);
+    expect(row?.buyId).toBe(from.buyId);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id — Stop/Resume and Chargeback from the transactions tab
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id shows the API refusal of a stop and of a resume inside the dialog', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    // AML check Pending: the API stops such a transaction but refuses to resume it.
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-tx-stop-refused');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    const stopDialog = page
+      .locator('div', { has: page.getByRole('heading', { name: 'Transaktion stoppen', exact: true }) })
+      .last();
+    await expect(stopDialog).toBeVisible();
+
+    // Another clerk stops the transaction while this dialog is open.
+    await queryRows(`UPDATE buy_crypto SET status = 'Stopped' WHERE id = $1`, [tx.buyCryptoId]);
+
+    const stopResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/stop`,
+    );
+    await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+    expect((await stopResponsePromise).status()).toBe(400);
+    await expect(stopDialog.getByText('Transaction is already stopped', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Transaction is already stopped', { exact: true })).toHaveCount(0);
+    // The refused stop reloaded the row: it shows the other clerk's stop and offers no route change.
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+
+    // Reloaded, the stopped transaction offers Resume; the API refuses it because the AML check is not passed.
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Resume', exact: true }).click({ timeout: 15000 });
+    const resumeDialog = page
+      .locator('div', { has: page.getByRole('heading', { name: 'Transaktion fortsetzen', exact: true }) })
+      .last();
+    await expect(resumeDialog).toBeVisible();
+
+    const resumeResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/resume`,
+    );
+    await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+    expect((await resumeResponsePromise).status()).toBe(400);
+    await expect(
+      resumeDialog.getByText('Only transactions with passed AML check can be resumed', { exact: true }),
+    ).toBeVisible();
+
+    const row = await queryOne<{ status: string }>(`SELECT status FROM buy_crypto WHERE id = $1`, [tx.buyCryptoId]);
+    expect(row?.status).toBe('Stopped');
+
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByText('Only transactions with passed AML check can be resumed', { exact: true })).toHaveCount(
+      0,
+    );
+  });
+
+  test('/compliance/user/:id stops and resumes a pending BuyCrypto from the transactions tab', async ({ page }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    // The API resumes only a transaction whose AML check passed.
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-tx-resume', { amlCheck: 'Pass' });
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(page.getByText('Transaktion stoppen', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible({ timeout: 15000 });
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Stopped'`, [tx.buyCryptoId], 15000);
+
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(page.getByText('Transaktion fortsetzen', { exact: true })).toBeVisible();
+    const resumeResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === `/v1/transaction/admin/${tx.transactionId}/resume`,
+    );
+    await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+    expect((await resumeResponsePromise).status()).toBeLessThan(300);
+
+    await expect(page.getByText('Transaktion fortsetzen', { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0, { timeout: 15000 });
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeEnabled();
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND status = 'Created'`, [tx.buyCryptoId], 15000);
+    // While stopped the API refused a route change; resumed, it allows it again.
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toBeVisible({ timeout: 15000 });
+  });
+
+  test('/compliance/user/:id refunds a pending BuyCrypto through Chargeback in the transactions tab', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    // A pending AML check is a refundable state (CheckPending); the ChargebackBase fee is seeded in global.setup.
+    const { customer, tx } = await pendingBuyCryptoWithSecondRoute('cmp-tx-chargeback');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Chargeback', exact: true }).click();
+    await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible({ timeout: 15000 });
+
+    await page.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await page.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await page.getByPlaceholder('Musterstrasse 1').fill('Bahnhofstrasse 1');
+    await page.getByPlaceholder('10115').fill('8001');
+    await page.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const countryInput = page.locator('input[name="creditorCountry"]');
+    await expect(countryInput).toBeVisible({ timeout: 10000 });
+    await countryInput.click();
+    await countryInput.fill('Switzerland');
+    // Pick the dropdown option: the customer data behind the modal also shows a "Switzerland" cell.
+    await page.getByRole('button', { name: 'Switzerland', exact: true }).click();
+
+    const confirm = page.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled({ timeout: 10000 });
+    const refundResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/support/transaction/${tx.transactionId}/refund`,
+    );
+    await confirm.click();
+    expect((await refundResponsePromise).status()).toBeLessThan(300);
+
+    // The modal closes and the reloaded details no longer offer a chargeback.
+    await expect(page.getByText('Transaction refund', { exact: true })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Chargeback', exact: true })).toHaveCount(0, { timeout: 15000 });
+    // With the refund released, the API refuses the route change (it would move the refund): the screen shows no
+    // change while it reloads and none after the reload, and none after opening it again.
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByText(tx.uid, { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true })).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackAmount: string | number | null; chargebackIban: string | null }>(
+            `SELECT "chargebackAmount", "chargebackIban" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return {
+            amountPositive: row?.chargebackAmount != null && Number(row.chargebackAmount) > 0,
+            hasIban: row?.chargebackIban != null && row.chargebackIban.length > 0,
+          };
+        },
+        { timeout: 20000, message: 'buy_crypto chargeback columns must be written after Confirm refund' },
+      )
+      .toEqual({ amountPositive: true, hasIban: true });
+
+    // The refund writes rows of its own that point at what this test created; register them so teardown
+    // removes them before their parents (same as the bank-tx return case above).
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
+  });
+
+  // The API stores the creditor of a return as JSON with the country symbol (backend buy-crypto.entity.ts,
+  // chargebackFillUp: `chargebackCreditorData: JSON.stringify(creditorData)`).
+  test('/compliance/bank-tx/:id/return names the reason for an unknown country and stores one autofilled in German', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-btx-return-country', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag: 'cmp-btx-return-country',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 86,
+      inputAsset: 'CHF',
+    });
+    expect(tx.buyCryptoId, 'pending buy must have buy_crypto id').toBeTruthy();
+
+    await openScreen(page, `/compliance/bank-tx/${tx.transactionId}/return`, jwt);
+    await expect(page.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await page.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await page.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await page.getByPlaceholder('Street', { exact: true }).fill('Bahnhofstrasse');
+    await page.getByPlaceholder('xx', { exact: true }).fill('1');
+    await page.getByPlaceholder('12345').fill('8001');
+    await page.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const country = page.locator('input[name="country"]');
+    await autofill(country, 'Schwei');
+
+    // a country text that names no country: the button stays enabled, names the reason and sends nothing
+    const confirm = page.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{ chargebackCreditorData: string | null; chargebackAmount: number | null }>(
+      `SELECT "chargebackCreditorData", "chargebackAmount" FROM buy_crypto WHERE id = $1`,
+      [tx.buyCryptoId],
+    );
+    expect(untouched?.chargebackCreditorData ?? null).toBeNull();
+    expect(untouched?.chargebackAmount ?? null).toBeNull();
+
+    await autofill(country, 'Schweiz');
+    await confirm.click();
+    await expect(page.getByText('Return initiated successfully', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackCreditorData: string | null }>(
+            `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return row?.chargebackCreditorData
+            ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+            : null;
+        },
+        { timeout: 20000, message: 'buy_crypto.chargebackCreditorData must carry the country after Confirm refund' },
+      )
+      .toBe('CH');
+
+    // the return writes rows that point at this transaction; teardown removes them before their parents
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id — chargeback modal of a transaction via UI + DB proof
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id chargeback names the reason for an unknown country and stores one autofilled in French', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-chargeback', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag: 'cmp-chargeback',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 87,
+      inputAsset: 'CHF',
+    });
+    expect(tx.buyCryptoId, 'pending buy must have buy_crypto id').toBeTruthy();
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await page.getByRole('button', { name: /Transactions \(/ }).click({ timeout: 20000 });
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Chargeback', exact: true }).click({ timeout: 20000 });
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await dialog.getByPlaceholder('CH...').fill(TEST_IBAN);
+    await dialog.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await dialog.getByPlaceholder('Musterstrasse 1').fill('Bahnhofstrasse 1');
+    await dialog.getByPlaceholder('10115').fill('8001');
+    await dialog.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const country = dialog.getByPlaceholder('Select...');
+    await autofill(country, 'Schwei');
+
+    // a country text that names no country: the button stays enabled, names the reason and sends nothing
+    const confirm = dialog.getByRole('button', { name: 'Confirm refund', exact: true });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(dialog.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{ chargebackCreditorData: string | null; chargebackAmount: number | null }>(
+      `SELECT "chargebackCreditorData", "chargebackAmount" FROM buy_crypto WHERE id = $1`,
+      [tx.buyCryptoId],
+    );
+    expect(untouched?.chargebackCreditorData ?? null).toBeNull();
+    expect(untouched?.chargebackAmount ?? null).toBeNull();
+
+    await autofill(country, 'Suisse');
+    await confirm.click();
+    await expect(dialog).toHaveCount(0, { timeout: 20000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ chargebackCreditorData: string | null }>(
+            `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+            [tx.buyCryptoId],
+          );
+          return row?.chargebackCreditorData
+            ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+            : null;
+        },
+        { timeout: 20000, message: 'buy_crypto.chargebackCreditorData must carry the country after Confirm refund' },
+      )
+      .toBe('CH');
+
+    // the chargeback writes rows that point at this transaction; teardown removes them before their parents
+    const followUpBankTxIds = await queryRows<{ id: number }>(
+      `SELECT id FROM bank_tx WHERE "transactionId" = $1 ORDER BY id ASC`,
+      [tx.transactionId],
+    );
+    const recall = await queryOne<{ id: number }>(
+      `SELECT r.id FROM recall r
+       JOIN bank_tx b ON b.id = r."bankTxId"
+       WHERE b."transactionId" = $1
+       ORDER BY r.id DESC LIMIT 1`,
+      [tx.transactionId],
+    );
+    for (const row of followUpBankTxIds) trackRow('bank_tx', row.id);
+    if (recall) trackRow('recall', recall.id);
+  });
+
+  // -------------------------------------------------------------------------
+  // Staff refund to a blocked bank: the API refuses with the code BIC_NOT_ALLOWED (DFXswiss/backend#7039), and both
+  // staff refund screens show the blocked-bank hint for that code
+  // -------------------------------------------------------------------------
+
+  const BLOCKED_BANK_HINT = 'This bank is not supported by DFX. Please use an account at a different bank.';
+
+  // A pending bank buy whose payer IBAN belongs to a blocked bank. createTransaction writes the shared TEST_IBAN as the
+  // payer, so the payer IBAN is replaced by SQL: listing a BIC for TEST_IBAN would block every other case.
+  async function pendingBuyFromBlockedBank(tag: string) {
+    const iban = await blockedBankIban();
+    const customer = await createUser({ tag, kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      state: 'pending_buy',
+      tag,
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amount: 86,
+      inputAsset: 'CHF',
+    });
+    await queryRows(`UPDATE bank_tx SET iban = $1 WHERE id = $2`, [iban, required(tx.bankTxId, 'bankTxId')]);
+    return { customer, tx, iban };
+  }
+
+  // Submits the staff refund and proves the coded refusal, the hint and that nothing was released.
+  async function expectBlockedBankRefusal(page: Page, confirm: Locator, buyCryptoId: number | undefined) {
+    const refusal = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        /^\/v1\/support\/transaction\/\d+\/refund$/.test(new URL(response.url()).pathname),
+    );
+    await expect(confirm).toBeEnabled({ timeout: 10000 });
+    await confirm.click();
+
+    const response = await refusal;
+    expect(response.status()).toBe(400);
+    expect(await response.json()).toEqual(expect.objectContaining({ code: 'BIC_NOT_ALLOWED' }));
+
+    await expect(page.getByText(BLOCKED_BANK_HINT, { exact: true })).toBeVisible({ timeout: 15000 });
+    const row = await queryOne<{
+      chargebackAmount: string | number | null;
+      chargebackIban: string | null;
+      chargebackAllowedDate: string | Date | null;
+    }>(`SELECT "chargebackAmount", "chargebackIban", "chargebackAllowedDate" FROM buy_crypto WHERE id = $1`, [
+      required(buyCryptoId, 'buyCryptoId'),
+    ]);
+    expect(row).toEqual({ chargebackAmount: null, chargebackIban: null, chargebackAllowedDate: null });
+  }
+
+  test('/compliance/bank-tx/:id/return shows the blocked-bank hint for a refund to a blocked bank', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const { tx, iban } = await pendingBuyFromBlockedBank('cmp-btx-return-bic');
+
+    await openScreen(page, `/compliance/bank-tx/${tx.transactionId}/return`, jwt);
+    await expect(page.getByText('Chargeback IBAN', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    // the same fields as the successful return above, by placeholder
+    await page.getByPlaceholder('CH...').fill(iban);
+    await page.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await page.getByPlaceholder('Street', { exact: true }).fill('Bahnhofstrasse');
+    await page.getByPlaceholder('xx', { exact: true }).fill('1');
+    await page.getByPlaceholder('12345').fill('8001');
+    await page.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const countryInput = page.locator('input[name="country"]');
+    await countryInput.click();
+    await countryInput.fill('Switzerland');
+    await page.getByText('Switzerland', { exact: true }).first().click();
+
+    await expectBlockedBankRefusal(
+      page,
+      page.getByRole('button', { name: 'Confirm refund', exact: true }),
+      tx.buyCryptoId,
+    );
+    await expect(page.getByText('Return initiated successfully', { exact: true })).toHaveCount(0);
+  });
+
+  test('/compliance/user/:id chargeback dialog shows the blocked-bank hint for a refund to a blocked bank', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const { customer, tx, iban } = await pendingBuyFromBlockedBank('cmp-chargeback-bic');
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    // the transactions tab opens first; the uid opens the detail with its actions
+    await page.getByText(tx.uid, { exact: true }).click();
+    await page.getByRole('button', { name: 'Chargeback', exact: true }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Transaction refund' });
+    await expect(dialog.getByPlaceholder('CH...')).toBeVisible({ timeout: 20000 });
+    await dialog.getByPlaceholder('CH...').fill(iban);
+    await dialog.getByPlaceholder('John Doe').fill('E2E Creditor');
+    await dialog.getByPlaceholder('Musterstrasse 1').fill('Bahnhofstrasse 1');
+    await dialog.getByPlaceholder('10115').fill('8001');
+    await dialog.getByPlaceholder('City', { exact: true }).fill('Zurich');
+    const countryInput = dialog.getByPlaceholder('Select...');
+    await countryInput.click();
+    await countryInput.fill('Switzerland');
+    await dialog.getByText('Switzerland', { exact: true }).first().click();
+
+    await expectBlockedBankRefusal(
+      page,
+      dialog.getByRole('button', { name: 'Confirm refund', exact: true }),
+      tx.buyCryptoId,
+    );
+    await expect(dialog).toBeVisible();
+  });
+
+  // -------------------------------------------------------------------------
   // /compliance/mros/create — create via UI + DB proof
   // -------------------------------------------------------------------------
 
@@ -711,6 +2257,54 @@ test.describe('Compliance area (cases)', () => {
     expect(ud.phoneCallStatus).toBe('Completed');
   });
 
+  test('/compliance/call-queues/:queue/:userDataId fails the AML check with the note of the call', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId, 'CallClerk');
+    const customer = await createUser({ tag: 'cmp-callq-aml', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-callq-aml',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheckPhone',
+    });
+    await setOutputAssetOfRoute(tx.buyCryptoId);
+
+    await openScreen(
+      page,
+      `/compliance/call-queues/ManualCheckPhone/${customer.userDataId}?txId=${tx.transactionId}`,
+      jwt,
+    );
+    await expect(page.getByText('User Info', { exact: true })).toBeVisible({ timeout: 20000 });
+    const outcome = page.getByText('Outcome', { exact: true }).locator('xpath=following-sibling::select');
+    await outcome.selectOption('Unavailable');
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Fail');
+    const save = page.getByRole('button', { name: 'Save Outcome', exact: true });
+    const note = 'E2E call: nobody reached, payment refused';
+    await expect(save).toBeDisabled();
+    await page.locator('textarea').fill(note);
+    await expect(save).toBeEnabled({ timeout: 5000 });
+    await save.click();
+    // A refused save stays on the page and names its step: show that message instead of the unchanged path.
+    const failure = page.getByText(/^Failed at step/);
+    await expect
+      .poll(
+        async () =>
+          (await failure.count()) ? await failure.first().innerText() : normPath(new URL(page.url()).pathname),
+        { timeout: 20000 },
+      )
+      .toBe('/compliance/call-queues/ManualCheckPhone');
+
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'ManualCheckPhoneFailed'`,
+      [tx.buyCryptoId],
+      20000,
+    );
+    await expectNoteLoggedOnce(customer.userDataId, note);
+  });
+
   // -------------------------------------------------------------------------
   // /compliance/user/:id — onboarding fee (Admin) via UI + DB proof
   // -------------------------------------------------------------------------
@@ -739,35 +2333,14 @@ test.describe('Compliance area (cases)', () => {
     await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
     await expect(page.getByText('UserData', { exact: true }).first()).toBeVisible({ timeout: 20000 });
 
-    // Opening the form is what loads the suggested amounts, so the listener is registered before the
-    // click; registered afterwards, a fast answer could be missed.
-    const amountsResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' &&
-        new URL(response.url()).pathname === '/v1/partner/onboardingFee/amounts',
-    );
     await page.getByRole('button', { name: 'Set onboarding fee', exact: true }).click();
-    const amountsAnswer = await amountsResponse;
-    expect(amountsAnswer.status()).toBe(200);
-    const { amounts } = (await amountsAnswer.json()) as { amounts: number[] };
-    // An empty answer would make the comparison below pass without proving that a list is offered.
-    expect(amounts.length).toBeGreaterThan(0);
     await expect(page.locator('#onboarding-fee-amount')).toBeVisible({ timeout: 15000 });
 
-    // The field offers exactly the amounts of the real API, in its order; the option values are the
-    // numbers rendered as attribute strings. toHaveCount waits until the list has rendered.
-    await expect(page.locator('#onboarding-fee-amount')).toHaveAttribute('list', 'onboarding-fee-amount-suggestions');
-    const suggestionOptions = page.locator('#onboarding-fee-amount-suggestions option');
-    await expect(suggestionOptions).toHaveCount(amounts.length, { timeout: 15000 });
-    const offered = await suggestionOptions.evaluateAll((options) =>
-      options.map((option) => option.getAttribute('value')),
-    );
-    expect(offered).toEqual(amounts.map(String));
-    // Makes the comment below true against the real API: 14000 is a free amount, not a suggestion.
-    expect(offered).not.toContain('14000');
+    // The field is a free input without a list of suggested amounts.
+    await expect(page.locator('#onboarding-fee-amount')).not.toHaveAttribute('list', /.*/);
 
-    // The amount is typed like the clerk does. 14000 is not one of the suggested amounts, so the
-    // case proves that the Admin route accepts and stores an agreed free amount. It is typed with the
+    // The amount is typed like the clerk does, so the case proves that the Admin route accepts and
+    // stores an agreed free amount. It is typed with the
     // Swiss grouping the editor shows, using the ASCII apostrophe a keyboard produces (the Partner case
     // covers the typographic one), and the PUT below proves it is sent as a plain number.
     await page.locator('#onboarding-fee-amount').fill("14'000");

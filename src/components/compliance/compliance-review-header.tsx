@@ -1,7 +1,14 @@
 import { KycStatus } from '@dfx.swiss/react';
 import { ReactNode, useRef, useState } from 'react';
 import { KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
-import { buildAddress, display, extractLegalEntity, formatBirthday, refName } from 'src/util/compliance-helpers';
+import {
+  buildAddress,
+  display,
+  extractLegalEntity,
+  findLatestStep,
+  formatBirthday,
+  refName,
+} from 'src/util/compliance-helpers';
 import { formatSwissDate } from 'src/util/utils';
 
 interface ComplianceReviewHeaderProps {
@@ -19,7 +26,7 @@ interface HeaderField {
 }
 
 function extractStepCreatedDate(kycSteps: KycStepInfo[]): string {
-  const step = kycSteps.filter((s) => s.name === 'LegalEntity').sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
+  const step = findLatestStep(kycSteps, 'LegalEntity');
 
   if (!step) return '-';
   return formatSwissDate(step.created);

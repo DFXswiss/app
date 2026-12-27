@@ -72,6 +72,7 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { startEmbedder } from './fixtures/embedder';
+import { testSwitch } from './fixtures/feature-switches';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 import {
   expectQuoteFeeDisclosure,
@@ -79,7 +80,12 @@ import {
   type QuoteForFeeDisclosure,
   type QuoteRequestExpectation,
 } from './fixtures/quote-fees';
-import { createInvitationWallet, expectWalletInvitation, storedInvite } from './fixtures/invitation';
+import {
+  createInvitationWallet,
+  expectInviteKey,
+  expectWalletInvitation,
+  storedInviteKey,
+} from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -564,7 +570,10 @@ const WALLET_REDIRECT_URI = 'https://app.coinsnap.io/return/';
 const WALLET_REDIRECT_QUERY = `&redirect-uri=${encodeURIComponent(WALLET_REDIRECT_URI)}`;
 const REDIRECT_URI_KEY = 'dfx.srv.redirectUri';
 
-/** The `/account-merge?otp=…` link in a decrypted notification, wherever the mail data carries it. */
+/**
+ * The review link `/account-merge?otp=…` in a decrypted notification, wherever the mail data carries it. The mail's
+ * rejection link (`&action=reject`) is left out.
+ */
 function accountMergeLink(data: string): URL | undefined {
   const links: URL[] = [];
   const visit = (value: unknown): void => {
@@ -580,7 +589,9 @@ function accountMergeLink(data: string): URL | undefined {
     }
   };
   visit(JSON.parse(data));
-  return links.find((link) => link.pathname === '/account-merge' && link.searchParams.get('otp'));
+  return links.find(
+    (link) => link.pathname === '/account-merge' && link.searchParams.get('otp') && !link.searchParams.has('action'),
+  );
 }
 
 /** Confirms the merge on the opened `/account-merge` page, which only previews the request until "Add wallet address". */
@@ -918,7 +929,7 @@ async function openSellWithInjectedWalletAs(
     addChain,
     sendTransaction,
   });
-  // web3 waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
+  // the app waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
   // answers the receipt as mined. Only a test whose wallet accepts the transaction reaches this request.
   let sentTo: unknown = null;
   const calls = await injectWallet(page, (method, params) => {
@@ -975,6 +986,8 @@ test.describe.configure({ mode: 'serial' });
 
 test.describe('Sell + Swap e2e', () => {
   test.afterAll(async () => {
+    // The longest file of the suite: its cleanup has more accounts to walk than the default 60 s leave time for.
+    test.setTimeout(180_000);
     await cleanupCreatedData();
   });
 
@@ -982,37 +995,20 @@ test.describe('Sell + Swap e2e', () => {
   // Guards
   // ---------------------------------------------------------------------------
 
-  test('unauthenticated /sell redirects to /login', async ({ page }) => {
-    await page.goto('/sell');
-    await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'useAddressGuard(/login) must redirect unauthenticated /sell to /login',
-        timeout: 15000,
-      })
-      .toBe('/login');
-  });
+  // /sell without a session: shared/sell-signed-out.spec.ts; /swap without a session: shared/swap-signed-out.spec.ts.
 
-  test('unauthenticated /sell/info redirects away (useAddressGuard default /)', async ({ page }) => {
+  // Ci only: the screen sets "Missing required information" on mount and shows it with ErrorHint, which reports every
+  // error it shows to the API (POST /v1/log/clientError), a write. Only the guard's navigation, batched with that state
+  // update, keeps the report from being sent; a shared test must not stay read-only by timing.
+  test('unauthenticated /sell/info follows rootLoginRedirect (useAddressGuard default /)', async ({ page }) => {
     await page.goto('/sell/info');
     await page.waitForLoadState('networkidle');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'useAddressGuard() must redirect unauthenticated /sell/info',
+        message: 'useAddressGuard() must send unauthenticated /sell/info through the root',
         timeout: 15000,
       })
-      .not.toBe('/sell/info');
-  });
-
-  test('unauthenticated /swap redirects to /login', async ({ page }) => {
-    await page.goto('/swap');
-    await page.waitForLoadState('networkidle');
-    await expect
-      .poll(() => normPath(new URL(page.url()).pathname), {
-        message: 'useAddressGuard(/login) must redirect unauthenticated /swap to /login',
-        timeout: 15000,
-      })
-      .toBe('/login');
+      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   // ---------------------------------------------------------------------------
@@ -1158,9 +1154,7 @@ test.describe('Sell + Swap e2e', () => {
       expect(nativeTarget.pathname).toBe('/sell');
       expect(nativeTarget.searchParams.get('dfx-trade-reset')).toBe('1');
       expect(nativeTarget.searchParams.has('session')).toBe(false);
-      expect(
-        Array.from(nativeTarget.searchParams.entries()).filter(([key]) => key !== 'dfx-trade-reset'),
-      ).toEqual([
+      expect(Array.from(nativeTarget.searchParams.entries()).filter(([key]) => key !== 'dfx-trade-reset')).toEqual([
         ['feature', 'trade-tabs'],
         ['scope', 'orders'],
         ['ref', 'campaign'],
@@ -1178,9 +1172,7 @@ test.describe('Sell + Swap e2e', () => {
       const modifier: 'Meta' | 'Control' = process.platform === 'darwin' ? 'Meta' : 'Control';
       const [tab] = await Promise.all([
         page.context().waitForEvent('page'),
-        nativeMode === 'modifier'
-          ? sellLink.click({ modifiers: [modifier] })
-          : sellLink.click({ button: 'middle' }),
+        nativeMode === 'modifier' ? sellLink.click({ modifiers: [modifier] }) : sellLink.click({ button: 'middle' }),
       ]);
 
       try {
@@ -1321,7 +1313,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1428,7 +1420,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1525,7 +1517,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1651,9 +1643,7 @@ test.describe('Sell + Swap e2e', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('/sell currency dropdown only offers sellable fiats', async ({
-    page,
-  }) => {
+  test('/sell currency dropdown only offers sellable fiats', async ({ page }) => {
     const user = await createUser({
       walletIndex: nextWalletIndex(),
       tag: 'sell-fiat',
@@ -1730,10 +1720,7 @@ test.describe('Sell + Swap e2e', () => {
     const apiDetail = paymentInfos.last
       ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`
       : 'no PUT paymentInfos response captured';
-    expect(
-      outcome.kind,
-      `expected payment_info panel (${outcome.detail}); ${apiDetail}`,
-    ).toBe('payment_info');
+    expect(outcome.kind, `expected payment_info panel (${outcome.detail}); ${apiDetail}`).toBe('payment_info');
 
     const completeBtn = page.getByRole('button', {
       name: /Click here once you have issued the transaction/i,
@@ -1750,9 +1737,9 @@ test.describe('Sell + Swap e2e', () => {
     // When the complete CTA is the visible panel path, click through and assert success hard.
     if (await completeBtn.isVisible()) {
       await completeBtn.click();
-      await expect(
-        page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
-      ).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
+        timeout: 15000,
+      });
     }
   });
 
@@ -1791,7 +1778,9 @@ test.describe('Sell + Swap e2e', () => {
     await expect(page.getByText(/Transaction failed\. Click Retry/)).toBeVisible({ timeout: 15000 });
   });
 
-  test('/sell: adding the chain cancelled in the wallet keeps the user on the form without an error', async ({ page }) => {
+  test('/sell: adding the chain cancelled in the wallet keeps the user on the form without an error', async ({
+    page,
+  }) => {
     test.setTimeout(120000);
     // the wallet does not know the chain (4902), so the app asks to add it, which the user cancels
     const calls = await openSellWithInjectedWallet(
@@ -1873,9 +1862,15 @@ test.describe('Sell + Swap e2e', () => {
       await expect(next.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(next.url()).pathname)).toBe('/buy');
 
+      // A bare `/` follows rootLoginRedirect: signed in it goes to /account, with the switch off it is the home screen.
+      // Either way the redirect URI of the first page is not offered here.
       await next.goto('/');
-      await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
-      await expect(headerBackButton(next)).toHaveCount(0);
+      if (testSwitch('rootLoginRedirect')) {
+        await expect.poll(() => normPath(new URL(next.url()).pathname), { timeout: 20000 }).toBe('/account');
+      } else {
+        await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
+        await expect(headerBackButton(next)).toHaveCount(0);
+      }
 
       expect(await next.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBeNull();
       expect(await redirectUriInLocalStorage(next)).toEqual({ key: null, queryParams: undefined });
@@ -1920,7 +1915,10 @@ test.describe('Sell + Swap e2e', () => {
     // createUser always sets a mail, so ContactData is already complete and /link ends on "no matching account"
     // (the /link cases in kyc.spec.ts); its Back runs the same return as the OK after the merge mail was sent.
     await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
+    await page
+      .getByRole('button', { name: 'Back', exact: true })
+      .filter({ hasText: /^Back$/ })
+      .click();
 
     await page.waitForURL((url) => normPath(url.pathname) === '/sell', { timeout: 15000 });
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
@@ -1932,7 +1930,8 @@ test.describe('Sell + Swap e2e', () => {
   });
 
   // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
-  // stored invitation, and the verified master the slave is merged into is the referrer's invitation afterwards.
+  // key of the pending invite the DFX API keeps (its pendingInvite, on in its loc environment), and the verified master the
+  // slave is merged into is the referrer's invitation afterwards.
   test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
     page,
     browser,
@@ -1941,13 +1940,14 @@ test.describe('Sell + Swap e2e', () => {
     const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
     const { master, slave, mergeLink } = await startPartnerMerge(page, 'invite-merge', async (launchPage) => {
       await launchPage.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
-      await expect.poll(() => storedInvite(launchPage), { timeout: 20000 }).toBe(walletName);
+      await expectInviteKey(launchPage);
     });
-    // the launch signed the slave in with the invitation wallet
+    // the launch signed the slave in with the key, so with the invitation wallet, and redeemed the invite
     await expectWalletInvitation(slave.userDataId, referrer.userDataId);
-    // the merge mail's return page keeps the invitation like every other page parameter
+    await expect.poll(() => storedInviteKey(page), { timeout: 20000 }).toBeNull();
+    // the invitation lives on the DFX API, not in a page parameter: the merge mail's return page names none
     const returnPage = new URL(required(mergeLink.searchParams.get('return-url'), 'return-url of the merge mail'));
-    expect(returnPage.searchParams.get('invite')).toBe(walletName);
+    expect(returnPage.searchParams.get('invite')).toBeNull();
 
     const mailBrowser = await browser.newContext();
     try {
@@ -2150,9 +2150,9 @@ test.describe('Sell + Swap e2e', () => {
     const form = page.locator('form').first();
     await expect(form).toBeVisible();
     await form.evaluate((el) => (el as HTMLFormElement).requestSubmit());
-    await expect(
-      page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
-    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
+      timeout: 15000,
+    });
     // The stack host is no test host of the app (util/test-network), so the completion offers no simulation.
     await expect(page.getByTestId('test-simulation')).toHaveCount(0);
   });
@@ -2222,7 +2222,9 @@ test.describe('Sell + Swap e2e', () => {
     expect(debit.creditDebitIndicator).toBe('DBIT');
   });
 
-  test('/sell on a test host: Simulate payout shows the refusal when no payout awaits its booking', async ({ page }) => {
+  test('/sell on a test host: Simulate payout shows the refusal when no payout awaits its booking', async ({
+    page,
+  }) => {
     test.setTimeout(120000);
     await ensurePasskeyPage();
     await setupSellFullUiFlow(page, 'sell-simulate-payout-none', '', PASSKEY_PAGE_ORIGIN);
@@ -2231,9 +2233,12 @@ test.describe('Sell + Swap e2e', () => {
     await page.getByRole('button', { name: /Click here once you have issued the transaction/i }).click();
     const simulation = page.getByTestId('test-simulation');
     await simulation.getByRole('button', { name: 'Simulate payout' }).click();
-    await expect(simulation.getByRole('alert')).toContainText(/No released payout of Sell \d+ awaits its bank booking/, {
-      timeout: 15000,
-    });
+    await expect(simulation.getByRole('alert')).toContainText(
+      /No released payout of Sell \d+ awaits its bank booking/,
+      {
+        timeout: 15000,
+      },
+    );
     await expect(simulation.getByRole('button', { name: 'Simulate payout' })).toBeVisible();
   });
 
@@ -2385,9 +2390,7 @@ test.describe('Sell + Swap e2e', () => {
     expect(route.type).toBe('Sell');
   });
 
-  test('/sell/info with valid query params: renders Transaction Details / Payment Information', async ({
-    page,
-  }) => {
+  test('/sell/info with valid query params: renders Transaction Details / Payment Information', async ({ page }) => {
     test.setTimeout(75000);
     const { paymentInfos } = await setupSellInfoUiFlow(page, 'sell-info-panel');
 
@@ -2395,18 +2398,13 @@ test.describe('Sell + Swap e2e', () => {
     const apiDetail = paymentInfos.last
       ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`
       : 'no PUT paymentInfos response captured';
-    expect(
-      outcome.kind,
-      `expected payment_info panel (${outcome.detail}); ${apiDetail}`,
-    ).toBe('payment_info');
+    expect(outcome.kind, `expected payment_info panel (${outcome.detail}); ${apiDetail}`).toBe('payment_info');
 
     // Both "Transaction Details" and the "Payment Information" heading can be visible at once
     // (they are not mutually exclusive sections of the same successful panel) — `.first()` keeps
     // this a single-element assertion regardless of how many of the two are present.
     const txDetails = page.getByText('Transaction Details', { exact: true });
-    await expect(
-      txDetails.or(page.getByRole('heading', { name: 'Payment Information' })).first(),
-    ).toBeVisible();
+    await expect(txDetails.or(page.getByRole('heading', { name: 'Payment Information' })).first()).toBeVisible();
   });
 
   test('/sell/info: amount below minimum shows the minimum instead of a spinner and Close redirects once to the plain URI', async ({
@@ -2758,10 +2756,7 @@ test.describe('Sell + Swap e2e', () => {
     const apiDetail = paymentInfos.last
       ? `PUT paymentInfos HTTP ${paymentInfos.last.status}: ${paymentInfos.last.body}`
       : 'no PUT paymentInfos response captured';
-    expect(
-      outcome.kind,
-      `expected payment_info panel (${outcome.detail}); ${apiDetail}`,
-    ).toBe('payment_info');
+    expect(outcome.kind, `expected payment_info panel (${outcome.detail}); ${apiDetail}`).toBe('payment_info');
 
     const completeBtn = page.getByRole('button', {
       name: /Click here once you have issued the transaction/i,
@@ -2778,9 +2773,9 @@ test.describe('Sell + Swap e2e', () => {
     // When the complete CTA is the visible panel path, click through and assert success hard.
     if (await completeBtn.isVisible()) {
       await completeBtn.click();
-      await expect(
-        page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
-      ).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
+        timeout: 15000,
+      });
     }
   });
 
@@ -2841,7 +2836,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -2914,9 +2909,9 @@ test.describe('Sell + Swap e2e', () => {
     const form = page.locator('form').first();
     await expect(form).toBeVisible();
     await form.evaluate((el) => (el as HTMLFormElement).requestSubmit());
-    await expect(
-      page.getByText('Nice! You are all set! Give us a minute to handle your transaction.'),
-    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Nice! You are all set! Give us a minute to handle your transaction.')).toBeVisible({
+      timeout: 15000,
+    });
   });
 
   test('/swap: native form submit does not complete after spend is cleared', async ({ page }) => {
@@ -2964,8 +2959,9 @@ test.describe('Sell + Swap e2e', () => {
       .toEqual({ value: '', paymentVisible: false });
   });
 
-  // Sanity: incomplete personal data is redirected off /sell by the API/UI (Ident data incomplete).
-  test('/sell with incomplete personal data redirects to /profile', async ({ page }) => {
+  // Incomplete personal data: the sale quote carries the error KycDataRequired (the API's TransactionHelperService checks
+  // isDataComplete for a sale), and the screen shows the "Enter user data" call to action instead of a payment panel.
+  test('/sell with incomplete personal data shows the "Enter user data" call to action', async ({ page }) => {
     // Same rationale as the other full-URL-param /sell tests: skip 'networkidle' (fully-populated
     // spend/get fields can keep pricing effects cycling network requests) and rely on content polling.
     test.setTimeout(75000);
@@ -2980,40 +2976,14 @@ test.describe('Sell + Swap e2e', () => {
       /* bank account may still succeed without complete personal data */
     });
 
-    await gotoWithSession(
-      page,
-      `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1`,
-      user.jwt,
-    );
+    await gotoWithSession(page, `/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1`, user.jwt);
 
-    // The redirect follows the API's "Ident data incomplete" answer to the quote.
-
-    // The screen either sends the user to /profile or keeps them on /sell behind an "Enter user
-    // data" call to action. Staying on /sell with neither — and therefore with a payment panel
-    // the account is not entitled to — is a failure, not an acceptable third outcome.
-    await expect
-      .poll(
-        async () => {
-          if (normPath(new URL(page.url()).pathname) === '/profile') return 'profile';
-          if (await page.getByRole('button', { name: 'Enter user data' }).isVisible().catch(() => false)) {
-            return 'cta';
-          }
-          return 'pending';
-        },
-        {
-          timeout: 25000,
-          message: 'incomplete personal data must send /sell to /profile or show the "Enter user data" call to action',
-        },
-      )
-      .not.toBe('pending');
-
-    if (normPath(new URL(page.url()).pathname) !== '/profile') {
-      await expect(page.getByRole('button', { name: 'Enter user data' })).toBeVisible();
-      // Whichever way it goes, the account must not be handed a panel to pay into.
-      await expect(
-        page.getByRole('button', { name: /Click here once you have issued the transaction/i }),
-      ).toHaveCount(0);
-    }
+    // The quote of PUT /v1/sell/paymentInfos answers with the error KycDataRequired (it never answers "Ident data
+    // incomplete": the route creates the sale with ignoreException), so the screen stays on /sell with the call to
+    // action and hands the account no panel to pay into.
+    await expect(page.getByRole('button', { name: 'Enter user data' })).toBeVisible({ timeout: 25000 });
+    expect(normPath(new URL(page.url()).pathname)).toBe('/sell');
+    await expect(page.getByRole('button', { name: /Click here once you have issued the transaction/i })).toHaveCount(0);
   });
 
   test('/sell?bank-account=<iban> selects the account once instead of recreating it', async ({ page }) => {
@@ -3278,49 +3248,4 @@ test.describe('SEC-077 bank-account link parameter', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Partner sell wallet lists — the tiles offered after Alby's removal
-// ---------------------------------------------------------------------------
-
-test.describe('Partner sell wallet lists', () => {
-  test('bitcoinonly sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
-    test.setTimeout(90000);
-
-    await page.goto('/?mode=bitcoinonly&lang=en');
-    await page.waitForLoadState('networkidle');
-    await page.locator('img[src$="/verkaufen_en.jpg"]').click();
-
-    // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX Wallet
-    // and the hardware-wallet tile. The DFX Wallet tile needs the feature `passkey` (or a test network), which the e2e
-    // build does not have, so the hardware-wallet tile is the only one left and the app descends one step further into
-    // the hardware-wallet selection right away (as in the kevinsoell case below).
-    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
-    const hardwareTileIds = await page
-      .locator('[data-dfx-tile]:visible')
-      .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
-    expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
-    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-  });
-
-  test('kevinsoell sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
-    test.setTimeout(90000);
-
-    await page.goto('/?mode=kevinsoell&lang=en');
-    await page.waitForLoadState('networkidle');
-    await page.locator('img[src$="/verkaufen_en.jpg"]').click();
-
-    // kevinsoell-sell also offers an ERC20 tile, so Bitcoin has to be selected explicitly.
-    await expect(page.locator('img[src$="/bitcoinlightning_en.jpg"]')).toBeVisible({ timeout: 15000 });
-    await page.locator('img[src$="/bitcoinlightning_en.jpg"]').click();
-
-    // This partner allows only the hardware-wallet tile, whose page is the only tile on the list,
-    // so the app descends one step further into the hardware-wallet selection right away.
-    await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
-    // The hardware-wallet list is exactly these three tiles.
-    const hardwareTileIds = await page
-      .locator('[data-dfx-tile]:visible')
-      .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
-    expect(hardwareTileIds.sort()).toEqual(['bitbox', 'ledger', 'trezor']);
-    await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-  });
-});
+// The partner sell wallet lists (bitcoinonly, kevinsoell) without a session: shared/sell-wallet-partners.spec.ts.

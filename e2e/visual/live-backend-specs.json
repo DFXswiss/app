@@ -50,10 +50,6 @@
   },
   { "file": "login-redirect.spec.ts", "reason": "Logs in by mail against the local API (E2E_API_URL)." },
   {
-    "file": "partner-onboarding-fee.spec.ts",
-    "reason": "Reads and writes the local API database (pg) and logs in against the local API."
-  },
-  {
     "file": "refund-flow.spec.ts",
     "reason": "Signs in against the DFX API with the TEST_SEED wallet (getCachedAuth)."
   },

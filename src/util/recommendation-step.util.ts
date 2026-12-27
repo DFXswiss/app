@@ -1,4 +1,3 @@
-import { UserRole } from '@dfx.swiss/react';
 import type { KycStepInfo } from 'src/hooks/compliance.hook';
 
 // A Recommendation step waits in this status from the moment the customer enters a code until the
@@ -8,15 +7,6 @@ export const PENDING_RECOMMENDATION_STATUS = 'InternalReview';
 // A reset closes the step as Canceled, like the backend's own KYC reset does. Failed is avoided on
 // purpose: the API mails a "KYC step failed" notice with the comment to the customer for that status.
 export const RESET_RECOMMENDATION_STATUS = 'Canceled';
-
-/**
- * Resetting a pending recommendation request is a Compliance action, like changing the Ref-Code. The API
- * (PUT kyc/admin/step/:id, Support role and above) is the source of truth; the UI only hides the action
- * for roles that should not use it. SuperAdmin is not a separate session role in this app — Admin covers it.
- */
-export function canResetRecommendation(role: UserRole | undefined): boolean {
-  return role === UserRole.COMPLIANCE || role === UserRole.ADMIN;
-}
 
 export function isPendingRecommendation(step: KycStepInfo): boolean {
   return step.name === 'Recommendation' && step.status === PENDING_RECOMMENDATION_STATUS;

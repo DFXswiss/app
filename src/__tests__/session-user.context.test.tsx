@@ -240,4 +240,80 @@ describe('SessionUserProvider', () => {
     await answer(0, partnerUser);
     expect(mockGetUser).toHaveBeenCalledTimes(1);
   });
+
+  // The identity of the current session, for a reader that binds its wait for the user to it (the wallet's buy).
+  it('names the current session, none while logged out', () => {
+    function SessionProbe(): JSX.Element {
+      const { session } = useSessionUser();
+      return <div data-testid="session">{String(session)}</div>;
+    }
+    const tree = () => (
+      <SessionUserProvider>
+        <SessionProbe />
+      </SessionUserProvider>
+    );
+    const view = render(tree());
+    expect(screen.getByTestId('session').textContent).toBe(sessionIdentity(partnerSession));
+    mockSession = userSession;
+    view.rerender(tree());
+    expect(screen.getByTestId('session').textContent).toBe(sessionIdentity(userSession));
+    mockIsLoggedIn = false;
+    view.rerender(tree());
+    expect(screen.getByTestId('session').textContent).toBe('undefined');
+  });
+
+  // isSettled tells a reader that must not wait forever (the RealUnit staff gate) "still loading" from "no user for
+  // this session".
+  describe('isSettled', () => {
+    function SettledProbe(): JSX.Element {
+      const { isSettled } = useSessionUser();
+      return <div data-testid="settled">{String(isSettled)}</div>;
+    }
+
+    function settledTree(): JSX.Element {
+      return (
+        <SessionUserProvider>
+          <SettledProbe />
+        </SessionUserProvider>
+      );
+    }
+
+    const settled = (): string | null => screen.getByTestId('settled').textContent;
+
+    it('is not settled while logged out', () => {
+      mockIsLoggedIn = false;
+      render(settledTree());
+      expect(settled()).toBe('false');
+    });
+
+    it('settles with the answer of the session and again after a switch only with the new answer', async () => {
+      const view = render(settledTree());
+      expect(settled()).toBe('false');
+      await answer(0, partnerUser);
+      expect(settled()).toBe('true');
+
+      mockSession = userSession;
+      view.rerender(settledTree());
+      expect(settled()).toBe('false');
+      await answer(1, plainUser);
+      expect(settled()).toBe('true');
+    });
+
+    it('settles without a user when the load of the session fails', async () => {
+      render(settledTree());
+      await fail(0);
+      expect(settled()).toBe('true');
+    });
+
+    it('is not settled by the failure of a load that ran across a switch', async () => {
+      const view = render(settledTree());
+      mockSession = userSession;
+      view.rerender(settledTree());
+
+      await fail(0);
+      expect(settled()).toBe('false');
+      await answer(1, plainUser);
+      expect(settled()).toBe('true');
+    });
+  });
 });

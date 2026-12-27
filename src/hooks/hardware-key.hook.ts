@@ -30,13 +30,19 @@ export enum HardwareKeyErrorCode {
   REVOKED = 'HardwareKeyRevoked',
   CHALLENGE_INVALID = 'HardwareKeyChallengeInvalid', // unknown, expired, used or of another user
   SIGNATURE_INVALID = 'HardwareKeySignatureInvalid',
-  ALREADY_ACTIVE = 'HardwareKeyAlreadyActive',
   ALREADY_REGISTERED = 'HardwareKeyAlreadyRegistered',
   ATTESTATION_INVALID = 'HardwareKeyAttestationInvalid', // not a genuine YubiKey (or a synced passkey)
+  PUBLIC_KEY_INVALID = 'HardwareKeyPublicKeyInvalid', // the public key is no ssh-ed25519 key line
+  KEY_MISMATCH = 'HardwareKeyMismatch', // public key, signing key and attested key are not the same key
+  STATUS_CONFLICT = 'HardwareKeyStatusConflict', // the key is not in the status the action needs
   PROOF_REQUIRED = 'HardwareKeyProofRequired', // an admin route needs a session proven with a key (adding a key never does)
   CLIENT_DATA_INVALID = 'HardwareKeyClientDataInvalid', // WebAuthn: another origin, RP ID or challenge
   COUNTER_REGRESSION = 'HardwareKeyCounterRegression', // WebAuthn: the signature counter did not grow
   WEBAUTHN_UNAVAILABLE = 'HardwareKeyWebAuthnUnavailable', // WebAuthn is not configured for this API
+  // the API's approval switch (hardwareKeyAdminApproval) is on and the key has no approval of an admin yet: it signs in
+  // only after the approval
+  APPROVAL_PENDING = 'HardwareKeyApprovalPending',
+  SELF_APPROVAL = 'HardwareKeySelfApproval', // an admin cannot approve a key of their own account
 }
 
 // The paths on which an account has an active key: Piv (the local helper, the CLI) and WebAuthn (browser touch)
@@ -46,19 +52,25 @@ export enum HardwareKeyPath {
 }
 
 export enum HardwareKeyNextStep {
-  REGISTER = 'Register', // no active key: any genuine YubiKey is added and counts at once
+  // no active key: any genuine YubiKey is added; it counts at once only while the API's approval switch is off, else
+  // after the approval of an admin
+  REGISTER = 'Register',
   LOGIN = 'Login',
   DONE = 'Done',
+  APPROVAL = 'Approval', // the API's approval switch is on and none of the account's active keys is approved yet
 }
 
 export interface HardwareKeyStatus {
   required: boolean;
+  // the API's approval switch `hardwareKeyAdminApproval` (DFXswiss/backend, src/config/environments/<env>.ts, one
+  // position per environment): while it is on, a key signs in only after an admin approved it. The app has no switch of
+  // its own for it; an API without the switch does not send the field
+  approvalRequired?: boolean;
   keyState: HardwareKeyState;
   fingerprint?: string;
   proven: boolean;
-  // an API before stage 1 sends neither: the gate then reads the key state
-  paths?: HardwareKeyPath[];
-  nextStep?: HardwareKeyNextStep;
+  paths: HardwareKeyPath[];
+  nextStep: HardwareKeyNextStep;
 }
 
 export interface HardwareKeyChallenge {
@@ -76,6 +88,21 @@ export interface HardwareKeyEnrollment {
   attestationIntermediate: string;
 }
 
+// One key as the API's HardwareKeyDto answers it to the staff member's own registration (no account, no person).
+export interface HardwareKey {
+  id: number;
+  status: HardwareKeyState;
+  path: HardwareKeyPath;
+  fingerprint: string;
+  publicKey: string;
+  firmware?: string;
+  serial?: number;
+  created: string;
+  lastUsed?: string;
+  // whether an admin of another account approved the key; an API without the approval does not send it
+  approved?: boolean;
+}
+
 // One key as the admin list shows it. Person, serial and firmware come from the account and the attestation.
 export interface StaffHardwareKey {
   id: number;
@@ -83,28 +110,37 @@ export interface StaffHardwareKey {
   name?: string;
   mail?: string;
   fingerprint: string;
-  publicKey?: string;
+  publicKey: string;
   serial?: number;
   firmware?: string;
   status: HardwareKeyState;
-  path?: HardwareKeyPath;
+  path: HardwareKeyPath;
   created: string;
   lastUsed?: string;
+  // the approval of an admin (stored whatever the position of the API's approval switch): when and by which account.
+  // An API without the approval does not send the fields
+  approved?: boolean;
+  approvedAt?: string;
+  approvedBy?: number;
 }
 
 export interface HardwareKeyWebAuthnRegistrationResult {
-  key: StaffHardwareKey;
-  accessToken: string;
+  key: HardwareKey;
+  // absent while the API's approval switch is on: the new key is stored, but it signs in only after an admin approved
+  // it (the new key then waits for an admin; the status answers nextStep Approval only while no other key of the
+  // account counts)
+  accessToken?: string;
 }
 
 // The staff member's own routes. They take every valid token, also the pending one. skipAuthHandling: a 401 here
 // means an expired session or a refused proof; the gate shows its own screen for it instead of a silent logout.
 export function useHardwareKeyAuth(): {
   getStatus: () => Promise<HardwareKeyStatus>;
+  getOwnKeys: () => Promise<HardwareKey[]>;
   createLoginChallenge: () => Promise<HardwareKeyChallenge>;
   verifyLogin: (challenge: string, signature: string) => Promise<{ accessToken: string }>;
   createEnrollmentChallenge: () => Promise<HardwareKeyChallenge>;
-  enroll: (dto: HardwareKeyEnrollment) => Promise<StaffHardwareKey>;
+  enroll: (dto: HardwareKeyEnrollment) => Promise<HardwareKey>;
   createWebAuthnRegistrationOptions: () => Promise<HardwareKeyWebAuthnRegistrationOptions>;
   registerWebAuthn: (
     dto: HardwareKeyWebAuthnRegistration & { challenge: string },
@@ -118,6 +154,8 @@ export function useHardwareKeyAuth(): {
     () => ({
       getStatus: () =>
         call<HardwareKeyStatus>({ url: 'auth/hardwareKey/status', method: 'GET', skipAuthHandling: true }),
+      // the keys of the account itself (every state), each with its approval
+      getOwnKeys: () => call<HardwareKey[]>({ url: 'auth/hardwareKey', method: 'GET', skipAuthHandling: true }),
       createLoginChallenge: () =>
         call<HardwareKeyChallenge>({ url: 'auth/hardwareKey/challenge', method: 'POST', skipAuthHandling: true }),
       verifyLogin: (challenge: string, signature: string) =>
@@ -134,7 +172,7 @@ export function useHardwareKeyAuth(): {
           skipAuthHandling: true,
         }),
       enroll: (dto: HardwareKeyEnrollment) =>
-        call<StaffHardwareKey>({ url: 'auth/hardwareKey', method: 'POST', data: dto, skipAuthHandling: true }),
+        call<HardwareKey>({ url: 'auth/hardwareKey', method: 'POST', data: dto, skipAuthHandling: true }),
       createWebAuthnRegistrationOptions: () =>
         call<HardwareKeyWebAuthnRegistrationOptions>({
           url: 'auth/hardwareKey/webAuthn/registration/options',

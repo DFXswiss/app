@@ -1,4 +1,4 @@
-import { test, expect, Page } from './visual/fixtures';
+import { test, expect, imagesLoaded, Page } from './visual/fixtures';
 
 // Utils.isJwt rejects "="
 function handbookJwt(): string {
@@ -56,6 +56,7 @@ async function routeSyntheticApi(page: Page): Promise<void> {
         },
         tradingLimit: { limit: 0, period: 'Year' },
         kyc: { hash: 'handbook', level: 0, dataComplete: false, preferredPhoneTimes: [] },
+        capabilities: { screeningNoticeRequired: true },
         volumes,
         addresses: [address],
         disabledAddresses: [],
@@ -103,6 +104,7 @@ test('KYC link of another account asks which account to use', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Continue with my account' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open link' })).toBeVisible();
 
+  await imagesLoaded(page);
   await expect(page).toHaveScreenshot('kyc-link-other-account.png', { fullPage: true, animations: 'disabled' });
 });
 
@@ -117,5 +119,6 @@ test('KYC step link asks before starting the step', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
 
+  await imagesLoaded(page);
   await expect(page).toHaveScreenshot('kyc-link-step-confirmation.png', { fullPage: true, animations: 'disabled' });
 });

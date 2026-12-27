@@ -1,4 +1,4 @@
-import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
+import { StyledVerticalStack } from '@dfx.swiss/react-components';
 import { Modal } from 'src/components/modal';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { RecallInfo } from 'src/hooks/compliance.hook';
@@ -10,6 +10,8 @@ interface RecallDetailsModalProps {
   readonly onClose: () => void;
 }
 
+// Read only: its way back is the close control of Modal at the top left, Escape and the backdrop (CONTRIBUTING.md,
+// "Navigation: the way back").
 export function RecallDetailsModal({ isOpen, recall, onClose }: RecallDetailsModalProps): JSX.Element {
   const { translate } = useSettingsContext();
 
@@ -30,12 +32,6 @@ export function RecallDetailsModal({ isOpen, recall, onClose }: RecallDetailsMod
 
         <StyledVerticalStack gap={4} full>
           <RecallDetails recall={recall} />
-          <StyledButton
-            label={translate('general/actions', 'Close')}
-            onClick={onClose}
-            width={StyledButtonWidth.FULL}
-            color={StyledButtonColor.STURDY_WHITE}
-          />
         </StyledVerticalStack>
       </div>
     </Modal>

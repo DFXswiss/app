@@ -1,4 +1,4 @@
-import { PropsWithChildren, useEffect, useRef, useState } from 'react';
+import { PropsWithChildren, type JSX, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutConfigContext } from 'src/contexts/layout-config.context';
@@ -9,6 +9,7 @@ import { Routes } from '../App';
 import { FeatureTree } from '../config/feature-tree';
 import { isWalletArea } from './home/wallet/passkey-wallet-routes';
 import { useAppParams } from '../hooks/app-params.hook';
+import { useTrackAppHistory } from '../hooks/back-navigation.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { normalizeRoute } from '../util/deleted-address';
@@ -22,11 +23,24 @@ import '../wallet-design.css';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {
-    config: { title, hasPageHeading, backButton, onBack, textStart, noPadding, noMaxWidth, smallMenu, noHeader },
+    config: {
+      title,
+      hasPageHeading,
+      backButton,
+      onBack,
+      textStart,
+      noPadding,
+      noMaxWidth,
+      smallMenu,
+      noHeader,
+      noWalletDesign,
+    },
   } = useLayoutConfigContext();
 
   const navRef = useRef<HTMLDivElement>(null);
   const { modalRootRef, scrollRef, rootRef } = useLayoutContext();
+  // the way back of every page knows from the first page of the tab on which pages of the app lie before it
+  useTrackAppHistory();
 
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const { pathname, search } = useLocation();
@@ -37,14 +51,17 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const webComponent = isWebComponent();
   const currentPath = normalizeRoute(pathname);
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
-  const isPartnerWorkspace = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
+  // /partner-dashboard is not matched by its path: without the API's signal it must look exactly like an unknown path,
+  // so the WalletPartner dashboard leaves out the wallet design itself (noWalletDesign) only while it shows
+  const isVipPartnerPageOrRealunitWallet = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
   const isMerchantPaymentLink = /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
   const usesWalletDesign =
     !isEmbedded &&
     !canClose &&
     !webComponent &&
     !isRealunitWorkspace &&
-    !isPartnerWorkspace &&
+    !isVipPartnerPageOrRealunitWallet &&
+    !noWalletDesign &&
     !isMerchantPaymentLink &&
     modeUsesDfxStyle &&
     !borderless &&

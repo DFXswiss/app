@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode } from 'react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
-import { CustodyAssets } from '../components/home/wallet/connect-address';
+import { CustodyAssets } from '../components/home/wallet/custody-assets';
 import { WalletDesignProvider } from '../contexts/wallet-design.context';
 import HomeScreen, { getMode, SpecialMode } from '../screens/home.screen';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { WALLET_PATHS } from '../components/home/wallet/passkey-wallet-routes';
 import { appOrigin } from '../util/app-origin';
+import { FeatureFlags } from '../config/feature-flags';
 
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
@@ -121,7 +122,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
   },
 }));
 
-jest.mock('../components/home/wallet/connect-address', () => ({
+jest.mock('../components/home/wallet/custody-assets', () => ({
   CustodyAssets: [],
 }));
 
@@ -292,6 +293,67 @@ describe('/wallet passkey entry', () => {
 
     fireEvent.click(screen.getByText('go /login'));
     expect(screen.queryByTestId('connect')).not.toBeInTheDocument();
+  });
+
+  // /wallet/new (switch walletNewEntry): each arrival starts the wallet screen fresh on its welcome step, while leaving
+  // it for /wallet (the existing-customer login, or the wallet just created there) keeps the same screen and its wallet.
+  describe('the new-wallet entry /wallet/new', () => {
+    const configured = FeatureFlags.walletNewEntry;
+
+    afterEach(() => {
+      FeatureFlags.walletNewEntry = configured;
+    });
+
+    it('is the wallet entry, with or without an invitation', () => {
+      FeatureFlags.walletNewEntry = true;
+      expect(getMode('/wallet/new')).toBe(SpecialMode.WALLET);
+      expect(getMode('/wallet/new/')).toBe(SpecialMode.WALLET);
+      for (const invite of [undefined, 'Synthetic Referrer 01']) {
+        mockParamsState.invite = invite;
+        const view = renderAt('/wallet/new');
+        expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
+        expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it('starts the screen fresh on each arrival and keeps it when leaving for /wallet', () => {
+      FeatureFlags.walletNewEntry = true;
+      renderWithLinks('/wallet', ['/wallet/new', '/wallet', '/wallet/send']);
+      const first = screen.getByTestId('connect').getAttribute('data-mount');
+
+      fireEvent.click(screen.getByText('go /wallet/new'));
+      const arrival = screen.getByTestId('connect').getAttribute('data-mount');
+      expect(arrival).not.toBe(first);
+
+      // a wallet created or opened on /wallet/new stays: no remount on the way to /wallet and its pages
+      act(() => setOpenPasskey({ token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' }));
+      fireEvent.click(screen.getByText('go /wallet'));
+      expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', arrival);
+      fireEvent.click(screen.getByText('go /wallet/send'));
+      expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', arrival);
+
+      // the next arrival is a fresh start again
+      fireEvent.click(screen.getByText('go /wallet/new'));
+      expect(screen.getByTestId('connect').getAttribute('data-mount')).not.toBe(arrival);
+    });
+
+    it('restarts on Cancel at /wallet/new as on every wallet page', () => {
+      FeatureFlags.walletNewEntry = true;
+      renderAt('/wallet/new');
+      const mount = screen.getByTestId('connect').getAttribute('data-mount');
+      fireEvent.click(screen.getByText('cancel-connect'));
+      expect(screen.getByTestId('connect').getAttribute('data-mount')).not.toBe(mount);
+      expect(document.querySelector('img[src="/buy.jpg"]')).toBeNull();
+    });
+
+    it('starts no fresh screen on /wallet/new while the switch is off', () => {
+      FeatureFlags.walletNewEntry = false;
+      renderWithLinks('/wallet', ['/wallet/new']);
+      const mount = screen.getByTestId('connect').getAttribute('data-mount');
+      fireEvent.click(screen.getByText('go /wallet/new'));
+      expect(screen.getByTestId('connect')).toHaveAttribute('data-mount', mount);
+    });
   });
 
   // The wallet is a product of its own: Cancel starts it over, it never shows the main app's home grid.
@@ -526,7 +588,8 @@ describe('/wallet passkey entry', () => {
             id: 'login-with-passkey',
             img: '/images/login-passkey.jpg',
             feature: 'passkey',
-            wallet: { type: 'Passkey' },
+            link: '/wallet',
+            walletType: 'Passkey',
           },
         ],
       };
@@ -821,7 +884,7 @@ describe('/wallet passkey entry', () => {
           {
             id: 'dfx-passkey-wallet',
             img: '/images/wallet.jpg',
-            title: 'DFX Wallet',
+            title: 'DFX Web Wallet',
             feature: 'passkey',
             openOnTestNetwork: true,
             link: '/wallet',
@@ -836,7 +899,7 @@ describe('/wallet passkey entry', () => {
     it('hides the tile when the allowlist does not contain the passkey wallet', () => {
       mockParamsState.wallets = 'MetaMask';
       renderAt('/');
-      expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+      expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
       expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
       expect(document.querySelector('img[src="/plain.jpg"]')).not.toBeNull();
     });
@@ -844,14 +907,14 @@ describe('/wallet passkey entry', () => {
     it('hides the tile for another allowlist without the passkey wallet', () => {
       mockParamsState.wallets = 'BitBoxBtc';
       renderAt('/');
-      expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+      expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
       expect(document.querySelector('img[src="/meta.jpg"]')).toBeNull();
     });
 
     it('shows the tile when the allowlist contains the passkey wallet', () => {
       mockParamsState.wallets = 'MetaMask,Passkey';
       renderAt('/');
-      const tile = screen.getByAltText('DFX Wallet');
+      const tile = screen.getByAltText('DFX Web Wallet');
       expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
       fireEvent.click(tile);
       expect(mockNavigate).toHaveBeenCalledWith('/wallet');
@@ -859,7 +922,7 @@ describe('/wallet passkey entry', () => {
 
     it('shows the tile without an allowlist', () => {
       renderAt('/');
-      expect(screen.getByAltText('DFX Wallet')).toBeInTheDocument();
+      expect(screen.getByAltText('DFX Web Wallet')).toBeInTheDocument();
       expect(document.querySelector('img[src="/meta.jpg"]')).not.toBeNull();
       expect(document.querySelector('img[src="/plain.jpg"]')).not.toBeNull();
     });

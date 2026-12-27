@@ -14,7 +14,6 @@ jest.mock('@dfx.swiss/react-components', () => ({
 jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
 }));
-jest.mock('src/hooks/guard.hook', () => ({ useRealunitGuard: () => undefined }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));

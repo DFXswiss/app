@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { FilterSelect, GroupedIssueTable, IssueTable, TabButton } from 'src/components/support/issue-table';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useRealunitSupport } from 'src/hooks/realunit-support.hook';
@@ -28,8 +27,6 @@ interface TabData {
 const emptyTabData: TabData = { issues: [], total: 0, loaded: false, loading: false };
 
 export default function RealunitSupportScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { getIssueList, getIssueCounts, getIssueActivity } = useRealunitSupport();
   const { navigate } = useNavigation();

@@ -1,25 +1,88 @@
-import { createHash, randomInt } from 'node:crypto';
-import { expect, openScreen, queryOne, queryRows, required, test } from './fixtures';
+import { createHash, randomBytes } from 'node:crypto';
+import type { Page } from '@playwright/test';
+import {
+  addSpecialExternalAccount,
+  apiGet,
+  apiPost,
+  autofill,
+  blockedBankIban,
+  expect,
+  openScreen,
+  queryOne,
+  queryRows,
+  required,
+  test,
+} from './fixtures';
 import {
   createUser,
   createBankAccount,
   createBuy,
   createTransaction,
   cleanupCreatedData,
+  syntheticSwissIban,
   TEST_IBAN,
 } from './fixtures/factories';
 
 const ACTION_SECRET = 'ab'.repeat(32);
 
-function syntheticSwissIban(): string {
-  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
-  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
-  return `CH${checkDigits}${bban}`;
-}
-
 async function seedActionSecret(uid: string, secret = ACTION_SECRET): Promise<void> {
   const actionSecretHash = createHash('sha256').update(secret).digest('hex');
   await queryRows(`UPDATE transaction SET "actionSecretHash" = $1 WHERE uid = $2`, [actionSecretHash, uid]);
+}
+
+// A pending bank buy whose payer IBAN is `iban`: createTransaction writes the shared TEST_IBAN as the payer, and a case
+// that lists its payer IBAN must not list that one.
+async function pendingBuyPaidFrom(tag: string, iban: string) {
+  const user = await createUser({ tag, kycLevel: 30, completePersonalData: true });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag,
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 187,
+    inputAsset: 'CHF',
+  });
+  await queryRows(`UPDATE bank_tx SET iban = $1 WHERE id = $2`, [iban, required(tx.bankTxId, 'bankTxId')]);
+  await seedActionSecret(tx.uid);
+  return tx;
+}
+
+// The guest refund of a payer IBAN the API refuses: the API offers no refund target for it, so the form asks for an IBAN,
+// and the customer enters the payer IBAN.
+async function requestRefundTo(page: Page, uid: string, iban: string): Promise<void> {
+  await page.context().clearCookies();
+  await page.goto(`/tx/${uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  const ibanInput = page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X');
+  await expect(ibanInput, 'the API offers no refund target for a refused payer IBAN').toBeVisible();
+  await ibanInput.fill(iban);
+  await page.locator('input[placeholder="John Doe"]').fill('Test User');
+  await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+  await page.locator('input[name="house-number"]').fill('1');
+  await page.locator('input[name="zip"]').fill('8001');
+  await page.locator('input[name="city"]').fill('Zurich');
+  await page.locator('input[name="country"]').fill('Switzerland');
+  await page.getByText('Transaction refund', { exact: true }).click();
+
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+}
+
+async function expectNoChargeback(buyCryptoId: number | undefined): Promise<void> {
+  const row = await queryOne<{
+    chargebackAmount: string | number | null;
+    chargebackIban: string | null;
+    chargebackAllowedDateUser: string | Date | null;
+  }>(`SELECT "chargebackAmount", "chargebackIban", "chargebackAllowedDateUser" FROM buy_crypto WHERE id = $1`, [
+    required(buyCryptoId, 'buyCryptoId'),
+  ]);
+  expect(row?.chargebackAmount).toBeNull();
+  expect(row?.chargebackIban).toBeNull();
+  expect(row?.chargebackAllowedDateUser).toBeNull();
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -32,11 +95,7 @@ test.afterAll(async () => {
 // Access control (representative for all /tx* routes)
 // ---------------------------------------------------------------------------
 
-test('unauthenticated visit to /tx redirects to /login', async ({ page }) => {
-  await page.goto('/tx');
-  await expect(page).toHaveURL(/\/login/);
-  expect(new URL(page.url()).pathname).toBe('/login');
-});
+// /tx without a session: shared/account-signed-out.spec.ts.
 
 // ---------------------------------------------------------------------------
 // /tx — list view
@@ -847,7 +906,114 @@ test('pending buy refund form submits and writes chargeback columns', async ({ p
     .toEqual({ amountPositive: true, hasIban: true, hasAllowedDate: true });
 });
 
-test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto unchanged', async ({ page }) => {
+// A browser fills the country in the language of its user (here German), without focusing the field: the form must
+// take it as Switzerland, and the API must store CH in the creditor data of the refund.
+test('refund form takes a country autofilled in German and stores CH', async ({ page }) => {
+  const user = await createUser({
+    tag: 'tx-refund-autofill',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag: 'tx-refund-autofill',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 187,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  await autofill(page.locator('input[name="street"]'), 'Bahnhofstrasse');
+  await autofill(page.locator('input[name="house-number"]'), '1');
+  await autofill(page.locator('input[name="zip"]'), '8001');
+  await autofill(page.locator('input[name="city"]'), 'Zurich');
+  await autofill(page.locator('input[name="country"]'), 'Schweiz');
+
+  const nameInput = page.locator('input[placeholder="John Doe"]');
+  if ((await nameInput.count()) === 1) {
+    await autofill(nameInput, 'Test User');
+  }
+
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.click();
+
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}$`));
+  await expect
+    .poll(async () => {
+      const row = await queryOne<{ chargebackCreditorData: string | null }>(
+        `SELECT "chargebackCreditorData" FROM buy_crypto WHERE id = $1`,
+        [tx.buyCryptoId],
+      );
+      return row?.chargebackCreditorData
+        ? (JSON.parse(row.chargebackCreditorData) as { country?: string }).country
+        : null;
+    })
+    .toBe('CH');
+});
+
+test('refund form with an unknown country names the reason on submit and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  const user = await createUser({
+    tag: 'tx-refund-unknown-country',
+    kycLevel: 30,
+    completePersonalData: true,
+  });
+  const tx = await createTransaction({
+    state: 'pending_buy',
+    tag: 'tx-refund-unknown-country',
+    userId: user.userId,
+    userDataId: user.userDataId,
+    jwt: user.jwt,
+    amount: 186,
+    inputAsset: 'CHF',
+  });
+  await seedActionSecret(tx.uid);
+
+  await page.context().clearCookies();
+  await page.goto(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await page.waitForLoadState('networkidle');
+
+  await expect(page.getByText('Transaction refund', { exact: true })).toBeVisible();
+
+  await page.locator('input[name="street"]').fill('Bahnhofstrasse');
+  await page.locator('input[name="house-number"]').fill('1');
+  await page.locator('input[name="zip"]').fill('8001');
+  await page.locator('input[name="city"]').fill('Zurich');
+  await autofill(page.locator('input[name="country"]'), 'Schwei');
+
+  const nameInput = page.locator('input[placeholder="John Doe"]');
+  if ((await nameInput.count()) === 1) {
+    await nameInput.fill('Test User');
+  }
+
+  // the button stays enabled and reachable by keyboard; Enter on it validates instead of sending
+  const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
+  await expect(submit).toBeEnabled();
+  await submit.focus();
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}/${ACTION_SECRET}/refund$`));
+
+  const row = await queryOne<{
+    chargebackCreditorData: string | null;
+    chargebackAllowedDateUser: string | Date | null;
+  }>(`SELECT "chargebackCreditorData", "chargebackAllowedDateUser" FROM buy_crypto WHERE id = $1`, [tx.buyCryptoId]);
+  expect(row?.chargebackCreditorData).toBeNull();
+  expect(row?.chargebackAllowedDateUser).toBeNull();
+});
+
+test('refund form with invalid ZIP names the reason on submit and leaves buy_crypto unchanged', async ({ page }) => {
   const user = await createUser({
     tag: 'tx-refund-zip',
     kycLevel: 30,
@@ -875,14 +1041,20 @@ test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto u
   await page.locator('input[name="zip"]').fill('123456789'); // 9 chars > max 8
   await page.locator('input[name="city"]').fill('Zurich');
   await page.locator('input[name="country"]').fill('Switzerland');
+  // The country's search list stays open over the submit button until the visitor clicks elsewhere.
+  await page.getByText('Transaction refund', { exact: true }).click();
 
   const nameInput = page.locator('input[placeholder="John Doe"]');
   if ((await nameInput.count()) === 1) {
     await nameInput.fill('Test User');
   }
 
+  // the button stays enabled; a click validates and names the reason instead of sending
   const submit = page.getByRole('button', { name: /Confirm refund|Request refund/ });
-  await expect(submit).toBeDisabled();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/tx/${tx.uid}/${ACTION_SECRET}/refund$`));
 
   const row = await queryOne<{
     chargebackAmount: string | number | null;
@@ -896,6 +1068,41 @@ test('refund form with invalid ZIP keeps submit disabled and leaves buy_crypto u
   expect(row?.chargebackAmount).toBeNull();
   expect(row?.chargebackIban).toBeNull();
   expect(row?.chargebackAllowedDateUser).toBeNull();
+});
+
+// The two refusals below carry the API's code (DFXswiss/backend#7039): the screen keeps the form and shows its own hint.
+test('refund to a multi-account IBAN shows the personal-account hint and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  const iban = syntheticSwissIban();
+  await addSpecialExternalAccount('MultiAccountIban', iban);
+  const tx = await pendingBuyPaidFrom('tx-refund-multi', iban);
+
+  await requestRefundTo(page, tx.uid, iban);
+
+  await expect(
+    page.getByText('This IBAN cannot be used for refunds. Please select a personal bank account.', { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await expectNoChargeback(tx.buyCryptoId);
+});
+
+test('refund to an IBAN of a blocked bank shows the blocked-bank hint and leaves buy_crypto unchanged', async ({
+  page,
+}) => {
+  // Starting state: a fresh IBAN of a blocked bank (fixtures/special-accounts.ts).
+  const iban = await blockedBankIban();
+  const tx = await pendingBuyPaidFrom('tx-refund-bic', iban);
+
+  await requestRefundTo(page, tx.uid, iban);
+
+  await expect(
+    page.getByText('This bank is not supported by DFX. Please use an account at a different bank.', { exact: true }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByPlaceholder('XX XXXX XXXX XXXX XXXX X')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`/tx/${tx.uid}/${ACTION_SECRET}/refund`);
+  await expectNoChargeback(tx.buyCryptoId);
 });
 
 test('completed buy is not refundable and shows ErrorHint with DB unchanged', async ({ page }) => {
@@ -981,4 +1188,121 @@ test('a failing guest refund link reports the error without the action secret', 
   const sent = response.request().postData() ?? '';
   expect(JSON.parse(sent).route).toBe(`/tx/${tx.uid}/:secret/refund`);
   expect(sent).not.toContain(ACTION_SECRET);
+});
+
+// ---------------------------------------------------------------------------
+// /tx — Cointracking: the history API keys of the account (the DFX API's switch historyApiKeyList)
+// ---------------------------------------------------------------------------
+
+// The app keeps no switch of its own for the key list: it follows the DFX API's switch historyApiKeyList, which
+// GET /v2/user reports as the capability canManageHistoryApiKeys (src/util/cointracking-key-list-capability.util.ts).
+// Each case reads that capability of its own session from the harness's API at run time, records it on the case and
+// runs only while the API reports it on; an API without the switch sends no capability, and the app then shows the
+// single key as before.
+async function skipUnlessKeyListOn(jwt: string): Promise<void> {
+  const user = await apiGet<{ capabilities?: { canManageHistoryApiKeys?: unknown } }>('user', { jwt, version: 'v2' });
+  const on = user.capabilities?.canManageHistoryApiKeys === true;
+  test.info().annotations.push({ type: 'switch', description: `dfx-api:historyApiKeyList=${on ? 'on' : 'off'}` });
+  test.skip(!on, 'the DFX API reports its switch historyApiKeyList off (capability canManageHistoryApiKeys)');
+}
+
+// An old key of a wallet address, as accounts from before 2022 hold one. No customer route creates such a key any more,
+// so it is the visitor's starting state, written into the row of the address. Filter 009: buy and referral rewards.
+async function seedWalletKey(userId: number): Promise<string> {
+  const key = randomBytes(32).toString('hex');
+  await queryRows(`UPDATE "user" SET "apiKeyCT" = $1, "apiFilterCT" = '009' WHERE id = $2`, [key, userId]);
+  return key;
+}
+
+async function storedKeys(userId: number, userDataId: number) {
+  const wallet = await queryOne<{ apiKeyCT: string | null }>(`SELECT "apiKeyCT" FROM "user" WHERE id = $1`, [userId]);
+  const account = await queryOne<{ apiKeyCT: string | null }>(`SELECT "apiKeyCT" FROM user_data WHERE id = $1`, [
+    userDataId,
+  ]);
+  return { wallet: wallet?.apiKeyCT ?? null, account: account?.apiKeyCT ?? null };
+}
+
+async function openCoinTracking(page: Page, jwt: string): Promise<void> {
+  await openScreen(page, '/tx', jwt);
+  await page.getByRole('button', { name: 'Cointracking', exact: true }).click();
+  await expect(page.getByText('Cointracking Link (read rights)', { exact: true })).toBeVisible();
+}
+
+// The delete of the key whose heading is `heading`, then the confirmation.
+async function deleteKey(page: Page, heading: string, message: RegExp): Promise<void> {
+  const block = page
+    .locator('div')
+    .filter({ has: page.getByText(heading, { exact: true }) })
+    .last();
+  await block.getByRole('button', { name: 'Delete API key' }).click();
+  await expect(page.getByText(message)).toBeVisible();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText(message)).toHaveCount(0);
+}
+
+test('Cointracking lists the account key and an old wallet key and deletes exactly the chosen one', async ({
+  page,
+}) => {
+  const user = await createUser({ tag: 'tx-ct-keys', kycLevel: 30, completePersonalData: true });
+  await skipUnlessKeyListOn(user.jwt);
+  const walletKey = await seedWalletKey(user.userId);
+  const accountKey = required(
+    (await apiPost<{ key: string; secret: string }>('user/apiKey/CT', undefined, { jwt: user.jwt })).key,
+    'POST user/apiKey/CT must return the new key',
+  );
+
+  await openCoinTracking(page, user.jwt);
+
+  await expect(page.getByText('API key of your account', { exact: true })).toBeVisible();
+  await expect(page.getByText('API key of a wallet', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      'Keys of a wallet are old keys from before 2022. You can view and delete them, but not change them.',
+    ),
+  ).toBeVisible();
+  await expect(page.getByText('Buy, Referral', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(2);
+  // the account has a key: nothing to generate
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toHaveCount(0);
+
+  await deleteKey(page, 'API key of a wallet', /delete the API key of the wallet/);
+
+  await expect(page.getByText('API key of a wallet', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('API key of your account', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(1);
+  // exactly the wallet key is gone; the account key is the one created before
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: null, account: accountKey });
+  expect(walletKey).not.toBe(accountKey);
+
+  await deleteKey(page, 'API key of your account', /delete the API key of your account/);
+
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toBeVisible();
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: null, account: null });
+});
+
+test('Cointracking generates the account key beside an old wallet key once the wallet key is deleted', async ({
+  page,
+}) => {
+  const user = await createUser({ tag: 'tx-ct-generate', kycLevel: 30, completePersonalData: true });
+  await skipUnlessKeyListOn(user.jwt);
+  await seedWalletKey(user.userId);
+
+  await openCoinTracking(page, user.jwt);
+
+  // the wallet key is the key of the signed-in address: no account key and nothing to generate yet
+  await expect(page.getByText('API key of a wallet', { exact: true })).toBeVisible();
+  await expect(page.getByText('API key of your account', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toHaveCount(0);
+
+  await deleteKey(page, 'API key of a wallet', /delete the API key of the wallet/);
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: null, account: null });
+
+  await page.getByRole('button', { name: 'Generate API key' }).click();
+
+  await expect(page.getByText('API key of your account', { exact: true })).toBeVisible();
+  await expect(page.getByText('API secret', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(1);
+  await expect.poll(async () => (await storedKeys(user.userId, user.userDataId)).account).not.toBeNull();
+  expect((await storedKeys(user.userId, user.userDataId)).wallet).toBeNull();
 });

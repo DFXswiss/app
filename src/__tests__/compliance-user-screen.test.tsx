@@ -2,6 +2,7 @@ let mockRole = 'Compliance';
 let mockUserDataId: string | undefined = '12';
 const mockGetUserData = jest.fn();
 const mockGetKycFile = jest.fn();
+const mockDownloadUserFiles = jest.fn();
 const mockNavigate = jest.fn();
 const mockSetSplitPercent = jest.fn();
 const mockHandleSplitDrag = jest.fn();
@@ -9,6 +10,7 @@ const mockSaveBufferedFile = jest.fn();
 const mockCreateObjectURL = jest.fn();
 const mockRevokeObjectURL = jest.fn();
 const mockUserDataPanelRender = jest.fn();
+let mockTransactionsTableProps: any;
 
 jest.mock('@dfx.swiss/react', () => ({
   UserRole: { USER: 'User', VIP: 'VIP', SUPPORT: 'Support', COMPLIANCE: 'Compliance', ADMIN: 'Admin' },
@@ -18,6 +20,12 @@ jest.mock('@dfx.swiss/react', () => ({
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
   StyledLoadingSpinner: () => <div data-testid="loading-spinner" />,
+  StyledIconButton: ({ icon, onClick, isLoading }: any) => (
+    <button type="button" data-testid={`icon-${icon}`} data-loading={String(!!isLoading)} onClick={onClick} />
+  ),
+  IconColor: { BLUE: 'blue' },
+  IconSize: { MD: 'md' },
+  IconVariant: { FILE: 'file' },
 }));
 
 jest.mock('react-router-dom', () => ({
@@ -39,39 +47,43 @@ jest.mock('src/components/compliance/detail-tabs', () => ({
 }));
 
 jest.mock('src/components/compliance/transactions-tab', () => ({
-  TransactionsTable: (props: any) => (
-    <div data-testid="transactions-table">
-      <span data-testid="expanded-values">
-        {[
-          props.expandedBankTxId,
-          props.expandedCryptoInputId,
-          props.expandedBankDataId,
-          props.expandedFiatOutputId,
-          props.expandedTxUid,
-        ]
-          .map((value) => value ?? '-')
-          .join('|')}
-      </span>
-      <button type="button" onClick={() => props.onExpandBankTx(11)}>
-        expand bank tx
-      </button>
-      <button type="button" onClick={() => props.onExpandCryptoInput(22)}>
-        expand crypto input
-      </button>
-      <button type="button" onClick={() => props.onExpandBankData(33)}>
-        expand bank data
-      </button>
-      <button type="button" onClick={() => props.onExpandFiatOutput(44)}>
-        expand fiat output
-      </button>
-      <button type="button" onClick={() => props.onExpandTxUid('tx-55')}>
-        expand transaction uid
-      </button>
-      <button type="button" onClick={props.onStatusChanged}>
-        refresh transactions
-      </button>
-    </div>
-  ),
+  TransactionsTable: (props: any) => {
+    mockTransactionsTableProps = props;
+    return (
+      <div data-testid="transactions-table">
+        <span data-testid="buy-route-ids">{(props.buyRoutes ?? []).map((route: any) => route.id).join(',')}</span>
+        <span data-testid="expanded-values">
+          {[
+            props.expandedBankTxId,
+            props.expandedCryptoInputId,
+            props.expandedBankDataId,
+            props.expandedFiatOutputId,
+            props.expandedTxUid,
+          ]
+            .map((value) => value ?? '-')
+            .join('|')}
+        </span>
+        <button type="button" onClick={() => props.onExpandBankTx(11)}>
+          expand bank tx
+        </button>
+        <button type="button" onClick={() => props.onExpandCryptoInput(22)}>
+          expand crypto input
+        </button>
+        <button type="button" onClick={() => props.onExpandBankData(33)}>
+          expand bank data
+        </button>
+        <button type="button" onClick={() => props.onExpandFiatOutput(44)}>
+          expand fiat output
+        </button>
+        <button type="button" onClick={() => props.onExpandTxUid('tx-55')}>
+          expand transaction uid
+        </button>
+        <button type="button" onClick={props.onStatusChanged}>
+          refresh transactions
+        </button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('src/components/compliance/file-preview-panel', () => ({
@@ -144,7 +156,11 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, key: string) => key }),
 }));
 jest.mock('src/hooks/compliance.hook', () => ({
-  useCompliance: () => ({ getUserData: mockGetUserData, getKycFile: mockGetKycFile }),
+  useCompliance: () => ({
+    getUserData: mockGetUserData,
+    getKycFile: mockGetKycFile,
+    downloadUserFiles: mockDownloadUserFiles,
+  }),
 }));
 jest.mock('src/hooks/guard.hook', () => ({ useSupportDashboardGuard: () => undefined }));
 jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
@@ -217,6 +233,11 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+interface DossierRequest {
+  resolve: (value: ComplianceUserData) => void;
+  reject: (reason?: unknown) => void;
+}
+
 describe('ComplianceUserScreen', () => {
   beforeAll(() => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: mockCreateObjectURL });
@@ -238,6 +259,13 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
   });
 
+  it('hands the buy routes of the dossier to the transactions tab for the route change', async () => {
+    await renderDossier(dossier({ buyRoutes: [{ id: 31 }, { id: 32 }] }));
+
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+    expect(screen.getByTestId('buy-route-ids')).toHaveTextContent('31,32');
+  });
+
   it('shows an error when the route has no customer id', async () => {
     mockUserDataId = undefined;
 
@@ -245,6 +273,31 @@ describe('ComplianceUserScreen', () => {
 
     await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('No ID provided'));
     expect(mockGetUserData).not.toHaveBeenCalled();
+  });
+
+  it.each(['NaN', 'undefined', 'abc', '0', '-1', '1.5'])(
+    'shows an invalid-id error and sends no request for the route id %p',
+    async (routeId) => {
+      mockUserDataId = routeId;
+
+      render(<ComplianceUserScreen />);
+
+      await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid ID'));
+      expect(mockGetUserData).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('user-data-panel')).not.toBeInTheDocument();
+    },
+  );
+
+  it('drops the dossier and sends no request when the route id turns invalid', async () => {
+    const { rerender } = await renderDossier();
+
+    mockUserDataId = 'NaN';
+    rerender(<ComplianceUserScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Invalid ID'));
+    expect(screen.queryByTestId('user-data-panel')).not.toBeInTheDocument();
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData).toHaveBeenCalledWith(12);
   });
 
   it.each([
@@ -307,6 +360,215 @@ describe('ComplianceUserScreen', () => {
 
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     expect(mockUserDataPanelRender).toHaveBeenCalledTimes(rendersBeforeRejection);
+  });
+
+  it.each([
+    {
+      name: 'is shown',
+      shown: true,
+      settleNewer: (newer: DossierRequest) => newer.resolve(dossier({ users: [{}, {}] })),
+      expectNewer: () => {
+        expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      },
+    },
+    {
+      name: 'fails',
+      shown: false,
+      settleNewer: (newer: DossierRequest) => newer.reject(new Error('Newer reload failed')),
+      // A failed reload of the same customer keeps the dossier on the screen, not the superseded answer, and says so.
+      expectNewer: () => {
+        expect(screen.getByRole('button', { name: 'Users (1)' })).toBeInTheDocument();
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed: Newer reload failed');
+      },
+    },
+  ])(
+    'settles a superseded transaction reload only once the newer reload $name, with its result',
+    async ({ shown, settleNewer, expectNewer }) => {
+      await renderDossier();
+      const older = deferred<ComplianceUserData>();
+      const newer = deferred<ComplianceUserData>();
+      mockGetUserData.mockReset();
+      mockGetUserData.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+
+      // Two stops reload the dossier one after the other; the first reload is superseded by the second.
+      let olderResult: boolean | undefined;
+      let newerResult: boolean | undefined;
+      let olderReload: Promise<boolean> | undefined;
+      let newerReload: Promise<boolean> | undefined;
+      act(() => {
+        olderReload = mockTransactionsTableProps.onStatusChanged();
+      });
+      act(() => {
+        newerReload = mockTransactionsTableProps.onStatusChanged();
+      });
+      void olderReload?.then((result) => (olderResult = result));
+      void newerReload?.then((result) => (newerResult = result));
+
+      // The superseded reload answers first and shows nothing: it does not settle yet.
+      await act(async () => {
+        older.resolve(dossier({ users: [{}, {}, {}] }));
+      });
+      expect(olderResult).toBeUndefined();
+      expect(screen.queryByRole('button', { name: 'Users (3)' })).not.toBeInTheDocument();
+
+      await act(async () => {
+        settleNewer(newer);
+      });
+      expect(newerResult).toBe(shown);
+      expect(olderResult).toBe(shown);
+      expectNewer();
+    },
+  );
+
+  it('resolves the transactions reload callback with false for a failed reload, keeping the dossier with the failure, and with true for the next shown reload', async () => {
+    await renderDossier();
+    mockGetUserData.mockReset();
+    mockGetUserData
+      .mockRejectedValueOnce(new Error('Dossier reload failed'))
+      .mockResolvedValueOnce(dossier({ users: [{}, {}] }));
+
+    let failedReload: boolean | undefined;
+    await act(async () => {
+      failedReload = await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(failedReload).toBe(false);
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed: Dossier reload failed');
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+
+    let nextReload: boolean | undefined;
+    await act(async () => {
+      nextReload = await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(nextReload).toBe(true);
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+  });
+
+  it('keeps the reload marks of the transaction rows across a tab switch and clears the stale ones with a shown reload', async () => {
+    await renderDossier();
+    act(() => {
+      mockTransactionsTableProps.reloadMarks.setStaleTxIds(new Set([7]));
+      mockTransactionsTableProps.reloadMarks.setStopsInFlight(new Set([8]));
+    });
+
+    // Another tab unmounts the transactions table; coming back shows the same marks.
+    fireEvent.click(screen.getByRole('button', { name: 'Users (1)' }));
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Transactions (1)' }));
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+    expect([...mockTransactionsTableProps.reloadMarks.staleTxIds]).toEqual([7]);
+    expect([...mockTransactionsTableProps.reloadMarks.stopsInFlight]).toEqual([8]);
+
+    // A newly shown dossier is newer than the failed reload; the running stop keeps its mark.
+    mockGetUserData.mockResolvedValueOnce(dossier());
+    await act(async () => {
+      await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(mockTransactionsTableProps.reloadMarks.staleTxIds.size).toBe(0);
+    expect([...mockTransactionsTableProps.reloadMarks.stopsInFlight]).toEqual([8]);
+  });
+
+  it('does not show the old dossier of an account again when coming back to it, also when its new load fails', async () => {
+    const { rerender } = await renderDossier();
+    mockGetUserData.mockReset();
+    // A reload of customer 12 fails: the older dossier stays, with the failure.
+    mockGetUserData.mockRejectedValueOnce(new Error('Reload of 12 failed'));
+    await act(async () => {
+      await mockTransactionsTableProps.onStatusChanged();
+    });
+    expect(screen.getByTestId('transactions-table')).toBeInTheDocument();
+
+    // Customer 13 opens and does not answer; back on 12 before it does.
+    const customer13 = deferred<ComplianceUserData>();
+    const customer12Again = deferred<ComplianceUserData>();
+    mockGetUserData.mockReturnValueOnce(customer13.promise).mockReturnValueOnce(customer12Again.promise);
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    mockUserDataId = '12';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenLastCalledWith(12));
+
+    // The old dossier of 12 is not shown again while its new load runs ...
+    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+
+    // ... nor after that load failed: the failure replaces it.
+    await act(async () => {
+      customer12Again.reject(new Error('Load of 12 failed'));
+    });
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Load of 12 failed');
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+
+    // The answer of 13 arrives late and changes nothing.
+    await act(async () => {
+      customer13.resolve(dossier({ users: [{}, {}] }));
+    });
+    expect(screen.queryByTestId('transactions-table')).not.toBeInTheDocument();
+  });
+
+  it('resolves a transaction reload of the previous customer as not shown, so its rows stay marked', async () => {
+    const { rerender } = await renderDossier();
+    const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;
+    mockGetUserData.mockReset();
+    mockGetUserData.mockResolvedValue(dossier({ users: [{}, {}] }));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    expect(await screen.findByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+
+    // A stop or route change of customer 12 ends while 13 is open and asks for its reload.
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await reloadOfPreviousCustomer();
+    });
+    expect(result).toBe(false);
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData).toHaveBeenCalledWith(13);
+  });
+
+  it('ignores a late transaction reload of the previous customer while the next one loads', async () => {
+    const { rerender } = await renderDossier();
+    const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;
+    const nextCustomer = deferred<ComplianceUserData>();
+    mockGetUserData.mockReset();
+    mockGetUserData.mockReturnValueOnce(nextCustomer.promise).mockResolvedValue(dossier({ users: [{}, {}, {}] }));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(mockGetUserData).toHaveBeenCalledWith(13));
+
+    // The route change, stop or resume of customer 12 answers late and asks for its reload.
+    act(() => {
+      void reloadOfPreviousCustomer();
+    });
+
+    await act(async () => {
+      nextCustomer.resolve(dossier({ users: [{}, {}] }));
+    });
+
+    expect(await screen.findByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late transaction reload of the previous customer after the next one loaded', async () => {
+    const { rerender } = await renderDossier();
+    const reloadOfPreviousCustomer = mockTransactionsTableProps.onStatusChanged;
+    mockGetUserData.mockReset();
+    mockGetUserData.mockResolvedValue(dossier({ users: [{}, {}] }));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    expect(await screen.findByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+
+    act(() => {
+      void reloadOfPreviousCustomer();
+    });
+
+    expect(mockGetUserData).toHaveBeenCalledTimes(1);
+    expect(mockGetUserData).toHaveBeenCalledWith(13);
+    expect(screen.getByRole('button', { name: 'Users (2)' })).toBeInTheDocument();
+    expect(screen.queryByTestId('loading-spinner')).not.toBeInTheDocument();
   });
 
   it('shows the missing-id error if the route id disappears after data loaded', async () => {
@@ -425,7 +687,7 @@ describe('ComplianceUserScreen', () => {
         viewKycFiles: false,
         viewKycLogs: false,
         viewIpLogs: false,
-        viewSupportIssues: false,
+        viewSupportIssues: true,
       },
       transactions: undefined,
       users: undefined,
@@ -447,6 +709,8 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByTestId('support-overview-panel')).toBeInTheDocument();
     expect(screen.queryByTestId('recommendation-panel')).not.toBeInTheDocument();
     expect(screen.queryByTestId('kyc-files-panel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'KYC' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('icon-file')).not.toBeInTheDocument();
     expect(mockSetSplitPercent).toHaveBeenCalledWith(50);
 
     fireEvent.click(screen.getByRole('button', { name: 'refresh account access' }));
@@ -531,6 +795,19 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByTestId('notes-tab')).toBeInTheDocument();
   });
 
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+    ['false', false],
+  ])('permits transaction actions only when the API says exactly true (%p)', async (permission, isPermitted) => {
+    const { permissions } = dossier();
+
+    await renderDossier(dossier({ permissions: { ...permissions, canPerformTransactionActions: permission } }));
+
+    expect(mockTransactionsTableProps.canPerformActions).toBe(isPermitted);
+  });
+
   it('hides the right side when Compliance has no KYC-file permission', async () => {
     const data = dossier({
       permissions: {
@@ -549,6 +826,76 @@ describe('ComplianceUserScreen', () => {
     expect(container.querySelector('.cursor-col-resize')).not.toBeInTheDocument();
     expect(screen.queryByTestId('file-preview-panel')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^KYC Log \(/ })).not.toBeInTheDocument();
+  });
+
+  it('opens the KYC review of the customer', async () => {
+    await renderDossier();
+
+    fireEvent.click(screen.getByRole('button', { name: 'KYC' }));
+
+    expect(mockNavigate).toHaveBeenCalledWith('/compliance/user/12/kyc');
+  });
+
+  it('downloads the customer files and shows the progress', async () => {
+    const download = deferred<void>();
+    mockDownloadUserFiles.mockReturnValueOnce(download.promise);
+    await renderDossier();
+
+    fireEvent.click(screen.getByTestId('icon-file'));
+
+    expect(mockDownloadUserFiles).toHaveBeenCalledWith([12]);
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'true');
+    await act(async () => download.resolve());
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { failure: new Error('Zip failed'), expectedMessage: 'Zip failed' },
+    { failure: 'failure', expectedMessage: 'Error downloading files' },
+  ])('shows a failed files download until the next one starts', async ({ failure, expectedMessage }) => {
+    mockDownloadUserFiles.mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined);
+    await renderDossier();
+
+    fireEvent.click(screen.getByTestId('icon-file'));
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent(expectedMessage));
+    expect(screen.getByTestId('user-data-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
+
+    fireEvent.click(screen.getByTestId('icon-file'));
+    await waitFor(() => expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false'));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('keeps the download state of one customer away from the next one', async () => {
+    const download12 = deferred<void>();
+    const download13 = deferred<void>();
+    mockDownloadUserFiles.mockReturnValueOnce(download12.promise).mockReturnValueOnce(download13.promise);
+    const { rerender } = await renderDossier();
+    fireEvent.click(screen.getByTestId('icon-file'));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false'));
+    fireEvent.click(screen.getByTestId('icon-file'));
+    expect(mockDownloadUserFiles).toHaveBeenLastCalledWith([13]);
+
+    await act(async () => download12.reject(new Error('Zip 12 failed')));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'true');
+
+    await act(async () => download13.resolve());
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
+  });
+
+  it('shows a failed reload above the dossier that stays open', async () => {
+    await renderDossier();
+    mockGetUserData.mockRejectedValueOnce(new Error('Reload failed'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'refresh account access' }));
+
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed'));
+    expect(screen.getByTestId('user-data-panel')).toBeInTheDocument();
   });
 
   it('opens, downloads, closes and revokes a valid file preview', async () => {

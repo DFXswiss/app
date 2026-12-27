@@ -4,7 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { CATALOG_DIR, checkCatalogs, main, placeholders, readCatalogs, runEntry } from './translation-catalogs.mjs';
+import {
+  CATALOG_DIR,
+  checkCatalogs,
+  duplicateKeys,
+  findDuplicates,
+  main,
+  placeholders,
+  readCatalogs,
+  runEntry,
+} from './translation-catalogs.mjs';
 
 const agreeing = () => ({
   de: {
@@ -150,6 +159,37 @@ test('main fails with one line per problem and passes agreeing catalogs', () => 
     const out = collect();
     assert.equal(main({ root, log: out.log, error: out.error }), 0);
     assert.deepEqual(out.lines.log, ['Translation catalogs agree: de, fr, it.']);
+  });
+});
+
+test('duplicateKeys names each key that one object holds twice, with its path', () => {
+  assert.deepEqual(duplicateKeys('"text"'), []);
+  assert.deepEqual(duplicateKeys('{"a": {"x": "1", "y": "x"}, "b": {"x": "2"}}'), []);
+  assert.deepEqual(
+    duplicateKeys(
+      '{"screens/home": {"Send": "Senden", "Say \\"hi\\"": "\\"Hallo\\"", "Send": "Schicken", "Send": "Los", "Say \\"hi\\"": "Hi"},' +
+        ' "list": [{"a": 1, "a": 2}, ["b", "b"]], "list": []}',
+    ),
+    ['screens/home > Send', 'screens/home > Say "hi"', 'list > [] > a', 'list'],
+  );
+});
+
+test('main reports a key added twice to one namespace, which JSON.parse would hide', () => {
+  withRepo(agreeing(), (root) => {
+    const directory = path.join(root, CATALOG_DIR);
+    fs.writeFileSync(
+      path.join(directory, 'de.json'),
+      '{"screens/home": {"Send": "Senden", "Step {{step}}": "Schritt {{step}}", "Send": "Schicken"},' +
+        ' "general/errors": {"invoice": "An {{ recipient }}"}}',
+    );
+    assert.deepEqual(findDuplicates(directory), ['de: "screens/home > Send" occurs more than once; keep one entry']);
+    const out = collect();
+    assert.equal(main({ root, log: out.log, error: out.error }), 1);
+    assert.deepEqual(out.lines.error, [
+      `Translation catalogs in ${CATALOG_DIR} disagree (1):`,
+      '  - de: "screens/home > Send" occurs more than once; keep one entry',
+      'Add, rename or remove a text in every catalog in the same pull request.',
+    ]);
   });
 });
 

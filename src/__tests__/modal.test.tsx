@@ -199,6 +199,13 @@ describe('Modal', () => {
 
     const close = screen.getByRole('button', { name: 'Close' });
     expect(surface).toContainElement(close);
+    // the way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): first in the header row, before the title
+    const header = close.parentElement as HTMLElement;
+    expect(header).toHaveClass('dfx-modal-header');
+    expect(header.firstElementChild).toBe(close);
+    expect(close.compareDocumentPosition(screen.getByRole('heading', { name: 'Accounts' }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     fireEvent.click(close);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

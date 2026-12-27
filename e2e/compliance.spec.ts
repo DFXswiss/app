@@ -1,6 +1,13 @@
-import { test, expect, APIRequestContext, Route } from '@playwright/test';
+import { test, expect, APIRequestContext, Page, Route } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
+import {
+  accountPermissionsForRole,
+  StaffAccount,
+  staffCapabilitiesForRole,
+  withAccountPermissions,
+  withStaffCapabilities,
+} from './helpers/staff-capabilities';
 import { createTestCredentials } from './test-wallet';
 
 /**
@@ -31,8 +38,14 @@ const TEST_TRANSACTION_WITHOUT_CUSTOMER_ID = '300';
 // (see canResume in transactions-tab.tsx). The standard test data has no stopped transaction, so
 // seed one before regenerating these baselines.
 const TEST_STOPPED_TX_UID = 'T2AC46F80RESUME01';
+// Requires a local BuyCrypto on this transaction uid, owned by TEST_USER_DATA_ID, on a buy route, not completed,
+// not stopped, in no payout batch, without a refund and with a status before the payout (for example Created or
+// MissingLiquidity) — then the local API allows the route change, and that renders the change route button. The
+// customer needs a second active buy route so the dialog shows a choice. Seed both before regenerating these
+// baselines.
+const TEST_PENDING_TX_UID = 'T2AC46F80ROUTE001';
 
-const API_URL = process.env.REACT_APP_API_URL! + '/v1';
+const API_URL = `${process.env.REACT_APP_API_URL}/v1`;
 
 /**
  * Read ADMIN_SEED from the API .env file
@@ -68,6 +81,98 @@ async function getAdminAuth(request: APIRequestContext): Promise<string> {
 
   const data = await response.json();
   return data.accessToken;
+}
+
+type SupportAnswer = { userData: StaffAccount & Record<string, unknown>; permissions?: Record<string, unknown> };
+type UserAnswer = { capabilities?: Record<string, unknown> } & Record<string, unknown>;
+
+// The fields of GET support/:id permissions and of GET /v2/user capabilities that the API decides by the session.
+const ACCOUNT_STAFF_FIELDS = Object.keys(accountPermissionsForRole('Admin'));
+const STAFF_CAPABILITY_FIELDS = Object.keys(staffCapabilitiesForRole('Admin'));
+
+const without = (values: Record<string, unknown> | undefined, keys: string[]) =>
+  Object.fromEntries(Object.entries(values ?? {}).filter(([key]) => !keys.includes(key)));
+
+// Answers GET support/:id of the test customer with the API's answer changed.
+const changeAccountAnswer = (page: Page, change: (data: SupportAnswer) => SupportAnswer) =>
+  page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: change(await response.json()) });
+  });
+
+// The test customer is a personal account; these shots give it a linked organization in the answer.
+const organizationAccount = (data: SupportAnswer): SupportAnswer => ({
+  ...data,
+  userData: {
+    ...data.userData,
+    accountType: 'Organization',
+    organization: {
+      id: 1,
+      name: 'Muster Handels AG',
+      street: 'Bahnhofstrasse',
+      houseNumber: '1',
+      zip: '8001',
+      location: 'Zürich',
+      country: { name: 'Switzerland', symbol: 'CH' },
+      legalEntity: 'AG',
+      signatoryPower: 'Single',
+    },
+  },
+});
+
+// The account answer as the API gives it to a session of the role: the role's staff actions on the account as it is
+// answered (its organization fields only for an organization account with a linked organization), the account's own
+// fields (its read permissions) kept.
+const accountForRole =
+  (role: string) =>
+  (data: SupportAnswer): SupportAnswer => ({
+    ...data,
+    permissions: withAccountPermissions(without(data.permissions, ACCOUNT_STAFF_FIELDS), role, data.userData),
+  });
+const complianceAccount = accountForRole('Compliance');
+const adminAccount = accountForRole('Admin');
+
+// Opens the dossier of the test customer as a Compliance session. The browser holds an unsigned Compliance token, which
+// the API refuses, so every API request is forwarded with the real Admin token; the two answers that depend on the
+// session, the capabilities of GET /v2/user and the staff actions of GET support/:id, are given as the API gives them
+// to Compliance. changeAccount changes the account answer before that.
+async function openAsCompliance(
+  page: Page,
+  adminToken: string,
+  changeAccount: (data: SupportAnswer) => SupportAnswer = (data) => data,
+): Promise<void> {
+  const adminPayload = JSON.parse(Buffer.from(adminToken.split('.')[1], 'base64url').toString('utf8')) as Record<
+    string,
+    unknown
+  >;
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const complianceToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: adminPayload.account,
+    user: adminPayload.user,
+    role: 'Compliance',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
+    exp: adminPayload.exp,
+  })}.unsigned`;
+
+  // The last route registered runs first: it swaps the token and falls back to the answers below, whose fetch then
+  // carries the Admin token too.
+  await changeAccountAnswer(page, (data) => complianceAccount(changeAccount(data)));
+  await page.route(
+    (url) => url.pathname.endsWith('/v2/user'),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const user = (await response.json()) as UserAnswer;
+      const own = { ...user, capabilities: without(user.capabilities, STAFF_CAPABILITY_FIELDS) };
+      await route.fulfill({ response, json: withStaffCapabilities(own, 'Compliance') });
+    },
+  );
+  const asAdmin = (route: Route) =>
+    route.fallback({ headers: { ...route.request().headers(), authorization: `Bearer ${adminToken}` } });
+  await page.route('**/v1/**', asAdmin);
+  await page.route('**/v2/**', asAdmin);
+
+  await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${complianceToken}`);
 }
 
 test.describe('Compliance Pages - Visual Regression Tests', () => {
@@ -247,34 +352,14 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         .first()
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-24-account-merge.png', {
+      await expect(page).toHaveScreenshot('compliance-user-32-account-merge.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
     });
 
     test('shows the personal data edit form to Compliance without the names', async ({ page }) => {
-      // The browser's role guard reads the role from an unsigned token; the API never sees it, because
-      // every API request below is forwarded with the real Admin token.
-      const adminPayload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as Record<
-        string,
-        unknown
-      >;
-      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
-      const complianceToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
-        account: adminPayload.account,
-        user: adminPayload.user,
-        role: 'Compliance',
-        hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
-        exp: adminPayload.exp,
-      })}.unsigned`;
-
-      const continueAsAdmin = (route: Route) =>
-        route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${token}` } });
-      await page.route('**/v1/**', continueAsAdmin);
-      await page.route('**/v2/**', continueAsAdmin);
-
-      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${complianceToken}`);
+      await openAsCompliance(page, token);
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(2000);
 
@@ -345,6 +430,121 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       });
     });
 
+    // The Admin shots of the organization: the account gets a linked organization, and its permissions are the
+    // Admin's on such an account, which the real API cannot answer for the personal test account.
+    const withOrganization = (page: Page) =>
+      changeAccountAnswer(page, (data) => adminAccount(organizationAccount(data)));
+
+    test('shows the organization data with its edit entry point', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const editButton = page.getByRole('button', { name: 'Edit organization data', exact: true });
+      await expect(editButton).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-25-organization-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the organization data edit form', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await expect(page.locator('#organization-edit-name')).toBeVisible();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-26-edit-organization-data.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows a validation error in the organization data edit form', async ({ page }) => {
+      await withOrganization(page);
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await page.locator('#organization-edit-name').fill('');
+      const nameError = page.getByText('name cannot be cleared', { exact: true });
+      await expect(nameError).toBeVisible();
+      await nameError.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-27-edit-organization-data-invalid.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows that saving organization data is not enabled', async ({ page }) => {
+      await withOrganization(page);
+      await page.route(`**/v1/userData/${TEST_USER_DATA_ID}/operatorMutation`, async (route) => {
+        if (route.request().method() === 'PUT') {
+          await route.fulfill({
+            status: 404,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: 404, message: 'Not Found' }),
+          });
+          return;
+        }
+        await route.fallback();
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await page.locator('#organization-edit-zip').fill('8002');
+      await page.locator('#organization-edit-reason').fill('Commercial register extract');
+      await page.getByTestId('organization-edit-form').getByRole('button', { name: 'Save', exact: true }).click();
+
+      const notEnabled = page.getByText('Editing organization data is not enabled on this environment yet.', {
+        exact: false,
+      });
+      await expect(notEnabled).toBeVisible();
+      await notEnabled.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-28-edit-organization-data-not-enabled.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the organization data edit form to Compliance with the name read only', async ({ page }) => {
+      await openAsCompliance(page, token, organizationAccount);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      await page.getByRole('button', { name: 'Edit organization data', exact: true }).click();
+      await expect(page.locator('#organization-edit-name')).toHaveAttribute('readonly', '');
+      await expect(page.locator('#organization-edit-street')).toBeEditable();
+      // The dossier scrolls in its own column; start the shot at the section heading, not at the button.
+      await page
+        .getByText('Organization Data', { exact: true })
+        .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+
+      await expect(page).toHaveScreenshot('compliance-user-29-edit-organization-data-compliance.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
     test('shows account access toggles in the off state', async ({ page }) => {
       await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
         const response = await route.fetch();
@@ -394,7 +594,8 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(2000);
 
-      await page.route(`**/v1/support/${TEST_SWITCH_USER_DATA_ID}`, () => {});
+      // never answered, so the screen stays in its loading state
+      await page.route(`**/v1/support/${TEST_SWITCH_USER_DATA_ID}`, () => undefined);
       await page.evaluate((userDataId) => {
         window.history.pushState({}, '', `/compliance/user/${userDataId}`);
         window.dispatchEvent(new PopStateEvent('popstate'));
@@ -503,13 +704,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           body: JSON.stringify({ clerk: 'E2E Clerk' }),
         });
       });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
-        });
-      });
 
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
@@ -560,13 +754,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           body: JSON.stringify({ statusCode: 400, message: 'Address is blocked or deleted' }),
         });
       });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
-        });
-      });
 
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
@@ -614,13 +801,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({ clerk: 'E2E Clerk' }),
-        });
-      });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
         });
       });
 
@@ -754,9 +934,312 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         maxDiffPixels: 5000,
       });
 
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/transaction/admin/*/resume', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Only transactions with passed AML check can be resumed' },
+        });
+      });
+      await page.getByRole('button', { name: 'Resume', exact: true }).last().click();
+      await expect(page.getByText('Only transactions with passed AML check can be resumed')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-33-resume-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
       // Close without confirming — visual test must not mutate server state
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(page.getByText('Transaktion fortsetzen')).not.toBeVisible();
+    });
+
+    test('shows the API refusal of a stop inside the dialog', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await transactionsTab.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      // Expand the pending transaction via its UID cell
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+
+      const stopButton = page.getByRole('button', { name: 'Stop', exact: true });
+      await expect(stopButton).toBeVisible({ timeout: 10000 });
+      await stopButton.scrollIntoViewIfNeeded();
+      await stopButton.click();
+      await expect(page.getByText('Transaktion stoppen')).toBeVisible();
+
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/transaction/admin/*/stop', async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        await route.fulfill({ status: 400, json: { statusCode: 400, message: 'Transaction is already stopped' } });
+      });
+      await page.getByRole('button', { name: 'Stop', exact: true }).last().click();
+      await expect(page.getByText('Transaction is already stopped')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-34-stop-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText('Transaktion stoppen')).not.toBeVisible();
+    });
+
+    test('shows change route action for a pending BuyCrypto', async ({ page }) => {
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await transactionsTab.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      // Expand the pending transaction via its UID cell
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+
+      const changeRouteButton = page.getByRole('button', { name: 'Change route', exact: true });
+      await expect(changeRouteButton).toBeVisible({ timeout: 10000 });
+      await changeRouteButton.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-25-pending-tx-change-route-action.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await changeRouteButton.click();
+      await expect(page.getByText('Route ändern')).toBeVisible();
+      await page.waitForTimeout(500);
+
+      await expect(page).toHaveScreenshot('compliance-user-26-change-route-dialog.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // A chosen route enables the confirm button
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-27-change-route-selected.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // The API refusal inside the dialog — answered by a stub, so nothing on the server changes
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText('Cannot update route: payout already in progress or completed')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-28-change-route-error.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText('Route ändern')).not.toBeVisible();
+    });
+
+    test('shows the change route dialog without another active buy route', async ({ page }) => {
+      // The dossier offers no target for the pending transaction, as the API does when the customer has no other
+      // active buy route
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, buyCryptoRouteChangeBuyIds: [] } : tx,
+            )
+          : [];
+        await route.fulfill({ response, json: { ...data, transactions } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      await expect(page.getByText('Keine andere wählbare Kaufroute vorhanden.')).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-29-change-route-no-route.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    });
+
+    test('shows the change route dialog once the reload after a refusal no longer allows the change', async ({
+      page,
+    }) => {
+      // The refusal is a stub; after it, every reloaded dossier reports the API's refusal for a payout that started
+      // meanwhile. Nothing on the server changes.
+      let refused = false;
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        refused = true;
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        if (!refused) return route.fulfill({ response, json: data });
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID
+                ? {
+                    ...tx,
+                    buyCryptoRouteChangeAllowed: false,
+                    buyCryptoRouteChangeRefusal: 'PayoutStarted',
+                    buyCryptoRouteChangeBuyIds: undefined,
+                  }
+                : tx,
+            )
+          : [];
+        await route.fulfill({ response, json: { ...data, transactions } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText(/Die Route kann nicht mehr geändert werden/)).toBeVisible({ timeout: 10000 });
+      await expect(routeSelect).toHaveCount(0);
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-35-change-route-not-offered.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    });
+
+    test('shows the route change locked and the dossier reload failure after a refusal whose reload failed', async ({
+      page,
+    }) => {
+      // The refusal is a stub; after it, every dossier reload fails. Nothing on the server changes.
+      let refused = false;
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+        refused = true;
+        await route.fulfill({
+          status: 400,
+          json: { statusCode: 400, message: 'Cannot update route: payout already in progress or completed' },
+        });
+      });
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        if (!refused) return route.continue();
+        await route.fulfill({ status: 500, json: { statusCode: 500, message: 'Internal server error' } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(page.getByText(/Die Kundendaten konnten nicht neu geladen werden/)).toBeVisible({ timeout: 10000 });
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-36-change-route-reload-failed.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText(/^Reload failed:/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Change route', exact: true })).toHaveCount(0);
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-37-dossier-reload-failed.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+    });
+
+    test('shows the mail reset note and the running route change', async ({ page }) => {
+      // The dossier says that the change resets the mail send date of the pending transaction
+      await page.route(`**/v1/support/${TEST_USER_DATA_ID}`, async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        const transactions = Array.isArray(data.transactions)
+          ? data.transactions.map((tx: Record<string, unknown>) =>
+              tx.uid === TEST_PENDING_TX_UID ? { ...tx, buyCryptoRouteChangeResetsMail: true } : tx,
+            )
+          : [];
+        await route.fulfill({ response, json: { ...data, transactions } });
+      });
+
+      await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(2000);
+
+      const transactionsTab = page.getByRole('button', { name: /Transactions \(/i });
+      await transactionsTab.click();
+      await page.getByText(TEST_PENDING_TX_UID, { exact: true }).click();
+      await page.getByRole('button', { name: 'Change route', exact: true }).click();
+      await expect(page.getByText(/setzt das Mail-Versanddatum zurück/)).toBeVisible();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-30-change-route-mail-reset.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
+
+      // The route change never gets an answer, so the dialog stays in its loading state and nothing changes
+      await page.route('**/v1/buyCrypto/*', async (route) => {
+        if (route.request().method() !== 'PUT') return route.continue();
+      });
+      const routeSelect = page.getByLabel('Neue Kaufroute');
+      const firstRouteValue = await routeSelect.locator('option:not([disabled])').first().getAttribute('value');
+      await routeSelect.selectOption(firstRouteValue ?? '');
+      await page.getByRole('button', { name: 'Change route', exact: true }).last().click();
+      await expect(routeSelect).toBeDisabled();
+      await page.waitForTimeout(300);
+
+      await expect(page).toHaveScreenshot('compliance-user-31-change-route-loading.png', {
+        fullPage: true,
+        maxDiffPixels: 5000,
+      });
     });
 
     test('shows Users tab', async ({ page }) => {

@@ -34,10 +34,13 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
-import { useWalletContext } from 'src/contexts/wallet.context';
+import { paymentCause, paymentFailure, submitFailureCode } from 'src/components/home/wallet/passkey-submit';
+import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
+import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
+import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { useCountdown } from 'src/hooks/countdown.hook';
 import { useTxHelper } from 'src/hooks/tx-helper.hook';
 import { ErrorHint } from '../components/error-hint';
@@ -68,7 +71,10 @@ export default function SellInfoScreen(): JSX.Element {
   const { getAsset } = useAsset();
   const { getCurrency } = useFiat();
   const { currencies, receiveFor } = useSell();
-  const { closeServices } = useAppHandlingContext();
+  const { closeServices, isEmbedded, canClose } = useAppHandlingContext();
+  // Close hands the customer back to the partner (frame, widget or redirect); the app alone has nothing to close, and
+  // its way back is the arrow at the top left (CONTRIBUTING.md, "Navigation: the way back").
+  const partnerClose = isEmbedded || canClose;
   const { sendTransaction, canSendTransaction } = useTxHelper();
   const { activeWallet } = useWalletContext();
   const { getTransactionByRequestId } = useTransaction();
@@ -86,6 +92,10 @@ export default function SellInfoScreen(): JSX.Element {
   const [kycError, setKycError] = useState<TransactionError>();
   const [isProcessing, setIsProcessing] = useState(false);
   const [sellTxId, setSellTxId] = useState<string>();
+  // The cause of a failed passkey payment, under the button (showPaymentFailure), and whether that payment may be on
+  // its way, which hides the button.
+  const [paymentError, setPaymentError] = useState<string>();
+  const [paymentMayBeSent, setPaymentMayBeSent] = useState(false);
 
   // default params
   useEffect(() => {
@@ -146,8 +156,10 @@ export default function SellInfoScreen(): JSX.Element {
     };
   }, [paymentInfo, isLoading]);
 
+  // A payment that may be on its way keeps its order: the polling above waits for it, and a new quote would watch
+  // another order.
   useEffect(() => {
-    if (remainingSeconds <= 1 && !isProcessing && !showsCompletion) fetchData();
+    if (remainingSeconds <= 1 && !isProcessing && !showsCompletion && !paymentMayBeSent) fetchData();
   }, [remainingSeconds, isProcessing]);
 
   useEffect(() => fetchData(), [asset, currency, bankAccount, amountIn, amountOut]);
@@ -221,6 +233,7 @@ export default function SellInfoScreen(): JSX.Element {
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
         setKycError(sell.error);
         return undefined;
     }
@@ -235,14 +248,39 @@ export default function SellInfoScreen(): JSX.Element {
     }
 
     setIsProcessing(true);
+    setPaymentError(undefined);
 
     try {
       if (canSendTransaction()) await sendTransaction(paymentInfo).then(setSellTxId);
       setConfirmedPaymentInfo(paymentInfo);
       setShowsCompletion(true);
+    } catch (error) {
+      showPaymentFailure(error);
     } finally {
       setIsProcessing(false);
     }
+  }
+
+  // A failed wallet payment, as /sell shows it (sell.screen.tsx showPaymentFailure and showFinalFailure). A rejection
+  // in the wallet keeps the customer on the order. The passkey wallet names the cause under the button and keeps the
+  // order and its rate: wallet-api's sentence or the text of the error's code (the device's refusals before the
+  // signature included), else the general failure; nothing was signed or sent, and the next click prepares a new
+  // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way: its sentence stays and the
+  // button goes, so that no second payment follows; the polling above shows the completion once it arrives. Another
+  // wallet shows the manual transfer, whose Retry loads the order again.
+  function showPaymentFailure(error: unknown): void {
+    if (hasUserRejectedCode(error)) return;
+    if (activeWallet !== WalletType.PASSKEY) {
+      setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
+      return;
+    }
+    if (submitFailureCode(error)) {
+      setPaymentError(translate('screens/home', paymentFailure(error).text));
+      if (submitFailureCode(error) === 'submit-unknown') setPaymentMayBeSent(true);
+      return;
+    }
+    const cause = paymentCause(error);
+    setPaymentError(cause ? translate('screens/home', cause) : translate('screens/sell', WALLET_SELL_FAILED));
   }
 
   function getPaymentInfoString(paymentInfo: Sell, selectedBankAccount: BankAccount): string {
@@ -253,7 +291,7 @@ export default function SellInfoScreen(): JSX.Element {
     );
   }
 
-  useLayoutOptions({ textStart: true, backButton: false });
+  useLayoutOptions({ textStart: true });
 
   return (
     <>
@@ -274,11 +312,13 @@ export default function SellInfoScreen(): JSX.Element {
       ) : customAmountError ? (
         <>
           <StyledInfoText invertedIcon>{customAmountError}</StyledInfoText>
-          <StyledButton
-            width={StyledButtonWidth.FULL}
-            label={translate('general/actions', 'Close')}
-            onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
-          />
+          {partnerClose && (
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('general/actions', 'Close')}
+              onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
+            />
+          )}
         </>
       ) : kycError ? (
         <QuoteErrorHint type={TransactionType.SELL} error={kycError} />
@@ -361,7 +401,7 @@ export default function SellInfoScreen(): JSX.Element {
                   />
                 </div>
 
-                {canSendTransaction() && (
+                {canSendTransaction() && !paymentMayBeSent && (
                   <div className="pt-2 w-full leading-none">
                     <StyledButton
                       width={StyledButtonWidth.FULL}
@@ -372,6 +412,11 @@ export default function SellInfoScreen(): JSX.Element {
                       isLoading={isProcessing}
                     />
                   </div>
+                )}
+                {paymentError && (
+                  <p role="alert" className="pt-2 w-full text-left text-dfxRed-150" data-testid="sell-info-payment-error">
+                    {paymentError}
+                  </p>
                 )}
               </>
             )}

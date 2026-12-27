@@ -1,4 +1,3 @@
-const mockUseRealunitGuard = jest.fn();
 const mockGetPrizeWallet = jest.fn();
 const mockListPrizeWalletAlerts = jest.fn();
 const mockCreatePrizeWalletAlert = jest.fn();
@@ -31,12 +30,12 @@ jest.mock('src/components/realunit/payouts-panel', () => ({
   PayoutsPanel: () => <div data-testid="payouts-panel" />,
 }));
 
-jest.mock('src/components/payment/qr-code', () => ({
-  QrCopy: ({ data }: { data: string }) => <div data-testid="prize-qr">{data}</div>,
+jest.mock('src/components/realunit/transfer-cost-limit-panel', () => ({
+  RealunitTransferCostLimitPanel: () => <div data-testid="transfer-cost-limit-panel" />,
 }));
 
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: (...args: unknown[]) => mockUseRealunitGuard(...args),
+jest.mock('src/components/payment/qr-code', () => ({
+  QrCopy: ({ data }: { data: string }) => <div data-testid="prize-qr">{data}</div>,
 }));
 
 jest.mock('src/hooks/realunit-referral.hook', () => ({
@@ -102,11 +101,6 @@ describe('RealunitTreasuryScreen', () => {
     mockDeletePrizeWalletAlert.mockResolvedValue(undefined);
   });
 
-  it('calls the realunit guard on render', async () => {
-    await renderScreen();
-    expect(mockUseRealunitGuard).toHaveBeenCalledWith();
-  });
-
   it('shows the prize wallet address, QR, ETH and REALU', async () => {
     await renderScreen();
     await waitFor(() => expect(screen.getByTestId('prize-qr')).toHaveTextContent('0xprizewallet'));
@@ -124,6 +118,11 @@ describe('RealunitTreasuryScreen', () => {
   it('shows the buy limit panel with dashboard content', async () => {
     await renderScreen();
     expect(screen.getByTestId('buy-limit-panel')).toBeInTheDocument();
+  });
+
+  it('shows the transfer cost limit panel with dashboard content', async () => {
+    await renderScreen();
+    expect(screen.getByTestId('transfer-cost-limit-panel')).toBeInTheDocument();
   });
 
   it('shows the low-balance notify button when the prize wallet loaded', async () => {

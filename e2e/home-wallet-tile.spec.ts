@@ -62,8 +62,32 @@ async function expectToolbox(page: Page): Promise<void> {
   await expectLoaded(page, 'img[src*="/swap_"]');
 }
 
+// The gate builds with test.json, where the switch walletEntryPoints is on; the cases of the switch off switch it off
+// themselves with the development-build override of src/hooks/feature-flag.hook.ts.
+async function switchEntryPointsOff(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+  });
+}
+
 test.describe('Home toolbox Wallet tile', () => {
+  test('adds the Wallet tile after SWAP without ?feature=Passkey with the switch walletEntryPoints on', async ({
+    page,
+  }) => {
+    await installRoutes(page);
+    await page.goto('/?lang=en');
+
+    await expectToolbox(page);
+    await expectLoaded(page, 'img[alt="Wallet"]');
+    const sources = await page
+      .locator('div.aspect-square > img')
+      .evaluateAll((images) => images.map((img) => (img as HTMLImageElement).getAttribute('src') ?? ''));
+    expect(sources).toHaveLength(4);
+    expect(sources[3]).toBe('/images/wallet.jpg');
+  });
+
   test('shows BUY, SELL and SWAP without the passkey feature', async ({ page }) => {
+    await switchEntryPointsOff(page);
     await installRoutes(page);
     await page.goto('/?lang=en');
 
@@ -74,6 +98,7 @@ test.describe('Home toolbox Wallet tile', () => {
   });
 
   test('adds the Wallet tile after SWAP with ?feature=Passkey', async ({ page }) => {
+    await switchEntryPointsOff(page);
     await installRoutes(page);
     await page.goto('/?feature=Passkey&lang=en');
 

@@ -7,13 +7,10 @@ import { PriceHistoryChart } from 'src/components/realunit/price-history-chart';
 import { RegistrationFunnel } from 'src/components/realunit/registration-funnel';
 import { useRealunitContext } from 'src/contexts/realunit.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Timeframe } from 'src/util/chart';
 
 export default function RealunitInsightsScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const {
     priceHistory,
@@ -101,7 +98,9 @@ export default function RealunitInsightsScreen(): JSX.Element {
         ) : (
           registrationStats && <RegistrationFunnel stats={registrationStats} />
         )}
-        {registrationError && <ErrorHint message={translate('screens/realunit', 'Failed to load registration stats.')} />}
+        {registrationError && (
+          <ErrorHint message={translate('screens/realunit', 'Failed to load registration stats.')} />
+        )}
       </div>
     </div>
   );

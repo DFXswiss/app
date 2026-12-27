@@ -16,7 +16,6 @@ jest.mock('src/components/error-hint', () => ({
 jest.mock('src/components/realunit/promo-panel', () => ({
   RealunitPromoPanel: () => <div data-testid="promo-panel" />,
 }));
-jest.mock('src/hooks/guard.hook', () => ({ useRealunitGuard: () => undefined }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));

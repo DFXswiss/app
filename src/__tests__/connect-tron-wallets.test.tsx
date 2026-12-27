@@ -18,11 +18,13 @@ const mockSwitchBlockchain = jest.fn();
 let mockIsMobile = false;
 let mockActiveWallet: string | undefined;
 let mockSession: { address?: string } | undefined;
+// a live DFX session (isLoggedIn): a sign-in outside connect then replaces it (SEC-275)
+let mockIsLoggedIn = false;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { TRON: 'Tron' },
   useAuthContext: () => ({ session: mockSession }),
-  useSessionContext: () => ({ logout: mockLogout }),
+  useSessionContext: () => ({ logout: mockLogout, isLoggedIn: mockIsLoggedIn }),
   useUserContext: () => ({ user: undefined }),
 }));
 
@@ -105,7 +107,18 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import ConnectTronLinkTrx from '../components/home/wallet/connect-tronlink-trx';
 import ConnectTrustTrx from '../components/home/wallet/connect-trust-trx';
+import { FeatureFlags } from '../config/feature-flags';
 import { WalletType } from '../contexts/wallet.context';
+
+// These cases pin the login arguments of the earlier path; connect-base.test.tsx covers the bounded path of the switch
+// walletLoginResilience, which hands the login its steps as one more argument.
+const resilience = FeatureFlags.walletLoginResilience;
+beforeAll(() => {
+  FeatureFlags.walletLoginResilience = false;
+});
+afterAll(() => {
+  FeatureFlags.walletLoginResilience = resilience;
+});
 
 describe.each([
   {
@@ -134,6 +147,7 @@ describe.each([
     mockIsMobile = false;
     mockActiveWallet = undefined;
     mockSession = undefined;
+    mockIsLoggedIn = false;
     mockIsAvailable.mockResolvedValue(true);
     mockConnect.mockResolvedValue('TronAddress');
     mockSignMessage.mockResolvedValue('signature');
@@ -193,10 +207,33 @@ describe.each([
         expect.any(Function),
         undefined,
         undefined,
+        false,
       ),
     );
     expect(mockConnect).toHaveBeenCalled();
     expect(mockOnLogin).toHaveBeenCalled();
+  });
+
+  // SEC-275: over a live session the sign-in logs that session out and replaces it
+  it('marks the sign-in over a live session as replacing it', async () => {
+    mockIsLoggedIn = true;
+
+    await act(async () => {
+      renderComponent();
+    });
+
+    await waitFor(() =>
+      expect(mockLogin).toHaveBeenCalledWith(
+        walletType,
+        'TronAddress',
+        Blockchain.TRON,
+        expect.any(Function),
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    expect(mockLogout).toHaveBeenCalled();
   });
 
   it('reuses the session address on reconnect and does not call connect', async () => {
@@ -215,6 +252,7 @@ describe.each([
         expect.any(Function),
         undefined,
         undefined,
+        false,
       ),
     );
     expect(mockConnect).not.toHaveBeenCalled();
@@ -237,6 +275,7 @@ describe.each([
         expect.any(Function),
         undefined,
         undefined,
+        false,
       ),
     );
   });

@@ -12,10 +12,11 @@ import {
 } from '@dfx.swiss/react';
 import browserLang from 'browser-lang';
 import i18n from 'i18next';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FeatureFlags } from '../config/feature-flags';
 import { useAppParams } from '../hooks/app-params.hook';
+import { useBrowserOnline, useRetriedLoad } from '../hooks/retried-load.hook';
 import { useStore } from '../hooks/store.hook';
 
 const ValidationErrors: Record<string, string> = {
@@ -46,12 +47,17 @@ interface LanguageChoice {
   userLanguage?: string;
 }
 
-const appLanguages = ['DE', 'EN', 'FR', 'IT'];
+// The languages of the app, in the order every language choice offers them (owner order of 2026-12-15): English,
+// Deutsch, Français, Italiano, whatever order the API answers.
+const appLanguages = ['EN', 'DE', 'FR', 'IT'];
 const stickerLanguages = ['DE', 'EN', 'FR', 'IT', 'SQ'];
 
 interface SettingsInterface {
   availableLanguages: Language[];
   availableStickerLanguages: Language[];
+  // true while the app has no language because the DFX API could not give the languages (an offline start): the app
+  // starts without them, in the browser's language, and takes them once a retry succeeds
+  languagesUnavailable: boolean;
   countries: Country[];
   allowedCountries: Country[];
   nationalityCountries: Country[];
@@ -79,9 +85,9 @@ export function useSettingsContext(): SettingsInterface {
 }
 
 export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
-  const { languages } = useLanguageContext();
+  const { languages: contextLanguages } = useLanguageContext();
   const { currencies } = useFiatContext();
-  const { getDefaultLanguage } = useLanguage();
+  const { getDefaultLanguage, getLanguages } = useLanguage();
   const {
     user,
     updateLanguage: updateUserLanguage,
@@ -97,13 +103,39 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
 
   const [language, setLanguage] = useState<Language>();
   const [currency, setCurrency] = useState<Fiat>();
-  const [countries, setCountries] = useState<Country[]>([]);
   const [store, setStore] = useState<Record<string, any>>({});
   const [infoBanner, setInfoBanner] = useState<InfoBanner>();
   const [choice, setChoice] = useState<LanguageChoice>();
+  // the language last given to i18next; a catalog can arrive after the catalog of a newer change
+  const i18nLanguage = useRef<string>();
+
+  // The package loads the languages once at the start and never again after a failure. While the browser is offline
+  // and the package has none, this page loads them itself and repeats that until it succeeds (back online at the
+  // latest). An online start sends no request of its own.
+  const online = useBrowserOnline();
+  const retriedLanguages = useRetriedLoad(getLanguages, !contextLanguages && !online);
+  const languages = useMemo(
+    () => contextLanguages ?? retriedLanguages.value?.filter((l) => l.enable),
+    [contextLanguages, retriedLanguages.value],
+  );
+  // Once that load failed, the app goes on without a language until one is set, so the screen does not fall back to
+  // the loading circle between the languages' arrival and the language they set.
+  const [languagesFailed, setLanguagesFailed] = useState(false);
+  if (retriedLanguages.failed && !languagesFailed) setLanguagesFailed(true);
+  const languagesUnavailable = !language && languagesFailed;
+
+  const loadedCountries = useRetriedLoad(getCountries);
+  const countries = useMemo(
+    () => [...(loadedCountries.value ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    [loadedCountries.value],
+  );
+  const loadedInfoBanner = useRetriedLoad(getInfoBanner);
 
   const availableLanguages = useMemo(
-    () => languages?.filter((l) => appLanguages.includes(l.symbol)) ?? [],
+    () =>
+      languages
+        ?.filter((l) => appLanguages.includes(l.symbol))
+        .sort((a, b) => appLanguages.indexOf(a.symbol) - appLanguages.indexOf(b.symbol)) ?? [],
     [languages],
   );
   const availableStickerLanguages = useMemo(
@@ -112,16 +144,12 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   );
 
   useEffect(() => {
-    getInfoBanner().then((infoBanner) => {
-      if (JSON.stringify(infoBanner) === JSON.stringify(storedInfoBanner.get())) return;
-      setInfoBanner(infoBanner);
-      storedInfoBanner.remove();
-    });
-  }, []);
-
-  useEffect(() => {
-    getCountries().then((countries) => setCountries(countries.sort((a, b) => a.name.localeCompare(b.name))));
-  }, []);
+    if (!loadedInfoBanner.loaded) return;
+    const banner = loadedInfoBanner.value;
+    if (JSON.stringify(banner) === JSON.stringify(storedInfoBanner.get())) return;
+    setInfoBanner(banner);
+    storedInfoBanner.remove();
+  }, [loadedInfoBanner.loaded]);
 
   // While languageFromAccount is on, the device keeps no language: a value an earlier version stored is removed.
   useEffect(() => {
@@ -167,8 +195,23 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
 
   function changeAppLanguage(lang: Language) {
     setLanguage(lang);
-    i18n.changeLanguage(lang.symbol.toLowerCase());
+    const code = lang.symbol.toLowerCase();
+    i18nLanguage.current = code;
+    changeI18nLanguage(code);
     if (!FeatureFlags.languageFromAccount) storedLanguage.set(lang.symbol);
+  }
+
+  // i18next ends every change when its catalog has arrived or failed, and then sets the language of that change, also
+  // an older one: the change whose catalog comes last wins. So every change this context makes, a correcting one
+  // too, checks when it ends whether i18next now holds a language other than the newest one and sets the newest one
+  // again. Only a change of an older language corrects, and a correction is a change of the newest language, so the
+  // corrections end.
+  function changeI18nLanguage(code: string) {
+    const settled = () => {
+      const newest = i18nLanguage.current;
+      if (newest && code !== newest && i18n.language !== newest) changeI18nLanguage(newest);
+    };
+    void Promise.resolve(i18n.changeLanguage(code)).then(settled, settled);
   }
 
   // Signed in, the choice goes to the DFX account (PUT /v2/user); before sign-in it applies on this page only.
@@ -217,6 +260,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
     () => ({
       availableLanguages,
       availableStickerLanguages,
+      languagesUnavailable,
       countries,
       allowedCountries: countries.filter((c) => c.kycAllowed),
       allowedOrganizationCountries: countries.filter((c) => c.kycOrganizationAllowed),
@@ -238,6 +282,7 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
     [
       availableLanguages,
       availableStickerLanguages,
+      languagesUnavailable,
       countries,
       language,
       languageToLocale,
@@ -248,6 +293,9 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
       // changeLanguage keeps the account's language with a choice: a context made before a sign-in or a logout
       // would keep the earlier account's language, and the choice would end at once
       user,
+      // the catalogs load on demand: a language change ends after the language above changed, when the catalog has
+      // arrived and useTranslation gives a new t; translate and translateError must follow it
+      t,
     ],
   );
 

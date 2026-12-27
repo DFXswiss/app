@@ -2,7 +2,6 @@
 // activity poll and error paths. Heavy deps are mocked so the screen renders under
 // @testing-library/react without the full app shell.
 
-const mockUseRealunitGuard = jest.fn();
 const mockNavigate = jest.fn();
 const mockGetIssueList = jest.fn();
 const mockGetIssueCounts = jest.fn();
@@ -33,10 +32,6 @@ jest.mock('@dfx.swiss/react-components', () => ({
 
 jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: (...args: unknown[]) => mockUseRealunitGuard(...args),
 }));
 
 jest.mock('src/hooks/realunit-support.hook', () => ({
@@ -86,6 +81,10 @@ function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListIte
     name: 'Open ticket',
     created: '2026-08-30T10:00:00Z',
     messageCount: 1,
+    needsReply: true,
+    unassigned: true,
+    waitTiers: [],
+    escalated: false,
     ...partial,
   };
 }
@@ -134,9 +133,8 @@ describe('RealunitSupportScreen', () => {
     jest.useRealTimers();
   });
 
-  it('guards the screen, loads counts and the open list after the debounce', async () => {
+  it('loads counts and the open list after the debounce', async () => {
     render(<RealunitSupportScreen />);
-    expect(mockUseRealunitGuard).toHaveBeenCalledWith();
     expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
 
     await flushDebounce();
@@ -162,8 +160,14 @@ describe('RealunitSupportScreen', () => {
   });
 
   it('groups open tickets by whose turn it is and navigates on row click', async () => {
-    const waiting = issue({ id: 1, name: 'Customer waiting', lastMessageAuthor: 'Customer' });
-    const answered = issue({ id: 2, name: 'We answered', lastMessageAuthor: 'Rita' });
+    const waiting = issue({
+      id: 1,
+      name: 'Customer waiting',
+      lastMessageAuthor: 'Customer',
+      needsReply: true,
+      source: 'RealUnit',
+    });
+    const answered = issue({ id: 2, name: 'We answered', lastMessageAuthor: 'Rita', needsReply: false });
     mockGetIssueList.mockResolvedValue({ data: [waiting, answered], total: 2 });
 
     render(<RealunitSupportScreen />);
@@ -172,6 +176,10 @@ describe('RealunitSupportScreen', () => {
     expect(screen.getByText('Awaiting reply (1)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Answered \(1\)/ })).toBeInTheDocument();
     expect(screen.getAllByText('2')).not.toHaveLength(0); // Open Issues stat + Open tab count
+
+    // The RealUnit support screen does not show the App column of the DFX list, whatever source a ticket has.
+    expect(screen.queryByRole('columnheader', { name: 'App' })).not.toBeInTheDocument();
+    expect(screen.getByText('Customer waiting').closest('tr')).not.toHaveTextContent('RealUnit');
 
     fireEvent.click(screen.getByText('Customer waiting'));
     expect(mockNavigate).toHaveBeenCalledWith('/realunit/support/issue/1');

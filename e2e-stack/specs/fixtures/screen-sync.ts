@@ -74,7 +74,8 @@ export function financialDestinationGetUrlParts(path: string): string[] {
     case '/dashboard/financial/log-validity':
       return [];
     case '/dashboard/financial/kundengelder':
-      return ['/dashboard/financial/kundengelder', '/bank'];
+      // The extract names every bank account itself; the screen reads no /bank list any more.
+      return ['/dashboard/financial/kundengelder'];
     case '/dashboard/financial/kundengelder/lines':
       return ['/dashboard/financial/kundengelder/lines'];
     default:

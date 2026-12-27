@@ -1,14 +1,5 @@
-import { UserRole } from '@dfx.swiss/react';
-
 export const MERGED_STATUS = 'Merged';
 export const VERIFIED_NAME_MISMATCH = 'Verified name mismatch';
-
-// Merging accounts is a Compliance and Admin action. The API enforces it fail-closed
-// (RoleGuard(UserRole.COMPLIANCE) on PUT userData/:id/operatorMerge); the UI only hides the button.
-// SuperAdmin is not a separate session role in this app (same note as risk-status.util.ts).
-export function canMergeAccounts(role: UserRole | undefined): boolean {
-  return role === UserRole.COMPLIANCE || role === UserRole.ADMIN;
-}
 
 export interface MergeAccount {
   id: number;

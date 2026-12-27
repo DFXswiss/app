@@ -6,8 +6,10 @@
 //
 // Only entries that are recognisably not the SDK's are dropped: anything that is not an object with a
 // non-empty string credentialId, and anything carrying the old app's publicData. Every other entry is
-// kept as it was. The original value is copied to `<key>.legacy-<timestamp>` before the key is changed,
-// so nothing is lost. Unparseable JSON is moved aside as a whole. A second run finds nothing to do.
+// kept as it was. While the switch walletDataCentral is off, the original value is copied to
+// `<key>.legacy-<timestamp>` before the key is changed; while it is on, no copy is written (owner decision of
+// 2026-12-12: the copies are not required) and dropLegacyArchives removes the copies an earlier build wrote.
+// Unparseable JSON is dropped as a whole. A second run finds nothing to do.
 // No step ever throws: a storage that cannot be read or written leaves the SDK to cope as before.
 
 export type CredentialCacheCleanup = 'unavailable' | 'clean' | 'filtered' | 'cleared';
@@ -51,10 +53,12 @@ function archive(storage: Storage, key: string, raw: string, now: () => number):
   }
 }
 
+// `keepCopy` false (switch walletDataCentral on) drops the entries without writing a copy.
 export function dropLegacyCredentialEntries(
   storage: Storage | undefined,
   key: string,
   now: () => number = Date.now,
+  keepCopy = true,
 ): CredentialCacheCleanup {
   if (!storage) return 'unavailable';
   try {
@@ -65,7 +69,7 @@ export function dropLegacyCredentialEntries(
     try {
       parsed = JSON.parse(raw);
     } catch {
-      archive(storage, key, raw, now);
+      if (keepCopy) archive(storage, key, raw, now);
       storage.removeItem(key);
       return 'cleared';
     }
@@ -76,13 +80,35 @@ export function dropLegacyCredentialEntries(
     const kept = parsed.filter(isCurrentCredentialEntry);
     if (kept.length === parsed.length) return 'clean';
 
-    archive(storage, key, raw, now);
+    if (keepCopy) archive(storage, key, raw, now);
     if (kept.length === 0) {
       storage.removeItem(key);
       return 'cleared';
     }
     storage.setItem(key, JSON.stringify(kept));
     return 'filtered';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+// The copies dropLegacyCredentialEntries wrote while it kept them: `<prefix>.<rpId>.legacy-<timestamp>`, for every
+// relying party and environment key under `prefix`.
+const LEGACY_COPY = /\.legacy-\d+$/;
+
+// Removes every such copy under `prefix` (switch walletDataCentral on; owner decision of 2026-12-12, nothing is kept or
+// uploaded) and answers how many it removed. The keys are collected first, as removing one renumbers the storage. No
+// step ever throws: a storage that cannot be read or written answers 'unavailable' and keeps what it has.
+export function dropLegacyArchives(storage: Storage | undefined, prefix: string): number | 'unavailable' {
+  if (!storage) return 'unavailable';
+  try {
+    const copies: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key !== null && key.startsWith(`${prefix}.`) && LEGACY_COPY.test(key)) copies.push(key);
+    }
+    for (const key of copies) storage.removeItem(key);
+    return copies.length;
   } catch {
     return 'unavailable';
   }

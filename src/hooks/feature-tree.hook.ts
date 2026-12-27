@@ -89,7 +89,7 @@ interface FeatureTreeInterface {
 }
 
 export function useFeatureTree(): FeatureTreeInterface {
-  const { language } = useSettingsContext();
+  const { language, languagesUnavailable } = useSettingsContext();
   const { isEnabled } = useFeatureFlags();
   const { setParams } = useAppParams();
   const { setRedirectPath } = useAppHandlingContext();
@@ -97,7 +97,9 @@ export function useFeatureTree(): FeatureTreeInterface {
   const supportedLanguages = ['EN', 'DE', 'IT', 'FR'];
 
   function getPage(pageId?: string, allowedTiles?: string[]): Page | undefined {
-    if (!language) return;
+    // The pages wait for the app language, except while the DFX API could not give the languages (an offline start):
+    // then they show with the images of the first supported language instead of a loading circle that never ends.
+    if (!language && !languagesUnavailable) return;
 
     const nextPage = FeatureTree.find((p) => p.id === pageId) ?? FeatureTree[0];
     const tiles = nextPage.tiles
@@ -111,10 +113,10 @@ export function useFeatureTree(): FeatureTreeInterface {
     return typeof tile.wallet === 'function' ? tile.wallet(params) : tile.wallet;
   }
 
-  function getImgUrl(tile: BaseTile, lang: Language): string {
+  function getImgUrl(tile: BaseTile, lang?: Language): string {
     // A leading slash is a file shipped with this app. Other tiles stay on the shared image host.
     if (tile.img.startsWith('/')) return tile.img;
-    const language = supportedLanguages.find((l) => l === lang.symbol) ?? supportedLanguages[0];
+    const language = supportedLanguages.find((l) => l === lang?.symbol) ?? supportedLanguages[0];
     return `https://dfx.swiss/images/app/${tile.img}_${language.toLowerCase()}.jpg`;
   }
 
@@ -128,5 +130,5 @@ export function useFeatureTree(): FeatureTreeInterface {
     }
   }
 
-  return useMemo(() => ({ getPage, getWallet, setOptions }), [language, setParams]);
+  return useMemo(() => ({ getPage, getWallet, setOptions }), [language, languagesUnavailable, setParams]);
 }

@@ -63,7 +63,7 @@ async function loginWithCommandLine(page: Page, openCryptoWallet: boolean): Prom
   const message = await messageNode.textContent();
   if (message == null || message.length === 0) throw new Error('command-line sign message was empty');
   const signature = await wallet.signMessage(message);
-  const signatureInput = page.locator('input[type="password"]');
+  const signatureInput = page.locator('input[name="signature"]');
   await signatureInput.fill(signature);
   await signatureInput.blur();
   const login = page.getByRole('button', { name: 'Login' });

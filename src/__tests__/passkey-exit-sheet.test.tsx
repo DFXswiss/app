@@ -165,11 +165,12 @@ describe('PasskeyExitSheet', () => {
     }
   });
 
-  it('closes from the header and the bottom button', () => {
+  // One way back, at the top left, and no Close at the bottom (CONTRIBUTING.md, "Navigation: the way back").
+  it('closes from the X at the top left, its only Close', () => {
     const props = renderSheet();
-    const [header, bottom] = screen.getAllByRole('button', { name: 'Close' });
-    fireEvent.click(header);
-    fireEvent.click(bottom);
-    expect(props.onClose).toHaveBeenCalledTimes(2);
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close.closest('.sticky')).not.toBeNull();
+    fireEvent.click(close);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 });

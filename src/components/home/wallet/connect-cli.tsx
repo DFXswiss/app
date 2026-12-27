@@ -10,7 +10,7 @@ import {
   StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletBlockchains, WalletType, useWalletContext } from '../../../contexts/wallet.context';
@@ -40,7 +40,6 @@ const Wallets = [
   WalletType.CLI_ZANO,
   WalletType.CLI_ICP,
   WalletType.CLI_ADA,
-  WalletType.CLI_AR,
   WalletType.CLI_SOL,
   WalletType.CLI_TRX,
   WalletType.CLI_SPARK,
@@ -50,6 +49,28 @@ const Wallets = [
 const SupportedBlockchains = Wallets.map((w) => WalletBlockchains[w])
   .filter((c) => c)
   .flat() as Blockchain[];
+
+// The CLI login holds no password: the address is no username and the signature (or a custody provider key) must
+// never land in a password manager, where it would be saved as a login of this origin and later offered for other
+// passwords. StyledInput's `autocomplete` only sets the field's name; these attributes reach the input through its
+// spread of further props.
+const NO_PASSWORD_MANAGER = {
+  autoComplete: 'off',
+  autoCapitalize: 'off',
+  autoCorrect: 'off',
+  spellCheck: false,
+  'data-1p-ignore': 'true',
+  'data-lpignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
+// Masked by style, not a password field: browsers ignore autocomplete="off" on password fields and offer to save them.
+// StyledInput's style is replaced as a whole, so its default padding (12px without prefix or button) is kept here.
+const MASKED_SIGNATURE = {
+  ...NO_PASSWORD_MANAGER,
+  type: 'text',
+  style: { paddingLeft: 12, paddingRight: 12, WebkitTextSecurity: 'disc' },
+} as const;
 
 // a custody provider key is accepted in place of a signature for any address
 const masterKeyFormat = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
@@ -70,7 +91,6 @@ const signatureRegex: { [wallet in WalletType]?: RegExp } = {
   [WalletType.CLI_XMR]: signatureFormat('SigV\\d[0-9a-zA-Z]{88}'),
   [WalletType.CLI_ETH]: signatureFormat(evmSignatureFormat),
   [WalletType.CLI_TRX]: signatureFormat(evmSignatureFormat),
-  [WalletType.CLI_AR]: signatureFormat('[\\w-]{683}'),
   [WalletType.CLI_ADA]: signatureFormat('[a-fA-F0-9]+'),
   [WalletType.CLI_SOL]: signatureFormat('[1-9A-HJ-NP-Za-km-z]{87,88}'),
   [WalletType.CLI_ZANO]: signatureFormat('[a-fA-F0-9]{128}'),
@@ -138,7 +158,6 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
     [WalletType.CLI_ICP]: /^[a-z0-9]{5}(-[a-z0-9]{5}){1,10}(-[a-z0-9]{3})?$/,
     [WalletType.CLI_ETH]: /^0x\w{40}$/,
     [WalletType.CLI_ADA]: /^(stake[a-z0-9]+|addr1[a-z0-9]+)$/,
-    [WalletType.CLI_AR]: /^[\w-]{43}$/,
     [WalletType.CLI_SOL]: /^[1-9A-HJ-NP-Za-km-z]{43,44}$/,
     [WalletType.CLI_TRX]: /^T[1-9A-HJ-NP-Za-km-z]{32,34}$/,
     [WalletType.CLI_SPARK]: /^spark1[a-z0-9]{6,250}$/,
@@ -171,9 +190,9 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
   const [isLoading, setIsLoading] = useState(false);
   // raised to load a new sign info for the same address: at the challenge's expiry and after a failed sign-in
   const [refresh, setRefresh] = useState(0);
-  const signMessageRef = useRef<string>();
+  const signMessageRef = useRef<string | undefined>(undefined);
 
-  const requiresKey = [Blockchain.CARDANO, Blockchain.ARWEAVE, Blockchain.INTERNET_COMPUTER].includes(blockchain);
+  const requiresKey = [Blockchain.CARDANO, Blockchain.INTERNET_COMPUTER].includes(blockchain);
   const hasKey = !requiresKey || key;
 
   useEffect(() => {
@@ -273,6 +292,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
           disabled={isConnecting}
           full
           smallLabel
+          {...NO_PASSWORD_MANAGER}
         />
 
         {requiresKey && (
@@ -283,6 +303,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
             disabled={isConnecting}
             full
             smallLabel
+            {...NO_PASSWORD_MANAGER}
           />
         )}
 
@@ -297,12 +318,14 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
             </div>
 
             <StyledInput
-              type="password"
               name="signature"
+              // StyledInput puts this into the input's name only: the stable selector of the signature field.
+              autocomplete="signature"
               label={translate('screens/home', 'Signature')}
               disabled={isConnecting}
               full
               smallLabel
+              {...MASKED_SIGNATURE}
             />
           </>
         )}

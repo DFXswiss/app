@@ -1,4 +1,4 @@
-import { ApiError, Utils, Validations, useAuth, useSessionContext } from '@dfx.swiss/react';
+import { ApiError, Utils, Validations, useSessionContext } from '@dfx.swiss/react';
 import {
   Form,
   StyledButton,
@@ -10,14 +10,16 @@ import {
 import { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation } from 'react-router-dom';
-import { useAppParams } from 'src/hooks/app-params.hook';
 import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useWalletContext } from '../../../contexts/wallet.context';
+import { useMailSignIn } from '../../../hooks/mail-sign-in.hook';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { appOrigin } from '../../../util/app-origin';
 import { walletParam } from '../../../util/app-param-names';
+import { isPendingInviteOn } from '../../../util/invite-switches';
 import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
+import { freshRedirectPath } from '../../../util/login-return';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
 import ConnectMailCode from './connect-mail-code';
@@ -30,6 +32,8 @@ interface CodeMode {
   mail: string;
   secret: string;
   requestedAt: number;
+  // the key of the pending invite the code request carried
+  inviteKey?: string;
 }
 
 const TOO_MANY_ATTEMPTS = 'Too many attempts. Please wait a moment and try again.';
@@ -37,15 +41,22 @@ const GENERIC_ERROR = 'Something went wrong. Please try again.';
 
 export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectProps): JSX.Element {
   const { translate, translateError } = useSettingsContext();
-  const { requestMailLoginCode, signInWithMail } = useAuth();
+  const { requestMailLoginCode, signInWithMail } = useMailSignIn();
   const { setSession } = useWalletContext();
-  const { logout } = useSessionContext();
+  const { logout, isLoggedIn } = useSessionContext();
   const { navigate } = useNavigation();
-  const { redirectPath, isWidget, widgetPersonalIban } = useAppHandlingContext();
+  const { redirectPath, isWidget, widgetPersonalIban, inviteKeyForSignIn, signInParams, inviteRedeemed } =
+    useAppHandlingContext();
   const { search, pathname } = useLocation();
-  const appParams = useAppParams();
-  const { recommendationCode } = appParams;
-  const wallet = walletParam(appParams);
+  // SEC-275: a mail sign-in that replaces a live session (the code login logs it out at the end) carries only what this
+  // page load's own link brought, never what an earlier visit or the identity of that session stored; the wallet, the
+  // invite in its place and the recommendation code are read when the request is sent
+  const replacesSession = !isConnect && isLoggedIn;
+  const sent = () => signInParams(replacesSession);
+  // the key of an invite the DFX API keeps (its switch pendingInvite): the mail sign-in sends it as well, also when it starts
+  // while the invite of the link is still being handed to the API
+  const sentInviteKey = async (): Promise<string | undefined> =>
+    isPendingInviteOn() ? inviteKeyForSignIn(replacesSession) : undefined;
 
   const [isLoading, setIsLoading] = useState(false);
   const [mailSent, setMailSent] = useState(false);
@@ -60,8 +71,13 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   // The origin is the app's own, not the embedding page's (the API only accepts the app's origins as login redirect).
   // Without a login target the callback goes to `/account` only when it has to carry the partner `redirect-uri`.
   const callbackParams = loginRedirectParams({ isWidget, widgetPersonalIban }, win.location.search);
-  const callbackPath = loginCallbackPath(loginTarget(redirectPath, pathname), callbackParams);
-  const redirectUri = callbackPath && `${appOrigin()}${relativeUrl({ path: callbackPath, params: callbackParams })}`;
+  // A page of LOGIN_RETURN_PATHS is the callback only while its target is fresh (at most 30 minutes, also within one
+  // page load); after that the mail sign-in continues as a plain one. Decided when the mail is requested, not when
+  // the form rendered: nothing renders the form again when the 30 minutes run out.
+  function redirectUri(): string | undefined {
+    const callbackPath = loginCallbackPath(loginTarget(freshRedirectPath(redirectPath), pathname), callbackParams);
+    return callbackPath && `${appOrigin()}${relativeUrl({ path: callbackPath, params: callbackParams })}`;
+  }
 
   const {
     control,
@@ -79,32 +95,44 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   async function submit({ mail }: FormData): Promise<void> {
     setIsLoading(true);
     setError(undefined);
+    const inviteKey = await sentInviteKey();
     if (isWidget) {
       // The code's validity starts when it is requested, not when the response arrives.
       const requestedAt = Date.now();
-      requestMailLoginCode(mail, redirectUri, recommendationCode, wallet)
-        .then(({ secret }) => setCodeMode({ mail, secret, requestedAt }))
+      requestMailLoginCode(mail, redirectUri(), sent().recommendationCode, walletParam(sent()), inviteKey)
+        .then(({ secret }) => setCodeMode({ mail, secret, requestedAt, inviteKey }))
         .catch((error: ApiError) => setError(error.statusCode === 429 ? TOO_MANY_ATTEMPTS : GENERIC_ERROR))
         .finally(() => setIsLoading(false));
       return;
     }
 
-    signInWithMail(mail, redirectUri, recommendationCode, wallet)
+    // The sign-in completes when the mail link is opened, also in another browser; a key this browser still holds then
+    // is deleted at its next start, when the DFX API reports the invite as redeemed.
+    signInWithMail(mail, redirectUri(), sent().recommendationCode, walletParam(sent()), inviteKey)
       .then(() => setMailSent(true))
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
       .finally(() => setIsLoading(false));
   }
 
   async function resendCode(mail: string): Promise<number> {
+    const inviteKey = await sentInviteKey();
     const requestedAt = Date.now();
-    const { secret } = await requestMailLoginCode(mail, redirectUri, recommendationCode, wallet);
-    setCodeMode({ mail, secret, requestedAt });
+    const { secret } = await requestMailLoginCode(
+      mail,
+      redirectUri(),
+      sent().recommendationCode,
+      walletParam(sent()),
+      inviteKey,
+    );
+    setCodeMode({ mail, secret, requestedAt, inviteKey });
     return requestedAt;
   }
 
   async function completeLogin(accessToken: string): Promise<void> {
     if (!isConnect) await logout();
     await setSession(accessToken);
+    // the code sign-in that carried the key has redeemed the invite on the DFX API: the device deletes the key
+    if (codeMode?.inviteKey) inviteRedeemed(codeMode.inviteKey);
     onLogin();
     // Unlike the mail link, the code login completes without a page load, so the connect step has to be left here.
     onCancel();

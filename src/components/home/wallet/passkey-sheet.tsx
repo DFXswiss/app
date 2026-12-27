@@ -1,4 +1,4 @@
-import { PropsWithChildren, useEffect, useRef } from 'react';
+import { PropsWithChildren, useEffect, useId, useRef } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 // The dialog is focused on open unless a child, such as an auto-focused field, already has the cursor.
@@ -20,6 +20,9 @@ export default function PasskeySheet({
 }>): JSX.Element {
   const { translate } = useSettingsContext();
   const dialog = useRef<HTMLDivElement>(null);
+  // An id of its own per sheet: the question before replacing another DFX login can open over another sheet, and each
+  // dialog keeps the name of its own title.
+  const titleId = useId();
   const close = useRef(onClose);
   const focusTarget = useRef(returnFocus);
   close.current = onClose;
@@ -67,7 +70,7 @@ export default function PasskeySheet({
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="passkey-sheet-title"
+        aria-labelledby={titleId}
         className="max-h-[92vh] w-full overflow-y-auto rounded-t-[20px] bg-white text-left text-dfxBlue-800 sm:max-h-[86vh] sm:w-[520px] sm:max-w-[calc(100%-40px)] sm:rounded-[20px]"
       >
         <div className="sticky top-0 z-10 flex items-center gap-3 bg-white p-5">
@@ -89,7 +92,7 @@ export default function PasskeySheet({
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
           </button>
-          <h2 id="passkey-sheet-title" className="min-w-0 flex-1 text-[20px] font-bold leading-[1.3]">
+          <h2 id={titleId} className="min-w-0 flex-1 text-[20px] font-bold leading-[1.3]">
             {title}
           </h2>
         </div>

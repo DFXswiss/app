@@ -99,7 +99,9 @@ export default defineConfig({
     },
     {
       name: 'local',
-      testIgnore: ['**/e2e/synpress/**', ...GATE],
+      // e2e/wallet-login/ has its own configuration (playwright.wallet-login.config.ts): its own dev server with a
+      // closed API address and the API double of its fixtures, and a project for strict cases of open findings
+      testIgnore: ['**/e2e/synpress/**', '**/e2e/wallet-login/**', ...GATE],
       // The live-backend baselines keep the names they had before the gate existed (`*-chromium-darwin.png`).
       snapshotPathTemplate: '{snapshotDir}/{testFileName}-{arg}-chromium-{platform}{ext}',
       use: { ...devices['Desktop Chrome'], trace: 'on', screenshot: 'on', video: 'on' },
@@ -115,7 +117,10 @@ export default defineConfig({
     // for this app. In CI (the gate) the API address is a closed local port: the specs answer every API
     // call themselves (`page.route('**/v1/**')` matches any host), and a call they do not answer fails at
     // once. A run by hand keeps the API address of REACT_APP_API_URL or of .env (project `local`).
+    // The feature switches are the tests' own set (src/config/features/test.json, every switch on), never the file
+    // of an environment, so switching a feature in dev.json, stg.json, prd.json or loc.json changes no shot.
     env: {
+      REACT_APP_FEATURE_ENV: 'test',
       PORT: '3001',
       BROWSER: 'none',
       NODE_OPTIONS: '--max-old-space-size=6144',

@@ -11,7 +11,7 @@ test.describe('Login Process - UI Flow', () => {
   });
 
   test('should load home page', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
 
     const pageContent = await page.textContent('body');

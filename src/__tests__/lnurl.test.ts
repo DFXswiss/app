@@ -168,6 +168,46 @@ describe('Lnurl', () => {
     });
   });
 
+  describe('known vector (LUD-01)', () => {
+    const LUD01_URL = 'https://service.com/api?q=3fc3645b439ce8e7f2553a69e5267081d96dcd340693afabe04be7b0ccd178df';
+    const LUD01_LNURL =
+      'LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS';
+
+    it('encodes and decodes the example of LUD-01 (BIP-173 bech32, HRP lnurl, uppercase)', () => {
+      expect(Lnurl.encode(LUD01_URL)).toBe(LUD01_LNURL);
+      expect(Lnurl.decode(LUD01_LNURL)).toBe(LUD01_URL);
+    });
+  });
+
+  describe('addressToPaymentLink', () => {
+    it("is the app's /pl page with the LNURL of the address's well-known lnurlp URL", () => {
+      const link = new URL(Lnurl.addressToPaymentLink('0123456789abcdef@dev.dfx.swiss'));
+
+      expect(link.origin).toBe('http://localhost:3001');
+      expect(link.pathname).toBe('/pl');
+      expect([...link.searchParams.keys()]).toEqual(['lightning']);
+      const lnurl = link.searchParams.get('lightning') as string;
+      expect(lnurl).toMatch(/^LNURL1[0-9A-Z]+$/);
+      expect(lnurl).toBe(Lnurl.addressToLnurl('0123456789abcdef@dev.dfx.swiss'));
+      expect(Lnurl.decode(lnurl)).toBe('https://dev.dfx.swiss/.well-known/lnurlp/0123456789abcdef');
+      expect(Lnurl.toLightningAddress(lnurl)).toBe('0123456789abcdef@dev.dfx.swiss');
+    });
+
+    it("falls back to the page's own origin when the build sets no public URL", () => {
+      const publicUrl = process.env.REACT_APP_PUBLIC_URL;
+      delete process.env.REACT_APP_PUBLIC_URL;
+      try {
+        const link = new URL(Lnurl.addressToPaymentLink('satoshi@dfx.swiss'));
+        expect(link.origin).toBe(window.location.origin);
+        expect(Lnurl.decode(link.searchParams.get('lightning') as string)).toBe(
+          'https://dfx.swiss/.well-known/lnurlp/satoshi',
+        );
+      } finally {
+        process.env.REACT_APP_PUBLIC_URL = publicUrl;
+      }
+    });
+  });
+
   describe('prependLnurl', () => {
     it('should create URL with lightning param', () => {
       const lnurl = 'LNURL1234';

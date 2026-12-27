@@ -1,4 +1,5 @@
 const mockGetPaymentMerchantInfo = jest.fn();
+const mockGetPaymentStandards = jest.fn();
 const mockAssignPaymentLink = jest.fn();
 const mockFetchJson = jest.fn();
 const mockNavigate = jest.fn();
@@ -23,6 +24,7 @@ let mockSearchParams = new URLSearchParams();
 let mockRedirectUri: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
+  hasPaymentQuote: jest.requireActual('@dfx.swiss/react').hasPaymentQuote,
   Blockchain: { ETHEREUM: 'Ethereum', POLYGON: 'Polygon', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: {
     PENDING: 'Pending',
@@ -38,10 +40,13 @@ jest.mock('@dfx.swiss/react', () => ({
   usePaymentRoutes: () => ({
     assignPaymentLink: mockAssignPaymentLink,
     getPaymentMerchantInfo: mockGetPaymentMerchantInfo,
+    getPaymentStandards: mockGetPaymentStandards,
   }),
 }));
 
 jest.mock('react-router-dom', () => ({
+  // rendered outside a router: never the assign route
+  useMatch: () => null,
   useSearchParams: () => [mockSearchParams, mockSetUrlParams],
 }));
 
@@ -187,14 +192,6 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   return { promise, resolve, reject };
 }
 
-function mockStandards(standards: unknown[] | undefined): void {
-  global.fetch = jest
-    .fn()
-    .mockResolvedValue(
-      standards ? { ok: true, json: async () => standards } : { ok: false, status: 503 },
-    ) as unknown as typeof fetch;
-}
-
 async function renderWithPayRequest(payRequest: Record<string, unknown>, routes: Route[] = []) {
   mockStoreGet.mockReturnValue(STORED_URL);
   routeFetchJson([['/paymentLink/payment', payRequest], ...routes]);
@@ -204,8 +201,6 @@ async function renderWithPayRequest(payRequest: Record<string, unknown>, routes:
 }
 
 describe('PaymentLinkProvider', () => {
-  const originalFetch = global.fetch;
-
   beforeEach(() => {
     jest.clearAllMocks();
     mockFetchJson.mockReset();
@@ -216,11 +211,10 @@ describe('PaymentLinkProvider', () => {
     mockStoreGet.mockReturnValue(undefined);
     mockMetaMask.isInstalled.mockReturnValue(false);
     mockMetaMask.getWalletType.mockReturnValue(undefined);
-    mockStandards([]);
+    mockGetPaymentStandards.mockResolvedValue([]);
   });
 
   afterEach(() => {
-    global.fetch = originalFetch;
     jest.useRealTimers();
   });
 
@@ -245,8 +239,7 @@ describe('PaymentLinkProvider', () => {
       expect(context.current().paymentLinkApiUrl.current).toBe('');
       expect(context.current().error).toBeUndefined();
       expect(mockFetchJson).not.toHaveBeenCalled();
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-      expect((global.fetch as jest.Mock).mock.calls[0][0]).toContain('/paymentLink/standard');
+      expect(mockGetPaymentStandards).toHaveBeenCalledTimes(1);
       expect(mockStoreSet).not.toHaveBeenCalled();
       expect(mockStoreRemove).toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
@@ -442,21 +435,17 @@ describe('PaymentLinkProvider', () => {
   describe('payment standards', () => {
     it('logs a failed standards request', async () => {
       const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-      mockStandards(undefined);
+      const failure = new Error('Service Unavailable');
+      mockGetPaymentStandards.mockRejectedValue(failure);
 
       renderProvider();
 
-      await waitFor(() =>
-        expect(error).toHaveBeenCalledWith(
-          'Failed to load payment standards:',
-          new Error('Failed to fetch payment standards: HTTP 503'),
-        ),
-      );
+      await waitFor(() => expect(error).toHaveBeenCalledWith('Failed to load payment standards:', failure));
       error.mockRestore();
     });
 
     it('offers the known standards and one pay-to-address entry per available non-Lightning method', async () => {
-      mockStandards([ocpStandard, p2aStandard]);
+      mockGetPaymentStandards.mockResolvedValue([ocpStandard, p2aStandard]);
 
       const context = await renderWithPayRequest(quoted());
 
@@ -471,34 +460,42 @@ describe('PaymentLinkProvider', () => {
     });
 
     it('offers no standards for a request without a quote', async () => {
-      mockStandards([ocpStandard]);
+      mockGetPaymentStandards.mockResolvedValue([ocpStandard]);
 
       const context = await renderWithPayRequest({ id: 'pl-1', possibleStandards: ['OpenCryptoPay'] });
 
-      await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+      await waitFor(() => expect(mockGetPaymentStandards).toHaveBeenCalled());
       expect(context.current().paymentStandards).toBeUndefined();
     });
   });
 
   describe('fetchPayRequest', () => {
     it('opens the assign screen for a link that is not assigned', async () => {
-      await renderWithPayRequest({ statusCode: 400, message: 'Payment link not assigned' });
+      await renderWithPayRequest({
+        statusCode: 400,
+        message: 'Payment link not assigned',
+        code: 'PAYMENT_LINK_NOT_ASSIGNED',
+      });
 
       expect(mockNavigate).toHaveBeenCalledWith('/pl/assign');
       expect(mockPaymentPolling.init).not.toHaveBeenCalled();
     });
 
-    it.each([[{ statusCode: 400, message: 'Bad request' }], [{ statusCode: 400 }], [{ id: 'pl-1' }]])(
-      'polls a request without a quote: %j',
-      async (payRequest) => {
-        const context = await renderWithPayRequest(payRequest);
+    it.each([
+      [{ statusCode: 400, message: 'Bad request' }],
+      [{ statusCode: 400 }],
+      [{ id: 'pl-1' }],
+      // the code decides, not the message: an answer without it takes the normal path
+      [{ statusCode: 400, message: 'Payment link not assigned' }],
+      [{ statusCode: 400, message: 'Bad request', code: 'SomethingElse' }],
+    ])('polls a request without a quote: %j', async (payRequest) => {
+      const context = await renderWithPayRequest(payRequest);
 
-        expect(context.current().paymentStatus).toBe('NoPayment');
-        expect(mockNavigate).not.toHaveBeenCalled();
-        expect(mockPaymentPolling.init).toHaveBeenCalledTimes(1);
-        expect(mockPaymentPolling.init.mock.calls[0][0].toString()).toContain('timeout=10');
-      },
-    );
+      expect(context.current().paymentStatus).toBe('NoPayment');
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockPaymentPolling.init).toHaveBeenCalledTimes(1);
+      expect(mockPaymentPolling.init.mock.calls[0][0].toString()).toContain('timeout=10');
+    });
 
     it('marks a completed payment and follows the polling responses', async () => {
       const context = await renderWithPayRequest({ id: 'pl-1', message: 'Payment complete' });
@@ -579,13 +576,25 @@ describe('PaymentLinkProvider', () => {
       expect(mockFetchJson).toHaveBeenCalledTimes(calls + 1);
     });
 
-    it('reloads the request at once for a response without a status', async () => {
-      const { onWait } = await waitCallback();
+    it.each([
+      ['the payment is still pending', { status: 'Pending' }],
+      ['the answer is an error', { statusCode: 503, message: 'Service Unavailable' }],
+    ])('waits for the same payment again after three seconds when %s', async (_, answer) => {
+      const { context, onWait } = await waitCallback();
+      jest.useFakeTimers();
       const calls = mockFetchJson.mock.calls.length;
 
-      await act(async () => onWait({}));
+      act(() => onWait(answer));
 
+      expect(mockWaitPolling.stop).toHaveBeenCalled();
+      expect(context.current().paymentStatus).toBe('Pending');
+      expect(mockFetchJson).toHaveBeenCalledTimes(calls);
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
       expect(mockFetchJson).toHaveBeenCalledTimes(calls + 1);
+      expect(mockWaitPolling.init).toHaveBeenCalledTimes(2);
+      expect(mockWaitPolling.init.mock.calls[1][0]).toBe(mockWaitPolling.init.mock.calls[0][0]);
     });
   });
 
@@ -856,6 +865,18 @@ describe('PaymentLinkProvider', () => {
       expect(walletRequests()).toEqual([]);
     });
 
+    it('shows the pending-request hint when the wallet is still processing the account request', async () => {
+      inAppBrowser();
+      mockMetaMask.requestAccount.mockRejectedValue(new Error('Already processing unlock. Please wait.'));
+
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+
+      await waitFor(() =>
+        expect(context.current().metaMaskError).toBe('Please confirm or close the pending request in your wallet.'),
+      );
+      expect(walletRequests()).toEqual([]);
+    });
+
     it('asks again for the new quote when the pay request changes and stops listening to the wallet for the old one', async () => {
       inAppBrowser();
       const context = await renderWithPayRequest(quoted(), walletRoutes);
@@ -1077,6 +1098,19 @@ describe('PaymentLinkProvider', () => {
         await waitFor(() => expect(walletRequests()).toHaveLength(3));
         expect(context.current().metaMaskError).toBeUndefined();
         expect(context.current().metaMaskPayment).toEqual(payable);
+      });
+
+      it('shows the pending-request hint when the wallet is still processing the payment', async () => {
+        const context = await readyToPay();
+        mockMetaMask.sendTransaction.mockRejectedValue(
+          new Error('Already processing eth_sendTransaction. Please wait.'),
+        );
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBe('Please confirm or close the pending request in your wallet.');
+        expect(reports()).toEqual([]);
+        expect(context.current().isMetaMaskPaying).toBe(false);
       });
 
       it('shows the message of a refused report with the answer after it, and drops it on the next tap', async () => {
@@ -1500,6 +1534,7 @@ describe('PaymentLinkProvider', () => {
       externalId: 'ext-1',
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
@@ -1519,6 +1554,7 @@ describe('PaymentLinkProvider', () => {
       id: 'pl_blank2',
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
 
@@ -1539,6 +1575,7 @@ describe('PaymentLinkProvider', () => {
       externalId: null,
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockResolvedValue(undefined);
     const calls = mockFetchJson.mock.calls.length;
@@ -1558,6 +1595,7 @@ describe('PaymentLinkProvider', () => {
       id: 'pl_blank4',
       statusCode: 400,
       message: 'Payment link not assigned',
+      code: 'PAYMENT_LINK_NOT_ASSIGNED',
     });
     mockAssignPaymentLink.mockRejectedValue({ statusCode: 404, message: 'Payment link not found' });
     const calls = mockFetchJson.mock.calls.length;

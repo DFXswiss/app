@@ -23,7 +23,7 @@ import SitemapScreen from '../screens/sitemap.screen';
 describe('Sitemap personal-iban navigation', () => {
   it('lists the partner onboarding-fee screen', () => {
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <SitemapScreen />
       </MemoryRouter>,
     );
@@ -43,7 +43,7 @@ describe('Sitemap personal-iban navigation', () => {
 
     function renderSitemap(): void {
       render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <SitemapScreen />
         </MemoryRouter>,
       );
@@ -67,12 +67,61 @@ describe('Sitemap personal-iban navigation', () => {
     });
   });
 
+  it.each([true, false])('lists the key pair login only while its switch is on (%s)', (on) => {
+    const original = FeatureFlags.agentWalletLogin;
+    FeatureFlags.agentWalletLogin = on;
+    render(
+      <MemoryRouter>
+        <SitemapScreen />
+      </MemoryRouter>,
+    );
+    FeatureFlags.agentWalletLogin = original;
+
+    expect(screen.queryAllByRole('link', { name: 'Login (Key pair) (/login/key-pair)' })).toHaveLength(on ? 1 : 0);
+    expect(screen.getByRole('link', { name: 'Login (Wallet) (/login/wallet)' })).toBeInTheDocument();
+  });
+
+  // the hardware-key pages have no switch of this app: the API serves their routes in both positions of its switch
+  // hardwareKeyLogin
+  describe('hardware-key pages', () => {
+    it('lists the hardware-key pages under Admin', () => {
+      render(
+        <MemoryRouter>
+          <SitemapScreen />
+        </MemoryRouter>,
+      );
+
+      const keys = screen.getByRole('link', { name: 'Hardware keys (/admin/hardware-keys)' });
+      expect(keys).toHaveAttribute('href', '/admin/hardware-keys');
+      expect(keys.closest('div')).toHaveTextContent('Admin');
+      expect(screen.getByRole('link', { name: 'Staff sign-in (/hardware-key)' })).toHaveAttribute(
+        'href',
+        '/hardware-key',
+      );
+      expect(screen.getByRole('link', { name: 'Add a further YubiKey (/hardware-key/add)' })).toHaveAttribute(
+        'href',
+        '/hardware-key/add',
+      );
+    });
+  });
+
+  // the WalletPartner statistics follow the signal of a company sign-in, which a staff session never has, so no link
+  // of this app leads there (src/util/payment-summary-capability.util.ts)
+  it('lists no link to the WalletPartner statistics', () => {
+    render(
+      <MemoryRouter>
+        <SitemapScreen />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/partner-dashboard')),
+    ).toEqual([]);
+  });
+
   it('carries only personal-iban into the Buy link', () => {
     render(
-      <MemoryRouter
-        initialEntries={['/sitemap?personal-iban=frick&mail=customer@example.com']}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <MemoryRouter initialEntries={['/sitemap?personal-iban=frick&mail=customer@example.com']}>
         <SitemapScreen />
       </MemoryRouter>,
     );

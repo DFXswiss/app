@@ -10,11 +10,16 @@ const mockWidgetPersonalIban = jest.fn();
 const mockNavigate = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockUseLocation = jest.fn();
+// a live DFX session, and what this page load's own link brought for a sign-in (SEC-275)
+let mockLoggedIn = false;
+let mockLinkParams: Record<string, string | undefined> = {};
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: { createRules: () => ({}) },
   Validations: { Required: undefined, Mail: undefined, Custom: () => undefined },
-  useSessionContext: () => ({ logout: jest.fn() }),
+  useSessionContext: () => ({ logout: jest.fn(), isLoggedIn: mockLoggedIn }),
+  // the mail sign-in without the key of a pending invite stays the SDK's
+  useApi: () => ({ call: jest.fn() }),
   useAuth: () => ({
     requestMailLoginCode: mockRequestMailLoginCode,
     signInWithMail: mockSignInWithMail,
@@ -53,6 +58,10 @@ jest.mock('../contexts/app-handling.context', () => ({
     redirectPath: mockRedirectPath(),
     isWidget: mockIsWidget(),
     widgetPersonalIban: mockWidgetPersonalIban(),
+    // no pending invite: the mail sign-in stays the SDK's
+    inviteKeyForSignIn: () => Promise.resolve(undefined),
+    // a sign-in that replaces a session sends only what this page load's own link brought (app-handling.context.tsx)
+    signInParams: (replacesSession?: boolean) => (replacesSession ? mockLinkParams : mockUseAppParams()),
   }),
 }));
 
@@ -80,6 +89,7 @@ import { createRef } from 'react';
 import ConnectMail from '../components/home/wallet/connect-mail';
 import type { WalletType } from '../contexts/wallet.context';
 import { isInviteDelivered } from '../util/invite-delivery';
+import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from '../util/login-return';
 
 describe('ConnectMail login redirect', () => {
   const originalEnv = process.env.REACT_APP_PUBLIC_URL;
@@ -98,6 +108,8 @@ describe('ConnectMail login redirect', () => {
     mockWidgetPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue({ wallet: undefined, recommendationCode: undefined });
     mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/connect' });
+    mockLoggedIn = false;
+    mockLinkParams = {};
     onCancel = jest.fn();
 
     locationStub = {
@@ -127,13 +139,13 @@ describe('ConnectMail login redirect', () => {
     });
   });
 
-  function renderConnectMail() {
+  function renderConnectMail(isConnect = false) {
     return render(
       <ConnectMail
         rootRef={createRef<HTMLDivElement>()}
         wallet={'Mail' as WalletType}
         blockchain={undefined}
-        isConnect={false}
+        isConnect={isConnect}
         onLogin={jest.fn()}
         onCancel={onCancel}
         onSwitch={jest.fn()}
@@ -157,6 +169,47 @@ describe('ConnectMail login redirect', () => {
     const redirectUri = mockSignInWithMail.mock.calls[0][1] as string;
     expect(redirectUri).toContain('personal-iban=frick');
     expect(redirectUri.startsWith('http://localhost/buy')).toBe(true);
+  });
+
+  // The page of LOGIN_RETURN_PATHS is the mail callback only while its target is fresh in this tab (Review 2 of #2183).
+  it('names the partner onboarding-fee page as the callback while its target is fresh', async () => {
+    mockRedirectPath.mockReturnValue('/partner/onboarding-fee');
+    rememberLoginReturn('/partner/onboarding-fee');
+    mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/login' });
+
+    renderConnectMail();
+    await submitNext();
+
+    expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/partner/onboarding-fee');
+  });
+
+  it('does not name the page after the target expired, and continues as a plain /login sign-in', async () => {
+    mockRedirectPath.mockReturnValue('/partner/onboarding-fee');
+    rememberLoginReturn('/partner/onboarding-fee', Date.now() - LOGIN_RETURN_TTL_MS - 1);
+    mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/login' });
+
+    renderConnectMail();
+    await submitNext();
+
+    expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/buy');
+  });
+
+  // Review 1 of #2309: the limit is checked when the mail is requested, not when the form rendered.
+  it('does not name the page when the target expires between the render and the request', async () => {
+    mockRedirectPath.mockReturnValue('/partner/onboarding-fee');
+    const renderedAt = Date.now();
+    rememberLoginReturn('/partner/onboarding-fee', renderedAt);
+    mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/login' });
+    renderConnectMail();
+
+    const now = jest.spyOn(Date, 'now').mockReturnValue(renderedAt + LOGIN_RETURN_TTL_MS + 1);
+    try {
+      await submitNext();
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(mockSignInWithMail.mock.calls[0][1]).toBe('http://localhost/buy');
   });
 
   it('copies personal-iban from the live search when present, but no other query keys (A4)', async () => {
@@ -326,6 +379,43 @@ describe('ConnectMail login redirect', () => {
     expect(mockSignInWithMail.mock.calls[0][3]).toBe('Partner');
   });
 
+  // SEC-275: a mail sign-in over a live session (the code login logs it out at the end) replaces that session, so it
+  // sends only what this page load's own link brought, never what an earlier visit or the signed-in identity stored
+  describe('over a live session of another account', () => {
+    beforeEach(() => {
+      mockLoggedIn = true;
+      mockRedirectPath.mockReturnValue('/buy');
+      mockUseAppParams.mockReturnValue({ wallet: 'Earlier', invite: 'Invited', recommendationCode: 'REC-EARLIER' });
+    });
+
+    it('sends no wallet, invite or recommendation code an earlier visit stored', async () => {
+      renderConnectMail();
+      await submitNext();
+
+      expect(mockSignInWithMail.mock.calls[0][2]).toBeUndefined();
+      expect(mockSignInWithMail.mock.calls[0][3]).toBeUndefined();
+    });
+
+    it('sends what this page load own link brought, also with a code request', async () => {
+      mockLinkParams = { wallet: 'Link', invite: 'Partner', recommendationCode: 'REC-LINK' };
+      mockIsWidget.mockReturnValue(true);
+
+      renderConnectMail();
+      await submitNext(mockRequestMailLoginCode);
+
+      expect(mockRequestMailLoginCode.mock.calls[0][2]).toBe('REC-LINK');
+      expect(mockRequestMailLoginCode.mock.calls[0][3]).toBe('Partner');
+    });
+
+    it('sends the stored values as before when it connects to the session instead of replacing it', async () => {
+      renderConnectMail(true);
+      await submitNext();
+
+      expect(mockSignInWithMail.mock.calls[0][2]).toBe('REC-EARLIER');
+      expect(mockSignInWithMail.mock.calls[0][3]).toBe('Invited');
+    });
+  });
+
   // A mail sign-in signs in the mail account, not the passkey wallet's address: the passkey wallet still signs in for
   // the invitation on its own.
   it('leaves the invite due for the passkey wallet after a sign-in mail', async () => {
@@ -361,7 +451,7 @@ describe('ConnectMail login redirect', () => {
     expect(isInviteDelivered('Partner')).toBe(false);
   });
 
-  it('shows the confirmation and Back navigates home clearing user', async () => {
+  it('shows the confirmation and Back navigates to the root clearing user', async () => {
     mockRedirectPath.mockReturnValue('/buy');
 
     renderConnectMail();

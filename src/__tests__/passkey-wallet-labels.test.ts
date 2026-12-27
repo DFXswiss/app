@@ -1,6 +1,7 @@
 import {
   WALLET_LABELS_KEY,
   dropWalletLabel,
+  forgetWalletLabels,
   storeWalletLabel,
   walletLabels,
 } from '../components/home/wallet/passkey-wallet-labels';
@@ -47,5 +48,20 @@ describe('wallet labels on the device', () => {
       },
     } as unknown as Storage;
     expect(() => storeWalletLabel('a', 'Savings', full)).not.toThrow();
+  });
+
+  it('forgets every name this device kept and nothing else', () => {
+    storeWalletLabel('a', 'Savings');
+    window.localStorage.setItem('dfx.wallet.currency', 'EUR');
+    forgetWalletLabels();
+    expect(window.localStorage.getItem(WALLET_LABELS_KEY)).toBeNull();
+    expect(window.localStorage.getItem('dfx.wallet.currency')).toBe('EUR');
+    expect(() => forgetWalletLabels(undefined)).not.toThrow();
+    const locked = {
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    } as unknown as Storage;
+    expect(() => forgetWalletLabels(locked)).not.toThrow();
   });
 });

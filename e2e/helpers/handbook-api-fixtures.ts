@@ -6,6 +6,7 @@ export type TradeMode = 'buy' | 'sell' | 'swap';
 export const CHF = {
   id: 1,
   name: 'CHF',
+  personalIbanAvailable: true,
   description: 'Schweizer Franken',
   buyable: true,
   sellable: true,
@@ -18,6 +19,7 @@ export const CHF = {
 export const EUR = {
   id: 2,
   name: 'EUR',
+  personalIbanAvailable: true,
   description: 'Euro',
   buyable: true,
   sellable: true,

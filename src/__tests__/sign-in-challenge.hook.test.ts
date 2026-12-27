@@ -75,6 +75,52 @@ describe('useSignInChallenge', () => {
     });
   });
 
+  it('signs in with the key of a pending invite, also without a challenge (DFXswiss/backend#6886)', async () => {
+    const key = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await expect(
+      hook().authenticate(
+        '0xaddress',
+        'sig',
+        undefined,
+        undefined,
+        'Partner',
+        undefined,
+        undefined,
+        undefined,
+        'EN',
+        undefined,
+        key,
+      ),
+    ).resolves.toBe('session');
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'auth',
+      method: 'POST',
+      data: {
+        address: '0xaddress',
+        signature: 'sig',
+        key: undefined,
+        usedRef: undefined,
+        specialCode: undefined,
+        walletType: undefined,
+        recommendationCode: undefined,
+        language: 'EN',
+        challenge: undefined,
+        inviteKey: key,
+        wallet: 'Partner',
+      },
+    });
+  });
+
+  it('sends no invite key without one', async () => {
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await signIn('Partner');
+
+    expect(mockCall.mock.calls[0][0].data).not.toHaveProperty('inviteKey');
+  });
+
   it('sends a numeric wallet as the wallet id', async () => {
     mockCall.mockResolvedValue({ accessToken: 'session' });
 
@@ -99,6 +145,44 @@ describe('useSignInChallenge', () => {
     await expect(signIn('Partner')).resolves.toBe('other-account');
     expect(mockCall).toHaveBeenCalledTimes(2);
     expect(mockCall.mock.calls[1][0]).toEqual({ ...mockCall.mock.calls[0][0], token: false });
+  });
+
+  it('sends the current session with every sign-in that does not say otherwise', async () => {
+    mockCall.mockResolvedValue({ accessToken: 'session' });
+
+    await signIn('Partner');
+
+    expect(mockCall.mock.calls[0][0]).not.toHaveProperty('token');
+  });
+
+  // The passkey wallet's sign-in that replaces another account's session or renews its own after a merge: the DFX API
+  // would add a new address to the account of the session it carries.
+  it('signs in without the current session from the start when asked to', async () => {
+    mockCall.mockResolvedValue({ accessToken: 'own-account' });
+
+    await expect(
+      hook().authenticate(
+        'bc1qlogin',
+        'sig',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'EN',
+        undefined,
+        undefined,
+        true,
+      ),
+    ).resolves.toBe('own-account');
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall.mock.calls[0][0]).toEqual({
+      url: 'auth',
+      method: 'POST',
+      data: expect.objectContaining({ address: 'bc1qlogin', signature: 'sig' }),
+      token: false,
+    });
   });
 
   it('passes every other error on', async () => {

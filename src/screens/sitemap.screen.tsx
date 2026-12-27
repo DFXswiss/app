@@ -1,4 +1,5 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Feature, FeatureFlags } from 'src/config/feature-flags';
 import { useAdminGuard } from 'src/hooks/guard.hook';
@@ -22,13 +23,14 @@ const sections: PageSection[] = [
   {
     title: 'Auth & Account',
     pages: [
-      { path: '/', label: 'Home' },
+      { path: '/', label: 'Root' },
       { path: '/account', label: 'Account' },
       { path: '/account/mail', label: 'Edit Mail' },
       { path: '/settings', label: 'Settings' },
       { path: '/login', label: 'Login' },
       { path: '/login/mail', label: 'Login (Mail)' },
       { path: '/login/wallet', label: 'Login (Wallet)' },
+      { path: '/login/key-pair', label: 'Login (Key pair)', feature: 'agentWalletLogin' },
       { path: '/wallet', label: 'Passkey login' },
       { path: '/connect', label: 'Connect' },
       { path: '/mail-login', label: 'Mail Login' },
@@ -162,6 +164,7 @@ const sections: PageSection[] = [
       { path: '/sitemap', label: 'Sitemap' },
       { path: '/admin/hardware-keys', label: 'Hardware keys' },
       { path: '/hardware-key', label: 'Staff sign-in' },
+      { path: '/hardware-key/add', label: 'Add a further YubiKey' },
     ],
   },
 ];

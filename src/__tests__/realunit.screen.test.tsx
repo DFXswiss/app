@@ -1,6 +1,5 @@
 const mockNavigate = jest.fn();
 const mockCopy = jest.fn();
-const mockUseRealunitGuard = jest.fn();
 const mockFetchHolders = jest.fn();
 const mockFetchPriceHistory = jest.fn();
 const mockFetchTokenInfo = jest.fn();
@@ -21,10 +20,6 @@ jest.mock('@dfx.swiss/react-components', () => ({
       copy
     </button>
   ),
-}));
-
-jest.mock('src/hooks/guard.hook', () => ({
-  useRealunitGuard: (...args: unknown[]) => mockUseRealunitGuard(...args),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -142,9 +137,8 @@ describe('RealunitScreen', () => {
     setContext();
   });
 
-  it('calls the realunit guard on render and shows referral and bonus payouts', () => {
+  it('shows referral and bonus payouts', () => {
     renderScreen();
-    expect(mockUseRealunitGuard).toHaveBeenCalledWith();
     expect(screen.getByTestId('payouts-panel')).toBeInTheDocument();
   });
 

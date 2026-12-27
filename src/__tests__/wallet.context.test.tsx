@@ -58,7 +58,6 @@ jest.mock('@dfx.swiss/react', () => ({
   Blockchain: {
     ARBITRUM: 'Arbitrum',
     ARKADE: 'Arkade',
-    ARWEAVE: 'Arweave',
     BASE: 'Base',
     BINANCE_SMART_CHAIN: 'Bsc',
     BITCOIN: 'Bitcoin',
@@ -121,6 +120,9 @@ jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: mockParams.isInitialized,
     params: mockParams.current,
+    // no pending invite (the DFX API's pendingInvite): the sign-ins go as before
+    inviteKeyForSignIn: () => Promise.resolve(undefined),
+    signInParams: () => mockParams.current,
   }),
 }));
 
@@ -144,6 +146,12 @@ jest.mock('../components/home/wallet/passkey-lock', () => ({
   lockOpenPasskey: () => mockLockOpenPasskey(),
 }));
 
+// The restore of the chosen browser wallet has its own tests (injected-wallet-restore.hook.test.tsx).
+const mockUseInjectedWalletRestore = jest.fn();
+jest.mock('../hooks/wallets/injected-wallet-restore.hook', () => ({
+  useInjectedWalletRestore: (isActive: boolean) => mockUseInjectedWalletRestore(isActive),
+}));
+
 // The link-login decision has its own tests (url-login-gate.test.tsx).
 jest.mock('../components/url-login-gate', () => ({
   UrlLoginGate: ({ children }: { children?: unknown }) => children,
@@ -151,7 +159,7 @@ jest.mock('../components/url-login-gate', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
   supportsBlockchain,
@@ -213,6 +221,8 @@ describe('useWalletContext', () => {
 describe('WalletContextProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // router.navigate() returns a promise in React Router 7.
+    mockNavigate.mockResolvedValue(undefined);
     mockSession.isInitialized = false;
     mockSession.isLoggedIn = false;
     mockParams.isInitialized = false;

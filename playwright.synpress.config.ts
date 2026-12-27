@@ -4,7 +4,7 @@
  * This config uses custom fixtures that:
  * 1. Launch Chrome 126 (last version with Manifest V2 support)
  * 2. Manually load MetaMask 11.9.1 extension
- * 3. Use Synpress's MetaMask class for wallet interactions
+ * 3. Use the MetaMask class of e2e/synpress/metamask-driver.ts for wallet interactions
  *
  * Run with: npx playwright test --config=playwright.synpress.config.ts
  *
@@ -65,5 +65,7 @@ export default defineConfig({
     url: 'http://localhost:3001',
     reuseExistingServer: !process.env.CI,
     timeout: 120000,
+    // The tests' own feature switches (src/config/features/test.json), never the file of an environment.
+    env: { REACT_APP_FEATURE_ENV: 'test' },
   },
 });

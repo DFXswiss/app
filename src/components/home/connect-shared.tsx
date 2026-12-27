@@ -5,6 +5,7 @@ import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { useReportDisplayedError } from '../../hooks/report-displayed-error.hook';
 import { SignInfo } from '../../hooks/sign-in-challenge.hook';
+import { mapWalletErrorMessage } from '../../util/pending-wallet-request';
 
 export type Account =
   | {
@@ -33,6 +34,10 @@ export interface ConnectProps {
   onLogin: () => void;
   onCancel: () => void;
   onSwitch: (wallet: WalletType) => void;
+  // The page of LOGIN_RETURN_PATHS that asked for this sign-in, while its target is fresh: the passkey sign-in starts
+  // its prompt at once and the open wallet returns there (ConnectPasskey, PasskeyDesk). The screen reads the target and
+  // hands it down, so the wallet imports nothing of it.
+  loginReturn?: string;
 }
 
 export interface ConnectContentProps {
@@ -44,7 +49,8 @@ export interface ConnectContentProps {
   onSwitch: (wallet: WalletType) => void;
 }
 
-export function ConnectError({ error }: { error: string }): JSX.Element {
+export function ConnectError({ error: rawError }: { error: string }): JSX.Element {
+  const error = mapWalletErrorMessage(rawError);
   useReportDisplayedError(error);
   const { translate } = useSettingsContext();
 

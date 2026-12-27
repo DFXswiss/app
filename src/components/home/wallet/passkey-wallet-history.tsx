@@ -1,9 +1,14 @@
+import type { JSX, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import PasskeyOnchainIcon from './passkey-onchain-icon';
+import { RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
 export interface PasskeyTx {
-  // On-chain transaction id; a row with one opens its detail page.
+  // On-chain transaction id.
   txid?: string;
+  // wallet-api's opaque id of the entry (feature `opaqueHistoryIds`); with opaque links it names the detail page.
+  historyId?: string;
   type: 'buy' | 'sell' | 'swap' | 'send' | 'receive' | 'pay';
   title: string;
   date: string;
@@ -13,6 +18,26 @@ export interface PasskeyTx {
   pending?: boolean;
   // Text under a pending row; DFX payouts say "Payout pending", own on-chain rows "Unconfirmed".
   pendingLabel?: string;
+  // Text under a row that ended without success (a failed or returned DFX transaction), in red; not for a pending row.
+  statusLabel?: string;
+  // A row of something that never happened (a welcome grant that could not be sent): the error icon instead of the icon
+  // of its kind, its statusLabel as an alert, and never the green of a received amount. Its adapter gives it no amount
+  // and no link.
+  failed?: boolean;
+  // A transaction of the wallet itself on the blockchain; marked with the chain icon (switch walletOnchainIcon).
+  onchain?: boolean;
+  // The network of the row where the history merges several (Testnet: Bitcoin Testnet (Mutinynet) and Waystone), shown
+  // before the date; translated by the caller.
+  network?: string;
+  // The network of the row as a key (data-network), for the rows of a merged history.
+  networkKey?: string;
+  // The page of the transaction on its network's explorer (Testnet rows): the row opens it in a new tab instead of a
+  // page of the wallet. Only ever a link a network adapter built from a checked hash.
+  href?: string;
+  // What the row is on its network (Waystone: welcomeGrant, received, change, payment) and the network's status of it
+  // (queued, confirmed, rejected), as data attributes of the row for the end-to-end acceptance.
+  kind?: string;
+  status?: string;
 }
 export interface PasskeyHistory {
   items: PasskeyTx[];
@@ -25,22 +50,31 @@ export interface PasskeyHistory {
 
 export const HISTORY_TRUNCATED = 'Only your most recent transactions are shown.';
 
-const icons: Record<PasskeyTx['type'] | 'clock', string> = {
+const icons: Record<PasskeyTx['type'] | 'clock' | 'failed', string> = {
+  failed: 'M12 7.5v5.5M12 16.5h.01M12 3a9 9 0 110 18 9 9 0 010-18z',
   buy: 'M12 5v14M5 12h14',
   sell: 'M3 8a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2zM12 9.5a2.5 2.5 0 110 5 2.5 2.5 0 010-5z',
   swap: 'M5 8h13l-3-3M19 16H6l3 3',
-  send: 'M7 17L17 7M9 7h8v8',
-  receive: 'M17 7L7 17M15 17H7V9',
+  send: SEND_ICON,
+  receive: RECEIVE_ICON,
   pay: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10',
   clock: 'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z',
 };
 
+// A row opens its detail page with the id pageId names; without pageId, with its txid.
+const txidPage = (tx: PasskeyTx): string | undefined => tx.txid;
+
 export default function PasskeyWalletHistory({
   history,
   onOpen,
+  pageId = txidPage,
+  children,
 }: {
   history?: PasskeyHistory;
-  onOpen?: (txid: string) => void;
+  onOpen?: (id: string) => void;
+  pageId?: (tx: PasskeyTx) => string | undefined;
+  // Shown under the rows, for example the state of a list that still loads or could not load.
+  children?: ReactNode;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [expanded, setExpanded] = useState(false);
@@ -90,11 +124,20 @@ export default function PasskeyWalletHistory({
           )}
           {(expanded ? history.items : history.items.slice(0, 5)).map((tx, i) => {
             const key = `${tx.type}:${tx.txid ?? tx.date}:${i}`;
+            // The state of a row that ended without success (red status line), never of a pending row.
+            const endedLabel = tx.pending ? undefined : tx.statusLabel || undefined;
+            const failed = endedLabel !== undefined && tx.failed === true;
             const content = (
               <>
                 <span
+                  data-testid="passkey-history-icon"
+                  data-icon={failed ? 'failed' : tx.pending ? 'clock' : tx.type}
                   className={`grid h-10 w-10 place-items-center rounded-[12px] ${
-                    tx.pending ? 'bg-[#fcf6e1] text-dfxYellow-700' : 'bg-dfxGray-300 text-dfxBlue-800'
+                    tx.pending
+                      ? 'bg-[#fcf6e1] text-dfxYellow-700'
+                      : failed
+                        ? 'bg-dfxGray-300 text-dfxRedBlue-400'
+                        : 'bg-dfxGray-300 text-dfxBlue-800'
                   }`}
                 >
                   <svg
@@ -107,50 +150,96 @@ export default function PasskeyWalletHistory({
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   >
-                    <path d={icons[tx.pending ? 'clock' : tx.type]} />
+                    <path d={icons[failed ? 'failed' : tx.pending ? 'clock' : tx.type]} />
                   </svg>
                 </span>
                 {/* Spans, not divs: the row may be a button, which only takes phrasing content. */}
                 <span className="block min-w-0">
                   <span className="block break-words text-base font-semibold leading-normal [hyphens:auto]">
                     {tx.title}
+                    {tx.onchain && <PasskeyOnchainIcon className="ml-1" />}
                   </span>
                   <span className="block text-sm leading-[1.43] text-dfxGray-800">
+                    {tx.network && (
+                      <span data-testid="passkey-history-network">
+                        {tx.network}
+                        {tx.date ? ' · ' : ''}
+                      </span>
+                    )}
                     {tx.date}
                     {tx.pending && (
                       <span className="block font-semibold text-dfxYellow-700">
                         {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
                       </span>
                     )}
+                    {endedLabel && (
+                      <span
+                        role={failed ? 'alert' : undefined}
+                        data-testid="passkey-history-status"
+                        className="block font-semibold text-dfxRedBlue-400"
+                      >
+                        {translate('screens/home', endedLabel)}
+                      </span>
+                    )}
                   </span>
                 </span>
                 <span className="block text-right">
                   <span
+                    data-testid="passkey-history-amount"
                     className={`block whitespace-nowrap text-base font-semibold ${
-                      tx.pending ? 'text-dfxYellow-700' : tx.direction === 'in' ? 'text-dfxGreen-300' : ''
+                      tx.pending ? 'text-dfxYellow-700' : tx.direction === 'in' && !failed ? 'text-dfxGreen-300' : ''
                     }`}
                   >
                     {tx.amount}
                   </span>
-                  <span className="block whitespace-nowrap text-sm font-semibold leading-[1.43] text-dfxGray-800">{tx.fiatValue}</span>
+                  <span className="block whitespace-nowrap text-sm font-semibold leading-[1.43] text-dfxGray-800">
+                    {tx.fiatValue}
+                  </span>
                 </span>
               </>
             );
             const row =
               'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-400 py-3 text-left';
-            const txid = tx.txid;
-            // An entry with a transaction id opens its own page; the button carries keyboard and focus.
-            return onOpen && txid ? (
+            const id = pageId(tx);
+            // A row of a test network opens its transaction on that network's explorer, in a new tab.
+            if (tx.href) {
+              return (
+                <a
+                  key={key}
+                  href={tx.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="passkey-history-link"
+                  data-network={tx.networkKey}
+                  data-kind={tx.kind}
+                  data-status={tx.status}
+                  className={`${row} w-full cursor-pointer text-dfxBlue-800 no-underline hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
+                >
+                  {content}
+                </a>
+              );
+            }
+            // An entry with a page id opens its own page; the button carries keyboard and focus. An entry without one
+            // (with opaque links: no historyId) is shown without a link.
+            // Every row names its network, kind and status the same way (data attributes), with or without a link.
+            const marks = {
+              'data-testid': 'passkey-history-row',
+              'data-network': tx.networkKey,
+              'data-kind': tx.kind,
+              'data-status': tx.status,
+            };
+            return onOpen && id ? (
               <button
                 key={key}
                 type="button"
+                {...marks}
                 className={`${row} w-full cursor-pointer hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
-                onClick={() => onOpen(txid)}
+                onClick={() => onOpen(id)}
               >
                 {content}
               </button>
             ) : (
-              <div key={key} className={row}>
+              <div key={key} {...marks} className={row}>
                 {content}
               </div>
             );
@@ -186,6 +275,7 @@ export default function PasskeyWalletHistory({
           )}
         </>
       )}
+      {children}
     </section>
   );
 }

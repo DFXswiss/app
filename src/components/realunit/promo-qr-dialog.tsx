@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import QRCode from 'react-qr-code';
+import { Modal } from 'src/components/modal';
 import { downloadQrRaster, downloadQrSvg, promoQrFilename } from 'src/util/promo-landing-url';
 
 interface PromoQrDialogProps {
@@ -9,36 +10,26 @@ interface PromoQrDialogProps {
   onClose: () => void;
 }
 
+// The QR code of a promo code. Its way back is the close control of Modal at the top left, Escape and the backdrop
+// (CONTRIBUTING.md, "Overlays" and "Navigation: the way back").
 export function PromoQrDialog({ code, url, translate, onClose }: PromoQrDialogProps): JSX.Element {
   const frameRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const title = `${translate('screens/referral', 'QR code')} — ${code}`;
 
   function svg(): SVGSVGElement | undefined {
     return frameRef.current?.querySelector('svg') ?? undefined;
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="presentation"
-      onClick={onClose}
+    <Modal
+      isOpen
+      onClose={onClose}
+      variant="dialog"
+      label={title}
+      maxWidthClass="max-w-sm"
+      title={<h3 className="text-dfxGray-700 font-semibold">{title}</h3>}
     >
-      <div
-        role="dialog"
-        aria-labelledby="promo-qr-title"
-        className="bg-white rounded-lg shadow-lg p-4 flex flex-col gap-3 max-w-sm w-full text-left"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h3 id="promo-qr-title" className="text-dfxGray-700 font-semibold">
-          {translate('screens/referral', 'QR code')} — {code}
-        </h3>
+      <div className="px-4 pb-4 flex flex-col gap-3 text-left">
         <div ref={frameRef} className="bg-white p-3 flex justify-center" data-testid="promo-qr">
           <QRCode value={url} size={192} />
         </div>
@@ -82,10 +73,7 @@ export function PromoQrDialog({ code, url, translate, onClose }: PromoQrDialogPr
             {translate('screens/referral', 'Download JPG')}
           </button>
         </div>
-        <button type="button" className="text-sm text-dfxGray-700 underline self-start" onClick={onClose}>
-          {translate('general/actions', 'Close')}
-        </button>
       </div>
-    </div>
+    </Modal>
   );
 }

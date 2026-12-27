@@ -7,7 +7,7 @@ import {
   StyledDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { BitcoinAddressType } from '../../../config/key-path';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -15,6 +15,7 @@ import { WalletBlockchains, WalletType, useWalletContext } from '../../../contex
 import { useBlockchain } from '../../../hooks/blockchain.hook';
 import { useDeferredPromise } from '../../../hooks/deferred-promise.hook';
 import { TrezorWallet, useTrezor } from '../../../hooks/wallets/trezor.hook';
+import { AbortError } from '../../../util/abort-error';
 import { ConnectBase } from '../connect-base';
 import {
   Account,
@@ -36,6 +37,7 @@ export default function ConnectTrezor(props: Props): JSX.Element {
 
   const [addresses, setAddresses] = useState<string[]>();
   const [addressLoading, setAddressLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string>();
   const [createAddressPromise, addressPromise] = useDeferredPromise<Account>();
   const [selectedType, setSelectedType] = useState<BitcoinAddressType>();
   const [selectedAccountIndex, setSelectedAccountIndex] = useState<number>();
@@ -54,23 +56,30 @@ export default function ConnectTrezor(props: Props): JSX.Element {
     setAddresses(undefined);
   }
 
+  // A failed load ends the spinner: a cancel in Trezor Suite shows nothing, any other error is shown.
   async function onLoadAddresses(accountIndex: number, type: BitcoinAddressType) {
     setAddressLoading(true);
+    setLoadError(undefined);
     if (type !== selectedType) setAddresses([]);
     if (accountIndex !== selectedAccountIndex) setAddresses([]);
 
-    const loadAddresses = await fetchAddresses(
-      props.wallet,
-      type !== selectedType || !addresses || accountIndex !== selectedAccountIndex ? 0 : addresses.length,
-      10,
-      accountIndex,
-      type,
-    );
+    try {
+      const loadAddresses = await fetchAddresses(
+        props.wallet,
+        type !== selectedType || !addresses || accountIndex !== selectedAccountIndex ? 0 : addresses.length,
+        10,
+        accountIndex,
+        type,
+      );
 
-    setSelectedType(type);
-    setSelectedAccountIndex(accountIndex);
-    setAddresses((a) => a?.concat(...loadAddresses));
-    setAddressLoading(false);
+      setSelectedType(type);
+      setSelectedAccountIndex(accountIndex);
+      setAddresses((a) => a?.concat(...loadAddresses));
+    } catch (e) {
+      if (!(e instanceof AbortError)) setLoadError((e as Error).message);
+    } finally {
+      setAddressLoading(false);
+    }
   }
 
   return (
@@ -89,6 +98,7 @@ export default function ConnectTrezor(props: Props): JSX.Element {
           wallet={props.wallet}
           blockchain={props.blockchain}
           {...p}
+          error={p.error ?? loadError}
         />
       )}
       autoConnect={activeWallet === props.wallet}
@@ -123,10 +133,10 @@ function Content({
   const { addressTypes, defaultAddressType } = useTrezor();
   const { toString } = useBlockchain();
 
-  const blockchainOptions = [
-    ...(WalletBlockchains[WalletType.TREZOR_BTC] ?? []),
-    ...(WalletBlockchains[WalletType.TREZOR_ETH] ?? []),
-  ];
+  // WalletBlockchains lists the chains of both Trezor wallets
+  const blockchainOptions = [WalletType.TREZOR_BTC, WalletType.TREZOR_ETH].flatMap(
+    (w) => WalletBlockchains[w] as Blockchain[],
+  );
   const defaultBlockchain =
     blockchainOptions.find((b) => b === blockchainProp) ??
     (wallet === WalletType.TREZOR_BTC ? blockchainOptions[0] : blockchainOptions[1]);
@@ -159,8 +169,8 @@ function Content({
   }, [selectedAccountIndex, selectedType]);
   const steps = [
     'Connect your {{device}} with your computer',
-    'Click on "Continue in Trezor Connect"',
-    'Follow the steps in the Trezor Connect website',
+    'Click on "Continue in Trezor Suite"',
+    'Follow the steps in Trezor Suite (desktop app, or Suite Web in a Chromium browser such as Chrome)',
     'Confirm "Sign message" on your {{device}}',
   ];
 
@@ -229,14 +239,14 @@ function Content({
             <ConnectInstructions
               steps={steps}
               params={{ device: 'Trezor' }}
-              img={addresses ? undefined : 'https://dfx.swiss/images/app/trezorready_en.jpg'}
+              img="https://dfx.swiss/images/app/trezorready_en.jpg"
             />
           )}
 
           {error && <ConnectError error={error} />}
 
           <StyledButton
-            label={translate('general/actions', 'Continue in Trezor Connect')}
+            label={translate('general/actions', 'Continue in Trezor Suite')}
             onClick={
               addresses
                 ? selectedAddress
@@ -244,13 +254,11 @@ function Content({
                   : () => undefined
                 : () => {
                     const targetWallet =
-                      selectedBlockchain === Blockchain.BITCOIN
-                        ? WalletType.TREZOR_BTC
-                        : WalletType.TREZOR_ETH;
+                      selectedBlockchain === Blockchain.BITCOIN ? WalletType.TREZOR_BTC : WalletType.TREZOR_ETH;
                     if (targetWallet !== wallet) {
                       onSwitch(targetWallet);
                     } else {
-                      connect();
+                      connect(selectedBlockchain);
                     }
                   }
             }

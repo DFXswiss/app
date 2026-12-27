@@ -1,7 +1,8 @@
-import { Department, useAuthContext, UserRole } from '@dfx.swiss/react';
+import { Department } from '@dfx.swiss/react';
 import { useEffect, useRef, useState } from 'react';
+import { useSessionUser } from 'src/contexts/session-user.context';
 import { useCompliance } from 'src/hooks/compliance.hook';
-import { adminDeptOptions } from './note-utils';
+import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
 
 // Mirrors CreateSupportNoteDto @MaxLength(8000) in DFXswiss/backend. The textarea caps typing at this
 // length; pre-filled content (a customer message) can exceed it and then blocks the submit instead.
@@ -39,10 +40,11 @@ export function NoteComposer({
   onCreated,
   onSubmittingChange,
 }: Readonly<Props>): JSX.Element {
-  const { session } = useAuthContext();
-  const role = session?.role;
-  const isAdmin = role === UserRole.ADMIN;
-  const adminOptions = adminDeptOptions(role);
+  // The API names the departments the session chooses from when it files a note (Admin); with none it files the note
+  // in the department of the session's role itself.
+  const { user: staffUser } = useSessionUser();
+  const adminOptions = staffSessionCapabilities(staffUser).supportNoteDepartments;
+  const isAdmin = adminOptions.length > 0;
 
   const { createSupportNote } = useCompliance();
 

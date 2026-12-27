@@ -10,6 +10,13 @@ jest.mock('@dfx.swiss/react', () => ({
   useAuthContext: () => ({ session: { role: mockAuth.role } }),
 }));
 
+// The API's answer for the session (capabilities of GET /v2/user), standing in for the role of mockAuth.
+jest.mock('src/contexts/session-user.context', () => ({
+  useSessionUser: () => ({
+    user: jest.requireActual('src/__fixtures__/staff-capabilities').staffUserForRole(mockAuth.role),
+  }),
+}));
+
 jest.mock('src/hooks/compliance.hook', () => ({
   useCompliance: () => ({ createSupportNote: mockCreateSupportNote }),
 }));
@@ -251,12 +258,39 @@ describe('NoteComposer', () => {
 
     render(<NoteComposer userDataId={7} onCreated={onCreated} />);
     fireEvent.change(content(), { target: { value: 'Inhalt' } });
-    fireEvent.click(submit());
-    fireEvent.click(submit());
+    // Both clicks in one tick: the button is not disabled yet for the second one, the sync guard stops it.
+    const button = submit();
+    act(() => {
+      button.click();
+      button.click();
+    });
 
     expect(mockCreateSupportNote).toHaveBeenCalledTimes(1);
 
     resolveCreate({});
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows nothing and reports no end of submitting when the create fails after unmount', async () => {
+    const onSubmittingChange = jest.fn();
+    let rejectCreate!: (reason: unknown) => void;
+    mockCreateSupportNote.mockReturnValueOnce(new Promise((_, reject) => (rejectCreate = reject)));
+
+    const { unmount } = render(
+      <NoteComposer userDataId={7} onCreated={jest.fn()} onSubmittingChange={onSubmittingChange} />,
+    );
+    fireEvent.change(content(), { target: { value: 'Inhalt' } });
+    fireEvent.click(submit());
+
+    await waitFor(() => expect(onSubmittingChange).toHaveBeenCalledWith(true));
+    unmount();
+
+    await act(async () => {
+      rejectCreate(new Error('save failed'));
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText('save failed')).not.toBeInTheDocument();
+    expect(onSubmittingChange).not.toHaveBeenCalledWith(false);
   });
 });

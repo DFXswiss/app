@@ -2,29 +2,34 @@ import { useEffect, useMemo, useState } from 'react';
 import { MdWarning } from 'react-icons/md';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
+import { TransactionInfo } from 'src/hooks/compliance.hook';
 import {
+  ResolvedTemplate,
   SupportIssueTemplateInfo,
   TEMPLATE_GROUP_LABELS,
   TEMPLATE_LANGUAGES,
   TEMPLATE_LANGUAGE_LABELS,
   TemplateLanguage,
+  TemplatePlaceholder,
+  TemplateTarget,
   groupTemplatesByOwnership,
   useTemplateOnlyOwn,
   useTemplates,
 } from 'src/hooks/support-templates.hook';
-import {
-  DetectedToken,
-  detectPlaceholders,
-  getNonArrayMissingPlaceholders,
-  requiresArraySelection,
-  resolvePlaceholders,
-  TokenContext,
-} from 'src/util/template-placeholders';
 import { TemplateArrayPickerModal } from './template-array-picker-modal';
+
+export interface TemplatePickerContext {
+  // what the API fills the template for; without it nothing is filled yet (the data is still loading)
+  target?: TemplateTarget;
+  // the customer's transactions, listed when the clerk chooses one
+  transactions: TransactionInfo[];
+  // language symbol of the customer's account, for the default language variant
+  languageSymbol?: string;
+}
 
 interface Props {
   isOpen: boolean;
-  context: TokenContext;
+  context: TemplatePickerContext;
   onClose: () => void;
   onInsert: (text: string) => void;
   /** Override für das Action-Button-Label. Wird im copyMode ignoriert. */
@@ -34,15 +39,81 @@ interface Props {
 }
 
 const ARRAY_MARKER_VALUE = '[Auswahl beim Einfügen]';
-// Matches selector-less transaction tokens only (those with :selector are resolved directly)
-const ARRAY_TOKEN_REGEX = /\$transaction\.[a-zA-Z]+/g;
+const CHECK_DEBOUNCE_MS = 300;
 
-function detectCustomerLanguage(context: TokenContext): TemplateLanguage {
-  // Prefer the language on the issue's account (always available with issueData),
-  // fall back to the lazy-loaded full userData for completeness.
-  const sym = (context.issue?.account?.language?.symbol ?? context.userData?.language?.symbol)?.toLowerCase();
-  if (sym === 'en') return 'en';
-  return 'de';
+function detectCustomerLanguage(context: TemplatePickerContext): TemplateLanguage {
+  return context.languageSymbol?.toLowerCase() === 'en' ? 'en' : 'de';
+}
+
+// The picked text filled by the API for the target (and a chosen transaction); only the newest request may write.
+function useResolvedTemplate(
+  text: string | undefined,
+  target: TemplateTarget | undefined,
+  transactionId: number | undefined,
+): { resolution?: ResolvedTemplate; error?: string } {
+  const { resolveTemplate } = useTemplates();
+  const [state, setState] = useState<{ resolution?: ResolvedTemplate; error?: string }>({});
+  // the target by value, so a new object with the same issue or account does not fill again
+  const targetKey = target ? JSON.stringify(target) : undefined;
+
+  useEffect(() => {
+    setState({});
+    if (text == null || !targetKey) return;
+    let current = true;
+    resolveTemplate(text, JSON.parse(targetKey) as TemplateTarget, transactionId)
+      .then((resolution) => current && setState({ resolution }))
+      .catch(
+        (e: unknown) => current && setState({ error: e instanceof Error ? e.message : 'Failed to fill template' }),
+      );
+    return () => {
+      current = false;
+    };
+  }, [text, targetKey, transactionId, resolveTemplate]);
+
+  return state;
+}
+
+interface PlaceholderCheck {
+  // the placeholders the API found in the current text; undefined while pending or after a failed check
+  placeholders?: TemplatePlaceholder[];
+  // why the check of the current text failed
+  error?: string;
+  // checks the current text again
+  retry: () => void;
+}
+
+// The placeholders the API finds in a text the clerk edited, checked after a short pause.
+function usePlaceholderCheck(text: string | undefined): PlaceholderCheck {
+  const { checkPlaceholders } = useTemplates();
+  const [checked, setChecked] = useState<{ text: string; placeholders?: TemplatePlaceholder[]; error?: string }>();
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (text == null) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      checkPlaceholders(text)
+        .then((placeholders) => current && setChecked({ text, placeholders }))
+        .catch(
+          (e: unknown) =>
+            current && setChecked({ text, error: e instanceof Error ? e.message : 'Placeholder check failed' }),
+        );
+    }, CHECK_DEBOUNCE_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [text, attempt, checkPlaceholders]);
+
+  const result = checked?.text === text ? checked : undefined;
+  return {
+    placeholders: result?.placeholders,
+    error: result?.error,
+    retry: () => {
+      setChecked(undefined);
+      setAttempt((n) => n + 1);
+    },
+  };
 }
 
 function pickContent(
@@ -142,29 +213,43 @@ export function TemplatePickerModal({
   const picked = selected ? pickContent(selected, activeLang) : undefined;
   const pickedText = picked?.text ?? '';
 
+  // The API fills the picked text; in copyMode with the transaction the clerk chose.
+  const { resolution, error: resolveError } = useResolvedTemplate(
+    picked?.text,
+    isOpen ? context.target : undefined,
+    copyMode ? selections.transactionId : undefined,
+  );
+
   // --- Insert-mode (default) computed values ---
-  const needsArraySelection = picked ? requiresArraySelection(pickedText, context) : false;
-  const insertPreview = picked ? resolvePlaceholders(pickedText, context) : '';
-  const insertPreviewWithMarker = needsArraySelection
-    ? insertPreview.replace(ARRAY_TOKEN_REGEX, ARRAY_MARKER_VALUE)
-    : insertPreview;
-  const nonArrayMissing = picked ? getNonArrayMissingPlaceholders(pickedText, context) : [];
+  const needsArraySelection = resolution?.requiresTransactionSelection ?? false;
+  const insertPreview = resolution?.content ?? pickedText;
+  // the transaction placeholders the clerk fills when inserting, shown as a marker
+  const insertPreviewWithMarker = (resolution?.placeholders ?? [])
+    .filter((p) => p.needsSelection && needsArraySelection)
+    .reduce((preview, p) => preview.split(`$${p.key}`).join(ARRAY_MARKER_VALUE), insertPreview);
+  const nonArrayMissing = resolution?.missing ?? [];
 
   // --- copyMode computed values ---
-  const baseResolved = useMemo(
-    () => (picked ? resolvePlaceholders(picked.text, context, selections) : ''),
-    [picked?.text, context, selections],
-  );
+  const baseResolved = resolution?.content ?? '';
   const currentText = editedText ?? baseResolved;
-  const remainingTokens = useMemo(() => detectPlaceholders(currentText), [currentText]);
-  const hasArrayTokens = remainingTokens.some((t) => t.source === 'transaction' && !t.selector);
+  const editCheck = usePlaceholderCheck(editedText);
+  // a failed check of the edited text is named and the action button checks it again
+  const checkError = editedText !== undefined ? editCheck.error : undefined;
+  // undefined while the API has not answered for the current text yet
+  const remainingTokens = editedText !== undefined ? editCheck.placeholders : resolution?.placeholders;
+  const isPending = !resolution || remainingTokens === undefined;
   // Array-Pick nur anbieten, solange keine TX gewählt wurde — sonst nützt eine erneute Auswahl nichts.
-  const canPickArray = hasArrayTokens && (context.transactions?.length ?? 0) > 1 && selections.transactionId == null;
-  const inEditMode = editedText !== undefined || (remainingTokens.length > 0 && !canPickArray);
+  const canPickArray = needsArraySelection && selections.transactionId == null;
+  const openTokens = remainingTokens ?? [];
+  const inEditMode = editedText !== undefined || (openTokens.length > 0 && !canPickArray);
 
-  // The action button is disabled without a selected template and, in copyMode, while placeholders remain open
-  // (finalButtonDisabled), so it runs only with a template and a complete text.
+  // The action button is disabled without a selected template and, in copyMode, while the API has not answered or
+  // placeholders remain open (finalButtonDisabled), so it runs only with a template and a complete text.
   function handleAction(): void {
+    if (checkError) {
+      editCheck.retry();
+      return;
+    }
     if (copyMode && canPickArray && !inEditMode) {
       setArrayPickerOpen(true);
       return;
@@ -173,8 +258,8 @@ export function TemplatePickerModal({
     onClose();
   }
 
-  const copyButtonLabel = canPickArray && !inEditMode ? 'Ausfüllen' : 'Kopieren';
-  const copyButtonDisabled = !(canPickArray && !inEditMode) && remainingTokens.length > 0;
+  const copyButtonLabel = checkError ? 'Erneut prüfen' : canPickArray && !inEditMode ? 'Ausfüllen' : 'Kopieren';
+  const copyButtonDisabled = !checkError && (isPending || (!(canPickArray && !inEditMode) && openTokens.length > 0));
   const insertButtonLabel = actionLabel ?? (needsArraySelection ? 'Ausfüllen' : 'Einfügen');
   const finalButtonLabel = copyMode ? copyButtonLabel : insertButtonLabel;
   const finalButtonDisabled = !selected || (copyMode && copyButtonDisabled);
@@ -230,9 +315,9 @@ export function TemplatePickerModal({
           </div>
         </div>
 
-        {error && (
+        {(error ?? resolveError ?? checkError) && (
           <div className="p-3">
-            <ErrorHint message={error} />
+            <ErrorHint message={(error ?? resolveError ?? checkError) as string} />
           </div>
         )}
 
@@ -257,7 +342,7 @@ export function TemplatePickerModal({
                 onEditChange={setEditedText}
                 currentText={currentText}
                 previewWithMarker={insertPreviewWithMarker}
-                remainingTokens={remainingTokens}
+                remainingTokens={openTokens}
                 needsArraySelection={needsArraySelection}
                 nonArrayMissing={nonArrayMissing}
                 canPickArray={canPickArray}
@@ -291,7 +376,7 @@ export function TemplatePickerModal({
       {copyMode && (
         <TemplateArrayPickerModal
           isOpen={arrayPickerOpen}
-          transactions={context.transactions ?? []}
+          transactions={context.transactions}
           onSelect={(transactionId) => {
             setSelections({ transactionId });
             setArrayPickerOpen(false);
@@ -380,9 +465,9 @@ interface PreviewSectionProps {
   onEditChange: (text: string) => void;
   currentText: string;
   previewWithMarker: string;
-  remainingTokens: DetectedToken[];
+  remainingTokens: TemplatePlaceholder[];
   needsArraySelection: boolean;
-  nonArrayMissing: DetectedToken[];
+  nonArrayMissing: TemplatePlaceholder[];
   canPickArray: boolean;
   hasTxSelection: boolean;
 }
@@ -425,8 +510,8 @@ function CopyModeContent({
           </div>
           <div className="flex flex-wrap gap-1">
             {remainingTokens.map((t) => (
-              <span key={t.fullKey} className="font-mono px-1 py-0.5 bg-white rounded border border-dfxRed-150">
-                ${t.fullKey}
+              <span key={t.key} className="font-mono px-1 py-0.5 bg-white rounded border border-dfxRed-150">
+                ${t.key}
               </span>
             ))}
           </div>
@@ -473,8 +558,8 @@ function InsertModeContent({
           <div className="font-semibold mb-1">Es fehlen Werte für:</div>
           <div className="flex flex-wrap gap-1">
             {nonArrayMissing.map((t) => (
-              <span key={t.fullKey} className="font-mono px-1 py-0.5 bg-white rounded border border-dfxGray-400">
-                ${t.fullKey}
+              <span key={t.key} className="font-mono px-1 py-0.5 bg-white rounded border border-dfxGray-400">
+                ${t.key}
               </span>
             ))}
           </div>

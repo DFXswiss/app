@@ -6,23 +6,12 @@ jest.mock('@dfx.swiss/react', () => ({
 // util reads is the sentinel the backend stores for "no referrer".
 jest.mock('src/util/compliance-helpers', () => ({ DEFAULT_REF: '000-000' }));
 
-import { UserRole } from '@dfx.swiss/react';
 import type { UserInfo } from 'src/hooks/compliance.hook';
-import { canEditUsedRef, usedRefGroups } from 'src/util/used-ref.util';
+import { usedRefGroups } from 'src/util/used-ref.util';
 
 function wallet(overrides: Partial<UserInfo> = {}): UserInfo {
   return { id: 1, address: '0xabc', role: 'User', status: 'Active', created: '2026-01-01', ...overrides };
 }
-
-describe('canEditUsedRef', () => {
-  it.each([UserRole.COMPLIANCE, UserRole.ADMIN])('allows %s', (role) => {
-    expect(canEditUsedRef(role)).toBe(true);
-  });
-
-  it.each([UserRole.SUPPORT, UserRole.MARKETING, UserRole.USER, undefined])('refuses %s', (role) => {
-    expect(canEditUsedRef(role)).toBe(false);
-  });
-});
 
 describe('usedRefGroups', () => {
   it('returns nothing for no wallets', () => {

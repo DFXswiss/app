@@ -448,6 +448,20 @@ describe('KycScreen manual identification', () => {
     expect(screen.getByTestId('nationality-value')).toBeEmptyDOMElement();
   });
 
+  it('names the missing fields when Next is clicked', async () => {
+    await renderStep();
+    await waitFor(() => expect(screen.getByTestId('nationality-value')).toHaveTextContent('CH'), { timeout: 10000 });
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+    expect(screen.queryByText('error:required')).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    });
+
+    expect((await screen.findAllByText('error:required', undefined, { timeout: 10000 })).length).toBeGreaterThan(0);
+    expect(mockSetManualIdentData).not.toHaveBeenCalled();
+  });
+
   it('validates dates and file types', async () => {
     await renderStep();
 

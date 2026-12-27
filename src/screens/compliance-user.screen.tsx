@@ -1,5 +1,11 @@
-import { useAuthContext, UserRole } from '@dfx.swiss/react';
-import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
+import {
+  IconColor,
+  IconSize,
+  IconVariant,
+  SpinnerSize,
+  StyledIconButton,
+  StyledLoadingSpinner,
+} from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -29,8 +35,17 @@ import { ComplianceUserData, KycFile, useCompliance } from 'src/hooks/compliance
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
+import { useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
+import { INVALID_USER_DATA_ID, parseUserDataId } from 'src/util/user-data-id';
+import { staffAccountPermissions } from 'src/util/staff-action-capability.util';
 import { saveBufferedFile } from 'src/util/utils';
+
+// The layout of a session that sees the account's support issues but not its KYC files (Support): the account data
+// takes the width and the right pane shows the support overview. Decided from the read permissions the API returns.
+function isSupportLayout(permissions: { viewKycFiles: boolean; viewSupportIssues: boolean } | undefined): boolean {
+  return permissions !== undefined && !permissions.viewKycFiles && permissions.viewSupportIssues;
+}
 
 type TabType =
   | 'transactions'
@@ -54,20 +69,22 @@ interface TabConfig {
 
 export default function ComplianceUserScreen(): JSX.Element {
   useSupportDashboardGuard();
-  const { session } = useAuthContext();
-  const role = session?.role;
 
   const { translate } = useSettingsContext();
   const { id: userDataId } = useParams();
-  const { getUserData, getKycFile } = useCompliance();
+  const { getUserData, getKycFile, downloadUserFiles } = useCompliance();
   const navigate = useNavigate();
 
   // Errors are kept with the route id they occurred for, like the dossier below.
   const [failure, setFailure] = useState<{ userDataId?: string; message: string }>();
   // The dossier is kept with the route id it was requested for and only shown while that id is open.
   const [loaded, setLoaded] = useState<{ userDataId: string; data: ComplianceUserData }>();
+  // Raised every time a load shows a dossier.
+  const [shownDossiers, setShownDossiers] = useState(0);
   const [preview, setPreview] = useState<FilePreviewSource & { userDataId?: string; name: string; uid?: string }>();
   const [fileFailure, setFileFailure] = useState<{ userDataId?: string; message: string }>();
+  const [downloadingUserDataId, setDownloadingUserDataId] = useState<string>();
+  const [downloadFailure, setDownloadFailure] = useState<{ userDataId: string; message: string }>();
   const [activeTab, setActiveTab] = useState<TabType>('transactions');
   const [expandedBankTxId, setExpandedBankTxId] = useState<number>();
   const [expandedCryptoInputId, setExpandedCryptoInputId] = useState<number>();
@@ -75,6 +92,10 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [expandedFiatOutputId, setExpandedFiatOutputId] = useState<number>();
   const [expandedTxUid, setExpandedTxUid] = useState<string>();
   const latestRequestRef = useRef<number>(0);
+  // The newest dossier load; a superseded load settles with it.
+  const latestLoadRef = useRef<Promise<boolean>>(Promise.resolve(false));
+  // The account this screen shows; every account switch changes it.
+  const currentUserDataIdRef = useRef(userDataId);
   const latestFileRequestRef = useRef<number>(0);
   const { containerRef, splitPercent, setSplitPercent, handleSplitDrag } = useSplitPane();
   const visiblePreview = preview && preview.userDataId === userDataId ? preview : undefined;
@@ -157,29 +178,68 @@ export default function ComplianceUserScreen(): JSX.Element {
     }
   }
 
-  const loadData = useCallback(() => {
+  // Settles once the newest load is shown (true) or failed (false), so a caller can wait for the reloaded dossier and
+  // knows whether the dossier on the screen is newer than its action.
+  const loadData = useCallback((): Promise<boolean> => {
+    // A reload asked for by the screen of a previous account (for example after the late answer of a route change,
+    // stop or resume of that account) has no effect: it would drop the current account's load and show the old one.
+    // It shows nothing, so it resolves as not shown and its caller keeps its rows marked.
+    if (userDataId !== currentUserDataIdRef.current) return Promise.resolve(false);
     const request = ++latestRequestRef.current;
+    const isNewest = (): boolean => request === latestRequestRef.current;
     setFailure(undefined);
     if (!userDataId) {
+      latestLoadRef.current = Promise.resolve(false);
       setFailure({ userDataId, message: 'No ID provided' });
-      return;
+      return latestLoadRef.current;
     }
-    getUserData(+userDataId)
+    const id = parseUserDataId(userDataId);
+    if (id === undefined) {
+      latestLoadRef.current = Promise.resolve(false);
+      setFailure({ userDataId, message: INVALID_USER_DATA_ID });
+      return latestLoadRef.current;
+    }
+    const load: Promise<boolean> = getUserData(id)
       .then((response) => {
-        if (request === latestRequestRef.current) setLoaded({ userDataId, data: response });
+        if (isNewest()) {
+          setLoaded({ userDataId, data: response });
+          setShownDossiers((count) => count + 1);
+        }
+        return true;
       })
       .catch((e: unknown) => {
-        if (request === latestRequestRef.current) {
-          setFailure({ userDataId, message: e instanceof Error ? e.message : 'Unknown error' });
-        }
-      });
+        if (isNewest()) setFailure({ userDataId, message: e instanceof Error ? e.message : 'Unknown error' });
+        return false;
+      })
+      // A superseded load shows nothing: it settles only with the newest load, so that its caller does not take the
+      // dossier on the screen for its own reload.
+      .then((shown) => (isNewest() ? shown : latestLoadRef.current));
+    latestLoadRef.current = load;
+    return load;
   }, [userDataId, getUserData]);
 
+  function downloadFiles(id: string): void {
+    setDownloadingUserDataId(id);
+    setDownloadFailure(undefined);
+    downloadUserFiles([+id])
+      .catch((e: unknown) =>
+        setDownloadFailure({ userDataId: id, message: e instanceof Error ? e.message : 'Error downloading files' }),
+      )
+      .finally(() => setDownloadingUserDataId((current) => (current === id ? undefined : current)));
+  }
+
+  // Runs before the load below, so the load of a new account is not taken for a previous account's reload.
   useEffect(() => {
-    loadData();
+    currentUserDataIdRef.current = userDataId;
+  }, [userDataId]);
+
+  useEffect(() => {
+    void loadData();
   }, [loadData]);
 
   useEffect(() => {
+    // The dossier of another account is never shown again: coming back to an account waits for its new load.
+    setLoaded(undefined);
     setPreview(undefined);
     setFileFailure(undefined);
     setActiveTab('transactions');
@@ -197,9 +257,13 @@ export default function ComplianceUserScreen(): JSX.Element {
     };
   }, [preview]);
 
+  const supportLayout = isSupportLayout(
+    loaded && loaded.userDataId === userDataId ? loaded.data.permissions : undefined,
+  );
+
   useEffect(() => {
-    if (role === UserRole.SUPPORT) setSplitPercent(50);
-  }, [role]);
+    if (supportLayout) setSplitPercent(50);
+  }, [supportLayout]);
 
   useLayoutOptions({
     title: translate('screens/compliance', 'User Data'),
@@ -210,13 +274,19 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   const data = loaded && loaded.userDataId === userDataId ? loaded.data : undefined;
   const error = failure && failure.userDataId === userDataId ? failure.message : undefined;
+  const downloadError =
+    downloadFailure && downloadFailure.userDataId === userDataId ? downloadFailure.message : undefined;
+  // Kept here, not in the transactions tab: the tab unmounts when another tab opens, the reloads it waits for do not.
+  // Stale marks are cleared only when a load shows a newer dossier.
+  const transactionReloadMarks = useTransactionReloadMarks(shownDossiers);
 
   if (error && !data) return <ErrorHint message={error} />;
   if (!data || !userDataId) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   const numericUserDataId = +userDataId;
-  const isSupport = role === UserRole.SUPPORT;
-  const canCopyKycLinks = role === UserRole.ADMIN || role === UserRole.COMPLIANCE;
+  const isSupport = isSupportLayout(data.permissions);
+  // The API's read permissions decide it: who may see the KYC files (Compliance and above) may copy the KYC links.
+  const canCopyKycLinks = data.permissions.viewKycFiles;
   const showRightPanel = data.permissions.viewKycFiles || isSupport;
 
   const tabs: TabConfig[] = [
@@ -238,6 +308,28 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   return (
     <div className="w-full flex flex-col gap-4">
+      {data.permissions.viewKycFiles && (
+        <div className="flex justify-end items-center gap-2">
+          <button
+            className="px-3 py-1.5 text-sm font-medium text-white rounded transition-colors bg-dfxBlue-800 hover:bg-dfxBlue-800/80"
+            onClick={() => navigate(`/compliance/user/${numericUserDataId}/kyc`)}
+          >
+            KYC
+          </button>
+          <StyledIconButton
+            icon={IconVariant.FILE}
+            color={IconColor.BLUE}
+            size={IconSize.MD}
+            onClick={() => downloadFiles(userDataId)}
+            isLoading={downloadingUserDataId === userDataId}
+          />
+        </div>
+      )}
+
+      {/* A failed reload keeps the older dossier on the screen and says so */}
+      {error && <ErrorHint message={`Reload failed: ${error}`} />}
+      {downloadError && <ErrorHint message={downloadError} />}
+
       {/* Top Section: (User Data | Middle Panels) | Splitter | (File Preview | Support Overview) */}
       <div ref={containerRef} className="flex min-h-[400px]">
         <div style={{ width: `${showRightPanel ? splitPercent : 100}%` }} className="flex gap-4 min-w-0 pr-2">
@@ -246,6 +338,7 @@ export default function ComplianceUserScreen(): JSX.Element {
             userDataId={numericUserDataId}
             canRequestLimit={data.permissions.canRequestLimit}
             canCopyKycLinks={canCopyKycLinks}
+            permissions={data.permissions}
             wide={isSupport}
             onLimitRequestCreated={loadData}
             onCreateNote={() => navigate(`/notes?userDataId=${numericUserDataId}&compose=1`)}
@@ -261,6 +354,8 @@ export default function ComplianceUserScreen(): JSX.Element {
                   users={data.users}
                   userDataId={userDataId}
                   navigate={navigate}
+                  canEditUsedRef={staffAccountPermissions(data.permissions).canEditUsedRef}
+                  canShowResetRecommendation={staffAccountPermissions(data.permissions).canShowResetRecommendation}
                 />
               )}
               {data.permissions.viewKycFiles && (
@@ -334,6 +429,7 @@ export default function ComplianceUserScreen(): JSX.Element {
               bankTxs={data.bankTxs}
               cryptoInputs={data.cryptoInputs}
               bankDatas={data.bankDatas}
+              buyRoutes={data.buyRoutes}
               userData={data.userData}
               userDataId={numericUserDataId}
               expandedBankTxId={expandedBankTxId}
@@ -341,13 +437,14 @@ export default function ComplianceUserScreen(): JSX.Element {
               expandedBankDataId={expandedBankDataId}
               expandedFiatOutputId={expandedFiatOutputId}
               expandedTxUid={expandedTxUid}
-              canPerformActions={data.permissions.canPerformTransactionActions}
+              canPerformActions={data.permissions.canPerformTransactionActions === true}
               onExpandBankTx={handleExpandBankTx}
               onExpandCryptoInput={handleExpandCryptoInput}
               onExpandBankData={handleExpandBankData}
               onExpandFiatOutput={handleExpandFiatOutput}
               onExpandTxUid={handleExpandTxUid}
               onStatusChanged={loadData}
+              reloadMarks={transactionReloadMarks}
             />
           )}
 

@@ -4,7 +4,7 @@ test.describe('Performance', () => {
   test('homepage should load within acceptable time', async ({ page }) => {
     const startTime = Date.now();
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     const loadTime = Date.now() - startTime;
@@ -23,7 +23,7 @@ test.describe('Performance', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Filtere bekannte/akzeptable Fehler heraus
@@ -52,7 +52,7 @@ test.describe('Performance', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     expect(pageErrors).toHaveLength(0);
@@ -69,7 +69,7 @@ test.describe('Network Requests', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Es sollten API-Aufrufe gemacht werden
@@ -85,7 +85,7 @@ test.describe('Network Requests', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Filtere bekannte 404s heraus (z.B. optionale Ressourcen)

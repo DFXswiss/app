@@ -19,6 +19,7 @@ const mockReportMetaMaskPaymentAgain = jest.fn();
 const mockCopy: jest.Mock<unknown, unknown[]> = jest.fn();
 const mockOpen = jest.fn();
 const mockScrollIntoView = jest.fn();
+const mockUsePaymentLinkWallets = jest.fn();
 
 type PaymentStandardLike = {
   id: string;
@@ -60,6 +61,7 @@ function paymentHasQuote(request: unknown): boolean {
 
 interface MockPaymentLinkContext {
   error: string | undefined;
+  lightningAddress: string | undefined;
   merchant: string | undefined;
   merchantInfo: Record<string, unknown> | undefined;
   payRequest: Record<string, unknown> | undefined;
@@ -250,10 +252,10 @@ jest.mock('@dfx.swiss/react-components', () => {
       </div>
     ),
     StyledInfoTextSize: { XS: 'xs' },
-    StyledInput: ({ label, name }: { label?: string; name?: string }) => (
+    StyledInput: ({ label, name, placeholder }: { label?: string; name?: string; placeholder?: string }) => (
       <label>
         {label}
-        <input name={name} />
+        <input name={name} placeholder={placeholder} />
       </label>
     ),
     StyledLink: ({ label, url }: { label: string; url: string }) => <a href={url}>{label}</a>,
@@ -346,7 +348,10 @@ jest.mock('src/hooks/navigation.hook', () => ({
 }));
 
 jest.mock('src/hooks/payment-link-wallets.hook', () => ({
-  usePaymentLinkWallets: () => mockWalletsHook,
+  usePaymentLinkWallets: () => {
+    mockUsePaymentLinkWallets();
+    return mockWalletsHook;
+  },
 }));
 
 jest.mock('src/hooks/web3.hook', () => ({
@@ -364,6 +369,7 @@ import { PaymentLinkMode, PaymentLinkPaymentStatus, PaymentStandardType } from '
 import { NoPaymentLinkPaymentStatus } from 'src/dto/payment-link.dto';
 import PaymentLinkScreen from 'src/screens/payment-link.screen';
 import { BadgeType } from 'src/util/app-store-badges';
+import { Lnurl } from 'src/util/lnurl';
 
 const API_URL = 'https://api.example.com/v1/paymentLink/payment';
 const EVM_URI = 'ethereum:0x1111111111111111111111111111111111111111@1?value=1000000000000000000';
@@ -433,7 +439,9 @@ function terminalPayRequest(overrides: Record<string, unknown> = {}): Record<str
   return {
     id: 'pl-1',
     externalId: 'ext-1',
-    tag: 'tag-1',
+    statusCode: 404,
+    error: 'Not Found',
+    message: 'No pending payment found',
     displayName: 'Cafe',
     standard: PaymentStandardType.OPEN_CRYPTO_PAY,
     possibleStandards: [PaymentStandardType.OPEN_CRYPTO_PAY],
@@ -485,6 +493,7 @@ function wallet(overrides: Partial<WalletLike> = {}): WalletLike {
 
 function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.error = undefined;
+  mockPaymentLinkContext.lightningAddress = undefined;
   mockPaymentLinkContext.merchant = undefined;
   mockPaymentLinkContext.merchantInfo = undefined;
   mockPaymentLinkContext.payRequest = quotedPayRequest();
@@ -823,6 +832,17 @@ describe('PaymentLinkScreen', () => {
       });
     });
 
+    it('sends no route when the pay request names none', async () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ route: undefined });
+
+      renderScreen();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+      await waitFor(() =>
+        expect(mockCall).toHaveBeenCalledWith({ url: 'paymentLink/payment?externalLinkId=ext-1', method: 'DELETE' }),
+      );
+    });
+
     it('does not show the edit form when status is COMPLETED', () => {
       mockPaymentLinkContext.payRequest = quotedPayRequest();
       mockPaymentLinkContext.paymentStatus = PaymentLinkPaymentStatus.COMPLETED;
@@ -885,6 +905,19 @@ describe('PaymentLinkScreen', () => {
       });
 
       randomSpy.mockRestore();
+    });
+
+    it.each([
+      ['CHF', 'CHF'],
+      [undefined, ''],
+    ])('labels the amount with the currency %s', (currency, currencyName) => {
+      mockPaymentLinkContext.payRequest = terminalPayRequest({ currency });
+      mockPaymentLinkContext.paymentStatus = NoPaymentLinkPaymentStatus.NO_PAYMENT;
+
+      renderScreen();
+
+      expect(mockTranslate).toHaveBeenCalledWith('screens/payment', 'Amount in {{currencyName}}', { currencyName });
+      expect(screen.getByPlaceholderText(`10 ${currencyName}`.trim())).toBeInTheDocument();
     });
 
     it('shows the create form rejection message when POST rejects with a message', async () => {
@@ -1061,6 +1094,16 @@ describe('PaymentLinkScreen', () => {
 
       expect(screen.getByTestId('expand-External ID')).toBeInTheDocument();
       expect(screen.queryByTestId('expand-item-Callback')).not.toBeInTheDocument();
+    });
+
+    it('shows no tag for a request without a quote', () => {
+      mockPaymentLinkContext.payRequest = terminalPayRequest();
+      mockPaymentLinkContext.paymentStatus = NoPaymentLinkPaymentStatus.NO_PAYMENT;
+
+      renderScreen();
+
+      expect(screen.getByTestId('expand-item-Route')).toHaveTextContent('route-1');
+      expect(screen.queryByTestId('expand-item-Tag')).not.toBeInTheDocument();
     });
 
     it('hides the external id row when external id is missing', () => {
@@ -1451,7 +1494,7 @@ describe('PaymentLinkScreen', () => {
   describe('exchange rate', () => {
     function setupRate(
       overrides: {
-        amount?: number | null;
+        amount?: number | string | null;
         asset?: string;
         requested?: number;
         minutes?: number;
@@ -1478,8 +1521,9 @@ describe('PaymentLinkScreen', () => {
       };
     }
 
-    it('formats the rate when the transfer amount is greater than 0', () => {
-      setupRate({ amount: 10 });
+    // the API sends the amount of a quoted request as a decimal string
+    it.each([[10], ['10.00000000']])('formats the rate for the transfer amount %j', (amount) => {
+      setupRate({ amount });
 
       renderScreen();
 
@@ -2386,6 +2430,74 @@ describe('PaymentLinkScreen', () => {
       renderScreen();
 
       expect(screen.getByTestId('payment-status-tile')).toHaveAttribute('data-filters', '[]');
+    });
+  });
+
+  // /pl?lightning= with the LNURL of a passkey wallet's own Lightning address (the QR code of its Receive screen)
+  describe('Lightning address of a passkey wallet', () => {
+    const ADDRESS = '0123456789abcdef@dfx.swiss';
+    const LNURL = Lnurl.encode('https://dfx.swiss/.well-known/lnurlp/0123456789abcdef');
+
+    beforeEach(() => {
+      mockPaymentLinkContext.lightningAddress = ADDRESS;
+      // what the context holds for an address link: no pay request, no error
+      mockPaymentLinkContext.payRequest = undefined;
+    });
+
+    it('shows the address, the sentence and the two buttons, and nothing of the payment page', () => {
+      renderScreen();
+
+      expect(screen.getByTestId('pl-lightning-address-value')).toHaveTextContent(ADDRESS);
+      expect(screen.getByText('Lightning address')).toBeInTheDocument();
+      expect(
+        screen.getByText('Open or paste this address in a Lightning wallet, where you enter the amount.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open in a Lightning wallet' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+      expect(mockTranslate).toHaveBeenCalledWith(
+        'screens/payment',
+        'Open or paste this address in a Lightning wallet, where you enter the amount.',
+      );
+      expect(mockTranslate).toHaveBeenCalledWith('screens/payment', 'Open in a Lightning wallet');
+      expect(mockTranslate).toHaveBeenCalledWith('screens/home', 'Copy address');
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('payment-status-tile')).not.toBeInTheDocument();
+      expect(screen.queryByText('Invalid payment link')).not.toBeInTheDocument();
+      // the payment page's hooks (the wallet list) do not run
+      expect(mockUsePaymentLinkWallets).not.toHaveBeenCalled();
+      expect(mockUseLayoutOptions).toHaveBeenCalledWith({ backButton: false, smallMenu: true });
+    });
+
+    it('opens the lightning: URI of the LNURL of the address', () => {
+      renderScreen();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open in a Lightning wallet' }));
+
+      expect(mockOpen).toHaveBeenCalledTimes(1);
+      expect(mockOpen).toHaveBeenCalledWith(`lightning:${LNURL}`, '_self');
+    });
+
+    it('copies the plain address and says it was copied', async () => {
+      jest.useFakeTimers();
+      renderScreen();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
+
+      expect(mockCopy).toHaveBeenCalledWith(ADDRESS);
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      act(() => jest.advanceTimersByTime(600));
+      expect(screen.getByRole('button', { name: 'Copy address' })).toBeInTheDocument();
+    });
+
+    it('shows the payment page as before without an address', () => {
+      mockPaymentLinkContext.lightningAddress = undefined;
+      mockPaymentLinkContext.payRequest = quotedPayRequest();
+
+      renderScreen();
+
+      expect(screen.queryByTestId('pl-lightning-address')).not.toBeInTheDocument();
+      expect(screen.getByText('Cafe')).toBeInTheDocument();
+      expect(mockUsePaymentLinkWallets).toHaveBeenCalled();
     });
   });
 });

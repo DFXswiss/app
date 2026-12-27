@@ -4,10 +4,7 @@
  * These tests use custom Playwright fixtures that:
  * 1. Use Chrome 126 (last version with Manifest V2 support)
  * 2. Manually load MetaMask 11.9.1 extension
- * 3. Use Synpress's MetaMask class for wallet interactions
- *
- * This bypasses Synpress's cache system issues while keeping
- * the proven wallet automation.
+ * 3. Use the MetaMask class of metamask-driver.ts for wallet interactions
  *
  * Run: npx playwright test --config=playwright.synpress.config.ts
  */

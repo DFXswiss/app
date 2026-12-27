@@ -104,6 +104,22 @@ it('shows the portfolio chart at once on the collapsed card and says syncing ins
   expect(screen.getByText('5')).toBeInTheDocument();
 });
 
+it('offers no Show wallet when there are no details below the card', () => {
+  const props = {
+    currency: 'CHF' as const,
+    chart: <div data-testid="chart-slot" />,
+    expanded: false,
+    onExpandedChange: jest.fn(),
+    onSettings: jest.fn(),
+    onHome: jest.fn(),
+  };
+  render(<PasskeyWalletCard {...props} chartAlways collapsible={false} total={5} />);
+  expect(screen.getByTestId('chart-slot')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /^Total balance/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show wallet' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Hide wallet' })).not.toBeInTheDocument();
+});
+
 it('navigates home only on an unmodified left click', () => {
   const onHome = jest.fn();
   render(

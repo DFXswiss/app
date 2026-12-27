@@ -11,9 +11,9 @@ import {
   RealUnitManualReviewStatus,
   RealUnitReferralRelationDetail,
 } from 'src/dto/realunit-referral.dto';
-import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
+import { useRealunitAccess } from 'src/hooks/realunit-access.hook';
 import { useRealunitReferral } from 'src/hooks/realunit-referral.hook';
 import { CODE_KIND_LABEL, REVIEW_STATUS_LABEL } from 'src/util/referral-labels';
 import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
@@ -21,10 +21,9 @@ import { formatSwissDateTimeWithSeconds } from 'src/util/utils';
 type ReferralAction = 'approve' | 'reject' | 'manualPrize';
 
 export default function RealunitReferralDetailScreen(): JSX.Element {
-  useRealunitGuard();
-
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
+  const { capabilities } = useRealunitAccess();
   const { id } = useParams<{ id: string }>();
   const { getRelation, approveRelation, rejectRelation, createManualPrize } = useRealunitReferral();
 
@@ -102,7 +101,12 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   if (!relation) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
   const canReview = relation.reviewStatus === RealUnitManualReviewStatus.PENDING && !relation.credited;
-  const canManualPrize = relation.reviewStatus === RealUnitManualReviewStatus.APPROVED && !relation.credited;
+  // The API decides who awards a manual prize (canGrantRealUnitManualPrize of GET /v2/user); a session that reviews
+  // relations without it gets no button.
+  const canManualPrize =
+    relation.reviewStatus === RealUnitManualReviewStatus.APPROVED &&
+    !relation.credited &&
+    capabilities.canGrantManualPrize;
 
   const rows: [string, string][] = [
     [translate('screens/referral', 'Kind'), translate('screens/referral', CODE_KIND_LABEL[relation.kind])],

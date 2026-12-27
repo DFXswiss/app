@@ -319,6 +319,31 @@ describe('useNavigation', () => {
     expect(screen.getByTestId('search').textContent).toBe('?session=abc');
   });
 
+  // The fiat order page and the passkey desk navigate like this (fiat-balance.screen.tsx, passkey-desk.tsx): back to the
+  // wallet without the order's parameters, then the next order with its own action and currency.
+  it('opens the next fiat order with its own action and currency after going back to the wallet', () => {
+    renderAt('/wallet/fiat-balance?session=abc&action=buy&currency=EUR');
+    act(() => {
+      navigation.navigate({ pathname: '/wallet' }, { clearParams: ['action', 'currency'] });
+    });
+    expect(screen.getByTestId('pathname').textContent).toBe('/wallet');
+    expect(screen.getByTestId('search').textContent).toBe('?session=abc');
+
+    act(() => {
+      navigation.navigate({ pathname: '/wallet/fiat-balance', search: '?action=payout&currency=CHF' });
+    });
+    expect(screen.getByTestId('pathname').textContent).toBe('/wallet/fiat-balance');
+    expect(screen.getByTestId('search').textContent).toBe('?session=abc&action=payout&currency=CHF');
+  });
+
+  it('lets the parameters of an object target win over the ones left in the URL', () => {
+    renderAt('/wallet?action=buy&currency=EUR');
+    act(() => {
+      navigation.navigate({ pathname: '/wallet/fiat-balance', search: '?action=payout&currency=CHF' });
+    });
+    expect(screen.getByTestId('search').textContent).toBe('?action=payout&currency=CHF');
+  });
+
   it('clears a named query param and replaces the current entry', () => {
     renderAt('/kyc?wallet=RealUnit&client=Aktionariat');
     act(() => {

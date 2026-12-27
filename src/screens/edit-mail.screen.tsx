@@ -18,6 +18,7 @@ import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useMergedAccount } from 'src/hooks/merged-account.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { useSessionStore } from 'src/hooks/session-store.hook';
+import { AccountErrorCode } from 'src/util/account-error-code';
 
 export default function EditMailScreen(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
@@ -71,12 +72,8 @@ export default function EditMailScreen(): JSX.Element {
           return;
         }
 
-        if (e.statusCode === 409 && e.message?.includes('exists')) {
-          if (e.message.includes('merge')) {
-            setShowLinkHint(true);
-          } else {
-            setError(e.message);
-          }
+        if (e.code === AccountErrorCode.ACCOUNT_MERGE_REQUESTED) {
+          setShowLinkHint(true);
         } else {
           setError(e.message ?? 'Unknown error');
         }
@@ -102,12 +99,8 @@ export default function EditMailScreen(): JSX.Element {
 
         if (e.statusCode === 403) {
           setTokenInvalid(true);
-        } else if (e.statusCode === 409 && e.message?.includes('exists')) {
-          if (e.message.includes('merge')) {
-            setShowLinkHint(true);
-          } else {
-            setError(e.message);
-          }
+        } else if (e.code === AccountErrorCode.ACCOUNT_MERGE_REQUESTED) {
+          setShowLinkHint(true);
         } else {
           setError(e.message ?? 'Unknown error');
         }

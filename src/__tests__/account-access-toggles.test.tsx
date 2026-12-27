@@ -1,4 +1,3 @@
-const mockSession: { current?: { role: string } } = { current: { role: 'Support' } };
 const mockStaffName: { name?: string; isLoading: boolean; error?: string } = {
   name: 'Staff Example',
   isLoading: false,
@@ -7,7 +6,6 @@ const mockSetProvisionalApproval = jest.fn();
 const mockSetVip = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
-  useAuthContext: () => ({ session: mockSession.current }),
   UserRole: {
     USER: 'User',
     VIP: 'VIP',
@@ -50,7 +48,8 @@ function element(
   props: Partial<{
     userDataId: number;
     provisionalApprovalDate: string;
-    kycLevel: number;
+    canManage: boolean;
+    applies: boolean;
     users: { id: number; role: string }[];
     onChanged: jest.Mock;
   }> = {},
@@ -59,7 +58,8 @@ function element(
     <AccountAccessToggles
       userDataId={props.userDataId ?? 88001}
       provisionalApprovalDate={props.provisionalApprovalDate}
-      kycLevel={props.kycLevel ?? 20}
+      canManage={props.canManage ?? true}
+      applies={props.applies ?? true}
       users={props.users ?? []}
       onChanged={props.onChanged ?? jest.fn()}
     />
@@ -68,7 +68,6 @@ function element(
 
 describe('AccountAccessToggles', () => {
   beforeEach(() => {
-    mockSession.current = { role: 'Support' };
     mockStaffName.name = 'Staff Example';
     mockStaffName.isLoading = false;
     mockStaffName.error = undefined;
@@ -82,19 +81,17 @@ describe('AccountAccessToggles', () => {
     );
   });
 
-  it('is hidden from a plain user role', () => {
-    mockSession.current = { role: 'User' };
-    const { container } = render(element());
+  it('is hidden without the API grant (canManageAccountAccess false), also during onboarding', () => {
+    const { container } = render(element({ canManage: false, provisionalApprovalDate: '2026-10-29' }));
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('is hidden after onboarding when neither access flag is set', () => {
-    const { container } = render(element({ kycLevel: 50 }));
+  it('is hidden when a grant takes no effect (accountAccessApplies false) and neither access flag is set', () => {
+    const { container } = render(element({ applies: false }));
     expect(container).toBeEmptyDOMElement();
   });
 
-  it.each(['Support', 'Compliance', 'Admin'])('shows both off controls during onboarding for %s', (role) => {
-    mockSession.current = { role };
+  it('shows both off controls when the API grants the change and a grant takes effect', () => {
     render(element());
 
     expect(screen.getByText('Provisional approval: off')).toBeInTheDocument();
@@ -103,10 +100,10 @@ describe('AccountAccessToggles', () => {
     expect(screen.getByRole('button', { name: 'Set VIP' })).toBeEnabled();
   });
 
-  it('shows revoke controls for set flags after onboarding is complete', () => {
+  it('shows revoke controls for set flags when a grant takes no effect', () => {
     render(
       element({
-        kycLevel: 50,
+        applies: false,
         provisionalApprovalDate: '2026-10-29',
         users: [{ id: 42, role: 'VIP' }],
       }),

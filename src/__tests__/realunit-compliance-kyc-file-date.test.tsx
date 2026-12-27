@@ -16,7 +16,6 @@ jest.mock('src/components/support/info-panel', () => ({
   InfoRow: () => null,
   SupportMessageList: () => null,
 }));
-jest.mock('src/hooks/guard.hook', () => ({ useRealunitGuard: () => undefined }));
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
 }));

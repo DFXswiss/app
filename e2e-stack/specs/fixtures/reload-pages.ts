@@ -1,0 +1,245 @@
+/**
+ * The helpers that passkey-reload-pages.spec.ts and passkey-load-reload-pages.spec.ts share: the wallet of a case on the
+ * build of the password pair (openWalletOf), the wallet pages a load can land on (PAGES), what an open wallet on a page
+ * looks like (expectOpenOn), the kept reload entry (keptEntry), a transaction page (transactionPage), and the position of
+ * the switch `walletPasskeyOnOpen` a case runs in (setOnOpen, openedWithPasskey). The header of
+ * passkey-reload-pages.spec.ts describes the switches, the builds and what the cases plant; the cases of a load and a
+ * reload of each page run in passkey-load-reload-pages.spec.ts, a file of their own so that the two files can fall into
+ * different shards of the full-stack run.
+ */
+
+import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
+import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey, switchPasskeyOnOpenOff } from './passkey-open';
+import {
+  backToDesk,
+  countPasskeySignIns,
+  expectDesk,
+  installPrfAuthenticator,
+  bitcoinReceiveAddress,
+  openReceiveAddress,
+  registerWallet,
+  reloadUntilShown,
+  walletPage,
+} from './passkey-wallet';
+import {
+  expectWalletApiRefuses,
+  PASSWORD_ENV,
+  passwordWalletOn,
+  registerPasswordWallet,
+  switchOn,
+  UNLOCK_HEADING,
+  walletApiFeatureOn,
+} from './password-wallet';
+import { blockCount, mineBlocks, payTo } from './regtest';
+import { isOnPath } from './url-path';
+import { waitFor, waitForChainTip, walletAccountOfCredential } from './wallet-api';
+
+export const ENV = PASSWORD_ENV;
+
+export type Kind = 'prf' | 'password kept' | 'password not kept';
+
+/**
+ * A new wallet of `kind` on the build of the password pair, open on the desk: its origin, account and receive address,
+ * once the switches of the reload are followed. A password account follows the password wallet on both sides first
+ * (passwordWalletOn). The reload follows the app switch walletReload and, for a PRF wallet, wallet-api's
+ * sessionReloadSecret: while one is off, the wallet opens, the proof that a reload keeps nothing runs (no kept entry and
+ * no marker while walletReload is off, wallet-api's refusal of the reload secret while sessionReloadSecret is off, and a
+ * reload that shows the login) and the result is undefined, so the case ends there.
+ */
+export async function openWalletOf(
+  page: Page,
+  kind: Kind,
+  name: string,
+): Promise<{ origin: string; accountId: string; address: string } | undefined> {
+  if (kind !== 'prf' && !(await passwordWalletOn(page))) return undefined;
+  const reload = switchOn('walletReload');
+  const secret = kind === 'prf' ? await walletApiFeatureOn('sessionReloadSecret') : true;
+  let origin: string;
+  let accountId: string;
+  if (kind === 'prf') {
+    await allowHostedNames(page);
+    const device = await installPrfAuthenticator(page);
+    origin = await ensureLocalBuildPage(ENV);
+    await openWalletAt(page, origin);
+    await registerWallet(page, name);
+    const credentialId = await device.onlyCredentialId();
+    const account = await waitFor(
+      `wallet-api (${ENV}) to store the passkey`,
+      () => walletAccountOfCredential(credentialId, ENV),
+      (row) => row !== undefined,
+    );
+    accountId = account!.wallet_account_id;
+  } else {
+    ({ origin, accountId } = await registerPasswordWallet(page, name, { keepUnlocked: kind === 'password kept' }));
+  }
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  if (reload && secret) return { origin, accountId, address };
+  if (!reload) {
+    // walletReload off: the page keeps no entry and no marker of it.
+    expect(await keptEntry(page)).toBeUndefined();
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
+  }
+  // sessionReloadSecret off: wallet-api refuses the reload secret, so the words of a PRF wallet are not kept.
+  if (!secret) await expectWalletApiRefuses('POST', '/v1/wallet/session/reload-secret');
+  const signIns = countPasskeySignIns(page);
+  await page.reload();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  expect(signIns()).toBe(0);
+  return undefined;
+}
+
+/** The wallet pages a load can land on, each with what shows when the open wallet is there. */
+export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
+  { path: '/wallet', shows: (page) => expectDesk(page) },
+  {
+    path: '/wallet/receive',
+    shows: async (page) => {
+      await expect(await bitcoinReceiveAddress(walletPage(page, 'Receive'))).toBeVisible({ timeout: 30_000 });
+    },
+  },
+  {
+    path: '/wallet/receive/address',
+    shows: async (page) => {
+      await expect(walletPage(page, 'Receive Bitcoin to my address')).toBeVisible({ timeout: 30_000 });
+    },
+  },
+  {
+    path: '/wallet/send',
+    shows: async (page) => {
+      await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+    },
+  },
+  {
+    path: '/wallet/send/address',
+    shows: async (page) => {
+      // The address page shows the send panel (named after its heading, Send, or after the page title).
+      await expect(
+        walletPage(page, 'Send Bitcoin to an address').or(walletPage(page, 'Send')).getByRole('button', {
+          name: 'Enter',
+          exact: true,
+        }),
+      ).toBeVisible({ timeout: 30_000 });
+    },
+  },
+  { path: '/wallet/buy', shows: (page) => tradePageShows(page, 'Buy') },
+  { path: '/wallet/sell', shows: (page) => tradePageShows(page, 'Sell') },
+];
+
+/**
+ * The wallet's own buy or sell page with the open wallet (no "unlock the wallet" notice), as the switch
+ * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here: the isolated loc build
+ * signs the `loc` login text of the harness's `api` through front-api-locdev (compose.yml), so the page may wait for
+ * that sign-in or pass it. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
+ * /sell only after that sign-in; the case proves that no form and no trade screen of the wallet's own shows. The pages
+ * after the sign-in, in either position, are tracked in DFXswiss/app#2108.
+ */
+async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> {
+  const region = walletPage(page, title);
+  await expect(region.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('passkey-trade-locked')).toHaveCount(0);
+  if (!switchOn('walletTradePages')) {
+    // The page waits for its sign-in or says DFX could not be reached; it shows no form.
+    await expect(page.getByTestId('passkey-trade-pending').or(page.getByTestId('passkey-trade-dfx'))).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(region.locator('form')).toHaveCount(0);
+  }
+}
+
+/** The page shows the open wallet: no login, no password step, and `shows` of the page. */
+export async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
+  await expect(page).toHaveURL((url) => isOnPath(url, path), { timeout: 30_000 });
+  await shows(page);
+  await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
+  // Still on that page once it shows: the open wallet did not move to another page.
+  expect(new URL(page.url()).pathname).toBe(path);
+}
+
+/** The position of the switch `walletPasskeyOnOpen` a case runs in (the header of passkey-reload-pages.spec.ts). */
+export type OnOpen = 'on' | 'off';
+
+/**
+ * Sets up the position of `walletPasskeyOnOpen` for every page of the case, before the first load. On: the test switch
+ * set must have it on. Off: the runtime switch-off, as a build with the switch off.
+ */
+export async function setOnOpen(context: BrowserContext, onOpen: OnOpen): Promise<void> {
+  if (onOpen === 'off') await switchPasskeyOnOpenOff(context);
+  else expect(switchOn('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
+}
+
+/**
+ * With `walletPasskeyOnOpen` on, a load of `path` is an opening (CONTRIBUTING.md, "Passkey on every opening"): the
+ * passkey sign-in shows and nothing opens before it, the kept entry goes and its session ends (expectAsksForPasskey); the
+ * passkey ceremony then opens the wallet on that page without the password (signInWithPasskey, one ceremony counted by
+ * `signIns`, which the caller started before the load).
+ */
+export async function openedWithPasskey(
+  page: Page,
+  kind: 'prf' | 'password kept',
+  accountId: string,
+  signIns: () => number,
+  path: string,
+  shows: (page: Page) => Promise<void>,
+): Promise<void> {
+  await expectAsksForPasskey(page, accountId, signIns);
+  const device = kind === 'prf' ? PRF : PASSWORD_KEPT;
+  await signInWithPasskey(page, device, signIns, (open) => expectOpenOn(open, path, shows));
+}
+
+/** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */
+export async function keptEntry(page: Page): Promise<string | undefined> {
+  return page.evaluate(
+    () =>
+      new Promise<string | undefined>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (db.objectStoreNames.length === 0) return resolve(undefined);
+          const all = db.transaction(db.objectStoreNames[0], 'readonly').objectStore(db.objectStoreNames[0]).getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            const found = (all.result as unknown[])
+              .map((row) => (row as { value?: unknown }).value ?? row)
+              .find((value) => typeof (value as { token?: unknown })?.token === 'string') as
+              { token: string } | undefined;
+            resolve(found?.token);
+          };
+        };
+      }),
+  );
+}
+
+/** After a case that did not end as expected: the text of every page of its browser in the log, as the pages showed it. */
+export async function logPagesAfterFailure(context: BrowserContext, testInfo: TestInfo): Promise<void> {
+  if (testInfo.status === testInfo.expectedStatus) return;
+  for (const [index, open] of context.pages().entries()) {
+    const text = await open
+      .locator('body')
+      .innerText()
+      .catch(() => '(closed)');
+    console.log(`--- page ${index} ${open.url()}\n${text.slice(0, 1500)}`);
+  }
+}
+
+/** A payment to the wallet, mined; the history row is opened and the transaction page's path returned. */
+export async function transactionPage(page: Page, address: string): Promise<string> {
+  await payTo(address, 50_000);
+  await mineBlocks(1);
+  await waitForChainTip(await blockCount(), 60_000, ENV);
+  const row = page
+    .getByRole('region', { name: 'History' })
+    .getByRole('button')
+    .filter({ hasText: /Received/ });
+  await reloadUntilShown(page, row.filter({ hasNotText: /Unconfirmed|Pending|Processing/ }), 180_000);
+  await row.first().click();
+  await expect(page).toHaveURL(/\/wallet\/tx\/.+/);
+  await expect(page.getByRole('heading', { level: 1, name: /^Received/ })).toBeVisible({ timeout: 30_000 });
+  return new URL(page.url()).pathname;
+}

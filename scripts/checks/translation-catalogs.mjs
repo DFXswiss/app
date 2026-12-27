@@ -1,6 +1,8 @@
 // Keeps the translation catalogs under src/translations/languages/ on one contract, so a text added,
 // renamed or removed in one language cannot be merged without the others (#1720, #1722, #1740):
 //
+// - no object of a catalog holds the same key twice (JSON.parse keeps only the last one, so two pull
+//   requests that add the same text to one namespace would silently drop the first translation);
 // - every catalog has the same namespaces and, per namespace, the same keys;
 // - every translation is a non-empty string;
 // - the {{placeholders}} of one entry are the same in every language, and equal to the key's own
@@ -98,12 +100,55 @@ export function readCatalogs(directory) {
   return catalogs;
 }
 
+/**
+ * The keys that one object of a valid JSON text holds more than once, each once as its path
+ * ("namespace > key"; "[]" stands for an array element). JSON.parse cannot show them: it keeps the last.
+ */
+export function duplicateKeys(text) {
+  const duplicates = new Set();
+  const stack = [];
+  let key = '';
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    const top = stack.at(-1);
+    if (char === '"') {
+      let end = index + 1;
+      while (text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+      const value = JSON.parse(text.slice(index, end + 1));
+      index = end;
+      if (top?.expectKey) {
+        if (top.keys.has(value)) duplicates.add([...top.path, value].join(' > '));
+        top.keys.add(value);
+        top.expectKey = false;
+        key = value;
+      }
+    } else if (char === '{' || char === '[') {
+      const path = top ? [...top.path, top.keys ? key : '[]'] : [];
+      stack.push({ path, keys: char === '{' ? new Set() : null, expectKey: char === '{' });
+    } else if (char === '}' || char === ']') stack.pop();
+    else if (char === ',' && top.keys) top.expectKey = true;
+  }
+  return [...duplicates];
+}
+
+/** Reports every key that a *.json catalog of the directory holds twice in one object. */
+export function findDuplicates(directory) {
+  const problems = [];
+  for (const file of fs.readdirSync(directory).sort()) {
+    if (!file.endsWith('.json')) continue;
+    const language = file.slice(0, -'.json'.length);
+    for (const id of duplicateKeys(fs.readFileSync(path.join(directory, file), 'utf8')))
+      problems.push(`${language}: "${id}" occurs more than once; keep one entry`);
+  }
+  return problems;
+}
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function main({ root = REPO_ROOT, log = console.log, error = console.error } = {}) {
   const directory = path.join(root, CATALOG_DIR);
   const catalogs = readCatalogs(directory);
-  const problems = checkCatalogs(catalogs);
+  const problems = [...findDuplicates(directory), ...checkCatalogs(catalogs)];
   if (problems.length > 0) {
     error(`Translation catalogs in ${CATALOG_DIR} disagree (${problems.length}):`);
     for (const problem of problems) error(`  - ${problem}`);

@@ -22,25 +22,34 @@ compose() {
   docker compose -p "$E2E_PROJECT" "${env_file[@]}" "${files[@]}" "$@"
 }
 
+# The services whose logs may be published (STACK_DIR/public-log-services.txt, without comments and blank lines): the
+# same list the step "Collect the shard results" of .github/workflows/full-stack-e2e.yml reads. Nothing when it is
+# missing.
+public_log_services() {
+  grep -vE '^[[:space:]]*(#|$)' "$STACK_DIR/public-log-services.txt" 2>/dev/null || true
+}
+
 # `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
-# workflow, whose job logs are public) the services of the private API and its database (`api`, `db`) are left
-# out; when no service is left, nothing is printed. In that mode the arguments are an allowlist: options only in
-# the `--name=value` form, and service names of compose.yml other than api and db; anything else (for example the
-# value of `--tail 200`) prints nothing, because `logs` without a service name prints every service.
+# workflow, whose job logs are public) only the services of public-log-services.txt are printed; the processes of the
+# private API image and its database (`db`) are never listed there, and a service that is not listed stays out. When
+# no service is left, nothing is printed. In that mode the arguments are an allowlist: options only in the
+# `--name=value` form, and listed service names; anything else (for example the value of `--tail 200`) prints
+# nothing, because `logs` without a service name prints every service.
 service_logs() {
   if [[ "${E2E_PUBLIC_LOGS:-}" != "1" ]]; then
     compose logs "$@"
     return
   fi
-  local args=() names=() arg services
-  services="$(compose config --services 2>/dev/null | grep -vxE 'api|db' || true)"
+  local args=() names=() arg known services
+  known="$(compose config --services 2>/dev/null || true)"
+  services="$(grep -Fx -f <(public_log_services) <<< "$known" || true)"
   for arg in "$@"; do
     if [[ "$arg" == --*=* ]]; then
       args+=("$arg")
     elif [[ "$arg" != -* ]] && grep -Fxq -- "$arg" <<< "$services"; then
       names+=("$arg")
-    elif [[ "$arg" == "api" || "$arg" == "db" ]]; then
-      log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
+    elif [[ "$arg" != -* ]] && grep -Fxq -- "$arg" <<< "$known"; then
+      log_warn "The logs of ${arg} are not published (E2E_PUBLIC_LOGS=1; e2e-stack/public-log-services.txt)."
     else
       log_warn "service_logs: '${arg}' is no --name=value option and no public service; no log is printed."
       return 0
@@ -59,6 +68,37 @@ service_logs() {
 build_tests_image() {
   log_info "Building tests image (picks up spec-file changes)..."
   compose build tests
+}
+
+# The app builds of the hosted relying parties and the isolated loc profiles (compose.yml: frontend-stg, frontend-dev,
+# frontend-locdev, frontend-locstg; images/frontend/Dockerfile). Each runs a whole `react-app-rewired build`, and one
+# `compose build` call builds all the services it names at once: four at once ran the CI runner out of memory (run
+# 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143), two at once did not. So they are
+# built in batches of at most APP_BUILD_BATCH_MAX, one batch after the other. Each batch is the same `compose build`
+# as before (same Dockerfile, build args, layer cache and dependency layer shared with `frontend`), always from this
+# checkout. No two of them can share an image: each bakes its own API and public URL into the bundle (build args).
+APP_BUILD_BATCH_MAX=2
+APP_BUILD_BATCHES=(
+  "frontend-stg frontend-dev"
+  "frontend-locdev frontend-locstg"
+)
+
+# Builds APP_BUILD_BATCHES in order; the first batch that fails (or names more than APP_BUILD_BATCH_MAX services)
+# ends it with status 1, and no later batch is built.
+build_app_images() {
+  local batch services
+  for batch in "${APP_BUILD_BATCHES[@]}"; do
+    read -r -a services <<< "$batch"
+    if (( ${#services[@]} == 0 || ${#services[@]} > APP_BUILD_BATCH_MAX )); then
+      log_error "App build batch '${batch}' names ${#services[@]} services; at most ${APP_BUILD_BATCH_MAX} build at once."
+      return 1
+    fi
+    log_info "Building the app images ${batch} (at most ${APP_BUILD_BATCH_MAX} app builds at once)..."
+    if ! compose build "${services[@]}"; then
+      log_error "Building the app images ${batch} failed."
+      return 1
+    fi
+  done
 }
 
 # ANSI colors (disabled when stdout is not a TTY)

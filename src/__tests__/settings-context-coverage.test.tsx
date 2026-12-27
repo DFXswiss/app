@@ -139,8 +139,22 @@ describe('SettingsContextProvider', () => {
       expect(settings.currency).toBe(chf);
       expect(mockI18nChangeLanguage).toHaveBeenCalledWith('de');
       expect(mockStoredLanguageSet).toHaveBeenCalledWith('DE');
-      expect(settings.availableLanguages).toEqual([de, en, fr]);
+      expect(settings.availableLanguages).toEqual([en, de, fr]);
       expect(settings.availableStickerLanguages).toEqual([de, en, fr, sq]);
+    });
+
+    it('offers the app languages as English, Deutsch, Français, Italiano, whatever order the API answers', async () => {
+      const italian = { id: 5, symbol: 'IT' };
+      // The order DEV showed: Français, Italiano, Deutsch, English.
+      mockLanguages = [fr, italian, sq, de, en];
+
+      await renderSettings();
+
+      expect(settings.availableLanguages.map((l) => l.symbol)).toEqual(['EN', 'DE', 'FR', 'IT']);
+      // The list of the API is left as it is.
+      expect(mockLanguages.map((l) => l.symbol)).toEqual(['FR', 'IT', 'SQ', 'DE', 'EN']);
+      // The sticker languages (five, with Albanian) keep the order of the API.
+      expect(settings.availableStickerLanguages.map((l) => l.symbol)).toEqual(['FR', 'IT', 'SQ', 'DE', 'EN']);
     });
 
     it('takes the language of the user, then the stored one, then the browser one', async () => {
@@ -157,7 +171,7 @@ describe('SettingsContextProvider', () => {
       mockStoredLanguageGet.mockReturnValue(undefined);
       await renderSettings();
       expect(settings.language).toBe(fr);
-      expect(mockBrowserLang).toHaveBeenCalledWith({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' });
+      expect(mockBrowserLang).toHaveBeenCalledWith({ languages: ['en', 'de', 'fr', 'it'], fallback: 'en' });
     });
 
     it('falls back to the default language for a language the app does not offer', async () => {
@@ -165,8 +179,8 @@ describe('SettingsContextProvider', () => {
 
       await renderSettings();
 
-      expect(mockGetDefaultLanguage).toHaveBeenCalledWith([de, en, fr]);
-      expect(settings.language).toBe(de);
+      expect(mockGetDefaultLanguage).toHaveBeenCalledWith([en, de, fr]);
+      expect(settings.language).toBe(en);
     });
 
     it('keeps no language and the English locale while no language is known', async () => {
@@ -289,7 +303,7 @@ describe('SettingsContextProvider', () => {
       mockUser = undefined;
       await renderSettings();
       expect(settings.language).toBe(fr);
-      expect(mockBrowserLang).toHaveBeenCalledWith({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' });
+      expect(mockBrowserLang).toHaveBeenCalledWith({ languages: ['en', 'de', 'fr', 'it'], fallback: 'en' });
     });
 
     it("applies a choice before sign-in on this page only, until the account's language takes over", async () => {

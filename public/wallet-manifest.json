@@ -1,8 +1,8 @@
 {
   "id": "/wallet",
-  "short_name": "DFX Wallet",
-  "name": "DFX Wallet",
-  "description": "The DFX self-custody wallet, secured by a passkey.",
+  "short_name": "DFX Web Wallet",
+  "name": "DFX Web Wallet",
+  "description": "The DFX self-custody wallet, secured by a passkey or by e-mail and password.",
   "icons": [
     {
       "src": "/icons/icon-192.png",

@@ -1,6 +1,68 @@
 // Reading the hardware-key claims of a session token: pending token, proven token, covered roles and expiry.
 
-import { HARDWARE_KEY_ROLES, readHardwareKeySession } from 'src/util/hardware-key-session';
+import {
+  ADMIN_HARDWARE_KEY_PROOF_ROLES,
+  HARDWARE_KEY_ROLES,
+  HARDWARE_KEY_ROUTE,
+  hardwareKeyTarget,
+  isHardwareKeyPath,
+  readHardwareKeySession,
+} from 'src/util/hardware-key-session';
+
+describe('hardwareKeyTarget', () => {
+  it('reads the page the pending session wanted to open, with its query', () => {
+    expect(hardwareKeyTarget({ hardwareKeyTarget: '/buy?asset-out=BTC' })).toBe('/buy?asset-out=BTC');
+  });
+
+  it.each([
+    ['no state', undefined],
+    ['a null state', null],
+    ['a state of another screen', { other: '/buy' }],
+    ['a target that is no text', { hardwareKeyTarget: 42 }],
+    ['an address of another site', { hardwareKeyTarget: 'https://example.com/' }],
+    ['a relative path', { hardwareKeyTarget: 'buy' }],
+    ['the staff sign-in itself', { hardwareKeyTarget: HARDWARE_KEY_ROUTE }],
+    ['the staff sign-in in another case, with a slash and a query', { hardwareKeyTarget: '/Hardware-Key/?lang=en' }],
+    ['a page below the staff sign-in', { hardwareKeyTarget: '/hardware-key/add?lang=en' }],
+    // protocol-relative: an address on another host, which relativeUrl cannot build (TypeError: Invalid base URL)
+    ['a protocol-relative address', { hardwareKeyTarget: '//example.com/' }],
+    ['a protocol-relative look-alike of a page', { hardwareKeyTarget: '//buy' }],
+    ['a protocol-relative address with a query', { hardwareKeyTarget: '//evil.example/login?x=1' }],
+    ['a backslash after the slash', { hardwareKeyTarget: '/\\evil.example/login' }],
+  ])('has no target for %s', (_name, state) => {
+    expect(hardwareKeyTarget(state)).toBeUndefined();
+  });
+
+  it('keeps a look-alike that is no page of the staff sign-in', () => {
+    expect(hardwareKeyTarget({ hardwareKeyTarget: '/admin/hardware-keys' })).toBe('/admin/hardware-keys');
+  });
+});
+
+describe('isHardwareKeyPath', () => {
+  it.each([
+    '/hardware-key',
+    '/hardware-key/',
+    '/Hardware-Key',
+    '/hardware-key?lang=en',
+    '/hardware-key/add',
+    '/HARDWARE-KEY/add/',
+    '/hardware-key/add/step?x=1',
+  ])('counts %s as a page of the staff sign-in', (path) => {
+    expect(isHardwareKeyPath(path)).toBe(true);
+  });
+
+  it.each([
+    '/',
+    '/buy',
+    '/hardware-keys',
+    '/hardware-keyring',
+    '/hardware-key-add',
+    '/admin/hardware-keys',
+    '/x/hardware-key',
+  ])('does not count %s', (path) => {
+    expect(isHardwareKeyPath(path)).toBe(false);
+  });
+});
 
 function jwt(claims: Record<string, unknown>): string {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -37,11 +99,20 @@ describe('readHardwareKeySession', () => {
     });
   });
 
+  it('lists the tier 1 staff roles and not Debug', () => {
+    expect(HARDWARE_KEY_ROLES).toEqual(['Admin', 'SuperAdmin', 'Compliance', 'Support', 'RealUnit', 'Marketing']);
+  });
+
+  it('asks the admin roles for the proof on the hardware-key administration, all of them tier 1', () => {
+    expect(ADMIN_HARDWARE_KEY_PROOF_ROLES).toEqual(['Admin', 'SuperAdmin']);
+    expect(ADMIN_HARDWARE_KEY_PROOF_ROLES.every((role) => HARDWARE_KEY_ROLES.includes(role))).toBe(true);
+  });
+
   it.each(HARDWARE_KEY_ROLES)('counts %s as a role that needs the proof', (role) => {
     expect(readHardwareKeySession(jwt({ role }))?.coveredRole).toBe(true);
   });
 
-  it.each(['User', 'Account', 'Partner', 'KycClientCompany'])('does not count %s', (role) => {
+  it.each(['User', 'Account', 'Partner', 'KycClientCompany', 'Debug'])('does not count %s', (role) => {
     expect(readHardwareKeySession(jwt({ role }))?.coveredRole).toBe(false);
   });
 

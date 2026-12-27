@@ -1,16 +1,19 @@
-import { useAuthContext } from '@dfx.swiss/react';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { type AccountAccessInfo, useAccountAccess } from 'src/hooks/account-access.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
-import { canManageAccountAccess, isOnboardingIncomplete, VIP_ROLE } from 'src/util/account-access.util';
+import { VIP_ROLE } from 'src/util/account-access.util';
 import { STAFF_NAME_MISSING, staffNameLoadError } from './staff-identity';
 
 interface Props {
   userDataId: number;
   provisionalApprovalDate?: string;
-  kycLevel?: number;
+  // Whether a grant takes effect now, decided by the API (onboarding incomplete, permissions.accountAccessApplies of
+  // GET support/:id). A grant is offered only then; the revoke of an existing one always.
+  applies: boolean;
   users: { id: number; role: string }[];
+  // Whether the API lets the session change the account's access (permissions of GET support/:id).
+  canManage: boolean;
   onChanged: () => void;
 }
 
@@ -28,11 +31,11 @@ const buttonClass =
 export function AccountAccessToggles({
   userDataId,
   provisionalApprovalDate,
-  kycLevel,
+  applies,
   users,
+  canManage,
   onChanged,
 }: Readonly<Props>): JSX.Element | null {
-  const { session } = useAuthContext();
   const { setProvisionalApproval, setVip } = useAccountAccess();
   const { name: clerk, isLoading: isLoadingClerk, error: clerkError } = useStaffVerifiedName();
   const [updatedAccess, setUpdatedAccess] = useState<StoredAccessAnswer>();
@@ -77,9 +80,8 @@ export function AccountAccessToggles({
       : undefined;
   const provisionalEnabled = currentAccess ? !!currentAccess.provisionalApprovalDate : !!provisionalApprovalDate;
   const vipEnabled = currentAccess ? currentAccess.vipUserIds.length > 0 : vipEnabledFromProps;
-  const onboardingIncomplete = isOnboardingIncomplete(kycLevel);
-  const showProvisionalApproval = onboardingIncomplete || provisionalEnabled;
-  const showVip = onboardingIncomplete || vipEnabled;
+  const showProvisionalApproval = applies || provisionalEnabled;
+  const showVip = applies || vipEnabled;
   const controlsDisabled = !clerk || isLoadingClerk || saving !== undefined;
 
   async function changeAccess(change: AccessChange, enabled: boolean): Promise<void> {
@@ -109,7 +111,7 @@ export function AccountAccessToggles({
     }
   }
 
-  if (!canManageAccountAccess(session?.role) || (!showProvisionalApproval && !showVip)) return null;
+  if (!canManage || (!showProvisionalApproval && !showVip)) return null;
 
   return (
     <div className="px-3 py-2 flex flex-col gap-2">

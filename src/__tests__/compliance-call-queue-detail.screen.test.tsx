@@ -311,13 +311,12 @@ describe('ComplianceCallQueueDetailScreen', () => {
     );
   });
 
-  it('navigates back through the layout onBack callback', async () => {
+  // The way back of the header (useBackNavigation), which also works when the page was opened directly.
+  it('leaves the way back to the header', async () => {
     await renderLoaded();
 
-    expect(capturedLayoutOptions?.onBack).toBeDefined();
-    capturedLayoutOptions?.onBack?.();
-
-    expect(mockNavigate).toHaveBeenCalledWith(-1);
+    expect(capturedLayoutOptions?.backButton).toBe(true);
+    expect(capturedLayoutOptions?.onBack).toBeUndefined();
   });
 
   it('renders address information for the IP-country queue', async () => {

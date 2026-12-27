@@ -189,30 +189,41 @@ const REQUESTS: [string, (a: Api) => Promise<unknown>, { url: string; method: st
   ['resumeTransaction', (a) => a.resumeTransaction(3), { url: 'transaction/admin/3/resume', method: 'POST' }],
   [
     'updateBuyCrypto',
-    (a) => a.updateBuyCrypto(3, { comment: 'c' }),
-    { url: 'buyCrypto/3', method: 'PUT', data: { comment: 'c' } },
+    (a) => a.updateBuyCrypto(3, { amlCheck: 'Fail', amlReason: 'NA', note: 'n' }),
+    { url: 'buyCrypto/3', method: 'PUT', data: { amlCheck: 'Fail', amlReason: 'NA', note: 'n' } },
+  ],
+  [
+    'changeBuyCryptoRoute',
+    (a) => a.changeBuyCryptoRoute(3, 9),
+    { url: 'buyCrypto/3', method: 'PUT', data: { buyId: 9 } },
   ],
   [
     'updateBuyFiat',
-    (a) => a.updateBuyFiat(3, { comment: 'c' }),
-    { url: 'buyFiat/3', method: 'PUT', data: { comment: 'c' } },
+    (a) => a.updateBuyFiat(3, { amlCheck: 'Fail', amlReason: 'NA', note: 'n' }),
+    { url: 'buyFiat/3', method: 'PUT', data: { amlCheck: 'Fail', amlReason: 'NA', note: 'n' } },
   ],
   [
     'resetBuyCryptoReviewAml',
-    (a) => a.resetBuyCryptoReviewAml(3, { expectedAmlCheck: 'Pass' as never, expectedAmlReason: null }),
+    (a) => a.resetBuyCryptoReviewAml(3, { expectedAmlCheck: 'Pass' as never, expectedAmlReason: null, note: 'n' }),
     {
       url: 'buyCrypto/3/amlCheck/reviewReset',
       method: 'PUT',
-      data: { expectedAmlCheck: 'Pass', expectedAmlReason: null },
+      data: { expectedAmlCheck: 'Pass', expectedAmlReason: null, note: 'n' },
     },
   ],
-  ['resetBuyFiatAml', (a) => a.resetBuyFiatAml(3), { url: 'buyFiat/3/amlCheck', method: 'DELETE' }],
+  [
+    'resetBuyFiatAml',
+    (a) => a.resetBuyFiatAml(3, 'n'),
+    { url: 'buyFiat/3/amlCheck', method: 'DELETE', data: { note: 'n' } },
+  ],
+  ['resetBuyFiatAml without a note', (a) => a.resetBuyFiatAml(3), { url: 'buyFiat/3/amlCheck', method: 'DELETE' }],
   ['listSupportNotes without params', (a) => a.listSupportNotes({}), { url: 'support/note', method: 'GET' }],
   [
     'listSupportNotes with all params',
     (a) => a.listSupportNotes({ search: 'abc', scope: 'Own' as never, userDataId: 7 }),
     { url: 'support/note?search=abc&scope=Own&userDataId=7', method: 'GET' },
   ],
+  ['getSupportNote', (a) => a.getSupportNote(2), { url: 'support/note/2', method: 'GET' }],
   ['listSupportNoteUsers', (a) => a.listSupportNoteUsers(), { url: 'support/note/users', method: 'GET' }],
   [
     'createSupportNote without options',
@@ -256,6 +267,25 @@ describe('useCompliance API wrappers', () => {
     await invoke(api());
     expect(mockCall).toHaveBeenCalledTimes(1);
     expect(lastCall()).toEqual(expected);
+  });
+
+  it('getRecommendationGraphNeighbors pages only when asked and returns the graph of the answer', async () => {
+    const graph = { nodes: [{ id: 8 }], edges: [] };
+    mockCall.mockResolvedValue(graph);
+    const a = api();
+
+    await expect(a.getRecommendationGraphNeighbors(7)).resolves.toBe(graph);
+    expect(lastCall()).toEqual({ url: 'support/recommendation-graph/7/neighbors', method: 'GET' });
+
+    // 0 is a page position like any other, not a missing one
+    await expect(a.getRecommendationGraphNeighbors(7, 0, 25)).resolves.toBe(graph);
+    expect(lastCall()).toEqual({ url: 'support/recommendation-graph/7/neighbors?skip=0&take=25', method: 'GET' });
+  });
+
+  it('getRecommendationGraphNeighbors passes a failed request on', async () => {
+    mockCall.mockRejectedValue(new Error('graph down'));
+    await expect(api().getRecommendationGraphNeighbors(7, 50)).rejects.toThrow('graph down');
+    expect(lastCall()).toEqual({ url: 'support/recommendation-graph/7/neighbors?skip=50', method: 'GET' });
   });
 
   it('search encodes the key and normalises a formatted IBAN', async () => {
@@ -309,6 +339,23 @@ describe('useCompliance API wrappers', () => {
     expect(mockDownloadPdfFromString).toHaveBeenCalledWith('AA==', 'DFX_Transactions_7_20260907.pdf');
   });
 
+  describe.each([NaN, 0, -1, 1.5])('with the invalid account id %p', (id) => {
+    it.each<[string, (a: Api) => Promise<unknown>]>([
+      ['getUserData', (a) => a.getUserData(id)],
+      ['downloadIpLogPdf', (a) => a.downloadIpLogPdf(id)],
+      ['downloadTransactionPdf', (a) => a.downloadTransactionPdf(id)],
+      ['generateOnboardingPdf', (a) => a.generateOnboardingPdf(id, { finalDecision: 'Accepted', processedBy: 'JR' })],
+      [
+        'generateLimitRequestPdf',
+        (a) => a.generateLimitRequestPdf(id, { decision: 'Accepted' as never, clerk: 'JR', requestedLimit: 100 }),
+      ],
+    ])('%s rejects without sending a request', async (_name, invoke) => {
+      await expect(invoke(api())).rejects.toThrow('Invalid ID');
+      expect(mockCall).not.toHaveBeenCalled();
+      expect(mockDownloadPdfFromString).not.toHaveBeenCalled();
+    });
+  });
+
   it('getKycFile requests the v2 file endpoint with access=View', async () => {
     await api().getKycFile('uid-1', 'View');
     expect(mockCall).toHaveBeenCalledWith({
@@ -360,44 +407,137 @@ describe('useCompliance().saveCallOutcome branches', () => {
 
   it('sets Pass on the transaction for BuyCrypto and BuyFiat', async () => {
     const a = api();
-    await a.saveCallOutcome(buyCrypto, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Pass' });
+    await a.saveCallOutcome(buyCrypto, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Pass',
+    });
     expect(urls).toContain('buyCrypto/42/amlCheck');
 
     urls = [];
-    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Pass' });
+    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Pass',
+    });
     expect(urls).toContain('buyFiat/42/amlCheck');
     expect(mockCall).toHaveBeenLastCalledWith(expect.objectContaining({ url: 'kyc/admin/log' }));
   });
 
   it('sets Fail with the phone-failed reason for BuyCrypto and BuyFiat', async () => {
     const a = api();
-    await a.saveCallOutcome(buyCrypto, CallOutcome.FAILED, { signature: 'JR', amlAction: 'Fail' });
+    await a.saveCallOutcome(buyCrypto, CallOutcome.FAILED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Fail',
+      canSendAmlNote: true,
+    });
     expect(mockCall).toHaveBeenCalledWith(
       expect.objectContaining({
         url: 'buyCrypto/42/amlCheck',
-        data: { amlCheck: 'Fail', amlReason: 'ManualCheckPhoneFailed', responsible: 'JR' },
+        data: { amlCheck: 'Fail', amlReason: 'ManualCheckPhoneFailed', responsible: 'JR', note: 'checked' },
       }),
     );
 
-    await a.saveCallOutcome(buyFiat, CallOutcome.FAILED, { signature: 'JR', amlAction: 'Fail' });
+    await a.saveCallOutcome(buyFiat, CallOutcome.FAILED, { signature: 'JR', comment: ' checked ', amlAction: 'Fail' });
     expect(urls).toContain('buyFiat/42/amlCheck');
   });
 
   it('resets BuyFiat through the AML delete and refuses an ineligible BuyCrypto reset', async () => {
     const a = api();
-    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+    });
     expect(urls).toContain('buyFiat/42/amlCheck');
 
     const ineligible = { ...(buyCrypto as object), buyCryptoResetEligible: false } as never;
-    const res = await a.saveCallOutcome(ineligible, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    const res = await a.saveCallOutcome(ineligible, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+    });
     expect(res.success).toBe(false);
     expect(res.failedStep).toBe('transaction');
     expect(res.message).toContain('BuyCrypto AML reset is unavailable');
 
     const noStatus = { ...(buyCrypto as object), amlCheck: undefined } as never;
-    const res2 = await a.saveCallOutcome(noStatus, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    const res2 = await a.saveCallOutcome(noStatus, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+    });
     expect(res2.failedStep).toBe('transaction');
     expect(res2.message).toContain('AML status is missing');
+  });
+
+  // The API writes the note with the AML action, so the entry of the call names neither the note nor the action.
+  it.each(['Pass', 'Fail', 'Reset'] as const)('sends the note with %s and not a second time', async (amlAction) => {
+    const a = api();
+    for (const context of [buyCrypto, buyFiat]) {
+      mockCall.mockClear();
+      const res = await a.saveCallOutcome(context, CallOutcome.UNAVAILABLE, {
+        signature: 'JR',
+        comment: ' checked ',
+        amlAction,
+        canSendAmlNote: true,
+      });
+      expect(res.success).toBe(true);
+      const sent = mockCall.mock.calls.map(([cfg]) => cfg);
+      expect(sent.filter((cfg) => JSON.stringify(cfg.data).includes('checked'))).toHaveLength(1);
+      expect(sent[1].url).toMatch(/42\/amlCheck/);
+      expect(sent[1].data.note).toBe('checked');
+      expect(sent[2].url).toBe('kyc/admin/log');
+      expect(sent[2].data.comment).toBe(
+        'Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable',
+      );
+    }
+  });
+
+  // An API that does not say it stores the note (off, or absent in an older one) gets no note: the entry of the call
+  // carries the action and the note.
+  describe.each([false, undefined])('with canSendAmlNote %s', (canSendAmlNote) => {
+    it.each(['Pass', 'Fail', 'Reset'] as const)('logs the note of %s itself, once', async (amlAction) => {
+      const a = api();
+      for (const [context, table] of [
+        [buyCrypto, 'buyCrypto'],
+        [buyFiat, 'buyFiat'],
+      ] as const) {
+        mockCall.mockClear();
+        const res = await a.saveCallOutcome(context, CallOutcome.UNAVAILABLE, {
+          signature: 'JR',
+          comment: ' checked ',
+          amlAction,
+          canSendAmlNote,
+        });
+        expect(res.success).toBe(true);
+        const sent = mockCall.mock.calls.map(([cfg]) => cfg);
+        expect(sent).toHaveLength(3);
+        expect(sent[1].url).toMatch(/42\/amlCheck/);
+        expect(sent[1].data ?? {}).not.toHaveProperty('note');
+        expect(sent[2].url).toBe('kyc/admin/log');
+        const reason = amlAction === 'Fail' ? `, ${table}-amlReason-ManualCheckPhoneFailed` : '';
+        expect(sent[2].data.comment).toBe(
+          `Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable, ${table}-amlCheck-${amlAction}${reason}; comment: checked`,
+        );
+      }
+    });
+  });
+
+  it.each([undefined, '', ' \n '])('saves nothing for an AML action with the note %j', async (comment) => {
+    const res = await api().saveCallOutcome(buyCrypto, CallOutcome.UNAVAILABLE, {
+      signature: 'JR',
+      comment,
+      amlAction: 'Fail',
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'transaction',
+      completedSteps: [],
+      message: 'An AML decision needs a note; nothing was saved',
+    });
+    expect(mockCall).not.toHaveBeenCalled();
   });
 
   it('reports the log step when writing the KYC log fails', async () => {
@@ -411,11 +551,16 @@ describe('useCompliance().saveCallOutcome branches', () => {
 
   it('resets BuyCrypto with a null expected reason when the transaction carries none', async () => {
     const noReason = { ...(buyCrypto as object), amlReason: undefined } as never;
-    await api().saveCallOutcome(noReason, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    await api().saveCallOutcome(noReason, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+      canSendAmlNote: true,
+    });
     expect(mockCall).toHaveBeenCalledWith(
       expect.objectContaining({
         url: 'buyCrypto/42/amlCheck/reviewReset',
-        data: { expectedAmlCheck: 'Pass', expectedAmlReason: null },
+        data: { expectedAmlCheck: 'Pass', expectedAmlReason: null, note: 'checked' },
       }),
     );
   });
@@ -437,6 +582,135 @@ describe('useCompliance() limit-request notes', () => {
       requestedLimit: 1000,
     });
     expect(res).toEqual({ success: false, failedStep: 'report', completedSteps: [], message: 'pdf down' });
+  });
+
+  it('decideLimitRequest refuses a granting decision without the limit it grants and sends nothing', async () => {
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.ACCEPTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'limitRequest',
+      completedSteps: [],
+      message: 'An accepted limit request needs the limit it grants',
+    });
+    expect(mockCall).not.toHaveBeenCalled();
+  });
+
+  it('decideLimitRequest files the report, grants the limit with the decision and files the note', async () => {
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.PARTIALLY_ACCEPTED, {
+      clerk: ' JR ',
+      requestedLimit: 1000,
+      grantedLimit: 500,
+      currentDepositLimit: 100,
+      comment: 'ok',
+      fundOrigin: 'Salary',
+      investmentDate: 'Now',
+      attachment: { data: 'd', name: 'proof.pdf' },
+    });
+
+    expect(res).toEqual({ success: true, completedSteps: ['report', 'limitRequest', 'log'] });
+    expect(mockCall.mock.calls.map(([cfg]) => cfg)).toEqual([
+      {
+        url: 'support/7/limit-request-pdf',
+        method: 'POST',
+        data: {
+          decision: 'PartiallyAccepted',
+          clerk: 'JR',
+          requestedLimit: 1000,
+          grantedLimit: 500,
+          previousLimit: 100,
+          fundOrigin: 'Salary',
+          investmentDate: 'Now',
+          note: 'ok',
+        },
+      },
+      {
+        url: 'limitRequest/11',
+        method: 'PUT',
+        data: {
+          decision: 'PartiallyAccepted',
+          acceptedLimit: 500,
+          grantedDepositLimit: 500,
+          clerk: 'JR',
+          edited: expect.any(String),
+        },
+      },
+      {
+        url: 'kyc/admin/log',
+        method: 'POST',
+        data: {
+          type: 'ManualLog',
+          userData: { id: 7 },
+          comment:
+            'Services - LimitRequest; Editor: JR; result: userData-depositLimit-500, ' +
+            'limitRequest-decision-PartiallyAccepted; comment: ok',
+          file: 'd',
+          fileName: 'proof.pdf',
+        },
+      },
+    ]);
+  });
+
+  it('decideLimitRequest sends neither a granted nor an accepted limit with a rejection', async () => {
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.REJECTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+      grantedLimit: 500,
+    });
+
+    expect(res).toEqual({ success: true, completedSteps: ['report', 'limitRequest', 'log'] });
+    expect(mockCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'support/7/limit-request-pdf',
+        data: expect.objectContaining({ grantedLimit: undefined }),
+      }),
+    );
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'limitRequest/11',
+      method: 'PUT',
+      data: { decision: 'Rejected', clerk: 'JR', edited: expect.any(String) },
+    });
+    expect(mockCall).toHaveBeenLastCalledWith({
+      url: 'kyc/admin/log',
+      method: 'POST',
+      data: {
+        type: 'ManualLog',
+        userData: { id: 7 },
+        comment: 'Services - LimitRequest; Editor: JR; result: limitRequest-decision-Rejected',
+      },
+    });
+  });
+
+  it('decideLimitRequest reports a failed decision after the filed report', async () => {
+    mockCall.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('already final'));
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.ACCEPTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+      grantedLimit: 1000,
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'limitRequest',
+      completedSteps: ['report'],
+      message: 'already final',
+    });
+    expect(mockCall).toHaveBeenCalledTimes(2);
+  });
+
+  it('decideLimitRequest reports a failed note after the recorded decision', async () => {
+    mockCall.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('log down'));
+    const res = await api().decideLimitRequest(context, LimitRequestDecision.REJECTED, {
+      clerk: 'JR',
+      requestedLimit: 1000,
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'log',
+      completedSteps: ['report', 'limitRequest'],
+      message: 'log down',
+    });
   });
 
   it('fileLimitRequestNote anchors the note to a clerk decision, or to the request otherwise', async () => {
