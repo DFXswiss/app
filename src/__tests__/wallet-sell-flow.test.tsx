@@ -546,7 +546,7 @@ describe('WalletSellFlow', () => {
     expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('Network fee of your wallet');
     expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('Set when sending');
     expect(screen.getByTestId('wallet-sell-network')).toHaveTextContent('paid by your wallet');
-    expect(screen.getByText('Confirm with your passkey. The Bitcoin go to DFX at once.')).toBeInTheDocument();
+    expect(screen.getByText('Confirm with your passkey. Your Bitcoin is sent to DFX at once.')).toBeInTheDocument();
     expect(screen.getByText('The effective rate is set when DFX has received the Bitcoin.')).toBeInTheDocument();
     // One way back only: the arrow at the top left, no Back at the bottom.
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
@@ -560,7 +560,7 @@ describe('WalletSellFlow', () => {
     mockOpenPasskey = { email: { address: 'person@example.com' } };
     show(quote({ screeningNotice: true, account: { ...ACCOUNT, label: undefined } }));
     fireEvent.click(primary());
-    expect(screen.getByText('Confirm with your password. The Bitcoin go to DFX at once.')).toBeInTheDocument();
+    expect(screen.getByText('Confirm with your password. Your Bitcoin is sent to DFX at once.')).toBeInTheDocument();
     expect(screen.getByTestId('wallet-sell-sanction')).toBeInTheDocument();
   });
 
@@ -731,7 +731,7 @@ describe('WalletSellFlow', () => {
     expect(screen.getByText('≈ 84.95 CHF')).toBeInTheDocument();
     expect(screen.getByText('Payout in preparation')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Your 0.001 BTC go to DFX. As soon as they have arrived, we pay out to CH…0001. We will keep you informed about the progress by email.',
+      'Your 0.001 BTC is on its way to DFX. As soon as it has arrived, we pay out to CH…0001. We will keep you informed about the progress by email.',
     );
     expect(lastBack()).toBe(onDone);
     fireEvent.click(screen.getByTestId('wallet-sell-to-wallet'));
@@ -758,7 +758,7 @@ describe('WalletSellFlow', () => {
     expect(await screen.findByText(title)).toBeInTheDocument();
     expect(screen.queryByText('Payout in preparation')).not.toBeInTheDocument();
     expect(screen.queryByText('≈ 84.95 CHF')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).not.toHaveTextContent('go to DFX');
+    expect(screen.getByRole('status')).not.toHaveTextContent('on its way to DFX');
     expect(screen.getByRole('button', { name: 'To the wallet' })).toBeEnabled();
   });
 
@@ -794,7 +794,7 @@ describe('WalletSellFlow', () => {
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-sell-payout')).toHaveTextContent('XX12345');
     expect(screen.getByTestId('wallet-sell-fees')).not.toHaveTextContent('Bank fee');
-    expect(screen.getByText('Confirm with your passkey. The BTC go to DFX at once.')).toBeInTheDocument();
+    expect(screen.getByText('Confirm with your passkey. Your BTC is sent to DFX at once.')).toBeInTheDocument();
   });
 
   it('works without the page step of the wallet page', () => {
@@ -802,5 +802,110 @@ describe('WalletSellFlow', () => {
     show(quote());
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-sell-review')).toBeInTheDocument();
+  });
+});
+
+describe('WalletSellFlow after a kept payment and while none is asked for', () => {
+  // No offer is asked for in the state idle: the rate line says what is missing, never that an offer loads; only a
+  // running request (loading) says so.
+  it.each([
+    ['an amount above the balance', { overBalance: true, state: { kind: 'idle' } }, 'Enter another amount'],
+    ['an empty amount', { amount: '', state: { kind: 'idle' } }, 'Enter an amount'],
+    ['no account chosen', { account: undefined, state: { kind: 'idle' } }, 'Choose an account'],
+    ['a running request', { state: { kind: 'loading' } }, 'Loading offer'],
+  ])('names in the rate line, for %s, what is missing', (_name, overrides, title) => {
+    show(quote(overrides));
+    const rate = screen.getByTestId('wallet-trade-rate');
+    expect(rate).toHaveTextContent(title);
+    if (title !== 'Loading offer') expect(rate).not.toHaveTextContent('Loading offer');
+  });
+
+  it('asks for no offer while a payment is kept or went through, and for one again on the form', () => {
+    const kept = { failure: new Error('kept'), paymentInfo: sale(), iban: 'CH0000000000000000001' };
+    const { rerender } = show(quote(), payment({ keptPayment: kept }));
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', true);
+
+    mockPayment.mockReturnValue(payment({ isTxDone: true, confirmedPaymentInfo: sale(), sellTxId: 'txid' }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', true);
+
+    mockPayment.mockReturnValue(payment());
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(mockQuote).toHaveBeenLastCalledWith('BitcoinRegtest', false);
+  });
+
+  // The page was opened anew with a kept payment (no review of this visit): Try again, wallet-api refuses it for good,
+  // and the form comes back with wallet-api's sentence instead of without a word.
+  it('shows on the form why a kept payment of an earlier visit was refused for good, until a new amount', async () => {
+    const kept = { failure: new Error('kept'), paymentInfo: sale(), iban: 'CH0000000000000000001' };
+    const setWalletError = jest.fn();
+    const pay = payment({ keptPayment: kept, setWalletError, resubmitKept: jest.fn().mockResolvedValue('failed') });
+    const { rerender } = show(quote(), pay);
+    expect(screen.queryByTestId('wallet-sell-form')).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('wallet-sell-resubmit'));
+    });
+    expect(pay.resubmitKept).toHaveBeenCalledWith(kept);
+
+    // what the payment hook holds after the final refusal: nothing kept, wallet-api's sentence
+    mockPayment.mockReturnValue(payment({ walletError: 'The payment was refused.', setWalletError }));
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(screen.getByTestId('wallet-sell-form')).toBeInTheDocument();
+    expect(screen.getByTestId('wallet-sell-send-error')).toHaveTextContent('The payment was refused.');
+    expect(primary()).toBeEnabled();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'You sell' }), { target: { value: '0.002' } });
+    expect(setWalletError).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('shows no payment notice on a form that comes from no refused payment', () => {
+    show(quote());
+    expect(screen.queryByTestId('wallet-sell-send-error')).not.toBeInTheDocument();
+  });
+});
+
+describe('the IBAN of the payout row and its font', () => {
+  const realFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
+  afterEach(() => {
+    if (realFonts) Object.defineProperty(document, 'fonts', realFonts);
+    else delete (document as unknown as { fonts?: unknown }).fonts;
+    jest.restoreAllMocks();
+  });
+
+  // The first measurement can run in the fallback font, in which the IBAN is narrower: once its own font is loaded the
+  // fit is decided again, although the row's size did not change.
+  it('decides the fit again once the fonts are loaded, and no more after the row is gone', async () => {
+    const listeners = new Set<() => void>();
+    let ready: () => void = () => undefined;
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: {
+        ready: new Promise<void>((resolve) => (ready = resolve)),
+        addEventListener: (_name: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_name: string, listener: () => void) => listeners.delete(listener),
+      },
+    });
+    jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(150);
+    mockTextWidth = 100;
+    const { unmount } = show(quote());
+    const iban = screen.getByTestId('wallet-sell-iban');
+    expect(iban).toHaveAttribute('data-fit', 'full');
+
+    // the IBAN's own font arrived: wider than the row, also at the small size
+    mockTextWidth = 400;
+    act(() => listeners.forEach((run) => run()));
+    expect(iban).toHaveAttribute('data-fit', 'short');
+    expect(iban).toHaveTextContent('CH00 … 0001');
+
+    mockTextWidth = 100;
+    await act(async () => {
+      ready();
+      await Promise.resolve();
+    });
+    expect(iban).toHaveAttribute('data-fit', 'full');
+
+    unmount();
+    expect(listeners.size).toBe(0);
+    expect(() => ready()).not.toThrow();
   });
 });
