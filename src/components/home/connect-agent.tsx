@@ -127,7 +127,7 @@ export default function ConnectAgent(props: ConnectProps): JSX.Element {
                   }
             }
           >
-            <h3 className="text-lg font-bold">{t('AI agent')}</h3>
+            <h3 className="text-lg font-bold">{t('Key pair (suitable for AI agents)')}</h3>
             <p className="text-sm text-dfxGray-800" role="status">
               {creating
                 ? t(
