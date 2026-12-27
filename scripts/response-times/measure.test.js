@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { describe, test } = require('node:test');
+const { TIMES, readList } = require('../test-runs/entries');
 const { SPEC, VISITS, main, prepareStack, runArguments } = require('./measure');
 const { listEndpoints } = require('./routes');
 const { ROOT } = require('./update');
@@ -47,7 +48,7 @@ async function run({ args = [], text, measured = ENDPOINTS, foreign = [], exit =
       },
     });
     assert.deepEqual(stacks, started.length ? ['built', 'removed'] : []);
-    return { code, started, output: output.join('\n'), text: fs.readFileSync(file, 'utf8') };
+    return { code, started, output: output.join('\n'), text: readList(TIMES, file) };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -136,7 +137,7 @@ describe('what is not measured is said', () => {
 
     assert.equal(code, 1);
     assert.ok(text.includes(`${old},\n`), text);
-    assert.match(output, /1 of 2 pages measured; commit docs\/response-times\.csv\./);
+    assert.match(output, /1 of 2 pages measured; commit the new entries in docs\/response-times\/\./);
     assert.match(output, /the old row stays:\n- \/a /);
   });
 

@@ -9,17 +9,22 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { MAX_AGE_HOURS, main, reasonOf } = require('./check');
-const { DEFINITION, HEADER, LIST, OLD_HEADER, loadDefinition, ROOT } = require('./list');
+const { DEFINITION, ENTRIES, HEADER, LIST, OLD_HEADER, loadDefinition, ROOT } = require('./list');
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const at = (hours) => new Date(NOW - Math.round(hours * 3600) * 1000).toISOString().replace('.000', '');
 const passed = (hours) => `${at(hours)},61.500,4,pass`;
 
 // Judges a list for these runs; a file given as null does not exist.
-function judge(t, list, runs = [{ name: 'a' }, { name: 'jest/b c' }]) {
+function judge(t, list, runs = [{ name: 'a' }, { name: 'jest/b c' }], entries = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-check-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
-  const files = { [LIST]: list, [DEFINITION]: runs && (typeof runs === 'string' ? runs : JSON.stringify({ runs })) };
+  const beside = Object.entries(entries).map(([name, text]) => [`${ENTRIES}/${name}`, text]);
+  const files = {
+    ...Object.fromEntries(beside),
+    [LIST]: list,
+    [DEFINITION]: runs && (typeof runs === 'string' ? runs : JSON.stringify({ runs })),
+  };
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     if (text !== null) fs.writeFileSync(path.join(root, file), text);
@@ -115,6 +120,47 @@ test('started as a program it judges the list of the repository and refuses an u
   assert.match(stdout, new RegExp(`^(All |\\d+ of )?${loadDefinition(ROOT).runs.length} test runs`));
   for (const args of [['--all'], ['--root'], ['--root', ROOT, 'x'], ['--list', ROOT]]) {
     assert.equal(start(...args).status, 2);
+  }
+});
+
+test('the entries count with the file, and one that cannot be read is no verdict', (t) => {
+  const list = rows(`a,${passed(1)}`, `jest/b c,${passed(80)}`);
+  const entered = `${at(1).replace(/[-:]/g, '')}-0a1b2c3d.csv`;
+  const line = `0a1b2c3d,${at(1)},61.500,4,pass,,jest/b c\n`;
+  assert.equal(judge(t, list).code, 1);
+  assert.equal(
+    judge(t, list, undefined, { [entered]: line }).lines[0],
+    'All 2 test runs passed within 72 h, 0 ignored',
+  );
+  assert.deepEqual(judge(t, list, undefined, { [entered]: 'x\n' }), {
+    code: 2,
+    lines: [
+      'Not judged: an entry in docs/test-results cannot be read',
+      `- ${entered.replace('.', '?')} is no entry of test rows`,
+    ],
+  });
+});
+
+test('the scripts the release gate fetches one by one are all it needs', (t) => {
+  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/release-gate-main.yml'), 'utf8');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-gate-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const scripts = ['test-runs/check.js', 'test-runs/list.js', 'test-runs/entries.js', 'response-times/check.js'];
+  for (const script of [...scripts, 'response-times/update.js', 'response-times/routes.js']) {
+    const file = `scripts/${script}`;
+    const [folder, name] = script.split('/');
+    assert.ok(workflow.includes(file) || new RegExp(`${folder}/[^\\n]*|\\b${name}\\b`).test(workflow), file);
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, file), path.join(root, file));
+  }
+  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(root, 'node_modules'));
+  for (const folder of ['test-runs', 'response-times']) {
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [path.join(root, `scripts/${folder}/check.js`), '--root', ROOT],
+      { encoding: 'utf8' },
+    );
+    assert.ok([0, 1].includes(status) && !stderr, stderr);
   }
 });
 

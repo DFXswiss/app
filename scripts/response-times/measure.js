@@ -18,7 +18,7 @@
  * The app and its backends are built once per start, into a directory that is removed at the end. PAGE_STACK_BUILD names
  * a directory `page-stack.sh prepare` built before instead: it is taken as it is and stays, so several starts share one
  * build. Each page gets a run of its own with a fresh stack, and only the record of that page out of that run goes
- * through update.js into the file.
+ * through update.js into the list, as a new entry in docs/response-times/.
  *
  * Exit code: 0 every asked page has a new measurement (or none is due), 1 at least one has none, 2 a wrong argument or
  * a file update.js cannot read.
@@ -28,6 +28,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { TIMES, readList } = require('../test-runs/entries');
 const { REASONS, judge } = require('./check');
 const { listEndpoints } = require('./routes');
 const { FILE, ROOT, main: update, parseCsv, parseRecords } = require('./update');
@@ -103,7 +104,7 @@ async function prepareStack(stack = STACK, built = process.env.PAGE_STACK_BUILD)
   return { run, remove };
 }
 
-// Hands the records of the page out of its own run to update.js, the only writer of the file, and gives them back. A run
+// Hands the records of the page out of its own run to update.js, the only writer of the list, and gives them back. A run
 // without one writes nothing.
 function store(page, output, options) {
   const lines = output.split('\n').filter((line) => parseRecords(line).some((record) => record.endpoint === page));
@@ -139,7 +140,7 @@ async function main(
     return 2;
   }
 
-  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  const text = fs.existsSync(file) ? readList(TIMES, file) : null;
   const { due, ignored } = judge(text, endpoints);
   const asked = names.length ? names : [...due.keys()].filter((page) => due.get(page) !== 'ignore');
   if (ignored.length) {
@@ -168,8 +169,7 @@ async function main(
   if (!measurable.length) return 1;
 
   // The time in the row of a page now; '' without a row, a measurement or a file.
-  const timeOf = (page) =>
-    fs.existsSync(file) ? (parseCsv(fs.readFileSync(file, 'utf8')).get(page)?.measuredAt ?? '') : '';
+  const timeOf = (page) => parseCsv(readList(TIMES, file)).get(page)?.measuredAt ?? '';
   try {
     timeOf(measurable[0]);
   } catch (error) {
@@ -198,7 +198,9 @@ async function main(
   }
 
   const measured = measurable.length - failed.length;
-  log(`${measured} of ${asked.length} pages measured${measured ? '; commit docs/response-times.csv' : ''}.`);
+  log(
+    `${measured} of ${asked.length} pages measured${measured ? '; commit the new entries in docs/response-times/' : ''}.`,
+  );
   if (failed.length) log(['No new measurement, the old row stays:', ...failed.map(describe)].join('\n'));
   records.forEach((record) => log(record));
   return failed.length || others.length || isRunFailed ? 1 : 0;

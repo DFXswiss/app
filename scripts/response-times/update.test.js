@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { describe, test } = require('node:test');
+const { TIMES, readList } = require('../test-runs/entries');
 const { listEndpoints } = require('./routes');
 const {
   FILE,
@@ -25,7 +26,10 @@ const ENDPOINTS = ['POST /v1/b', 'GET /v1/b', 'GET /v1/a/{id}'];
 const T1 = '2026-01-01T00:00:00.001Z';
 const T2 = '2026-01-01T00:00:00.002Z';
 
-// Runs the script on a file of its own and gives its content, output and exit code.
+// The list with its entries, in the order of the file.
+const listOf = (file) => formatCsv(new Map([...parseCsv(readList(TIMES, file))].sort(([a], [b]) => byPath(a, b))));
+
+// Runs the script on a file of its own and gives the list, output and exit code.
 function run({ before, input, args, endpoints = ENDPOINTS }) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
   try {
@@ -39,7 +43,8 @@ function run({ before, input, args, endpoints = ENDPOINTS }) {
       endpoints,
       log: (line) => output.push(line),
     });
-    return { code, output, text: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined };
+    const isThere = fs.existsSync(file) || fs.existsSync(path.join(directory, 'response-times'));
+    return { code, output, text: isThere ? listOf(file) : undefined };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -50,13 +55,11 @@ const csv = (...rows) =>
   `${[HEADER, ...rows.map((row) => (row.split(',').length === 3 ? `${row},` : row))].join('\n')}\n`;
 
 describe('docs/response-times.csv', () => {
-  test('has the form the script writes, in order', () => {
-    const text = fs.readFileSync(FILE, 'utf8');
+  test('has the form the script writes', () => {
+    const text = readList(TIMES, FILE);
     const rows = parseCsv(text);
-    const names = [...rows.keys()];
 
     assert.equal(formatCsv(rows), text);
-    assert.deepEqual(names, [...names].sort(byPath));
     assert.ok(listEndpoints(ROOT).length > 0);
     assert.match(summarize(rows), /^\d+ endpoints, \d+ measured, \d+ over 100 ms, \d+ ignored$/);
   });
@@ -145,6 +148,35 @@ describe('renewing the file', () => {
     ]);
   });
 
+  test('adds an entry and leaves the file; --show prints both, --new and --into-file write the file', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
+    const file = path.join(directory, 'response-times.csv');
+    const log = path.join(directory, 'requests.log');
+    const call = (...args) => {
+      const output = [];
+      assert.equal(main(args, { file, endpoints: ENDPOINTS, log: (line) => output.push(line) }), 0);
+      return output;
+    };
+    const entries = () => fs.readdirSync(path.join(directory, 'response-times')).length;
+    try {
+      const before = csv('GET /v1/a/{id},0,0', 'GET /v1/b,0,0');
+      fs.writeFileSync(file, before);
+      fs.writeFileSync(log, `response-time ${T1} 5.0ms 200 GET /v1/a/{id}\n`);
+      call(log);
+      assert.deepEqual([fs.readFileSync(file, 'utf8'), entries()], [before, 1]);
+      assert.deepEqual(call('--show'), [csv(`GET /v1/a/{id},5.0,${T1}`, 'GET /v1/b,0,0', 'POST /v1/b,0,0').trimEnd()]);
+
+      call('--new');
+      assert.equal(fs.readFileSync(file, 'utf8'), `${before}POST /v1/b,0,0,\n`);
+      fs.writeFileSync(log, `response-time ${T2} 6.0ms 200 GET /v1/b\n`);
+      call('--into-file', log);
+      assert.equal(fs.readFileSync(file, 'utf8'), csv('GET /v1/a/{id},0,0', `GET /v1/b,6.0,${T2}`, 'POST /v1/b,0,0'));
+      assert.equal(entries(), 1);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   test('stops at an endpoint whose name the file cannot hold, and writes nothing', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-'));
     const file = path.join(directory, 'response-times.csv');
@@ -205,6 +237,7 @@ describe('--check', () => {
 
   test('takes no file', () => {
     assert.throws(() => run({ args: ['--check', 'requests.log'] }), /takes no file/);
+    assert.throws(() => run({ args: ['--check', '--into-file'] }), /takes no file/);
   });
 
   test('is the only option', () => {
@@ -422,7 +455,7 @@ test('reads records from stdin', () => {
     const result = spawnSync(process.execPath, ['-e', code, file], { cwd: __dirname, input, encoding: 'utf8' });
 
     assert.equal(result.stderr, '');
-    assert.equal(fs.readFileSync(file, 'utf8'), csv(`GET /v1/b,5.0,${T1}`));
+    assert.equal(listOf(file), csv(`GET /v1/b,5.0,${T1}`));
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

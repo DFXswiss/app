@@ -19,6 +19,10 @@ alone. In this repository:
 - The list of the heavy test runs is `docs/test-results.csv`, their definition `scripts/test-runs/runs.json`; change it
   with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
+- Both lists are a CSV file with entries on top: a renewed row is a new file in `docs/test-results/` or
+  `docs/response-times/`, never a change of the CSV file, so two pull requests never conflict there. Commit that file;
+  only the scripts write and remove entries, and `--show` of `list.js` and of `update.js` prints a list with them
+  ([why](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/3245-two-branches-never-conflict-in-a-result-list.md)).
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM, and the job of a partial run on GitHub ([Tests on demand](#tests-on-demand)), prints a
   line `test-run ...`; `--record <file>` enters it here.
@@ -46,7 +50,8 @@ alone. In this repository:
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
 - `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
-  commands above; a change of their output or of what they need changes it and `scripts/measuring-setup.sh` as well.
+  commands above, with `--into-file`, because that run alone writes the CSV files; a change of their output or of what
+  they need changes it and `scripts/measuring-setup.sh` as well.
   CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
 
 ## Complete test coverage is mandatory
@@ -4628,7 +4633,7 @@ green result:
    branch as `app`), one run at a time.
 3. Once the run ended, save its lines without the job, step and time GitHub
    puts before every line of a log, enter them and commit
-   `docs/test-results.csv`:
+   the new entries in `docs/test-results/`:
 
    ```
    gh run view <run id> --repo DFXswiss/app --log | grep -oE 'test-run [0-9TZ:-]+ [0-9]+\.[0-9]{3} [1-9][0-9]* (pass|fail) .+$' > run.log
