@@ -204,6 +204,11 @@ function endUnlessKept(session: OpenPasskey): void {
   if (!keptSessions.has(session.token)) endWalletSession(session);
 }
 
+// The locked session of the password step is one a reload reopened (its entry stays when the step is left).
+function restoredLocked(session: OpenPasskey | undefined): boolean {
+  return session !== undefined && keptSessions.has(session.token);
+}
+
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
 // ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
 // answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
@@ -1514,10 +1519,16 @@ export default function ConnectPasskey(
         // Only on a wallet page, as signInBack(): on /login the arrow of the app header is the way back, and the removal
         // of this screen gives the password step up (the layout clean-up above).
         onCancel={onWalletPage ? cancelPassword : undefined}
-        // On /login the step offers the other login as an action of its own, as the e-mail step's "Use a passkey
-        // instead" does: the header's arrow leaves the page but keeps a session a reload reopened (its entry stays), so
-        // choosing Passkey again would only restore this step.
-        onOtherLogin={onWalletPage ? undefined : leavePasswordForPasskey}
+        // On /login the unlock step of a session a reload reopened offers the other login as an action of its own, as
+        // the e-mail step's "Use a passkey instead" does: the header's arrow leaves the page but keeps that session (its
+        // entry stays), so choosing Passkey again would only restore this step. Every other password step ends its
+        // session when the arrow removes it (endUnlessKept), and a reload keeps only a wallet that opened, whose seed is
+        // set, so the set step never comes back by itself.
+        onOtherLogin={
+          !onWalletPage && mode === 'unlock' && restoredLocked(lockedSessionRef.current)
+            ? leavePasswordForPasskey
+            : undefined
+        }
         accountId={lockedSessionRef.current?.accountId}
         email={lockedSessionRef.current?.email !== undefined}
       />

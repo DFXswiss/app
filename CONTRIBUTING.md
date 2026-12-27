@@ -4330,11 +4330,12 @@ content:
   On `/login` the arrow of the app header is their way back, and no step draws
   a second one: also the welcome, password and e-mail steps take no `back`
   there (the e-mail step keeps "Use a passkey instead" among its actions). The
-  password step there offers "Use another passkey" (an e-mail account: "Use a
-  passkey instead") as an action below its form: the header's arrow keeps a
-  session a reload reopened, so choosing Passkey again would only show the same
-  step, while the action leaves it in place for the login card, whose pending
-  return opens the passkey prompt.
+  unlock step of a session a reload reopened offers "Use another passkey" there
+  (an e-mail account: "Use a passkey instead") as an action below its form: the
+  header's arrow keeps that session, so choosing Passkey again would only show
+  the same step, while the action leaves it in place for the login card, whose
+  pending return opens the passkey prompt. Every other password step ends its
+  session when the arrow removes it, so it offers no such action.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
@@ -4394,9 +4395,12 @@ Enforced by tests:
   unit tests of the welcome, password and e-mail steps: on `/login` the choice,
   welcome, password and e-mail steps draw no way back of their own, neither in
   the card's header nor inline; the e-mail step keeps "Use a passkey instead"
-  among its actions, and the password step of a kept wallet offers "Use another
-  passkey" (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen`
-  off and a pending `loginReturn`).
+  among its actions.
+- `src/__tests__/connect-passkey.test.tsx`, "ConnectPasskey after a reload":
+  on `/login` the unlock step of a kept wallet offers "Use another passkey"
+  (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off and a
+  pending `loginReturn`), and the unlock step of a fresh sign-in and the set
+  step after a registration do not.
 
 ## Colours come from the Tailwind theme
 

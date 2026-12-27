@@ -3787,6 +3787,39 @@ describe('ConnectPasskey after a reload', () => {
     }
   });
 
+  // Review 1 of #2454 at 4a20f1b: only the unlock step of a session a reload reopened comes back after the header's
+  // arrow. The unlock step of a fresh sign-in and the set step after a registration end their session when the arrow
+  // removes them, so they offer no other login (a token of their own: the kept sessions of this module stay).
+  it('offers no other passkey on /login on the unlock step of a fresh sign-in or the set step after a registration', async () => {
+    const fresh = (): OpenPasskey => ({
+      token: 'fresh-login-token',
+      accountId: 'account-2',
+      bitcoinNetwork: 'regtest',
+    });
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(undefined);
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+
+    mockLogin.mockResolvedValue(fresh());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    const signIn = await renderReady();
+    await click('Log in');
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(buttonNames()).toEqual(['Unlock']);
+    signIn.unmount();
+
+    mockLogin.mockRejectedValue({ code: 'PasskeyCredentialNotFound' });
+    mockRegister.mockResolvedValue(fresh());
+    await renderReady();
+    await click('Log in');
+    await createWallet();
+    expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use another passkey' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+    mockLogin.mockReset();
+    mockRegister.mockReset();
+  });
+
   // On a wallet page the way back at the top left leaves the step, so the step offers no other login of its own.
   it('offers no other passkey on the password step of a kept wallet on a wallet page', async () => {
     FeatureFlags.passwordWallet = true;

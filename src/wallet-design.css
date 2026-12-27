@@ -169,7 +169,8 @@
    beside it on the right (CONTRIBUTING.md, "Navigation: the way back"). --dfx-auth-title-line is the line height of the
    title, --dfx-auth-header-inset the header's own inset from the card's content edge, --dfx-auth-back-reach how far the
    touch target reaches left of the arrow into the card's padding: (44px - 18px) / 2 centres the arrow, and where the
-   padding is narrower the reach stays 4px below it, so the touch target keeps clear of the card's border. */
+   padding is narrower the reach is the padding, so the touch target ends at the card's border (its focus ring is drawn
+   inside it, below) and the title moves as little as possible. */
 .dfx-wallet-shell .dfx-wallet-auth-header {
   --dfx-auth-title-line: 30px;
   --dfx-auth-header-inset: 0px;
@@ -882,8 +883,8 @@
   .dfx-wallet-shell .dfx-wallet-auth-header {
     --dfx-auth-title-line: 27px;
     --dfx-auth-header-inset: 4px;
-    /* the card's padding is 12px here */
-    --dfx-auth-back-reach: 8px;
+    /* the card's padding is 12px here: the touch target reaches to the card's border and no further */
+    --dfx-auth-back-reach: 12px;
     margin-bottom: 16px;
     padding-inline: 4px;
   }
