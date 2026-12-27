@@ -57,7 +57,6 @@ import {
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
 import {
-  leavePasswordStep,
   PASSWORD,
   passwordWalletOn,
   registerPasswordWallet,
@@ -372,18 +371,22 @@ test.describe('Passkey wallet entry points', () => {
         expect(await loginCardShown(page), 'the login card never showed').toBe(false);
       });
 
-      // A typed address or a bookmark of the page works like the tile; the arrow of the header leads to /login.
+      // A typed address or a bookmark of the page works like the tile; the arrow of the header leads to /login. The first
+      // prompt waits for the user and is cancelled: after a refused one (setUserVerified(false)) the virtual authenticator
+      // refuses every later prompt too (CANCELLED_LAST of passkey-transaction-confirmation.spec.ts).
       test('/login/passkey opened directly signs in to DFX, and its way back leads to /login', async ({ page }) => {
         test.setTimeout(150000);
         const { device, signIns } = await signedOutCustomer(page, position);
-        await device.setUserVerified(false);
+        await device.setPresence(false);
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login/passkey${entryQuery(position)}`);
+        await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible({ timeout: 30000 });
+        await expect.poll(signIns, { message: 'one passkey sign-in, started by the page', timeout: 15000 }).toBe(1);
+        await page.getByRole('button', { name: 'Cancel' }).click();
         await expectChoice(page);
-        expect(signIns(), 'one passkey sign-in, started by the page').toBe(1);
         await page.locator('.dfx-wallet-navigation').getByRole('button', { name: 'Back', exact: true }).click();
         await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
 
-        await device.setUserVerified(true);
+        await device.setPresence(true);
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login/passkey${entryQuery(position)}`);
         await expectSignedInToDfx(page);
         expect(signIns(), 'one passkey sign-in of the second opening').toBe(2);
@@ -679,16 +682,18 @@ test.describe('Passkey wallet entry points', () => {
     expect(signIns(), 'one passkey sign-in, started by the tile').toBe(1);
     expect(await loginCardShown(page), 'the login card never showed between the click and the prompt').toBe(false);
 
-    // Back of the password step leads to the choice, and no second prompt opens by itself.
-    await leavePasswordStep(page);
-    await expectChoice(page);
+    // The password step of this page has no way back of its own: the arrow of the header leads to /login and gives the
+    // step up. The next click on the tile is a new opening and asks for the passkey again.
+    await expect(page.getByTestId('passkey-flow-back')).toHaveCount(0);
+    await page.locator('.dfx-wallet-navigation').getByRole('button', { name: 'Back', exact: true }).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
     expect(signIns(), 'no second passkey sign-in by itself').toBe(1);
 
-    await page.getByRole('button', { name: 'Log in with existing wallet' }).click();
+    await page.locator('[data-dfx-tile="login-with-passkey"]').click();
     await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30000 });
     await submitPassword(page, PASSWORD);
     await expectSignedInToDfx(page);
-    expect(signIns(), 'the second passkey sign-in, started by the click').toBe(2);
+    expect(signIns(), 'the second passkey sign-in, started by the second click on the tile').toBe(2);
   });
 
   test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
