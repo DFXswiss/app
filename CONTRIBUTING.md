@@ -297,7 +297,8 @@ Every unit test that depends on a switch sets it itself, so the Jest suite passe
 `prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The
 end-to-end, visual and full-stack suites build with the test switch set `test.json`, never with the file of an
 environment (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
-with a switch either.
+with a switch either. The one exception is a full-stack run a person starts with the switch set `prd` (see
+[The switch set of a run](#the-switch-set-of-a-run)); it decides no pull request and no release.
 
 #### Switch pull requests
 
@@ -318,8 +319,8 @@ value per environment.
   a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
   never relies on the value `loc.json` gives Jest.
 - End-to-end, visual and full-stack tests build with the test switch set `test.json` (every switch on), never with
-  the file of an environment; a case that needs a feature off switches it off itself. A switch pull request never
-  needs to change one of them or a visual baseline.
+  the file of an environment, except a full-stack run started with the switch set `prd`; a case that needs a feature
+  off switches it off itself. A switch pull request never needs to change one of them or a visual baseline.
 - Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
   the switch and refer to the file that holds its value (for the feature switches, the files in
   `src/config/features/`). Describing what the switch does, and what each of its
@@ -4675,6 +4676,29 @@ files, with that branch as `app`, for example:
 ```
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
 ```
+
+#### The switch set of a run
+
+The input `switch_set` chooses the feature switches the app is built with:
+
+- `test` (the default): the test switch set `src/config/features/test.json`.
+- `prd`: `src/config/features/prd.json` of the app commit under test. wallet-api of the loc app then runs STG's test
+  profile, whose switches equal Production's. The names of the run and of its summary job end in ` switch set prd`, so
+  no gate counts it as a run of the set `test`.
+
+The setup of the tests stops a run whose app images were built with another set. Locally `E2E_SWITCH_SET=prd` chooses the
+set for `e2e-stack/scripts/run.sh`. A row of `docs/test-results.csv` is a result with the set `test`: a run with `prd` is
+entered nowhere, and `scripts/test-runs/start.js` starts none.
+
+Most cases still read `test.json` whatever the set (`testSwitch` of `e2e-stack/specs/fixtures/feature-switches.ts`), so
+with `prd` a case fails where its switch is off in Production. Start such a run with `specs` for files that depend on no
+switch that is off there. For example:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f switch_set=prd -f specs='smoke.spec.ts'
+```
+
+A run of one set cancels a running one of the other set for the same target.
 
 **Visual regression** takes the same optional input `specs`: bare names of gate
 specs directly in `e2e/`, separated by spaces or commas. They run in one job
