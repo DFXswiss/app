@@ -117,6 +117,7 @@ jest.mock('../components/home/wallet-sell/wallet-sell-quote.hook', () => ({
 import WalletSellFlow, {
   ibanFit,
   saleQuoteErrorAction,
+  sameIban,
   textWidth,
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
@@ -599,6 +600,35 @@ describe('WalletSellFlow', () => {
     expect(primary()).toBeDisabled();
     fireEvent.click(primary());
     expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+  });
+
+  it('opens no review while no currency is chosen', () => {
+    const { pay } = show(quote({ currency: undefined }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+    expect(pay.pay).not.toHaveBeenCalled();
+  });
+
+  it('opens no review for an offer that pays out to another IBAN than the chosen account', () => {
+    const { pay } = show(quote({ account: SECOND }));
+    expect(primary()).toBeDisabled();
+    fireEvent.click(primary());
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+    expect(pay.pay).not.toHaveBeenCalled();
+  });
+
+  it('opens the review for an offer whose IBAN is the chosen account in another spelling, or that names none', () => {
+    expect(sameIban('ch00 0000 0000 0000 0000 1', 'CH0000000000000000001')).toBe(true);
+    expect(sameIban('CH0000000000000000001', 'DE00000000000000000002')).toBe(false);
+    const spelled = sale({ beneficiary: { iban: 'ch00 0000 0000 0000 0000 1', name: 'Test' } });
+    const first = show(quote({ state: { kind: 'quote', sell: spelled, final: true } }));
+    expect(primary()).toBeEnabled();
+    first.unmount();
+    show(quote({ account: SECOND, state: { kind: 'quote', sell: sale({ beneficiary: undefined }), final: true } }));
+    expect(primary()).toBeEnabled();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-review')).toBeInTheDocument();
   });
 
   it('pays the same quote again after its kept payment was refused for good on Try again', async () => {
