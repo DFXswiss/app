@@ -18,7 +18,8 @@
  */
 
 import { expect, featureSwitch, test } from '../fixtures/environment';
-import type { Locator } from '@playwright/test';
+import { normPath } from '../fixtures/routes';
+import type { Locator, Response } from '@playwright/test';
 import { generateKeyPairSync, sign } from 'crypto';
 
 /** Types a text into a field as a person does, without a step whose title holds the text. */
@@ -39,9 +40,19 @@ test.describe('Key pair login: a new customer', () => {
     async ({ page }) => {
       test.skip(!featureSwitch('agentWalletLogin'), 'agentWalletLogin is off in this environment: no key pair login');
 
-      const config = page.waitForResponse((response) => new URL(response.url()).pathname === '/v1/auth/invite/config');
-      await page.goto('/login/key-pair?lang=en');
-      const { keyPairLogin } = (await (await config).json()) as { keyPairLogin?: unknown };
+      const readsConfig = (response: Response): boolean =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/auth/invite/config';
+      // The app reads the same address once at start, so the page is opened after that answer, from the tile. An answer
+      // with an error is red, never taken for a login the API does not offer.
+      const start = page.waitForResponse(readsConfig);
+      await page.goto('/login?lang=en&feature=Agent');
+      await start;
+      const answer = page.waitForResponse(readsConfig);
+      await page.locator('[data-dfx-tile="login-with-agent"]').click();
+      const response = await answer;
+      await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login/key-pair');
+      expect(response.status(), 'GET /v1/auth/invite/config of the DFX API').toBe(200);
+      const { keyPairLogin } = (await response.json()) as { keyPairLogin?: unknown };
       test.skip(keyPairLogin !== true, 'the DFX API of this environment does not offer the key pair login');
 
       const { publicKey, privateKey } = generateKeyPairSync('ed25519');
