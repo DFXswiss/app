@@ -107,7 +107,10 @@ only be set when the run really covers every spec: `e2e-stack/scripts/run.sh` se
 no arguments and clears it otherwise — clearing matters because `e2e-stack/compose.tests.yml` forwards
 whatever the caller's environment holds — and the Full-stack E2E workflow sets it in its last job, where it
 checks the navigations of all shards together. A run of whole spec files (`e2e-stack/scripts/run.sh` with their names) checks the routes those files
-claim (`E2E_ROUTES_OF`), so the runs of the list cover together what the last job of a full run does.
+claim (`E2E_ROUTES_OF`), so the runs of the list cover together what the last job of a full run does. The runs of the
+list that `scripts/test-runs/start.js` starts together share one stack (`e2e-stack/scripts/reset.sh` and
+`e2e-stack/scripts/tests.sh` for each of them between one `up.sh` and one `down.sh`); `reset.sh` empties the volume of
+the recorded navigations before each run, so each route gate judges its own run alone, as on a stack of its own.
 Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and a test that navigates
 there.
 
@@ -1359,10 +1362,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   decoded API URL, which host the real `url()` or `Api` resolve to in any deployment, or that
   the real `url()` treats those arguments identically; no assertion pins the outer host.
 - **The SPAR location pictures answer the OpenCryptoPay place API themselves.**
-  `e2e/spar-place-map.spec.ts` fulfils `https://api.opencryptopay.io/map/places?shopName=SPAR&country=CH`
-  with the published SPAR shop locations, plus one Liechtenstein SPAR pin and one
-  Volg pin that the page must not plot. Names and coordinates are that published list.
-  Country is CH on the fixture because the page draws a pin only when country is CH.
+  `e2e/spar-place-map.spec.ts` fulfils `https://api.opencryptopay.io/map/places?shopType=SPAR&country=CH`
+  with the published SPAR shop locations, which hold one Liechtenstein shop (SPAR Triesen), plus a
+  synthetic Liechtenstein SPAR pin (SPAR Vaduz) and a synthetic Volg pin. The page must plot none of these three.
+  Names, addresses and coordinates of the published shops are that published list.
+  This spec and the payment-link stack spec below run with the switch `sparPlaceDetails` on, as in
+  the test switch set; the unit test below covers it off.
+  Country is on each fixture row; the page draws a pin only when country is CH.
   The map does not list shop names. Any other place URL, including `/map/filters`, is answered
   with HTTP 500. It also fulfils `**/v1/**`, `**/v2/**` and `**/paymentLink/**` so `/pl?merchant=SPAR`
   renders without a live DFX API; the merchant info call gets a SPAR merchant with no payment
@@ -1391,17 +1397,22 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   network from going idle. It also answers `GET /v1/paymentLink/merchant?route=SPAR` with a SPAR
   merchant that has no payment methods, because the harness seeds no SPAR route. A green run
   proves the locations block appears for `merchant=SPAR`,
-  the request is `shopName=SPAR` and `country=CH`, and the page shows neither a country control,
-  a shop control, the load error, nor the empty sentence. It does not prove that the place API
-  returns that shop, that the API answers the merchant info for a SPAR route, that OpenFreeMap
-  serves tiles, or that a real map draws the pin.
+  the request is `shopType=SPAR` and `country=CH`, and the page shows neither a country control,
+  a shop control, the load error, nor the empty sentence, and that a click on the shop's pin opens
+  its name, address and description. It does not prove that the place API
+  returns that shop, that the API answers the merchant info for a SPAR route, or that OpenFreeMap
+  serves tiles.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
   `src/__tests__/spar-place-map.test.tsx` stubs `global.fetch` for the place API and replaces
-  `maplibre-gl` with a fake map that records markers. A green run proves the component asks only
-  for `shopName=SPAR&country=CH`, never for `/map/filters` or an unfiltered place list, drops pins
-  that are not SPAR in CH or are out of range, and shows the empty and error states with no
-  country or shop control. It does not prove that a real map draws those pins, that OpenFreeMap
-  serves tiles, or that the place API returns that JSON.
+  `maplibre-gl` with a fake map that records markers. A green run proves that with the switch
+  `sparPlaceDetails` on the component asks only
+  for `shopType=SPAR&country=CH`, never for `/map/filters` or an unfiltered place list, drops pins
+  that are not SPAR in CH or are out of range, keeps an old-API `shopName=SPAR` pin when `shopType`
+  is absent, and shows the empty and error states with no country or shop control. The popup
+  shows name, address, description and category. With the switch off it asks only for
+  `shopName=SPAR&country=CH`, keeps pins by `shopName` alone, and the popup shows name and category.
+  It does not prove that a real map draws those pins,
+  that OpenFreeMap serves tiles, or that the place API returns that JSON.
 - **The payment-link screen unit test replaces the SDK, the context, wallets and the SPAR map.**
   `src/__tests__/payment-link.screen.test.tsx` replaces `useApi` with `mockCall`, the asset
   catalog with `useAssetContext`, the payment-link context and the wallet hook with in-memory
