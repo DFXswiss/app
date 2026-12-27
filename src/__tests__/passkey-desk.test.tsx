@@ -116,6 +116,32 @@ jest.mock('../components/home/wallet/passkey-payment', () => ({
   passkeySend: (...args: unknown[]) => mockPasskeySend(...args),
   passkeyResubmit: (...args: unknown[]) => mockPasskeyResubmit(...args),
 }));
+// The parts that draw a new answer. A test can let one of them take time (useRenderTime), as a whole wallet does.
+let mockUseRenderTime: ((part: 'history' | 'balance' | 'assets', drawn: boolean) => void) | undefined;
+jest.mock('../components/home/wallet/passkey-portfolio-chart', () => {
+  const actual = jest.requireActual('../components/home/wallet/passkey-portfolio-chart');
+  function PortfolioChart(props: { history?: unknown; period: string }) {
+    mockUseRenderTime?.('history', props.history !== undefined && props.period === '1m');
+    return <actual.default {...props} />;
+  }
+  return { ...actual, __esModule: true, default: PortfolioChart };
+});
+jest.mock('../components/home/wallet/passkey-balance-chart', () => {
+  const actual = jest.requireActual('../components/home/wallet/passkey-balance-chart');
+  function BalanceChart(props: { chart?: unknown; period: string }) {
+    mockUseRenderTime?.('balance', props.chart !== undefined && props.period === '1m');
+    return <actual.default {...props} />;
+  }
+  return { ...actual, __esModule: true, default: BalanceChart };
+});
+jest.mock('../components/home/wallet/passkey-asset-list', () => {
+  const actual = jest.requireActual('../components/home/wallet/passkey-asset-list');
+  function AssetList(props: { rows?: unknown; currency: string }) {
+    mockUseRenderTime?.('assets', props.rows !== undefined && props.currency === 'EUR');
+    return <actual.default {...props} />;
+  }
+  return { ...actual, __esModule: true, default: AssetList };
+});
 const mockForgetSparkPayments = jest.fn(async () => undefined);
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => mockClient,
@@ -264,7 +290,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
 });
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { JSX } from 'react';
+import { use, type JSX } from 'react';
 import {
   MemoryRouter,
   useLocation,
@@ -568,6 +594,21 @@ async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}
   );
   await act(async () => undefined);
   return view;
+}
+
+// Lets the named part take time to draw its new answer, until the returned function is called. An answer drawn inside
+// the press would break the page here: nothing above the desk waits for it.
+function slowPart(slow: 'history' | 'balance' | 'assets'): () => Promise<void> {
+  let ready: () => void = () => undefined;
+  const drawing = new Promise<void>((resolve) => (ready = resolve));
+  mockUseRenderTime = function useRenderTime(part, drawn) {
+    if (part === slow && drawn) use(drawing);
+  };
+  return () =>
+    act(async () => {
+      mockUseRenderTime = undefined;
+      ready();
+    });
 }
 
 async function click(name: string | RegExp, root: HTMLElement = document.body): Promise<void> {
@@ -4079,6 +4120,18 @@ describe('PasskeyDesk', () => {
     expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
     await waitFor(() => expect(totalButton()).toHaveTextContent('Not available yet'));
     expect(screen.queryByText(/history offline/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the page and shows the chosen period while the balance of that period is drawn', async () => {
+    open();
+    await renderDesk();
+    const drawn = slowPart('balance');
+    await click('1M');
+    expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
+
+    await drawn();
+    expect(screen.getByTestId('passkey-chart')).toBeInTheDocument();
   });
 
   it('caches an answer for a period no longer shown and drops a late failure', async () => {
@@ -9112,6 +9165,32 @@ describe('PasskeyDesk with the portfolio', () => {
     await click('CHF', screen.getByRole('dialog', { name: 'Settings' }));
     expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
     expect(chart()).toHaveAccessibleName('Total balance over 1M: from CHF 600.00 to CHF 1,200.00.');
+  });
+
+  it('keeps the page and shows the chosen period while the history of that period is drawn', async () => {
+    open();
+    await renderDesk();
+    const drawn = slowPart('history');
+    await click('1M', screen.getByRole('group', { name: 'Period' }));
+    expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('passkey-portfolio-skeleton')).toBeInTheDocument();
+    expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
+
+    await drawn();
+    expect(chart()).toHaveAccessibleName(/^Total balance over 1M: /);
+  });
+
+  it('keeps the page and shows the chosen currency while the assets in that currency are drawn', async () => {
+    open();
+    await renderDesk();
+    await click('Settings');
+    const drawn = slowPart('assets');
+    await click('EUR', screen.getByRole('dialog', { name: 'Settings' }));
+    expect(screen.getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
+    expect(totalButton()).not.toHaveTextContent('€');
+
+    await drawn();
+    expect(totalButton()).toHaveTextContent(/1,050.*\.00.*€/);
   });
 
   // Lets time pass on fake timers, then goes back to real ones: the desk asks nothing again by itself.

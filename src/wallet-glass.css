@@ -1684,7 +1684,7 @@
 
   .dfx-wallet-glass
     :is([data-testid='passkey-receive-stage'], [data-testid='passkey-spark-receive'])
-    > .flex.shrink-0.justify-center:has(> button[aria-pressed]),
+    > .flex.shrink-0.justify-center:has(> button),
   .dfx-wallet-glass :is([data-testid='passkey-network-choice'], [data-testid='passkey-receive-kind']) {
     margin: var(--glass-hit-outset) var(--glass-gutter) 12px;
     max-width: calc(100% - 2 * var(--glass-gutter));
