@@ -1319,9 +1319,9 @@ How the workflows of this repository keep it:
 
 1. On a pull request no run takes a runner before a Review 1 record for its **current** head exists for it: no light
    check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the
-   platform's CI controller. The label `ci` does not lift this. A new commit voids it until a Review 1 record names the
-   new head. The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with
-   its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).
+   platform's CI controller. The label `ci` does not lift this. The Hub of agent.dfx.swiss reads the review
+   records without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light
+   checks (see [The gate](#the-gate)).
 2. Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically. The label
    `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
@@ -1388,17 +1388,14 @@ A person with write access may still start them by hand with the `gh workflow ru
 
 A light job on a dispatch fails closed when the branch moved: when a newer commit reached the branch between the
 gate's check and its dispatch (`inputs.head` is no longer `github.sha`), the first step of every light job, the summary
-job included, fails before any checkout ("the branch moved after the gate's check; post Review 1 for the new head").
-It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race is a runner
-for seconds; the new commit needs its own Review 1 record.
+job included, fails before any checkout ("the branch moved after the gate's check; the new head needs its own
+dispatch"). It does not end skipped, because a skipped required check counts as passed. The accepted cost of that race
+is a runner for seconds.
 
-**A head that only takes `develop` in** keeps both review records when the pull request's own change is the same as at
-the reviewed head: the Hub proves that and carries the records over to the new head, which then name it
-([the rule](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/2930-a-review-stays-valid-when-the-head-only-takes-develop-in.md)).
-No new review is needed there; the light checks must run and be green, and what this file asks for beside the reviews
-stays. A conflict resolved in a code file needs new reviews; one that keeps
-both sides of a list or a Markdown file does not. A row of `docs/test-results.csv` or `docs/response-times.csv` the
-branch renewed before it took `develop` in stays renewed when the newer row of `develop` replaced it.
+Whether a review stays valid at a new head is decided only by
+[the central rule of DFXswiss/agent](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#review-records).
+A row of `docs/test-results.csv` or `docs/response-times.csv` the branch renewed before it took `develop` in stays
+renewed when the newer row of `develop` replaced it.
 
 The Hub also judges A38 with its check run `agent/approval` (see [A38](#a38)). The former workflows `a38-guard.yml` (`dfx pr guard`),
 `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule
@@ -1446,7 +1443,7 @@ light run is dispatched for such a head. Check runs belong to the commit, not to
 commit from elsewhere (a push of `develop`, another pull request) can show on it. For this rule only a run dispatched
 by the Hub or started by a person for that head counts. The remedy, by the owner's order for such branches, is to merge
 `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new
-`pr.yml`, and its next Review 1 record starts the light checks.
+`pr.yml`.
 
 **Fork pull requests:** GitHub cannot dispatch a workflow on a branch of another repository, so the Hub starts nothing
 for them. Never push a fork's head to a branch of this repository and dispatch it: that would run
@@ -1630,7 +1627,7 @@ Review 1 record for that head, draft or not, or a light run a person started by 
   with nothing before or after it and no other template inside, checked on the raw value before any trimming (GitHub
   turns `"${{ … }} "`, `" ${{ … }}"` or a block scalar with a trailing newline into a string that is always true);
 - this file lacks a pinned sentence: the rule items 1 to 5 (no runner before Review 1 for the current head, the label
-  `ci` does not lift it, a new commit voids it, `ci` is no condition, heavy suites only by hand, a newer commit
+  `ci` does not lift it, `ci` is no condition, heavy suites only by hand, a newer commit
   cancels the older one, deploys keep their serialization), the release exception, the bot rule (a bot's association
   counts for nothing), the draft rule (no label `ci` needed by the gate), the sentences on branches
   from before this rule and their remedy, on fork pull requests, on the runs on comments of the review process before
