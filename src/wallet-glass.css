@@ -2099,6 +2099,12 @@
     }
   }
 
+  @media (max-height: 500px) and (min-aspect-ratio: 4/3) and (min-width: 480px) {
+    .dfx-wallet-glass .wtk-fit:has(.wtk-recipient) .wtk-list:not(.wtk-recipient) {
+      border-radius: var(--glass-group-radius);
+    }
+  }
+
   /* The hit area is 44px wide and high; the rows keep their height. */
   .dfx-wallet-glass .wtk-copy {
     inline-size: var(--glass-circle);

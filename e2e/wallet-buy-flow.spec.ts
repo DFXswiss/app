@@ -1068,12 +1068,16 @@ test.describe('wallet buy flow: the transfer held across', () => {
     await openForm(page, 'ok');
     await openTransfer(page);
     const box = async (testId: string) => page.getByTestId(testId).boundingBox();
-    for (const size of TWO_COLUMNS) {
+    // 480x360 is exactly 4:3, where the rules of a screen held upright end.
+    for (const size of [...TWO_COLUMNS, { width: 480, height: 360 }]) {
       await page.setViewportSize(size);
       await settle(page);
       const details = await box('wallet-buy-details');
       const recipient = await box('wallet-buy-recipient-list');
       const notice = await box('wallet-buy-instruction');
+      // Two cards of their own: each round at all its corners.
+      for (const card of ['wallet-buy-details', 'wallet-buy-recipient-list'])
+        await expect.soft(page.getByTestId(card), `${size.width}: ${card}`).toHaveCSS('border-radius', '26px');
       expect
         .soft(details && recipient && recipient.x > details.x + details.width, `${size.width}: recipient on the right`)
         .toBe(true);
