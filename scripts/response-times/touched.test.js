@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { TIMES, readList, write } = require('../test-runs/entries');
 const { main } = require('./touched');
 const { ROOT } = require('./update');
 
@@ -287,6 +288,30 @@ test('a time of the branch counts after it took a newer one of develop in, not w
     git('merge', '-q', '--no-commit', '-s', 'ours', 'develop');
     commit(root, { ...rows(kept), 'README.md': 'x' });
     assert.equal(main(['--base-ref', develop], { root, log: () => undefined }), code, `${mine} ${kept}`);
+  }
+});
+
+test('times of both branches are entries: develop merges without a conflict and the one of the branch counts', (t) => {
+  for (const [mine, code] of [
+    ['10', 0],
+    [undefined, 1],
+  ]) {
+    const { base, root } = run(t, { 'src/screens/buy.screen.tsx': '//' });
+    const file = path.join(root, 'docs/response-times.csv');
+    const renew = (day) => {
+      const text = readList(TIMES, file).replace(/^\/buy,.*$/m, `/buy,40.0,2026-01-${day}T00:00:00.000Z,`);
+      write(TIMES, file, text, Date.parse(`2026-01-${day}T01:00:00Z`));
+      commit(root, {});
+    };
+    const git = (...args) =>
+      execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args]);
+    git('checkout', '-q', '-b', 'topic');
+    if (mine) renew(mine);
+    git('checkout', '-q', '-b', 'develop', base);
+    renew('20');
+    git('checkout', '-q', 'topic');
+    git('merge', '-q', '--no-gpg-sign', 'develop');
+    assert.equal(main(['--base-ref', 'develop'], { root, log: () => undefined }), code, mine);
   }
 });
 
