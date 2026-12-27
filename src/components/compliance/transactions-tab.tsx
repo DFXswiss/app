@@ -1,6 +1,6 @@
 import { Transaction, TransactionState, useTransaction } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Dispatch, Fragment, SetStateAction, useEffect, useRef, useState } from 'react';
+import { Dispatch, Fragment, SetStateAction, useEffect, useRef, useState, type JSX } from 'react';
 import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
 import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
@@ -29,6 +29,19 @@ import { boolBadge, DetailRow, formatDate, statusBadge, TransactionDetailRows } 
 import { PdfLang } from 'src/util/pdf/support-pdf-common';
 
 const ACTIONS_WITHDRAWN = 'Du darfst auf diesem Konto keine Transaktionen mehr bearbeiten.';
+
+/** The messages of failed actions, each under the id of its own transaction. */
+type TxErrors = ReadonlyMap<number, string>;
+
+function withTxError(errors: TxErrors, txId: number, message: string): TxErrors {
+  return new Map(errors).set(txId, message);
+}
+
+function withoutTxError(errors: TxErrors, txId: number): TxErrors {
+  const next = new Map(errors);
+  next.delete(txId);
+  return next;
+}
 
 interface TransactionsTableProps {
   transactions: TransactionInfo[];
@@ -90,10 +103,10 @@ export function TransactionsTable({
   const [pdfError, setPdfError] = useState<string>();
   const [stoppingTxId, setStoppingTxId] = useState<number>();
   const [stopConfirmTxId, setStopConfirmTxId] = useState<number>();
-  const [stopError, setStopError] = useState<string>();
+  const [stopErrors, setStopErrors] = useState<TxErrors>(new Map());
   const [resumingTxId, setResumingTxId] = useState<number>();
   const [resumeConfirmTxId, setResumeConfirmTxId] = useState<number>();
-  const [resumeError, setResumeError] = useState<string>();
+  const [resumeErrors, setResumeErrors] = useState<TxErrors>(new Map());
   const [chargebackTxId, setChargebackTxId] = useState<number>();
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
@@ -113,8 +126,8 @@ export function TransactionsTable({
     staleTxIds,
     setStaleTxIds,
   } = reloadMarks ?? ownReloadMarks;
-  const [isChangingRoute, setIsChangingRoute] = useState(false);
-  const [routeChangeError, setRouteChangeError] = useState<string>();
+  const [changingRouteTxId, setChangingRouteTxId] = useState<number>();
+  const [routeChangeErrors, setRouteChangeErrors] = useState<TxErrors>(new Map());
 
   function setTxDetailError(uid: string, message: string): void {
     setTxDetailErrors((prev) => new Map(prev).set(uid, message));
@@ -161,21 +174,33 @@ export function TransactionsTable({
     await Promise.all([list, tx && loadTxDetail(tx.uid, 'Failed to refresh transaction details')]);
   }
 
+  // An action ends only what belongs to its own transaction: meanwhile the dialog of another one may be open.
+  function openStop(txId: number): void {
+    setStopErrors((prev) => withoutTxError(prev, txId));
+    setStopConfirmTxId(txId);
+  }
+
+  function openResume(txId: number): void {
+    setResumeErrors((prev) => withoutTxError(prev, txId));
+    setResumeConfirmTxId(txId);
+  }
+
   async function confirmStop(txId: number): Promise<void> {
     const tx = transactions.find((t) => t.id === txId);
     setStoppingTxId(txId);
     setStopsInFlight((prev) => new Set(prev).add(txId));
-    setStopError(undefined);
+    setStopErrors((prev) => withoutTxError(prev, txId));
     try {
       try {
         await stopTransaction(txId);
       } catch (e) {
-        setStopError(e instanceof Error ? e.message : 'Stop failed');
+        const message = e instanceof Error ? e.message : 'Stop failed';
+        setStopErrors((prev) => withTxError(prev, txId, message));
         await reloadAfterStatusCall(tx);
         return;
       }
 
-      setStopConfirmTxId(undefined);
+      setStopConfirmTxId((current) => (current === txId ? undefined : current));
       await reloadAfterStatusCall(tx);
     } finally {
       setStoppingTxId((current) => (current === txId ? undefined : current));
@@ -190,17 +215,18 @@ export function TransactionsTable({
   async function confirmResume(txId: number): Promise<void> {
     const tx = transactions.find((t) => t.id === txId);
     setResumingTxId(txId);
-    setResumeError(undefined);
+    setResumeErrors((prev) => withoutTxError(prev, txId));
     try {
       try {
         await resumeTransaction(txId);
       } catch (e) {
-        setResumeError(e instanceof Error ? e.message : 'Resume failed');
+        const message = e instanceof Error ? e.message : 'Resume failed';
+        setResumeErrors((prev) => withTxError(prev, txId, message));
         await reloadAfterStatusCall(tx);
         return;
       }
 
-      setResumeConfirmTxId(undefined);
+      setResumeConfirmTxId((current) => (current === txId ? undefined : current));
       await reloadAfterStatusCall(tx);
     } finally {
       setResumingTxId((current) => (current === txId ? undefined : current));
@@ -251,7 +277,7 @@ export function TransactionsTable({
   }
 
   function openRouteChange(tx: RouteChangeableTransaction): void {
-    setRouteChangeError(undefined);
+    setRouteChangeErrors((prev) => withoutTxError(prev, tx.id));
     setRouteChangeTxId(tx.id);
   }
 
@@ -262,8 +288,11 @@ export function TransactionsTable({
   }
 
   async function changeRoute(tx: RouteChangeableTransaction, buyId: number): Promise<void> {
-    setIsChangingRoute(true);
-    setRouteChangeError(undefined);
+    // The transaction may leave the list while its change runs, which closes its dialog, and another one's dialog may
+    // open: this change ends only its own state.
+    const endChange = (): void => setChangingRouteTxId((current) => (current === tx.id ? undefined : current));
+    setChangingRouteTxId(tx.id);
+    setRouteChangeErrors((prev) => withoutTxError(prev, tx.id));
     try {
       await changeBuyCryptoRoute(tx.buyCryptoId, buyId);
     } catch (e) {
@@ -271,15 +300,15 @@ export function TransactionsTable({
       // a newer status than this screen, for example a stop or a payout that started meanwhile. Only then the dialog
       // shows the API's message and offers the change again, if the reloaded list still allows it.
       await reloadAfterStatusCall(tx);
-      setRouteChangeError(getRouteChangeErrorMessage(e));
-      setIsChangingRoute(false);
+      setRouteChangeErrors((prev) => withTxError(prev, tx.id, getRouteChangeErrorMessage(e)));
+      endChange();
       return;
     }
 
     // The change is over. Until the list and the detail have reloaded they still show the old route, so the row offers
     // no new change before then.
-    setRouteChangeTxId(undefined);
-    setIsChangingRoute(false);
+    setRouteChangeTxId((current) => (current === tx.id ? undefined : current));
+    endChange();
     await reloadAfterStatusCall(tx);
   }
 
@@ -359,10 +388,19 @@ export function TransactionsTable({
     if (isRouteChangeTxGone) setRouteChangeTxId(undefined);
   }, [isRouteChangeTxGone]);
 
-  // An open Stop or Resume dialog loses its Confirm once a reload withdraws the permission.
-  const withdrawnNotice = canPerformActions ? undefined : ACTIONS_WITHDRAWN;
-  const stopNotice = stopError ?? withdrawnNotice;
-  const resumeNotice = resumeError ?? withdrawnNotice;
+  const isChangingOpenRoute = routeChangeTx != null && changingRouteTxId === routeChangeTx.id;
+
+  // An open Stop or Resume dialog loses its Confirm once a reload withdraws the permission. It says so also below the
+  // API's message of a refused action, whose reload may be the one that withdraws it.
+  function actionNotices(error: string | undefined): JSX.Element | undefined {
+    if (!error && canPerformActions) return undefined;
+    return (
+      <>
+        {error && <p className="text-xs text-primary-red">{error}</p>}
+        {!canPerformActions && <p className={`text-xs text-primary-red ${error ? 'mt-2' : ''}`}>{ACTIONS_WITHDRAWN}</p>}
+      </>
+    );
+  }
 
   return (
     <div>
@@ -758,7 +796,7 @@ export function TransactionsTable({
                                       {showStop && (
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxRed-100 hover:bg-dfxRed-100/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                          onClick={() => setStopConfirmTxId(tx.id)}
+                                          onClick={() => openStop(tx.id)}
                                           disabled={stoppingTxId === tx.id || stopsInFlight.has(tx.id) || isStopped}
                                         >
                                           {stoppingTxId === tx.id ? 'Stopping...' : isStopped ? 'Stopped' : 'Stop'}
@@ -767,7 +805,7 @@ export function TransactionsTable({
                                       {showResume && (
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                          onClick={() => setResumeConfirmTxId(tx.id)}
+                                          onClick={() => openResume(tx.id)}
                                           disabled={resumingTxId === tx.id}
                                         >
                                           {resumingTxId === tx.id ? 'Resuming...' : 'Resume'}
@@ -839,12 +877,9 @@ export function TransactionsTable({
           isLoading={stoppingTxId === stopConfirmTxId}
           confirmDisabled={!canPerformActions}
           onConfirm={() => confirmStop(stopConfirmTxId)}
-          onCancel={() => {
-            setStopConfirmTxId(undefined);
-            setStopError(undefined);
-          }}
+          onCancel={() => setStopConfirmTxId(undefined)}
         >
-          {stopNotice && <p className="text-xs text-primary-red">{stopNotice}</p>}
+          {actionNotices(stopErrors.get(stopConfirmTxId))}
         </ConfirmDialog>
       )}
       {resumeConfirmTxId != null && (
@@ -856,12 +891,9 @@ export function TransactionsTable({
           isLoading={resumingTxId === resumeConfirmTxId}
           confirmDisabled={!canPerformActions}
           onConfirm={() => confirmResume(resumeConfirmTxId)}
-          onCancel={() => {
-            setResumeConfirmTxId(undefined);
-            setResumeError(undefined);
-          }}
+          onCancel={() => setResumeConfirmTxId(undefined)}
         >
-          {resumeNotice && <p className="text-xs text-primary-red">{resumeNotice}</p>}
+          {actionNotices(resumeErrors.get(resumeConfirmTxId))}
         </ConfirmDialog>
       )}
       {routeChangeTx && (
@@ -870,11 +902,11 @@ export function TransactionsTable({
           currentRoute={getCurrentBuyRoute(routeChangeTx, buyRoutes)}
           routes={getRouteChangeTargets(routeChangeTx, buyRoutes)}
           resetsMail={routeChangeTx.buyCryptoRouteChangeResetsMail === true}
-          isLoading={isChangingRoute}
-          isOffered={isChangingRoute || isRouteChangeOffered(routeChangeTx)}
+          isLoading={isChangingOpenRoute}
+          isOffered={isChangingOpenRoute || isRouteChangeOffered(routeChangeTx)}
           refusal={routeChangeTx.buyCryptoRouteChangeRefusal}
           reloadFailed={staleTxIds.has(routeChangeTx.id)}
-          error={routeChangeError}
+          error={routeChangeErrors.get(routeChangeTx.id)}
           onConfirm={(buyId) => confirmRouteChange(routeChangeTx, buyId)}
           onCancel={() => setRouteChangeTxId(undefined)}
         />
