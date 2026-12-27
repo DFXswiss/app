@@ -2622,7 +2622,7 @@ describe('AML decision the screen logs itself', () => {
     mockCreateKycLog.mockRejectedValueOnce(new Error('log down'));
     await outcomeOf(() => amlProps().onReset(mockTransaction(), 'checked', 'Alice'));
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView.mock.contexts[0]).toContainElement(screen.getByRole('button', { name: RETRY }));
+    expect(scrollIntoView.mock.instances[0]).toContainElement(screen.getByRole('button', { name: RETRY }));
   });
 
   // The decision is saved, so the panel is done with it. The screen keeps the entry and writes only that.
