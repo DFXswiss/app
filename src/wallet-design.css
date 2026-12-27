@@ -371,6 +371,11 @@
   white-space: nowrap;
 }
 
+/* The name of the key pair tile is longer than a phone's tile: it wraps instead of being cut. */
+.dfx-wallet-shell [data-dfx-tile='login-with-agent'] .dfx-wallet-auth-choice-label strong {
+  white-space: normal;
+}
+
 .dfx-wallet-shell .dfx-wallet-auth-choice-label small {
   color: var(--wallet-secondary);
   font-size: 12px;
