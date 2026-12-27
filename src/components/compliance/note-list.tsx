@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useRef, useState } from 'react';
 import { MdDelete, MdEdit } from 'react-icons/md';
 import { useNavigate } from 'react-router-dom';
@@ -50,6 +51,8 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
     const known = textOf(note);
     if (known != null) return known;
 
+    // A failure that answers after a later Edit, Save or Cancel shows no message: the newer action's message stays
+    const attempt = editAttempt.current;
     setError(undefined);
     setLoading(note.id, true);
     try {
@@ -58,7 +61,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
       setLoadedTexts((texts) => ({ ...texts, [note.id]: text }));
       return text;
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load note');
+      if (attempt === editAttempt.current) setError(e instanceof Error ? e.message : 'Failed to load note');
       return undefined;
     } finally {
       setLoading(note.id, false);
