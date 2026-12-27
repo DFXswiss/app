@@ -38,7 +38,7 @@ e2e/payment links,2026-12-27T00:54:37Z,322.880,4,pass,
 e2e/realunit,2026-12-27T04:29:55Z,177.363,16,pass,
 e2e/sell and swap,2026-12-27T16:52:44Z,352.854,16,pass,
 e2e/sell from a wallet,2026-12-27T15:30:27Z,51.967,16,pass,
-e2e/sign-in,2026-12-27T17:45:05Z,218.151,8,pass,
+e2e/sign-in,2026-12-27T17:45:05Z,218.151,8,pass,2027-01-10T00:00:00Z
 e2e/sign-in with a wallet,2026-12-27T16:26:55Z,101.066,8,pass,
 e2e/stack setup,2026-12-27T17:51:32Z,1340.010,8,pass,
 e2e/staff hardware key,2026-12-27T16:28:36Z,406.164,8,pass,

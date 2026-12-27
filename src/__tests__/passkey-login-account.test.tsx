@@ -12,6 +12,10 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_key: string, text: string) => text }),
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
+const mockSetRedirectPath = jest.fn();
+jest.mock('../contexts/app-handling.context', () => ({
+  useAppHandlingContext: () => ({ setRedirectPath: mockSetRedirectPath }),
+}));
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   DfxReplaceNotConfirmed: class extends Error {},
   usePasskeyDfxAccount: (invitation?: boolean) => {
@@ -74,7 +78,19 @@ describe('PasskeyLoginAccount', () => {
     expect(mockHook).toHaveBeenCalledWith(true);
     expect(mockConnect.mock.calls).toEqual([[keys, false]]);
     expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+    expect(mockSetRedirectPath).not.toHaveBeenCalled();
     expect(screen.getByText('waiting')).toBeInTheDocument();
+  });
+
+  // The verification-call section of the mails (LOGIN_RETURN_ANCHORS) is opened once: the sign-in consumes its target,
+  // so no later reader of the target (a mail change, goBack) opens the section again.
+  it('consumes the verification-call target when it goes on to it', async () => {
+    const open = session();
+    setOpenPasskey(open);
+    render(step(open, '/settings?a=call'));
+    await act(async () => undefined);
+    expect(mockSetRedirectPath.mock.calls).toEqual([[undefined]]);
+    expect(mockNavigate.mock.calls).toEqual([['/settings?a=call', { replace: true }]]);
   });
 
   it('goes to the newest target when it changed while the sign-in ran', async () => {

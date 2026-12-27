@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
+import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import { isLoginReturnAnchor } from '../../../util/login-return';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
 import { passkeyMessage, PASSKEY_LOGIN_HEADING, PASSKEY_RETRY } from './passkey-host';
@@ -34,6 +36,7 @@ export default function PasskeyLoginAccount({
 }: PasskeyLoginAccountProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
+  const { setRedirectPath } = useAppHandlingContext();
   const dfxAccount = usePasskeyDfxAccount(invitation);
   const [step, setStep] = useState<Step>('signing-in');
   const [error, setError] = useState(PASSKEY_ERROR_FALLBACK);
@@ -73,7 +76,11 @@ export default function PasskeyLoginAccount({
     }
     // The screen went, or the passkey was locked or replaced meanwhile: this sign-in leads nowhere.
     if (!mounted.current || getOpenPasskey()?.token !== session.token) return;
-    navigate(loginReturnRef.current, { replace: true });
+    const target = loginReturnRef.current;
+    // A section of LOGIN_RETURN_ANCHORS is opened once, as in start() of home.screen.tsx: its target is consumed, so no
+    // later reader of the target (a mail change, goBack) opens the section and scrolls to it again.
+    if (isLoginReturnAnchor(target)) setRedirectPath(undefined);
+    navigate(target, { replace: true });
   }
 
   useEffect(() => {
