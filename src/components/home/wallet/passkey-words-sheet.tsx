@@ -44,7 +44,7 @@ export const PASSKEY_WORDS_PASSWORD_HINT =
 
 // The recovery words are offered only through this sheet and only on request: "Export recovery phrase" in the
 // settings of the open wallet. Nothing reminds of or requires this backup, on purpose (a business decision, not a
-// defect; see "No forced backup in the passkey wallet" in CONTRIBUTING.md).
+// defect; see "No forced backup in the DFX Web Wallet" in CONTRIBUTING.md).
 //
 // Every point is confirmed on its own before the words are even requested from the passkey.
 // The order runs from what the words are, to who may ask for them, to how they are kept, to the
