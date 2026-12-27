@@ -48,6 +48,7 @@ import {
   type APIResponse,
   type Browser,
   type BrowserContext,
+  type CDPSession,
   type Page,
   type Request,
   type Route,
@@ -488,6 +489,9 @@ function hopRecord(
 const guardedContexts = new WeakMap<BrowserContext, () => Request[]>();
 let contextsOfThisTest: BrowserContext[] = [];
 
+/** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
+const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSession>>();
+
 async function guardContext(context: BrowserContext, run: EnvironmentRun, log: TestLog): Promise<void> {
   if (guardedContexts.has(context)) return;
   const routed = new WeakSet<Request>();
@@ -636,7 +640,34 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
     value: guardApi(context.request, run, log, 'request', contextBaseURL(context)),
     writable: false,
   });
+  // The guard keeps the one use of the DevTools protocol a run has, for itself: the virtual passkey device of the
+  // fixture `virtualPasskey` below. A spec never gets a session.
+  devToolsOf.set(context, context.newCDPSession.bind(context));
   lock(context, [...ROUTING, 'newCDPSession'], run, 'context');
+}
+
+/**
+ * A passkey device for the page, as a phone or laptop has one: a Chromium virtual authenticator with resident keys,
+ * user verification and the PRF extension, which answers every passkey prompt by itself. The same device as
+ * fixtures/passkey-wallet.ts gives the ci-only passkey specs; here it is all a spec gets (no session, no handle).
+ */
+async function installVirtualPasskey(page: Page): Promise<void> {
+  const context = page.context();
+  const open = devToolsOf.get(context) ?? ((target: Page) => context.newCDPSession(target));
+  const session = await open(page);
+  await session.send('WebAuthn.enable');
+  await session.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      hasPrf: true,
+      automaticPresenceSimulation: true,
+    },
+  });
 }
 
 /** Logs the requests the contexts of this test sent without the guard's route; one outside the list fails the test. */
@@ -1354,7 +1385,11 @@ function takeNodeRefusals(log: TestLog): void {
   }
 }
 
-type EnvironmentFixtures = { environmentLog: TestLog | undefined };
+type EnvironmentFixtures = {
+  environmentLog: TestLog | undefined;
+  /** Asked for by a test that needs a passkey: its page then has a virtual passkey device (installVirtualPasskey). */
+  virtualPasskey: void;
+};
 type EnvironmentWorkerFixtures = { refusedAfterTests: void };
 
 export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>({
@@ -1462,6 +1497,11 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       }
     });
     await use(page);
+  },
+
+  virtualPasskey: async ({ page }, use) => {
+    await installVirtualPasskey(unshield(page) as Page);
+    await use();
   },
 
   request: async ({ request, environmentLog, baseURL }, use) => {

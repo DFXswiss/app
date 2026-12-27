@@ -11,12 +11,18 @@ interface LoginRedirectSource {
 // The passkey sign-in to the DFX account, a page of its own beside /login/mail and /login/wallet (home.screen.tsx).
 export const LOGIN_PASSKEY_PATH = '/login/passkey';
 
+const LOGIN_PAGES: readonly string[] = [
+  '/login',
+  '/login/mail',
+  '/login/wallet',
+  LOGIN_PASSKEY_PATH,
+  '/login/key-pair',
+];
+
 // Where a login goes when no screen asked to be returned to. Only the login pages have a default.
 export function loginTarget(redirectPath: string | undefined, pathname: string): string | undefined {
   if (redirectPath) return redirectPath;
-  const route = normalizeRoute(pathname);
-  if (['/login', '/login/mail', '/login/wallet', LOGIN_PASSKEY_PATH].includes(route)) return '/buy';
-  return undefined;
+  return LOGIN_PAGES.includes(normalizeRoute(pathname)) ? '/buy' : undefined;
 }
 
 // The page a login that leaves the page returns to. A login target wins. Without one the API returns to

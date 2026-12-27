@@ -127,7 +127,7 @@ jest.mock('../App', () => ({
   Service: { BUY: 'buy', SELL: 'sell', SWAP: 'swap', CONNECT: 'connect' },
 }));
 
-// The build environment of the agent login (agent-environment.ts): a DEV or local build unless a test says otherwise.
+// The build environment of the key pair login (agent-environment.ts): a DEV or local build unless a test says otherwise.
 let mockAgentLoginAllowed = true;
 jest.mock('../components/home/agent-environment', () => ({
   agentLoginAllowed: () => mockAgentLoginAllowed,
@@ -141,7 +141,6 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
-    agentLogin?: boolean;
     loginReturn?: string;
   }) => {
     const mounted = jest.requireActual<typeof import('react')>('react').useRef(false);
@@ -167,7 +166,6 @@ jest.mock('../components/home/connect-wrapper', () => ({
     }
     return (
       <div>
-        {props.agentLogin && <span>agent login</span>}
         <span>{`wallet:${props.wallet}`}</span>
         <span>{`chain:${chain}`}</span>
         <span>{`connect:${props.isConnect ? 'yes' : 'no'}`}</span>
@@ -185,6 +183,18 @@ jest.mock('../components/home/connect-wrapper', () => ({
       </div>
     );
   },
+}));
+
+jest.mock('../components/home/connect-key-pair', () => ({
+  __esModule: true,
+  default: ({ onLogin }: { onLogin: () => void }) => (
+    <div>
+      <span>key pair login</span>
+      <button type="button" onClick={onLogin}>
+        complete-key-pair-login
+      </button>
+    </div>
+  ),
 }));
 
 jest.mock('../components/home/wallet/custody-assets', () => ({
@@ -889,7 +899,6 @@ describe('HomeScreen', () => {
       expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
       fireEvent.click(screen.getByText('switch-wallet'));
       expect(screen.getByText('wallet:Passkey')).toBeInTheDocument();
-      expect(screen.queryByText('agent login')).toBeNull();
       // Its Cancel starts the passkey wallet over instead of leaving it.
       const mounts = mockWrapperMounts;
       fireEvent.click(screen.getByText('cancel-connect'));
@@ -1114,7 +1123,8 @@ describe('HomeScreen', () => {
     });
   });
 
-  describe('AI agent login', () => {
+  describe('key pair login', () => {
+    const NAME = 'Key pair (suitable for AI agents)';
     const original = FeatureFlags.agentWalletLogin;
     beforeEach(() => {
       FeatureFlags.agentWalletLogin = true;
@@ -1126,29 +1136,17 @@ describe('HomeScreen', () => {
       mockAgentLoginAllowed = true;
     });
 
-    it('adds the robot after Passkey and opens the agent connector without a redirect', () => {
+    it('adds the tile after Passkey, a link to the page of the key pair login', () => {
       const { container } = setup('/login', true);
-      const button = screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' });
+      const button = screen.getByRole('button', { name: NAME });
       expect(container.querySelectorAll('[data-dfx-tile]')[3]).toBe(button);
       expect(button.querySelector('img')).toHaveAttribute('src', '/images/wallets/ai-agent.svg');
       fireEvent.click(button);
-      expect(screen.getByText('agent login')).toBeInTheDocument();
-      expect(screen.getByText('wallet:CliEth')).toBeInTheDocument();
-      expect(screen.getByText('chain:Ethereum')).toBeInTheDocument();
-      expect(mockNavigate).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByText('switch-wallet'));
-      expect(screen.queryByText('agent login')).toBeNull();
-      pressBack();
-      expect(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeInTheDocument();
-      // Cancel of the agent connector returns to the sign-in choices.
-      fireEvent.click(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' }));
-      fireEvent.click(screen.getByText('cancel-connect'));
-      expect(screen.queryByText('agent login')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeInTheDocument();
+      expect(navigatedTo()).toEqual(['/login/key-pair']);
     });
 
     it.each(['off', 'staging', 'embedded', 'redirect', 'blockchain', 'wallets'])(
-      'hides the agent when constrained by %s',
+      'hides the tile when constrained by %s',
       (mode) => {
         FeatureFlags.agentWalletLogin = mode !== 'off';
         mockAgentLoginAllowed = mode !== 'staging';
@@ -1157,10 +1155,59 @@ describe('HomeScreen', () => {
         if (mode === 'blockchain') mockState.appParams.blockchain = 'Bitcoin';
         if (mode === 'wallets') mockState.appParams.wallets = 'Mail,Passkey';
         setup('/login', true);
-        expect(screen.queryByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeNull();
+        expect(screen.queryByRole('button', { name: NAME })).toBeNull();
         expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
       },
     );
+
+    it.each([true, false])(
+      'shows the page on its address and leads back to /login (wallet design: %s)',
+      async (design) => {
+        const { container } = setup('/login/key-pair', design);
+        expect(await screen.findByText('key pair login')).toBeInTheDocument();
+        expect(container.querySelector('[data-dfx-tile]')).toBeNull();
+        // neither a tile nor the picture of the login page below the form
+        expect(container.querySelector('img')).toBeNull();
+        expect(screen.queryByText('Choose how to continue')).toBeNull();
+        if (design) expect(screen.getByRole('heading', { name: NAME })).toBeInTheDocument();
+        expect(readLayout().backButton).toBe(true);
+        pressBack();
+        expect(mockNavigate.mock.calls).toEqual([['/login', { replace: true }]]);
+      },
+    );
+
+    it('leads where the other login methods lead after the sign-in', async () => {
+      mockState.isLoggedIn = true;
+      mockState.user = { id: 1 };
+      mockState.session = { blockchains: [] };
+      setup('/login/key-pair', true);
+      fireEvent.click(await screen.findByRole('button', { name: 'complete-key-pair-login' }));
+      expect(navigatedTo()).toEqual(['/', '/buy']);
+    });
+
+    it.each(['off', 'staging', 'embedded', 'redirect'])(
+      'shows the other login methods instead of the page when constrained by %s',
+      (mode) => {
+        FeatureFlags.agentWalletLogin = mode !== 'off';
+        mockAgentLoginAllowed = mode !== 'staging';
+        mockState.isEmbedded = mode === 'embedded';
+        mockState.canClose = mode === 'redirect';
+        setup('/login/key-pair', true);
+        expect(screen.queryByText('key pair login')).toBeNull();
+        expect(screen.queryByRole('button', { name: NAME })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
+      },
+    );
+
+    it('opens the wallet a connect screen of the main app switches to', () => {
+      const { container } = setup('/connect');
+      clickImage(container, 'mm.jpg');
+      expect(screen.getByText('wallet:MetaMask')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('switch-wallet'));
+      expect(screen.getByText('wallet:Mail')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('cancel-connect'));
+      expect(image(container, 'mm.jpg')).not.toBeNull();
+    });
   });
 
   // The Passkey tile of /login opens /login/passkey (order of 2026-12-26), never /wallet. The switch
@@ -1934,6 +1981,16 @@ describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', (
     expect(shownTiles(root.container)).toEqual(loginMethods);
   });
 
+  it('shows /login/key-pair -> Crypto wallet without the DFX Bitcoin Wallet where the key pair login is off', () => {
+    const root = setup('/login/key-pair', true);
+    expect(shownTiles(root.container)).toEqual(loginMethods);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crypto wallet' }));
+
+    expect(screen.getByRole('heading', { name: 'Log in to DFX' })).toBeInTheDocument();
+    expect(shownTiles(root.container)).toEqual(walletChoiceWithoutPasskey);
+  });
+
   it.each(['/login/wallet/', '/Login/Wallet', '/LOGIN/WALLET//'])(
     'treats %s as the login wallet choice, also with ?mode=wallets',
     (path) => {
@@ -1958,6 +2015,7 @@ describe('HomeScreen: the login wallet choice without the DFX Bitcoin Wallet', (
     ['/login/wallet/', SpecialMode.LOGIN_WALLET],
     ['/Login/Wallet', SpecialMode.LOGIN_WALLET],
     ['/login/', SpecialMode.LOGIN],
+    ['/Login/Key-Pair/', SpecialMode.LOGIN_KEY_PAIR],
   ])('compares %s the way the router matches it only for a standalone visitor', (path, mode) => {
     expect(getMode(path, true)).toBe(mode);
     // Embedded, or with an integrator's redirect-uri, and for every caller that does not say standalone: exactly.

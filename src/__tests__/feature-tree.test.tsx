@@ -404,8 +404,7 @@ describe('FeatureTree', () => {
       img: '/images/wallets/ai-agent.svg',
       feature: 'agent',
       openOnTestNetwork: true,
-      wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
-      blockchains: [Blockchain.ETHEREUM],
+      link: '/login/key-pair',
     });
   });
 

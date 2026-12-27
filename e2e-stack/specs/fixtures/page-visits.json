@@ -278,6 +278,11 @@
     "as": "guest",
     "text": "Choose how to continue"
   },
+  "/login/key-pair": {
+    "as": "guest",
+    "text": "Key pair (suitable for AI agents)",
+    "keeps": "This login method is not available."
+  },
   "/login/mail": {
     "as": "guest",
     "text": "Email address"

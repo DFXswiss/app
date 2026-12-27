@@ -56,6 +56,7 @@ import {
   uncheckedRecord,
   withLimit,
   writeNotices,
+  WRITING_ENVIRONMENTS,
   type AllowedRequest,
   type SpecPlaces,
 } from './fixtures/test-environments';
@@ -667,13 +668,21 @@ test.describe('allowed-requests.json', () => {
   test('the versioned lists load and allow only what they name', () => {
     const lists = loadAllowedRequests();
     expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
-    // Whatever the lists name today: reads only, and each entry allows what it names, over HTTPS, and no write there.
+    // Whatever the lists name today: reads only on stg and prd; on dev a write only as an entry that says so and names
+    // the owner's decision. Each entry allows what it names, over HTTPS, and no write it does not name.
+    expect(WRITING_ENVIRONMENTS).toEqual(['dev']);
     for (const environment of REAL_ENVIRONMENTS) {
       for (const entry of lists[environment]) {
-        expect(['GET', 'HEAD'], `${environment} ${entry.method} ${entry.host}${entry.path}`).toContain(entry.method);
+        const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
+        const read = ['GET', 'HEAD'].includes(entry.method);
+        if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
+        else if (!read) expect(entry.why, at).toContain('a write (owner decision of 2026-12-27, dev only)');
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
         expect(allowedEntry(lists[environment], entry.method, `https://${named}?q=1`, true)).toBeDefined();
-        expect(allowedEntry(lists[environment], 'POST', `https://${named}`, true)).toBeUndefined();
+        const postNamed = lists[environment].some(
+          (other) => other.method === 'POST' && other.host === entry.host && other.path === entry.path,
+        );
+        if (!postNamed) expect(allowedEntry(lists[environment], 'POST', `https://${named}`, true)).toBeUndefined();
         expect(allowedEntry(lists[environment], entry.method, `http://${named}`, true)).toBeUndefined();
       }
     }
@@ -715,6 +724,20 @@ test.describe('allowed-requests.json', () => {
     ]);
     // A test-only stand-in list may name it.
     expect(checkAllowedList([quote], 'allowedRequests').errors).toEqual([]);
+    // The versioned file: stg and prd refuse a write, dev may name one (WRITING_ENVIRONMENTS).
+    const reads = { method: 'GET', host: 'api.dfx.swiss', path: '/v1/fiat', why: 'the currencies' };
+    const file = (lists: Record<string, unknown[]>): string => {
+      const target = path.join(os.tmpdir(), `allowed-requests-${process.pid}-${Object.keys(lists).join('')}.json`);
+      fs.writeFileSync(target, JSON.stringify(lists));
+      return target;
+    };
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [quote], prd: [reads] }))).toThrow(
+      /stg\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+    );
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [quote] }))).toThrow(
+      /prd\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+    );
+    expect(loadAllowedRequests(file({ dev: [quote], stg: [reads], prd: [reads] })).dev).toEqual([quote]);
   });
 });
 

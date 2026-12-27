@@ -201,6 +201,10 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        path: 'login/key-pair',
+        element: <HomeScreen />,
+      },
+      {
         path: 'wallet',
         element: <HomeScreen />,
       },

@@ -27,6 +27,7 @@ import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
 import { FeatureFlags } from '../config/feature-flags';
+import ConnectKeyPair from '../components/home/connect-key-pair';
 import { ConnectWrapper } from '../components/home/connect-wrapper';
 import { agentLoginAllowed } from '../components/home/agent-environment';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
@@ -61,6 +62,7 @@ export enum SpecialMode {
   LOGIN_MAIL = 'LoginMail',
   LOGIN_WALLET = 'LoginWallet',
   LOGIN_PASSKEY = 'LoginPasskey',
+  LOGIN_KEY_PAIR = 'LoginKeyPair',
   CONNECT = 'Connect',
   WALLET = 'Wallet',
 }
@@ -70,6 +72,8 @@ const SpecialModes: { [m in SpecialMode]: string } = {
   [SpecialMode.LOGIN_MAIL]: 'login',
   [SpecialMode.LOGIN_WALLET]: 'wallets',
   [SpecialMode.LOGIN_PASSKEY]: 'login',
+  // The login choices, which the address shows where the key pair login is not allowed.
+  [SpecialMode.LOGIN_KEY_PAIR]: 'login',
   [SpecialMode.CONNECT]: 'wallets',
   // Empty so the page under the passkey form is the home service grid.
   [SpecialMode.WALLET]: '',
@@ -79,8 +83,9 @@ const SpecialModes: { [m in SpecialMode]: string } = {
 // the wallet unlock flow; any other /wallet/... path is no special mode. Only for a standalone visitor (neither embedded
 // nor with an integrator's redirect-uri, which the home screen passes as `standalone`) are the two entries of the
 // login's wallet choice, /login and /login/wallet, compared the way the router matches them (any case, trailing
-// slashes), so the DFX Bitcoin Wallet tile is hidden there too. Otherwise, and always for /login/mail and /connect, the
-// routes are compared exactly. /login/passkey is always compared as the router does, also in a frame, whose note it shows.
+// slashes), so the DFX Bitcoin Wallet tile is hidden there too, and so is /login/key-pair. Otherwise, and always for
+// /login/mail and /connect, the routes are compared exactly. /login/passkey is always compared as the router does, also
+// in a frame, whose note it shows.
 export function getMode(pathName: string, standalone = false): SpecialMode | undefined {
   if (normalizeRoute(pathName) === LOGIN_PASSKEY_PATH) return SpecialMode.LOGIN_PASSKEY;
   switch (standalone ? normalizeRoute(pathName) : pathName) {
@@ -88,6 +93,8 @@ export function getMode(pathName: string, standalone = false): SpecialMode | und
       return SpecialMode.LOGIN;
     case '/login/wallet':
       return SpecialMode.LOGIN_WALLET;
+    case '/login/key-pair':
+      return SpecialMode.LOGIN_KEY_PAIR;
   }
   switch (pathName) {
     case '/login/mail':
@@ -111,6 +118,9 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
 // icon in the same field as the signs of its neighbours; the older layout without the card keeps its picture
 // (TileComponent).
 const PASSKEY_LOGIN_TILE = 'login-with-passkey';
+
+// The key pair tile of /login, a link to /login/key-pair.
+const KEY_PAIR_LOGIN_TILE = 'login-with-agent';
 
 // The DFX Bitcoin Wallet tile of the wallet choice (page `wallets`), a link to /wallet.
 const PASSKEY_WALLET_TILE = 'dfx-passkey-wallet';
@@ -215,6 +225,10 @@ function HomeScreenContent(): JSX.Element {
   const framedWallet = (specialMode === SpecialMode.WALLET || specialMode === SpecialMode.LOGIN_PASSKEY) && framed;
   // A wallet page of the standalone app: it shows only the passkey wallet, never a way into the main app.
   const walletOnly = specialMode === SpecialMode.WALLET && !framed;
+  // The key pair login, its tile and its page: DEV only (a Staging or Production build never shows it, whatever its
+  // switch says), and only for a standalone visitor.
+  const allowKeyPairLogin = FeatureFlags.agentWalletLogin && agentLoginAllowed() && standalone;
+  const onKeyPairLogin = allowKeyPairLogin && specialMode === SpecialMode.LOGIN_KEY_PAIR;
   const waitingForSession = (specialMode === SpecialMode.WALLET || passkeyLogin) && !isSessionInitialized;
   const isWalletChoice = (tile: Tile) => isWallet(tile) || tile.walletType != null;
   const isWalletChoicePage =
@@ -315,6 +329,8 @@ function HomeScreenContent(): JSX.Element {
     if (walletOnly) return restartWallet();
     // The way back of the passkey sign-in, from each of its views, is the choice of the login.
     if (passkeyLogin) return navigate('/login', { replace: true });
+    // The key pair login is a page of its own below the login choices.
+    if (onKeyPairLogin) return navigate('/login', { replace: true });
     const actualConnectTo = connectTo || connectToRef.current;
 
     if (actualConnectTo && actualConnectTo.type !== WalletType.ADDRESS) {
@@ -370,6 +386,7 @@ function HomeScreenContent(): JSX.Element {
       case SpecialMode.LOGIN:
       case SpecialMode.LOGIN_MAIL:
       case SpecialMode.LOGIN_PASSKEY:
+      case SpecialMode.LOGIN_KEY_PAIR:
       // @ts-expect-error fall through to default option
       case SpecialMode.LOGIN_WALLET:
         navigate('/');
@@ -393,20 +410,22 @@ function HomeScreenContent(): JSX.Element {
   const hasBackButton =
     (canClose && !isEmbedded) || connectTo != null || (currentPageId != null && currentPageId !== appParams.mode);
 
-  // The wallet choice of the login: the page `wallets` on /login (stacked by Crypto wallet) or on /login/wallet.
+  // The wallet choice of the login: the page `wallets` on /login (stacked by Crypto wallet) or on /login/wallet, and on
+  // /login/key-pair, which shows the login choices where the key pair login is not allowed.
   const loginWalletChoice =
-    currentPageId === 'wallets' && (specialMode === SpecialMode.LOGIN || specialMode === SpecialMode.LOGIN_WALLET);
+    currentPageId === 'wallets' &&
+    (specialMode === SpecialMode.LOGIN ||
+      specialMode === SpecialMode.LOGIN_WALLET ||
+      specialMode === SpecialMode.LOGIN_KEY_PAIR);
 
-  const allowAgentLogin =
-    FeatureFlags.agentWalletLogin &&
-    // DEV only: a Staging or Production build never shows the agent login, whatever its switch says.
-    agentLoginAllowed() &&
-    currentPage?.id === 'login' &&
-    !framed &&
-    !canClose &&
-    (specialMode === SpecialMode.LOGIN || !specialMode);
+  // The key pair tile is not offered where the integrator names a blockchain or its wallets: a key pair is neither.
+  const offersKeyPairLogin =
+    allowKeyPairLogin &&
+    (specialMode === SpecialMode.LOGIN || !specialMode) &&
+    !appParams.blockchain &&
+    !appParams.wallets;
   const visibleTiles = (currentPage?.tiles ?? [])
-    .filter((tile) => tile.id !== 'login-with-agent' || allowAgentLogin)
+    .filter((tile) => tile.id !== KEY_PAIR_LOGIN_TILE || offersKeyPairLogin)
     // A tile that links to the open route would only reload it (e.g. Wallet on /wallet).
     .filter((tile) => tile.link !== pathname)
     // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
@@ -435,15 +454,21 @@ function HomeScreenContent(): JSX.Element {
         !tile.blockchains || !appParams.blockchain || tile.blockchains.includes(appParams.blockchain as Blockchain),
     );
 
+  const isLoginTitle =
+    connectTo?.type === WalletType.MAIL ||
+    currentPage?.id === 'login' ||
+    specialMode === SpecialMode.LOGIN ||
+    specialMode === SpecialMode.LOGIN_MAIL ||
+    specialMode === SpecialMode.LOGIN_PASSKEY ||
+    specialMode === SpecialMode.LOGIN_KEY_PAIR;
+  // The page of the key pair login carries the name of its tile.
   const authTitle = translate(
     'screens/home',
-    connectTo?.type === WalletType.MAIL ||
-      currentPage?.id === 'login' ||
-      specialMode === SpecialMode.LOGIN ||
-      specialMode === SpecialMode.LOGIN_MAIL ||
-      specialMode === SpecialMode.LOGIN_PASSKEY
-      ? 'Log in to DFX'
-      : 'Connect your wallet',
+    onKeyPairLogin
+      ? AuthTileLabelOverrides[KEY_PAIR_LOGIN_TILE]
+      : isLoginTitle
+        ? 'Log in to DFX'
+        : 'Connect your wallet',
   );
   const authDescription = translate(
     'screens/home',
@@ -457,25 +482,28 @@ function HomeScreenContent(): JSX.Element {
   const keepsWalletLogin = FeatureFlags.walletLoginResilience && connectTo?.type === WalletType.META_MASK;
 
   const connectContent =
-    connectTo && (!connectTo.agentLogin || allowAgentLogin) ? (
+    connectTo || onKeyPairLogin ? (
       <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
-        <ConnectWrapper
-          // On a wallet page and on /login/passkey Cancel remounts the sign-in at its start; elsewhere the key stays the
-          // same.
-          key={walletOnly || passkeyLogin ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
-          rootRef={rootRef}
-          wallet={connectTo.type}
-          agentLogin={connectTo.agentLogin}
-          blockchain={selectedBlockchain}
-          isConnect={specialMode === SpecialMode.CONNECT}
-          loginReturn={passkeyLogin ? passkeyLoginTarget() : undefined}
-          onLogin={() => setLoginSuccessful(true)}
-          onCancel={() => (walletOnly || passkeyLogin ? restartWallet() : setConnectTo(undefined))}
-          // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
-          onSwitch={(type) => {
-            if (!walletOnly) setConnectTo((current) => ({ ...current, type, agentLogin: undefined }));
-          }}
-        />
+        {connectTo ? (
+          <ConnectWrapper
+            // On a wallet page and on /login/passkey Cancel remounts the sign-in at its start; elsewhere the key stays the
+            // same.
+            key={walletOnly || passkeyLogin ? `wallet-${walletStart}-${newEntryRef.current.arrivals}` : undefined}
+            rootRef={rootRef}
+            wallet={connectTo.type}
+            blockchain={selectedBlockchain}
+            isConnect={specialMode === SpecialMode.CONNECT}
+            loginReturn={passkeyLogin ? passkeyLoginTarget() : undefined}
+            onLogin={() => setLoginSuccessful(true)}
+            onCancel={() => (walletOnly || passkeyLogin ? restartWallet() : setConnectTo(undefined))}
+            // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
+            onSwitch={(type) => {
+              if (!walletOnly) setConnectTo((current) => ({ ...current, type }));
+            }}
+          />
+        ) : (
+          <ConnectKeyPair onLogin={() => setLoginSuccessful(true)} />
+        )}
       </Suspense>
     ) : undefined;
 
@@ -499,7 +527,7 @@ function HomeScreenContent(): JSX.Element {
       ) : (
         <div className="z-1 flex flex-grow flex-col items-center w-full">
           {usesAuthSurface ? (
-            <AuthSurface title={authTitle} description={connectTo ? undefined : authDescription} bare={openWallet}>
+            <AuthSurface title={authTitle} description={connectContent ? undefined : authDescription} bare={openWallet}>
               {connectContent ?? <AuthChoices tiles={visibleTiles} onSelect={handleNext} />}
             </AuthSurface>
           ) : connectContent ? (
@@ -537,7 +565,7 @@ function HomeScreenContent(): JSX.Element {
           )}
         </div>
       )}
-      {!connectTo && image && !usesAuthSurface && (
+      {!connectContent && image && !usesAuthSurface && (
         <div className="absolute bottom-0 w-full">
           <img src={image} className="w-full" />
         </div>
