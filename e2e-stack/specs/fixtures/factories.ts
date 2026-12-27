@@ -410,6 +410,11 @@ export interface CreateSupportIssueOptions {
   file?: string;
   /** The value is the suffix of the stored support file name; required when `file` is set. */
   fileName?: string;
+  /**
+   * The app the ticket is opened from, as its `X-Client` header: `realunit-app` is the RealUnit app, whose tickets the
+   * API attributes to the wallet named `RealUnit`; without it the API attributes the ticket to its DFX default wallet.
+   */
+  client?: 'realunit-app';
 }
 
 export interface CreateSupportIssueResult {
@@ -1370,6 +1375,7 @@ export async function createSupportIssue(
   if (!mailRow?.mail) {
     await apiPut('user/mail', { mail: e2eMail(options.tag ?? 'support') }, { jwt, version: 'v2' });
   }
+  if (options.client === 'realunit-app') await ensureRealUnitWallet();
 
   const res = await apiPost<{
     uid: string;
@@ -1384,7 +1390,7 @@ export async function createSupportIssue(
       file: options.file,
       fileName: options.fileName,
     },
-    { jwt },
+    { jwt, headers: options.client ? { 'X-Client': options.client } : undefined },
   );
 
   // A 2xx from POST /support/issue must produce a findable support_issue row; missing it is a
@@ -1409,6 +1415,19 @@ export async function createSupportIssue(
     uid: res.uid,
     messageId: msgId,
   };
+}
+
+/**
+ * The wallet named `RealUnit`, to which the API attributes a ticket opened by the RealUnit app (and without which it
+ * refuses such a ticket with 503). Production has it; the database of the stack has no seed of it, so it is written
+ * once as a starting row and kept, like production's, for every later RealUnit ticket of the run: the API caches the
+ * wallet it read, so removing it after one spec would break the next one.
+ */
+async function ensureRealUnitWallet(): Promise<void> {
+  await queryRows(
+    `INSERT INTO wallet (name, "autoTradeApproval")
+     SELECT 'RealUnit', false WHERE NOT EXISTS (SELECT 1 FROM wallet WHERE name = 'RealUnit')`,
+  );
 }
 
 // ---------------------------------------------------------------------------
