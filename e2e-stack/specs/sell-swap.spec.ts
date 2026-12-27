@@ -178,21 +178,65 @@ const SELL_ADDRESS_CHECK_PATH = '/v1/sell/address-check';
 // The page asks once and then at most SELL_ADDRESS_CHECK_RETRIES (12) times again, every 5 s, while the API answers
 // `Pending` (src/hooks/sell-address-check.hook.ts).
 const SELL_ADDRESS_CHECK_MAX_REQUESTS = 13;
+const SELL_ADDRESS_CHECK_FIRST_WAIT_MS = 60000;
 const SELL_ADDRESS_CHECK_RETRY_WAIT_MS = 15000;
 
 function isSellAddressCheck(response: Response): boolean {
   return response.request().method() === 'GET' && new URL(response.url()).pathname === SELL_ADDRESS_CHECK_PATH;
 }
 
+interface AddressCheckAnswers {
+  /** The next answer in the order the page received them; fails after `timeoutMs` without one. */
+  next(timeoutMs: number): Promise<Response>;
+  stop(): void;
+}
+
+/**
+ * Records every answer of the sell address check the page receives from now on, in order, so an answer that arrives
+ * while the test asserts something else is kept for the next `next` instead of passing unseen.
+ */
+function recordAddressCheckAnswers(page: Page): AddressCheckAnswers {
+  const received: Response[] = [];
+  const waiting: Array<(response: Response) => void> = [];
+  const onResponse = (response: Response): void => {
+    if (!isSellAddressCheck(response)) return;
+    const deliver = waiting.shift();
+    if (deliver) deliver(response);
+    else received.push(response);
+  };
+  page.on('response', onResponse);
+
+  return {
+    next(timeoutMs) {
+      const answer = received.shift();
+      if (answer) return Promise.resolve(answer);
+      return new Promise((resolve, reject) => {
+        const deliver = (response: Response): void => {
+          clearTimeout(timer);
+          resolve(response);
+        };
+        const timer = setTimeout(() => {
+          waiting.splice(waiting.indexOf(deliver), 1);
+          reject(new Error(`no answer of ${SELL_ADDRESS_CHECK_PATH} within ${timeoutMs} ms`));
+        }, timeoutMs);
+        waiting.push(deliver);
+      });
+    },
+    stop() {
+      page.off('response', onResponse);
+    },
+  };
+}
+
 /**
  * The API answers the sell address check from a stored verdict, or screens the address in the background and answers
  * `Pending` at once. While it answers `Pending` the page shows no banner, keeps the form usable and asks again. This
- * follows the page's own requests from `first` to the final verdict and returns it; an immediate verdict is returned
+ * takes the recorded answers from the first one to the final verdict and returns it; an immediate verdict is returned
  * as it is.
  */
-async function finalAddressCheckResult(page: Page, first: Response, amount: Locator): Promise<string> {
-  const blockchain = new URL(first.url()).searchParams.get('blockchain');
-  let response = first;
+async function finalAddressCheckResult(page: Page, answers: AddressCheckAnswers, amount: Locator): Promise<string> {
+  let response = await answers.next(SELL_ADDRESS_CHECK_FIRST_WAIT_MS);
+  const blockchain = new URL(response.url()).searchParams.get('blockchain');
   let requests = 1;
   for (;;) {
     expect(response.status()).toBe(200);
@@ -204,10 +248,11 @@ async function finalAddressCheckResult(page: Page, first: Response, amount: Loca
 
     await expect(page.getByTestId('sell-address-check-banner')).toHaveCount(0);
     await expect(amount).toBeEnabled();
-    expect(requests, 'the page stops asking after its bounded number of retries').toBeLessThan(
-      SELL_ADDRESS_CHECK_MAX_REQUESTS,
-    );
-    response = await page.waitForResponse(isSellAddressCheck, { timeout: SELL_ADDRESS_CHECK_RETRY_WAIT_MS });
+    expect(
+      requests,
+      `the API still answered Pending to the page's last request (${SELL_ADDRESS_CHECK_MAX_REQUESTS} in all)`,
+    ).toBeLessThan(SELL_ADDRESS_CHECK_MAX_REQUESTS);
+    response = await answers.next(SELL_ADDRESS_CHECK_RETRY_WAIT_MS);
     requests++;
   }
 }
@@ -1305,6 +1350,7 @@ test.describe('Sell + Swap e2e', () => {
       language: 'EN',
     });
 
+    const answers = recordAddressCheckAnswers(page);
     const checkResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/sell/address-check',
@@ -1382,7 +1428,8 @@ test.describe('Sell + Swap e2e', () => {
     const response = await checkResponse;
     const requestUrl = new URL(response.url());
     expect(requestUrl.searchParams.get('blockchain'), 'the hint checks the chain of the selected asset').toBeTruthy();
-    expect(await finalAddressCheckResult(page, response, amount)).toBe('Ok');
+    expect(await finalAddressCheckResult(page, answers, amount)).toBe('Ok');
+    answers.stop();
 
     await expect(amount).toHaveValue('0.1');
 
@@ -1411,6 +1458,7 @@ test.describe('Sell + Swap e2e', () => {
     });
     expect(user.wallet.address.toLowerCase()).toBe('0xcb43872a1cfa064dd61cc7e7507023837a1984f2');
 
+    const answers = recordAddressCheckAnswers(page);
     const checkResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/sell/address-check',
@@ -1487,7 +1535,8 @@ test.describe('Sell + Swap e2e', () => {
     const response = await checkResponse;
     const requestUrl = new URL(response.url());
     expect(requestUrl.searchParams.get('blockchain'), 'the hint checks the chain of the selected asset').toBeTruthy();
-    expect(await finalAddressCheckResult(page, response, amount)).toBe('LikelyReturn');
+    expect(await finalAddressCheckResult(page, answers, amount)).toBe('LikelyReturn');
+    answers.stop();
 
     await expect(
       page.getByText(
@@ -1524,6 +1573,7 @@ test.describe('Sell + Swap e2e', () => {
       })
       .toBe(true);
 
+    const answers = recordAddressCheckAnswers(page);
     const checkResponse = page.waitForResponse(
       (response) =>
         response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/sell/address-check',
@@ -1575,7 +1625,8 @@ test.describe('Sell + Swap e2e', () => {
     const response = await checkResponse;
     const requestUrl = new URL(response.url());
     expect(requestUrl.searchParams.get('blockchain')).toBe('Ethereum');
-    expect(await finalAddressCheckResult(page, response, amount)).toBe('Ok');
+    expect(await finalAddressCheckResult(page, answers, amount)).toBe('Ok');
+    answers.stop();
 
     await expect(
       page.getByText(
