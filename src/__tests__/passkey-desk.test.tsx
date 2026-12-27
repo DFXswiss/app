@@ -11194,6 +11194,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       open(ring(), { bitcoinNetwork: 'mainnet' });
       await renderDesk({}, '/wallet?network=lightning&lang=de', true);
       await click(trigger);
+      await waitFor(() => expect(document.querySelector('.passkey-action-choice')).not.toHaveAttribute('inert'));
       await click(new RegExp(`^${action} `), screen.getByRole('dialog'));
       await waitFor(() => expect(pathname()).toBe(path), { timeout: 2000 });
       const state = { walletParent: '/wallet' };
@@ -11260,6 +11261,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
 
       const sell = async () => {
         await click('Send or sell');
+        await waitFor(() => expect(document.querySelector('.passkey-action-choice')).not.toHaveAttribute('inert'));
         await click(/^Sell /, screen.getByRole('dialog'));
         await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).toBeNull(), { timeout: 2000 });
       };
@@ -11293,6 +11295,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await renderDesk({}, '/wallet', true);
         const choose = async () => {
           await click(trigger);
+          await waitFor(() => expect(document.querySelector('.passkey-action-choice')).not.toHaveAttribute('inert'));
           await click(new RegExp(`^${title} `), screen.getByRole('dialog'));
           await waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).toBeNull(), { timeout: 2000 });
         };

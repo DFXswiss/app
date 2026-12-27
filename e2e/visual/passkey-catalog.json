@@ -1245,6 +1245,12 @@
       "description": "Receive Bitcoin and Buy sheet with the glass effect off"
     },
     {
+      "id": "glass-send-choice-off",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-send-choice-off",
+      "description": "Send Bitcoin, Sell and disabled Send to a contact with the glass effect off"
+    },
+    {
       "id": "glass-home-dfx-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error",
@@ -1279,6 +1285,12 @@
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk",
       "description": "Receive Bitcoin and Buy sheet with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "glass-send-choice-off-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-send-choice-off-desk",
+      "description": "Send Bitcoin, Sell and disabled Send to a contact with the glass effect off (1280 × 720)"
     },
     {
       "id": "glass-home-dfx-error-desk",
@@ -4597,6 +4609,168 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-844",
       "description": "Step 2 as the QR code held across (844×390): the card ends level with the main button, the amount on the right above the notice"
+    },
+    {
+      "id": "wallet-buy-form-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-off-390",
+      "description": "Step 1 of the wallet buy with an offer, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-form-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-1280",
+      "description": "Step 1 of the wallet buy with an offer, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-form-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-off-1280",
+      "description": "Step 1 of the wallet buy with an offer, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-form-fees-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-off-390",
+      "description": "Step 1 with the fee details open, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-form-fees-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-1280",
+      "description": "Step 1 with the fee details open, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-form-fees-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-form-fees-off-1280",
+      "description": "Step 1 with the fee details open, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-loading-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-off-390",
+      "description": "Step 1 while the offer loads, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-loading-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-1280",
+      "description": "Step 1 while the offer loads, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-loading-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-off-1280",
+      "description": "Step 1 while the offer loads, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-min-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-off-390",
+      "description": "Step 1 below the minimum, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-min-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-1280",
+      "description": "Step 1 below the minimum, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-min-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-min-off-1280",
+      "description": "Step 1 below the minimum, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-kyc-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-kyc-off-390",
+      "description": "Step 1 when the identity must be verified first, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-kyc-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-kyc-1280",
+      "description": "Step 1 when the identity must be verified first, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-kyc-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-kyc-off-1280",
+      "description": "Step 1 when the identity must be verified first, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-transfer-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-off-390",
+      "description": "Step 2 with the transfer details, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-transfer-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-1280",
+      "description": "Step 2 with the transfer details, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-transfer-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-off-1280",
+      "description": "Step 2 with the transfer details, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-off-390",
+      "description": "Step 2 with the QR code, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-1280",
+      "description": "Step 2 with the QR code, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-transfer-qr-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-transfer-qr-off-1280",
+      "description": "Step 2 with the QR code, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-done-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-off-390",
+      "description": "The confirmed purchase, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-done-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-1280",
+      "description": "The confirmed purchase, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-done-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-done-off-1280",
+      "description": "The confirmed purchase, with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "wallet-buy-confirm-error-off-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-off-390",
+      "description": "Step 2 after the confirmation failed, with the glass effect off"
+    },
+    {
+      "id": "wallet-buy-confirm-error-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-1280",
+      "description": "Step 2 after the confirmation failed, 1280 × 720"
+    },
+    {
+      "id": "wallet-buy-confirm-error-off-1280",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-confirm-error-off-1280",
+      "description": "Step 2 after the confirmation failed, with the glass effect off (1280 × 720)"
     },
     {
       "id": "expert-desk-settings-off",

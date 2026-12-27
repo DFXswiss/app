@@ -427,6 +427,27 @@ describe('Layout', () => {
     },
   );
 
+  it.each([
+    ['on', 'data-glass-lifted'],
+    ['off', 'data-glass-sliding'],
+  ])('moves the selection of the wallet with the glass effect %s', async (effect, state) => {
+    FeatureFlags.walletGlassDesign = true;
+    localStorage.setItem('dfx.wallet.glass', effect);
+    try {
+      renderLayout({ path: '/wallet' });
+      const group = document.createElement('div');
+      group.className = 'wtk-seg';
+      group.innerHTML = '<button aria-pressed="false">EUR</button>';
+      appRoot().append(group);
+      const euro = group.firstElementChild as HTMLElement;
+      euro.getBoundingClientRect = () => ({ left: 0, top: 0, width: 80, height: 32 }) as DOMRect;
+      await act(async () => euro.setAttribute('aria-pressed', 'true'));
+      expect(group).toHaveAttribute(state);
+    } finally {
+      localStorage.removeItem('dfx.wallet.glass');
+    }
+  });
+
   it('keeps the dock design without optics when the visitor chose Off before signing in', () => {
     FeatureFlags.walletGlassDesign = true;
     localStorage.setItem('dfx.wallet.glass', 'off');

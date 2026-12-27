@@ -136,14 +136,14 @@ async function measure(page: Page): Promise<Fit> {
     });
     const root = document.querySelector('.wtk-fit') as HTMLElement | null;
     const density = root?.dataset.density ?? '-';
-    // The title bar keeps its distance from the top (no notch in the test): clamp(8px, 2.6dvh, 28px), 4px on the
-    // two densest steps, and its height clamp(44px, 6.5dvh, 60px).
+    // The title bar keeps its distance from the top (no notch in the test): 2.6dvh between 8px and 12px, 4px on the
+    // two densest steps, and the 44px of its back button (the glass design, wallet-glass.css).
     const bar = document.querySelector('main.passkey-fit-main > section > div:first-child');
     if (bar) {
       const box = bar.getBoundingClientRect();
-      const margin = density === '3' || density === '4' ? 4 : Math.min(28, Math.max(8, 0.026 * height));
+      const margin = density === '3' || density === '4' ? 4 : Math.min(12, Math.max(8, 0.026 * height));
       if (box.top < margin - 1) problems.push(`title bar at ${Math.round(box.top)}px, below its margin ${margin}px`);
-      if (box.height < Math.min(60, Math.max(44, 0.065 * height)) - 1) problems.push(`title bar ${box.height}px high`);
+      if (box.height < 43) problems.push(`title bar ${box.height}px high`);
     }
     return { fits: problems.length === 0, problems: problems.slice(0, 5), density };
   });
@@ -1216,3 +1216,73 @@ test.describe('wallet buy page with walletBuyFlow off', () => {
     expect(unexpected).toEqual([]);
   });
 });
+
+// The steps of a purchase on the desktop, and on both sizes with the glass effect off (Settings, "Glass effect"). The
+// phone pictures with the effect on are those of the cases above.
+for (const effect of ['on', 'off'] as const) {
+  test.describe(`wallet buy flow: every step with the glass effect ${effect}`, () => {
+    test.use({ contextOptions: { reducedMotion: 'reduce' } });
+    test.describe.configure({ timeout: 120_000 });
+
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('dfx.wallet.glass', value), effect);
+    });
+
+    async function shots(page: Page, step: string): Promise<void> {
+      if (effect === 'off') {
+        await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
+        await shot(page, `wallet-buy-${step}-off-390.png`);
+      }
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await settle(page);
+      await shot(page, `wallet-buy-${step}${effect === 'off' ? '-off' : ''}-1280.png`);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settle(page);
+    }
+
+    test('the amount, the transfer, its QR code and the confirmation', async ({ page }) => {
+      await openForm(page, 'ok');
+      await quoted(page);
+      await shots(page, 'form');
+      await page.getByRole('button', { name: /Exchange rate/ }).click();
+      await expect(page.getByTestId('wallet-trade-fees')).toBeVisible();
+      await shots(page, 'form-fees');
+      await openTransfer(page);
+      await shots(page, 'transfer');
+      await page.getByRole('button', { name: 'QR Code' }).click();
+      await expect(page.getByTestId('wallet-buy-qr').getByRole('img', { name: 'Swiss QR Bill' })).toBeVisible();
+      await shots(page, 'transfer-qr');
+      await page.getByTestId('wallet-buy-transferred').click();
+      await expect(page.getByText('Purchase confirmed')).toBeVisible();
+      await shots(page, 'done');
+    });
+
+    test('while the offer loads', async ({ page }) => {
+      await openForm(page, 'loading');
+      await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+      await shots(page, 'loading');
+    });
+
+    test('below the minimum', async ({ page }) => {
+      await openForm(page, 'min');
+      await page.getByRole('textbox', { name: 'You spend' }).fill('5');
+      await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Minimum amount: 10.00 CHF', { timeout: 30_000 });
+      await shots(page, 'min');
+    });
+
+    test('when the identity must be verified first', async ({ page }) => {
+      await openForm(page, 'kyc', 10);
+      await expect(page.getByTestId('wallet-buy-kyc')).toContainText('Verify identity', { timeout: 30_000 });
+      await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+      await shots(page, 'kyc');
+    });
+
+    test('when the confirmation fails', async ({ page }) => {
+      await openForm(page, 'confirm-error');
+      await openTransfer(page);
+      await page.getByTestId('wallet-buy-transferred').click();
+      await expect(page.getByTestId('wallet-buy-confirm-error')).toHaveText('Internal server error');
+      await shots(page, 'confirm-error');
+    });
+  });
+}

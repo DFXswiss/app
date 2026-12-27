@@ -1172,7 +1172,7 @@ async function expectFitsViewport(page: Page, panel: Locator, dfx?: Locator): Pr
 
 // The lens keeps a copy of the label until it lands. A screenshot can otherwise capture both copies.
 export async function waitForGlassRest(page: Page): Promise<void> {
-  await expect(page.locator('[data-glass-lifted], [data-glass-pressed]')).toHaveCount(0);
+  await expect(page.locator('[data-glass-lifted], [data-glass-sliding], [data-glass-pressed]')).toHaveCount(0);
 }
 
 export async function shootFitted(page: Page, name: string, panel: Locator, dfx?: Locator): Promise<void> {

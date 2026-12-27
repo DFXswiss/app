@@ -15,6 +15,7 @@ import {
   fitScreen,
   fitTexts,
   MAX_DENSITY,
+  changesLayout,
   overflowOf,
   releaseFrame,
   visibleTop,
@@ -206,6 +207,37 @@ describe('fit-screen', () => {
 
     box(document.getElementById('a') as Element, { bottom: 400, right: 330, width: 100, height: 20 });
     expect(overflowOf(root)).toBe(30);
+  });
+
+  it('takes the layers of the sliding selection for no part of the layout', async () => {
+    document.body.innerHTML = '<div id="root"><p id="text">1</p><span id="lens" data-glass-lens-layer="clip"></span></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    const lens = document.getElementById('lens') as HTMLElement;
+    box(root, { bottom: 500, right: 300, width: 300, height: 500 });
+    box(lens, { bottom: 530, right: 340, width: 100, height: 60 });
+    expect(overflowOf(root)).toBe(0);
+
+    const seen: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => seen.push(...records));
+    observer.observe(root, { childList: true, characterData: true, subtree: true });
+    const changed = async (change: () => void) => {
+      change();
+      await Promise.resolve();
+      return changesLayout(seen.splice(0));
+    };
+    expect(await changed(() => lens.append(document.createElement('i')))).toBe(false);
+    expect(await changed(() => lens.remove())).toBe(false);
+    expect(await changed(() => root.append(lens))).toBe(false);
+    const text = document.getElementById('text') as HTMLElement;
+    expect(await changed(() => ((text.firstChild as Text).data = '2'))).toBe(true);
+    expect(await changed(() => root.append(document.createElement('p')))).toBe(true);
+    expect(
+      await changed(() => {
+        lens.remove();
+        text.remove();
+      }),
+    ).toBe(true);
+    observer.disconnect();
   });
 
   it('counts the page itself and the screen scrolling, and works without a scrolling element', () => {

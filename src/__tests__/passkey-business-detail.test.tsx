@@ -736,6 +736,8 @@ describe('PasskeyBusinessDetail', () => {
     expect(back).toHaveClass('h-11', 'w-11');
     expect(back.textContent).toBe('');
     expect(back.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    expect(back.parentElement).toContainElement(screen.getByRole('heading', { level: 1 }));
+    expect(screen.getByRole('main')).toHaveClass('passkey-tx-main');
     fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(1);
   });

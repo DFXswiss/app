@@ -8,15 +8,17 @@ function Controls({
   mounted = true,
   selected = true,
   secondSelected = false,
+  mode = 'lens',
   onClick = () => undefined,
 }: {
   enabled: boolean;
   mounted?: boolean;
   selected?: boolean;
   secondSelected?: boolean;
+  mode?: 'lens' | 'slide';
   onClick?: () => void;
 }): JSX.Element {
-  useGlassMotion(enabled);
+  useGlassMotion(enabled ? mode : null);
   return (
     <div data-testid="root" className={enabled ? 'dfx-wallet-glass' : undefined}>
       {mounted && (
@@ -126,6 +128,29 @@ function measureSelection(secondWidth = 84) {
   size(group, 88 + secondWidth, 44);
   size(first, 84, 44);
   size(second, secondWidth, 44, 88);
+  return { group, first, second };
+}
+
+// The painted lens, or the sliding pill of the opaque design, in px of the track.
+function painted(group: HTMLElement, kind: 'clip' | 'pill' = 'clip') {
+  const layer = group.querySelector<HTMLElement>(`[data-glass-lens-layer="${kind}"]`);
+  if (!layer) throw new Error(`no ${kind}`);
+  const match = /^translate\((.+)px, (.+)px\) scale\((.+), (.+)\)$/.exec(layer.style.transform);
+  if (!match) throw new Error(layer.style.transform);
+  const [x, y, scaleX, scaleY] = match.slice(1).map(Number);
+  const width = parseFloat(layer.style.width) * scaleX;
+  const height = parseFloat(layer.style.height) * scaleY;
+  return { layer, x, y, width, height, center: x + width / 2, opacity: Number(layer.style.opacity) };
+}
+
+// Two options with room around them, so that the edge of the track never holds the lens back.
+function measureWide() {
+  const group = screen.getByRole('group');
+  const first = screen.getByRole('button', { name: 'One' });
+  const second = screen.getByRole('button', { name: 'Two' });
+  size(group, 400, 44);
+  size(first, 84, 44, 80);
+  size(second, 84, 44, 220);
   return { group, first, second };
 }
 
@@ -388,7 +413,7 @@ it('animates the full-width primary actions outside the auth and trade wrappers'
 it('animates Apply only while the custom fee fieldset can be used', () => {
   const apply = jest.fn();
   function FeeField({ busy }: { busy: boolean }): JSX.Element {
-    useGlassMotion(true);
+    useGlassMotion('lens');
     return (
       <fieldset disabled={busy}>
         <div className="passkey-custom-fee">
@@ -476,7 +501,7 @@ it('animates the Buy account switch and lets one click change the displayed acco
   const switched = jest.fn();
   function BuyAccount(): JSX.Element {
     const [collection, setCollection] = useState(false);
-    useGlassMotion(true);
+    useGlassMotion('lens');
     return (
       <div className="dfx-wallet-trade-stack">
         <p>{collection ? 'Collection account' : 'Personal account'}</p>
@@ -543,13 +568,14 @@ it.each([
   expect(copiedIcon?.querySelector('path')).toHaveAttribute('d', 'M5 5h14v14H5z');
   expect(labels).toHaveTextContent(name);
   expect(labels?.style.transform).toMatch(/scale\(1\.2\)$/);
-  expect(row.style.getPropertyValue('--glass-lens-width')).toBe('111px');
+  expect(painted(row)).toMatchObject({ x: 0, opacity: 1 });
+  expect(painted(row).width).toBeCloseTo(135, 6);
   expect(screen.getAllByRole('button', { name })).toEqual([tile]);
 
   point(tile, 'pointermove', { clientX: 100 });
   step(1500);
-  expect(parseFloat(row.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(0);
-  expect(row.style.getPropertyValue('--glass-lens-width')).toBe('111px');
+  expect(painted(row).center).toBeCloseTo(55.5 + 45, 6);
+  expect(painted(row).width).toBeCloseTo(135, 6);
   expect(click).not.toHaveBeenCalled();
   expect(point(tile, 'pointerup', { clientX: 100 }).defaultPrevented).toBe(false);
   fireEvent.click(tile);
@@ -594,8 +620,8 @@ it.each([
 
   step(80);
   step(180);
-  expect(parseFloat(row.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(115);
-  expect(parseFloat(row.style.getPropertyValue('--glass-lens-y'))).toBeGreaterThan(75);
+  expect(painted(row).x).toBeGreaterThan(115);
+  expect(painted(row).y).toBeGreaterThan(75);
   step(1500);
   expect(row).not.toHaveAttribute('data-glass-lifted');
 });
@@ -603,7 +629,7 @@ it.each([
 it('refreshes the lifted Receive label and artwork after the native copy action', async () => {
   function ReceiveTiles(): JSX.Element {
     const [copied, setCopied] = useState(false);
-    useGlassMotion(true);
+    useGlassMotion('lens');
     return (
       <div className="passkey-receive-tiles" data-testid="tiles">
         <button className="passkey-receive-tile" onClick={() => setCopied(true)}>
@@ -810,21 +836,15 @@ it('bounds drag motion, ignores other pointers and releases the active pointer o
 it.each([true, false])('keeps selection native while the lens moves with an initial selection of %s', (selected) => {
   const onClick = jest.fn();
   const view = render(<Controls enabled selected={selected} onClick={onClick} />);
-  const group = screen.getByRole('group');
-  const first = screen.getByRole('button', { name: 'One' });
-  const second = screen.getByRole('button', { name: 'Two' });
+  const { group, second } = measureSelection();
   group.style.backgroundColor = 'rgb(225, 225, 230)';
-  size(group, 172, 44);
-  size(first, 84, 44);
-  size(second, 84, 44, 88);
 
   point(second, 'pointerdown', { clientX: 130 });
   expect(group).toHaveAttribute('data-glass-lifted', '');
-  expect(group.style.getPropertyValue('--glass-lens-width')).toBe('84px');
-  const clip = group.querySelector('[data-glass-lens-layer="clip"]');
+  const { layer: clip } = painted(group);
   expect(clip).toHaveAttribute('inert');
   expect(clip).toHaveAttribute('aria-hidden', 'true');
-  const optics = clip?.querySelector('[data-glass-lens-layer="optics"]');
+  const optics = clip.querySelector('[data-glass-lens-layer="optics"]');
   const scene = optics?.querySelector<HTMLElement>('[data-glass-lens-layer="scene"]');
   expect(
     Array.from(scene?.querySelectorAll<HTMLElement>('[data-glass-lens-layer="background"]') ?? []).some(
@@ -833,33 +853,33 @@ it.each([true, false])('keeps selection native while the lens moves with an init
   ).toBe(true);
   expect(optics).not.toHaveTextContent('One');
   expect(optics).not.toHaveTextContent('Two');
-  const labels = clip?.querySelector<HTMLElement>('[data-glass-lens-layer="labels"]');
+  const labels = clip.querySelector<HTMLElement>('[data-glass-lens-layer="labels"]');
   expect(labels).toHaveTextContent('OneTwo');
   expect(labels?.querySelector<HTMLElement>('[data-glass-lens-layer="label"]:last-child')?.style.left).toBe('88px');
-  step(40);
-  const left = parseFloat(group.style.getPropertyValue('--glass-lens-x'));
-  if (selected) expect(left).toBeLessThan(64);
-  else expect(left).toBeGreaterThan(64);
-  const scale = Number(group.style.getPropertyValue('--glass-lens-scale-x'));
-  expect(scale).toBeGreaterThan(1);
-  const transform = scene?.style.transform;
-  expect(transform).toMatch(/^translate\(.+\) scale\(1\.08\)$/);
-  const shift = parseFloat(transform?.slice('translate('.length) ?? '');
-  const center = left + (84 * scale) / 2;
-  expect(shift + center * 1.08).toBeCloseTo(center - left, 6);
+  step(1500);
+  // Without a selected option the lens lifts at the pressed one. The bar holds it inside.
+  expect(painted(group).x).toBeCloseTo(selected ? 0 : 64, 6);
+  const transform = scene?.style.transform ?? '';
+  expect(transform).toMatch(/ scale\(1\.08\)$/);
   expect(labels?.style.transform).toBe(transform);
+  // The enlarged content keeps the point under the middle of the lens in place.
+  const { x, center } = painted(group);
+  const shift = Number(/translate\((.+?)px/.exec(transform)?.[1]);
+  expect(x + shift + center * 1.08).toBeCloseTo(center, 6);
+
   point(second, 'pointermove', { clientX: 10 });
   step(1500);
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe('0px');
+  expect(painted(group).x).toBe(0);
   expect(second).toHaveAttribute('aria-pressed', 'false');
   expect(onClick).not.toHaveBeenCalled();
   point(second, 'pointerup', { clientX: 130 });
   fireEvent.click(second);
   expect(onClick).toHaveBeenCalledTimes(1);
-  step(40);
+  step(279);
   expect(group).toHaveAttribute('data-glass-lifted', '');
-  step(40);
-  step(1500);
+  expect(painted(group).x).toBeCloseTo(selected ? 0 : 64, 0);
+  step(1);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
 
   point(second, 'pointerdown');
@@ -872,7 +892,97 @@ it.each([true, false])('keeps selection native while the lens moves with an init
   expect(frames.size).toBe(0);
 });
 
-it('retargets an already landing lens when the selection commits after the click promise', async () => {
+it('lifts at the old option, travels 200ms, stays 80ms and lands in 250ms after the choice changed', async () => {
+  const view = render(<Controls enabled />);
+  const { group, second } = measureWide();
+  point(second, 'pointerdown', { clientX: 262 });
+  // Whole and in place before the first frame, then 24px wider and 18px higher without a step to the pressed option.
+  expect(painted(group)).toMatchObject({ center: 122, width: 84, height: 44, opacity: 1 });
+  step(70);
+  expect(painted(group).center).toBeCloseTo(122, 6);
+  expect(painted(group).width).toBeGreaterThan(94);
+  step(1000);
+  expect(painted(group).width).toBeCloseTo(108, 6);
+  expect(painted(group).height).toBeCloseTo(62, 6);
+  expect(painted(group).center).toBeCloseTo(122, 6);
+
+  point(second, 'pointerup', { clientX: 262 });
+  expect(painted(group).center).toBeCloseTo(122, 6);
+  await act(async () => view.rerender(<Controls enabled selected={false} secondSelected />));
+  expect(painted(group).center).toBeCloseTo(122, 6);
+  step(32);
+  const early = painted(group);
+  expect(early.center).toBeGreaterThan(130);
+  expect(early.center).toBeLessThan(200);
+  // At full speed it is 35% wider and 8% flatter.
+  expect(early.width).toBeCloseTo(108 * 1.35, 0);
+  expect(early.height).toBeCloseTo(62 * 0.92, 0);
+  step(168);
+  expect(painted(group).center).toBeGreaterThan(259);
+  expect(painted(group).center).toBeLessThanOrEqual(262);
+  step(79);
+  expect(painted(group).width).toBeCloseTo(108, 0);
+  expect(painted(group).opacity).toBe(1);
+  step(1);
+  step(124);
+  expect(painted(group).width).toBeLessThan(108);
+  expect(group).not.toHaveAttribute('data-glass-landing');
+  expect(painted(group).opacity).toBe(1);
+  // The resting pill comes in while the lens goes out, over the second half of the landing.
+  step(1);
+  expect(group).toHaveAttribute('data-glass-landing', '');
+  step(62);
+  expect(painted(group).opacity).toBeCloseTo(0.504, 3);
+  step(62);
+  expect(painted(group).opacity).toBeCloseTo(0.008, 3);
+  expect(painted(group).width).toBeCloseTo(84, 0);
+  step(1);
+  expect(group).not.toHaveAttribute('data-glass-lifted');
+  expect(group).not.toHaveAttribute('data-glass-landing');
+  expect(group.querySelector('[data-glass-lens-layer]')).toBeNull();
+  expect(frames.size).toBe(0);
+});
+
+it('writes nothing the options inherit while the lens travels', async () => {
+  const view = render(<Controls enabled />);
+  const { group, first, second } = measureWide();
+  point(second, 'pointerdown', { clientX: 262 });
+  await act(async () => view.rerender(<Controls enabled selected={false} secondSelected />));
+  const style = jest.spyOn(window, 'getComputedStyle');
+  const boxes = [group, first, second].map((element) => element.getBoundingClientRect as jest.Mock);
+  boxes.forEach((box) => box.mockClear());
+  step(16);
+  step(16);
+  expect(painted(group).center).toBeGreaterThan(122);
+  for (const element of [group, first, second]) expect(element).not.toHaveAttribute('style');
+  expect(style).not.toHaveBeenCalled();
+  boxes.forEach((box) => expect(box).not.toHaveBeenCalled());
+});
+
+it('turns a travelling lens round from its painted place and speed', async () => {
+  const view = render(<Controls enabled />);
+  const { group } = measureWide();
+  await act(async () => view.rerender(<Controls enabled selected={false} secondSelected />));
+  step(60);
+  const before = painted(group);
+  expect(before.center).toBeGreaterThan(160);
+  await act(async () => view.rerender(<Controls enabled />));
+  step(0);
+  expect(painted(group).layer).toBe(before.layer);
+  expect(painted(group).center).toBe(before.center);
+  // It still has its speed: it slows down before it goes back.
+  step(4);
+  expect(painted(group).center).toBeGreaterThan(before.center + 1);
+  step(196);
+  expect(painted(group).center).toBeLessThan(128);
+  step(79);
+  expect(group).toHaveAttribute('data-glass-lifted');
+  step(1);
+  step(250);
+  expect(group).not.toHaveAttribute('data-glass-lifted');
+});
+
+it('moves the lens of the latest choice when the choice commits after the click promise', async () => {
   let resolveSave: () => void = () => undefined;
   const saved = new Promise<void>((resolve) => {
     resolveSave = resolve;
@@ -893,72 +1003,69 @@ it('retargets an already landing lens when the selection commits after the click
     );
   }
   render(<Settings />);
-  const { group, first, second } = measureSelection(96);
+  const { group, first, second } = measureWide();
   second.focus();
-  expect(point(second, 'pointerdown', { clientX: 130 }).defaultPrevented).toBe(false);
+  expect(point(second, 'pointerdown', { clientX: 262 }).defaultPrevented).toBe(false);
   step(1500);
-  expect(point(second, 'pointerup', { clientX: 130 }).defaultPrevented).toBe(false);
+  expect(point(second, 'pointerup', { clientX: 262 }).defaultPrevented).toBe(false);
   fireEvent.click(second);
-  step(100);
-  step(35);
-  const beforeCommit = group.style.getPropertyValue('--glass-lens-x');
+  step(80);
+  step(200);
+  const { opacity, center } = painted(group);
+  expect(opacity).toBeLessThan(0.5);
+  expect(center).toBeCloseTo(122, 6);
   expect(onClick).toHaveBeenCalledTimes(1);
   expect(first).toHaveAttribute('aria-pressed', 'true');
-  expect(second).toHaveAttribute('aria-pressed', 'false');
 
   await act(async () => resolveSave());
-  expect(first).toHaveAttribute('aria-pressed', 'false');
   expect(second).toHaveAttribute('aria-pressed', 'true');
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe(beforeCommit);
-  step(100);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(70);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeLessThan(88);
-  step(180);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(87);
+  expect(painted(group)).toMatchObject({ opacity, center });
+  step(16);
+  expect(painted(group).opacity).toBeCloseTo(opacity + 16 / 125, 6);
+  expect(group).not.toHaveAttribute('data-glass-landing');
+  step(184);
+  expect(painted(group)).toMatchObject({ opacity: 1 });
+  expect(painted(group).center).toBeGreaterThan(259);
   expect(second).toHaveFocus();
-  step(1500);
+  step(80);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
-  expect(second).toHaveAttribute('aria-pressed', 'true');
 });
 
-it('continues the same lens when a sibling is pressed during landing', () => {
+it('continues the same lens when a sibling is pressed during landing, and lands it beside another control', () => {
   render(<Controls enabled />);
-  const { group, first, second } = measureSelection(96);
+  const { group, first, second } = measureWide();
   point(first, 'pointerdown');
   step(100);
   point(first, 'pointerup');
   step(80);
   step(40);
-
-  const clip = group.querySelector('[data-glass-lens-layer="clip"]');
-  const glow = group.style.getPropertyValue('--glass-lens-glow');
-  expect(clip).toBeInTheDocument();
-  expect(Number(glow)).toBeGreaterThan(0.5);
-  expect(first.style.getPropertyValue('--glass-scale')).not.toBe('');
-
-  point(second, 'pointerdown', { clientX: 130 });
-  expect(group.querySelector('[data-glass-lens-layer="clip"]')).toBe(clip);
-  expect(group.style.getPropertyValue('--glass-lens-glow')).toBe(glow);
-  expect(first).not.toHaveAttribute('style');
+  const before = painted(group);
   expect(first).not.toHaveAttribute('data-glass-pressed');
+
+  point(second, 'pointerdown', { clientX: 262 });
+  expect(painted(group)).toEqual(before);
   expect(second).toHaveAttribute('data-glass-pressed');
   step(40);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(0);
+  expect(painted(group).center).toBeCloseTo(122, 6);
 
-  point(second, 'pointerup', { clientX: 130 });
+  point(second, 'pointerup', { clientX: 262 });
   const back = screen.getByRole('button', { name: 'Back' });
   size(back);
   point(back, 'pointerdown');
   expect(back).toHaveAttribute('data-glass-pressed');
-  expect(clip).not.toBeInTheDocument();
+  expect(before.layer).toBeInTheDocument();
+  step(80);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
+  expect(back).toHaveAttribute('data-glass-pressed');
 });
 
 it('lands the wallet trade lens on the SDK tab committed by a click or Enter', async () => {
   const activated = jest.fn();
   function PaymentTabs(): JSX.Element {
     const [active, setActive] = useState('Text');
-    useGlassMotion(true);
+    useGlassMotion('lens');
     return (
       <div className="dfx-wallet-trade-stack">
         <ul className="flex bg-dfxGray-400" role="tablist" data-testid="payment-tabs">
@@ -995,7 +1102,7 @@ it('lands the wallet trade lens on the SDK tab committed by a click or Enter', a
   expect(point(qr, 'pointerdown', { clientX: 130 }).defaultPrevented).toBe(false);
   const clip = group.querySelector('[data-glass-lens-layer="clip"]');
   expect(clip?.querySelector('[data-glass-lens-layer="labels"]')).toHaveTextContent('TextQR Code');
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe('0px');
+  expect(painted(group).x).toBe(0);
   expect(screen.getByText('Payment details')).toBeVisible();
   point(qr, 'pointerup', { clientX: 130 });
   await act(async () => {
@@ -1003,10 +1110,10 @@ it('lands the wallet trade lens on the SDK tab committed by a click or Enter', a
   });
   expect(screen.getByText('Payment QR')).toBeVisible();
   expect(group.querySelector('[data-glass-lens-layer="clip"]')).toBe(clip);
+  step(200);
+  expect(painted(group).x).toBeGreaterThan(62);
   step(80);
-  step(180);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(80);
-  step(1500);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
 
   text.focus();
@@ -1016,11 +1123,11 @@ it('lands the wallet trade lens on the SDK tab committed by a click or Enter', a
   expect(activated.mock.calls).toEqual([['QR Code'], ['Text']]);
   expect(text).toHaveFocus();
   expect(screen.getByText('Payment details')).toBeVisible();
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe('88px');
+  expect(painted(group).x).toBe(88);
   step(200);
-  step(130);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeLessThan(12);
-  step(1500);
+  expect(painted(group).x).toBeLessThan(2);
+  step(80);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
 });
 
@@ -1039,14 +1146,13 @@ it.each([0, 100])('paints a lift when a tap commits before the first frame after
   });
   expect(first).toHaveAttribute('aria-pressed', 'false');
   expect(second).toHaveAttribute('aria-pressed', 'true');
-  expect(group.style.getPropertyValue('--glass-lens-glow')).toBe('0');
+  expect(painted(group)).toMatchObject({ x: 0, width: 84, opacity: 1 });
   step(40);
-  expect(Number(group.style.getPropertyValue('--glass-lens-glow'))).toBeGreaterThan(0);
-  expect(Number(group.style.getPropertyValue('--glass-lens-scale-x'))).toBeGreaterThan(1);
-  step(40);
-  step(180);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(80);
-  step(1500);
+  expect(painted(group).width).toBeGreaterThan(84);
+  step(160);
+  expect(painted(group).x).toBeGreaterThan(62);
+  step(80);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
 });
 
@@ -1077,13 +1183,16 @@ it.each([84, 96])('lifts the lens from the old selection on keyboard activation 
   expect(second).toHaveAttribute('aria-pressed', 'true');
   expect(second).not.toHaveAttribute('data-glass-pressed');
   step(0);
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe('0px');
+  expect(painted(group)).toMatchObject({ x: 0, width: 84 });
   step(60);
-  const left = parseFloat(group.style.getPropertyValue('--glass-lens-x'));
-  expect(left).toBeGreaterThan(0);
-  expect(left).toBeLessThan(88);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-scale-x'))).toBeGreaterThan(1);
-  step(1500);
+  expect(painted(group).x).toBeGreaterThan(0);
+  expect(painted(group).x).toBeLessThan(88);
+  expect(painted(group).width).toBeGreaterThan(84);
+  step(220);
+  // The pill it lands on is as wide as the new option.
+  step(249);
+  expect(painted(group).width).toBeCloseTo(width, 0);
+  step(1);
   expect(group).not.toHaveAttribute('data-glass-lifted');
 });
 
@@ -1113,19 +1222,18 @@ it('lifts the lens at the first choice after native keyboard activation', async 
   expect(second).toHaveFocus();
   expect(second).toHaveAttribute('aria-pressed', 'true');
   expect(group).toHaveAttribute('data-glass-lifted', '');
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe('88px');
-  expect(group.style.getPropertyValue('--glass-lens-glow')).toBe('1');
+  expect(painted(group)).toMatchObject({ x: 88, opacity: 1 });
   step(60);
-  expect(Number(group.style.getPropertyValue('--glass-lens-scale-x'))).toBeGreaterThan(1);
-  step(140);
-  step(1500);
+  expect(painted(group).width).toBeGreaterThan(84);
+  step(220);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
   expect(second).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('lifts the family picker lens on the first keyboard selection', async () => {
   function Receive(): JSX.Element {
-    useGlassMotion(true);
+    useGlassMotion('lens');
     const [selected, setSelected] = useState<string>();
     return (
       <div className="passkey-receive-stage" data-testid="passkey-receive-stage">
@@ -1157,11 +1265,11 @@ it('lifts the family picker lens on the first keyboard selection', async () => {
   expect(lightning).toHaveFocus();
   expect(lightning).toHaveAttribute('aria-pressed', 'true');
   expect(group).toHaveAttribute('data-glass-lifted');
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe('88px');
+  expect(painted(group).x).toBe(88);
   step(60);
-  expect(Number(group.style.getPropertyValue('--glass-lens-scale-x'))).toBeGreaterThan(1);
-  step(140);
-  step(1500);
+  expect(painted(group).width).toBeGreaterThan(84);
+  step(220);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
 });
 
@@ -1187,24 +1295,25 @@ it.each(['passkey-spark-receive', 'passkey-spark-receive-unit', 'passkey-spark-s
     point(button, 'pointerdown');
     expect(group).toHaveAttribute('data-glass-lifted');
     step(40);
-    expect(Number(group.style.getPropertyValue('--glass-lens-scale-x'))).toBeGreaterThan(1);
+    expect(painted(group).width).toBeGreaterThan(84);
   },
 );
 
 it('lands an existing pointer lens when the first choice commits after release', async () => {
   const view = render(<Controls enabled selected={false} />);
-  const { group, second } = measureSelection();
-  point(second, 'pointerdown', { clientX: 130 });
+  const { group, second } = measureWide();
+  point(second, 'pointerdown', { clientX: 262 });
   step(1500);
-  expect(Number(group.style.getPropertyValue('--glass-lens-scale-x'))).toBeGreaterThan(1);
-  const clip = group.querySelector('[data-glass-lens-layer="clip"]');
-  point(second, 'pointerup', { clientX: 130 });
+  const { layer, center } = painted(group);
+  expect(center).toBeCloseTo(262, 6);
+  point(second, 'pointerup', { clientX: 262 });
   await act(async () => view.rerender(<Controls enabled selected={false} secondSelected />));
-  expect(group.querySelector('[data-glass-lens-layer="clip"]')).toBe(clip);
+  expect(painted(group).layer).toBe(layer);
+  step(280);
   step(60);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(64);
-  expect(Number(group.style.getPropertyValue('--glass-lens-scale-x'))).toBeLessThan(108 / 84);
-  step(1500);
+  expect(painted(group).center).toBeCloseTo(262, 6);
+  expect(painted(group).width).toBeLessThan(108);
+  step(190);
   expect(group).not.toHaveAttribute('data-glass-lifted');
   expect(second).toHaveAttribute('aria-pressed', 'true');
 });
@@ -1256,7 +1365,7 @@ it('magnifies the fee name and rate in separate unfiltered lines', () => {
   size(screen.getByText('Custom'), 64, 24, 108, 40);
 
   point(fast, 'pointerdown');
-  step(40);
+  step(1500);
   expect(group).toHaveAttribute('data-glass-lifted', '');
   const optics = group.querySelector('[data-glass-lens-layer="optics"]');
   expect(optics).not.toHaveTextContent('Fast');
@@ -1301,7 +1410,7 @@ it('lifts the Ultra setup selection and keeps the separate text of the option ca
     'Recommended',
     'Use a second device',
   ]);
-  expect(Number(group.style.getPropertyValue('--glass-lens-scale-y'))).toBeGreaterThan(1);
+  expect(painted(group).height).toBeGreaterThan(100);
   expect(card).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -1323,7 +1432,7 @@ it('ignores choices whose group is removed before the observer sees a commit', a
 
 it('keeps the held lens under the pointer when the choice commits before release', async () => {
   const view = render(<Controls enabled />);
-  const { group, second } = measureSelection();
+  const { group, second } = measureWide();
   render(
     <div data-glass="segment">
       <button aria-pressed="false">Another choice</button>
@@ -1331,39 +1440,173 @@ it('keeps the held lens under the pointer when the choice commits before release
   );
   const other = screen.getByRole('button', { name: 'Another choice' });
   size(other, 84, 44);
-  point(second, 'pointerdown', { clientX: 130 });
-  point(second, 'pointermove', { clientX: 10 });
+  size(other.parentElement as HTMLElement, 172, 44);
+  point(second, 'pointerdown', { clientX: 262 });
+  point(second, 'pointermove', { clientX: 264 });
+  point(second, 'pointermove', { clientX: 200, pointerId: 2 });
   step(1500);
+  expect(painted(group).center).toBeCloseTo(122, 6);
+  point(second, 'pointermove', { clientX: 302 });
+  step(1500);
+  expect(painted(group).center).toBeCloseTo(162, 6);
   await act(async () => {
     other.setAttribute('aria-pressed', 'true');
     view.rerender(<Controls enabled selected={false} secondSelected />);
   });
-  expect(other.parentElement).not.toHaveAttribute('data-glass-lifted');
+  // Every selection has its own lens.
+  expect(other.parentElement).toHaveAttribute('data-glass-lifted');
   step(1500);
-  expect(group.style.getPropertyValue('--glass-lens-x')).toBe('0px');
-  point(second, 'pointerup', { clientX: 130 });
+  expect(painted(group).center).toBeCloseTo(162, 6);
+  point(second, 'pointerup', { clientX: 302 });
   point(second, 'pointermove');
-  step(100);
-  step(100);
-  expect(parseFloat(group.style.getPropertyValue('--glass-lens-x'))).toBeGreaterThan(60);
-  step(1500);
+  step(200);
+  expect(painted(group).center).toBeGreaterThan(258);
+  step(80);
+  step(250);
+  expect(group).not.toHaveAttribute('data-glass-lifted');
+  expect(other.parentElement).not.toHaveAttribute('data-glass-lifted');
+});
+
+it('lifts over the new option when a held but resting finger sees the choice change', async () => {
+  const view = render(<Controls enabled />);
+  const { group, second } = measureWide();
+  point(second, 'pointerdown', { clientX: 262 });
+  await act(async () => view.rerender(<Controls enabled selected={false} secondSelected />));
+  step(200);
+  step(1000);
+  expect(painted(group).center).toBeCloseTo(262, 6);
+  point(second, 'pointerup', { clientX: 262 });
+  step(80);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
 });
 
-it('clears a press if the control loses its parent during measurement', () => {
+it('lets go of an option or a group that leaves the page during the press', () => {
   render(<Controls enabled />);
-  const { group, second } = measureSelection();
-  const bounds = second.getBoundingClientRect();
-  jest.spyOn(second, 'getBoundingClientRect').mockImplementationOnce(() => {
-    second.remove();
-    return bounds;
-  });
+  const { group, first, second } = measureWide();
+  point(second, 'pointerdown');
+  second.remove();
+  step(40);
+  expect(group).toHaveAttribute('data-glass-lifted');
+  point(first, 'pointerdown', { pointerId: 3 });
+  expect(second).not.toHaveAttribute('data-glass-pressed');
+  expect(first).toHaveAttribute('data-glass-pressed');
+  const parent = group.parentElement as HTMLElement;
+  group.remove();
+  step(16);
+  expect(group).not.toHaveAttribute('data-glass-lifted');
+  expect(frames.size).toBe(0);
+  group.append(second);
+  parent.append(group);
+});
+
+it('lifts no lens over an option without a size', () => {
+  render(<Controls enabled />);
+  const { group, second } = measureWide();
+  size(second, 84, 0, 220);
   point(second, 'pointerdown');
   expect(group).not.toHaveAttribute('data-glass-lifted');
-  step(40);
   expect(second).not.toHaveAttribute('data-glass-pressed');
-  expect(second).not.toHaveAttribute('style');
-  group.append(second);
+  expect(frames.size).toBe(0);
+});
+
+it('carries the flag and the weight of the selected option of a trade segment to the new one', async () => {
+  function Currency({ euro }: { euro: boolean }): JSX.Element {
+    useGlassMotion('lens');
+    return (
+      <div className="wtk-seg" data-testid="currency">
+        {['CHF', 'EUR'].map((name) => {
+          const on = (name === 'EUR') === euro;
+          return (
+            <button
+              key={name}
+              aria-pressed={on}
+              style={{ display: 'flex', gap: '6px', fontWeight: on ? 600 : 500, color: on ? 'rgb(7, 36, 64)' : 'gray' }}
+            >
+              <svg aria-hidden="true" data-flag={name} />
+              {name}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+  const view = render(<Currency euro={false} />);
+  const group = screen.getByTestId('currency');
+  const chf = screen.getByRole('button', { name: 'CHF' });
+  const eur = screen.getByRole('button', { name: 'EUR' });
+  size(group, 172, 36);
+  size(chf, 84, 32);
+  size(eur, 84, 32, 88);
+  point(eur, 'pointerdown');
+  expect(eur).toHaveAttribute('data-glass-pressed');
+  const labels = Array.from(
+    group.querySelectorAll<HTMLElement>('[data-glass-lens-layer="labels"] > [data-glass-lens-layer="label"]'),
+  );
+  expect(labels.map((label) => label.textContent)).toEqual(['CHF', 'EUR']);
+  expect(labels[1].querySelector('svg')).toHaveAttribute('data-flag', 'EUR');
+  expect(labels[1]).toHaveStyle({ display: 'flex', gap: '6px' });
+  expect(labels.map((label) => label.style.fontWeight)).toEqual(['600', '500']);
+  await act(async () => view.rerender(<Currency euro />));
+  expect(labels.map((label) => label.style.fontWeight)).toEqual(['500', '600']);
+  expect(labels[1].style.color).toBe('rgb(7, 36, 64)');
+  expect(labels[0].style.color).toBe('gray');
+});
+
+describe('with the glass effect off', () => {
+  it('slides the pill to the new option in 200ms and rests at 280ms, without a lens', async () => {
+    const add = jest.spyOn(document.body, 'addEventListener');
+    const view = render(<Controls enabled mode="slide" />);
+    const { group, second } = measureWide();
+    expect(add).not.toHaveBeenCalled();
+    point(second, 'pointerdown', { clientX: 262 });
+    expect(frames.size).toBe(0);
+    await act(async () => view.rerender(<Controls enabled mode="slide" selected={false} secondSelected />));
+    expect(group).toHaveAttribute('data-glass-sliding', '');
+    expect(group).not.toHaveAttribute('data-glass-lifted');
+    expect(group.querySelectorAll('[data-glass-lens-layer]')).toHaveLength(1);
+    expect(painted(group, 'pill')).toMatchObject({ center: 122, width: 84, height: 44 });
+    step(50);
+    const { center, width, height } = painted(group, 'pill');
+    expect(center).toBeGreaterThan(150);
+    expect(center).toBeLessThan(240);
+    expect(width).toBeCloseTo(84, 6);
+    expect(height).toBeCloseTo(44, 6);
+    step(150);
+    expect(painted(group, 'pill').center).toBeGreaterThan(259);
+    step(79);
+    expect(group).toHaveAttribute('data-glass-sliding');
+    step(1);
+    expect(group).not.toHaveAttribute('data-glass-sliding');
+    expect(group.querySelector('[data-glass-lens-layer]')).toBeNull();
+    expect(frames.size).toBe(0);
+  });
+
+  it('leaves the cards of the Ultra setup alone', async () => {
+    render(<Controls enabled mode="slide" />);
+    render(
+      <>
+        <h2 id="passkey-ultra-setup-title">Choose your setup</h2>
+        <div role="group" aria-labelledby="passkey-ultra-setup-title">
+          <button aria-pressed="false">Two devices</button>
+        </div>
+      </>,
+    );
+    const card = screen.getByRole('button', { name: 'Two devices' });
+    size(card, 280, 100);
+    await act(async () => card.setAttribute('aria-pressed', 'true'));
+    expect(card.parentElement).not.toHaveAttribute('data-glass-sliding');
+    expect(frames.size).toBe(0);
+  });
+
+  it('moves nothing while reduced motion is requested', async () => {
+    motionPreference(true);
+    const view = render(<Controls enabled mode="slide" />);
+    const { group } = measureWide();
+    await act(async () => view.rerender(<Controls enabled mode="slide" selected={false} secondSelected />));
+    expect(group).not.toHaveAttribute('data-glass-sliding');
+    expect(frames.size).toBe(0);
+  });
 });
 
 it('ends a cancelled lens and releases a stale press when a new control is pressed', () => {
@@ -1383,7 +1626,7 @@ it('ends a cancelled lens and releases a stale press when a new control is press
   group.style.setProperty('color', 'red');
   point(second, 'pointercancel');
   step(0);
-  step(1500);
+  step(250);
   expect(group).not.toHaveAttribute('data-glass-lifted');
   expect(group.style.length).toBe(1);
   expect(group.style.color).toBe('red');

@@ -346,6 +346,13 @@ describe('PasskeyTxDetail', () => {
     expect(back).toHaveClass('h-11', 'w-11');
     expect(back.textContent).toBe('');
     expect(back.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    // The title stands beside the circle, the copy sign is drawn.
+    const title = screen.getByRole('heading', { level: 1 });
+    expect(back.parentElement).toContainElement(title);
+    expect(screen.getByRole('main')).toHaveClass('passkey-tx-main');
+    const copy = screen.getByRole('button', { name: 'Copy transaction ID' });
+    expect(copy.textContent).toBe('');
+    expect(copy.querySelector('svg.passkey-copy-icon')).toHaveAttribute('viewBox', '0 0 24 24');
     fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(1);
   });

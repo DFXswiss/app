@@ -389,8 +389,8 @@ function lensAt(group: HTMLElement, initial: Element, flat: boolean) {
       landing = false;
       raise.aim([Number(!flat)], press);
     },
-    // The choice changed: from the painted place and speed to the new option.
-    choose(choice: Element, held: boolean) {
+    // The choice changed: from the painted place and speed to the new option. A finger that drags keeps the lens.
+    choose(choice: Element, held: boolean, dragged: boolean) {
       const from = content?.choiceLabels.get(destination)?.style;
       const to = content?.choiceLabels.get(choice)?.style;
       if (from && to && from !== to) {
@@ -400,7 +400,7 @@ function lensAt(group: HTMLElement, initial: Element, flat: boolean) {
       destination = choice;
       committedAt = performance.now();
       this.lift();
-      box.aim(boxOf(choice), travel);
+      if (!dragged) box.aim(boxOf(choice), travel);
       if (!held) landAt = committedAt + travel.duration + hold;
     },
     // The finger moves the lens from `origin`, the option it started at, along the bar (over the tiles in both axes).
@@ -757,7 +757,8 @@ export function useGlassMotion(mode: 'lens' | 'slide' | null): void {
         if (flat && group.matches(ultraSetup)) continue;
         const from = previous.get(group) ?? control;
         if (from.getBoundingClientRect().width <= 0) continue;
-        lensOf(group, from).choose(control, grip?.lens.group === group);
+        const held = grip?.lens.group === group;
+        lensOf(group, from).choose(control, held, held && Boolean(grip?.dragged));
         schedule();
       }
     });

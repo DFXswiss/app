@@ -83,14 +83,14 @@ async function measure(page: Page): Promise<Fit> {
     });
     const root = document.querySelector('.wtk-fit') as HTMLElement | null;
     const density = root?.dataset.density ?? '-';
-    // The title bar keeps its distance from the top (no notch in the test): clamp(8px, 2.6dvh, 28px), 4px on the
-    // two densest steps, and its height clamp(44px, 6.5dvh, 60px).
+    // The title bar keeps its distance from the top (no notch in the test): 2.6dvh between 8px and 12px, 4px on the
+    // two densest steps, and the 44px of its back button (the glass design, wallet-glass.css).
     const bar = document.querySelector('main.passkey-fit-main > section > div:first-child');
     if (bar) {
       const box = bar.getBoundingClientRect();
-      const margin = density === '3' || density === '4' ? 4 : Math.min(28, Math.max(8, 0.026 * height));
+      const margin = density === '3' || density === '4' ? 4 : Math.min(12, Math.max(8, 0.026 * height));
       if (box.top < margin - 1) problems.push(`title bar at ${Math.round(box.top)}px, below its margin ${margin}px`);
-      if (box.height < Math.min(60, Math.max(44, 0.065 * height)) - 1) problems.push(`title bar ${box.height}px high`);
+      if (box.height < 43) problems.push(`title bar ${box.height}px high`);
     }
     return { fits: problems.length === 0, problems: problems.slice(0, 5), density };
   });

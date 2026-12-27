@@ -242,6 +242,11 @@
     border-radius: var(--glass-field-radius);
   }
 
+  /* A secondary button has the weight of the main button beside it. */
+  .dfx-wallet-glass button.border.border-dfxGray-500.bg-white:not([aria-pressed], .text-left) {
+    font-weight: 600;
+  }
+
   /* The quiet buttons of a Send ("Send everything", "Back") are plain text with a 44px hit area. */
   .dfx-wallet-glass button.w-full.border-0.px-4.py-1.text-dfxBlue-800 {
     font-size: 14px;
@@ -268,7 +273,9 @@
     --wallet-canvas: var(--glass-ground);
   }
 
-  .dfx-wallet-glass :is(.bg-dfxGray-300, .passkey-history-card, .dfx-wallet-auth) .text-dfxBlue-400 {
+  .dfx-wallet-glass
+    :is(.bg-dfxGray-300, .passkey-history-card, .dfx-wallet-auth, [data-glass='sheet-head'] + div)
+    .text-dfxBlue-400 {
     color: var(--glass-secondary);
   }
 
@@ -1290,8 +1297,13 @@
     }
   }
 
-  /* The support pages: the foot and the chat's input line stand on the ground, the input is a pill like the controls. */
+  /* The support pages: the content has the gutter of the bar above it, the foot and the chat's input line stand on the
+     ground, the input is a pill like the controls. */
   .dfx-wallet-glass main.passkey-support-main {
+    & [data-testid='wallet-support-frame'] > div:first-child {
+      padding-inline: var(--glass-gutter);
+    }
+
     & [data-testid='wallet-support-frame'] > .bg-white {
       border-color: transparent;
       background: var(--glass-ground);

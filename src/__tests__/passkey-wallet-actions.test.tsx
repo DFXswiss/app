@@ -114,6 +114,13 @@ describe('Wallet bank choices', () => {
     );
   }
 
+  // The rows take no press before the sheet has finished opening.
+  function opened() {
+    act(() => {
+      jest.advanceTimersByTime(430);
+    });
+  }
+
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
@@ -146,6 +153,7 @@ describe('Wallet bank choices', () => {
     expect(dialog).toHaveFocus();
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(origin.current.has('default')).toBe(true);
+    opened();
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
     const last = name === 'Receive or buy' ? /^Buy / : /^Sell /;
     expect(within(dialog).getByRole('button', { name: last })).toHaveFocus();
@@ -183,6 +191,41 @@ describe('Wallet bank choices', () => {
     expect(dialog).not.toBeInTheDocument();
   });
 
+  it.each([
+    { reduced: false, duration: 430 },
+    { reduced: true, duration: 150 },
+  ])(
+    'keeps the rows inert for $duration ms and traps Tab on Close while opening (reduced motion $reduced)',
+    ({ reduced, duration }) => {
+      const media = window.matchMedia;
+      window.matchMedia = jest.fn().mockReturnValue({ matches: reduced });
+      try {
+        render(home());
+        fireEvent.click(screen.getByRole('button', { name: 'Receive or buy' }));
+        const dialog = screen.getByRole('dialog');
+        const rows = dialog.querySelector('.passkey-action-choice');
+        const close = within(dialog).getByRole('button', { name: 'Close' });
+        expect(rows).toHaveAttribute('inert');
+        fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+        expect(close).toHaveFocus();
+        expect(fireEvent.keyDown(document, { key: 'Tab' })).toBe(false);
+        expect(close).toHaveFocus();
+        act(() => {
+          jest.advanceTimersByTime(duration - 1);
+        });
+        expect(rows).toHaveAttribute('inert');
+        act(() => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(rows).not.toHaveAttribute('inert');
+        fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+        expect(within(dialog).getByRole('button', { name: /^Buy / })).toHaveFocus();
+      } finally {
+        window.matchMedia = media;
+      }
+    },
+  );
+
   it('releases the pressed rim after 90 ms while the choice stays open', () => {
     render(home());
     const trigger = screen.getByRole('button', { name: 'Receive or buy' });
@@ -204,6 +247,7 @@ describe('Wallet bank choices', () => {
     const send = screen.getByRole('button', { name: 'Send or sell' });
     fireEvent.click(receive);
     const dialog = screen.getByRole('dialog');
+    opened();
     fireEvent.click(screen.getByRole('button', { name: /^Buy / }));
     fireEvent.click(send);
     fireEvent.click(screen.getByRole('button', { name: 'Scan' }));
@@ -222,6 +266,7 @@ describe('Wallet bank choices', () => {
     expect(onBuy).toHaveBeenCalledTimes(1);
     fireEvent.click(send);
     expect(screen.getByRole('dialog', { name: 'Send' })).toHaveFocus();
+    opened();
     fireEvent.click(screen.getByRole('button', { name: /^Sell / }));
     act(() => {
       jest.advanceTimersByTime(330);
@@ -238,6 +283,7 @@ describe('Wallet bank choices', () => {
       const trigger = screen.getByRole('button', { name: 'Receive or buy' });
       fireEvent.click(trigger);
       const veil = screen.getByRole('dialog').parentElement as HTMLElement;
+      expect(veil.querySelector('.passkey-action-choice')).toHaveAttribute('inert');
       if (how === 'Escape') fireEvent.keyDown(document, { key: 'Escape' });
       if (how === 'Close') fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       if (how === 'backdrop') expect(fireEvent.mouseDown(veil)).toBe(false);
@@ -261,6 +307,7 @@ describe('Wallet bank choices', () => {
   it('drops the sheet and cancels pending choices when the option goes away or the desk becomes busy', () => {
     const view = render(home());
     fireEvent.click(screen.getByRole('button', { name: 'Send or sell' }));
+    opened();
     fireEvent.click(screen.getByRole('button', { name: /Sell To your bank account/ }));
     view.rerender(home(true, false));
     expect(screen.queryByRole('dialog', { hidden: true })).toBeNull();
@@ -294,6 +341,7 @@ describe('Wallet bank choices', () => {
   it('cancels the pending decision when the locked wallet unmounts', () => {
     const view = render(home());
     fireEvent.click(screen.getByRole('button', { name: 'Receive or buy' }));
+    opened();
     fireEvent.click(screen.getByRole('button', { name: /^Buy / }));
     view.unmount();
     act(() => {
