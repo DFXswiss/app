@@ -290,7 +290,7 @@ jest.mock('../components/home/wallet/passkey-transfer', () => {
 });
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { use, type JSX } from 'react';
+import { Suspense, use, type JSX } from 'react';
 import {
   MemoryRouter,
   useLocation,
@@ -581,7 +581,12 @@ function tradeOpened(target: '/wallet/buy' | '/wallet/sell', parent: string): [s
 }
 
 async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}, path = '/wallet', glass = false) {
-  const desk = <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />;
+  // The fallback stands for a page that is gone while an answer is drawn (slowPart).
+  const desk = (
+    <Suspense fallback={<p>The page is gone</p>}>
+      <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />
+    </Suspense>
+  );
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <RouterProbe />
@@ -597,7 +602,7 @@ async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}
 }
 
 // Lets the named part take time to draw its new answer, until the returned function is called. An answer drawn inside
-// the press would break the page here: nothing above the desk waits for it.
+// the press would take the page away until then.
 afterEach(() => (mockUseRenderTime = undefined));
 function slowPart(slow: 'history' | 'balance' | 'assets'): () => Promise<void> {
   let ready: () => void = () => undefined;
@@ -4130,6 +4135,7 @@ describe('PasskeyDesk', () => {
     const drawn = slowPart('balance');
     await click('1M');
     expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('The page is gone')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
 
     await drawn();
@@ -9175,6 +9181,7 @@ describe('PasskeyDesk with the portfolio', () => {
     const drawn = slowPart('history');
     await click('1M', screen.getByRole('group', { name: 'Period' }));
     expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('The page is gone')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-portfolio-skeleton')).toBeInTheDocument();
     expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
 
@@ -9189,6 +9196,7 @@ describe('PasskeyDesk with the portfolio', () => {
     const drawn = slowPart('assets');
     await click('EUR', screen.getByRole('dialog', { name: 'Settings' }));
     expect(screen.getByRole('button', { name: 'EUR' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('The page is gone')).not.toBeInTheDocument();
     expect(totalButton()).not.toHaveTextContent('€');
 
     await drawn();
