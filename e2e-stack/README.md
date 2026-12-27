@@ -146,8 +146,8 @@ Relevant environment variables:
 | `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default `../wallet-api`                                                         |
 | `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`)            |
 | `E2E_FRONT_API_IMAGE`   | If set, use this pre-built front-api image instead of building one                                                         |
-| `E2E_SWITCH_SET`        | `test` (default) or `prd`: the feature switches every app image is built with (CONTRIBUTING.md, "The switch set of a run") |
 | `E2E_FRONT_API_REPO`    | Path to a checked-out DFXswiss/front-api; default `../front-api`                                                           |
+| `E2E_SWITCH_SET`        | `test` (default) or `prd`: the feature switches every app image is built with (CONTRIBUTING.md, "The switch set of a run") |
 | `E2E_TESTS_IMAGE`       | If set, use this pre-built tests image (Playwright and the specs of this checkout) instead of building one                 |
 | `E2E_LOOPBACK_UPSTREAM` | Where the tests container forwards the browser's `localhost:3000` (default `http://front-api:3000`)                        |
 | `E2E_PORT_API`          | Host port of front-api (default `3000`): the API, and wallet-api for `/v1/wallet/*` — debugging only                       |

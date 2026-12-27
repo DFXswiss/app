@@ -14,7 +14,8 @@ function record(name: string, isOn: boolean): boolean {
 
 /**
  * `testSwitch` for the running case, recorded on it, so the report of a run names the cases of each position. A case
- * that follows a switch never skips: while the switch is off it proves what the switch then defines.
+ * that follows a switch never skips: while the switch is off it proves what the switch then defines. Call it only inside
+ * a running case or hook; at the top of a file no case runs yet.
  */
 export function followSwitch(name: string): boolean {
   return record(name, testSwitch(name));

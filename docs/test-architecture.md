@@ -4375,9 +4375,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   those screens are tested by their own suites on `frontend`, without the worker; a green run does not prove each of
   them under the worker.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
-  harness builds the test switch set `test.json` (unless a run is started with the set `prd`), where the switch is on; the cases with the switch off set
+  harness builds the test switch set `test.json`, where the switch is on; the cases with the switch off set
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
-  development build and a build of the test switch set). A green run does not prove a build whose file holds the
+  development build and a build of the test switch set). A run started with the set `prd` builds `prd.json`, which
+  ignores that switch-off, so there these cases prove nothing. A green run does not prove a build whose file holds the
   switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file. Since the
   login's selection never shows the DFX Web Wallet tile, the cases that prove the redirect-uri rule and `walletEntryPoints`
   off for that tile check it on `/connect`.
