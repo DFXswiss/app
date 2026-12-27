@@ -1381,14 +1381,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   synthetic SPAR shop, and answers every other place URL with HTTP 500, while the rest of that
   spec talks to the local API. It also fulfils `https://tiles.openfreemap.org/**` with an empty
   map style, because this harness never reaches that host and an open style request keeps the
-  network from going idle. It also answers `GET /v1/paymentLink/merchant?route=SPAR` with a SPAR
-  merchant that has no payment methods, because the harness seeds no SPAR route. A green run
-  proves the locations block appears for `merchant=SPAR`,
+  network from going idle. The case labels a Lightning route of its own `SPAR` and sets
+  `publicMerchantInfo` for its owner in the database, and the local API answers the merchant info
+  for it. A green run proves the API answers that route, the locations block appears for `merchant=SPAR`,
   the request is `shopType=SPAR` and `country=CH`, and the page shows neither a country control,
   a shop control, the load error, nor the empty sentence, and that a click on the shop's pin opens
   its name, address and description. It does not prove that the place API
-  returns that shop, that the API answers the merchant info for a SPAR route, or that OpenFreeMap
-  serves tiles.
+  returns that shop, that a deployed environment has a SPAR route, or that OpenFreeMap serves tiles.
 - **The SPAR place-map unit test replaces fetch and MapLibre.**
   `src/__tests__/spar-place-map.test.tsx` stubs `global.fetch` for the place API and replaces
   `maplibre-gl` with a fake map that records markers. A green run proves that with the switch
