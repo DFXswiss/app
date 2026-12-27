@@ -295,6 +295,30 @@ describe('CoinTracking', () => {
       expect(mockCopy).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+      ['no key', undefined],
+      ['another key', 'key-2'],
+    ])('drops the generated key and its secret once the user context reports %s', async (_label, next) => {
+      const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+      const view = renderCoinTracking();
+      fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+      mockKeyCT = 'key-1';
+      await settle(() => generated.resolve({ key: 'key-1', secret: 'secret-1' }));
+      expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+
+      // the key was deleted or replaced elsewhere
+      mockKeyCT = next;
+      await settle(() => view.rerender(<CoinTracking rootRef={{ current: null }} />));
+      expect(screen.queryByText('blanked:secret-1')).not.toBeInTheDocument();
+      expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+
+      // the secret does not come back, also when the context names the key again
+      mockKeyCT = 'key-1';
+      await settle(() => view.rerender(<CoinTracking rootRef={{ current: null }} />));
+      expect(screen.getByText('blanked:key-1')).toBeInTheDocument();
+      expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+    });
+
     it('shows no secret when generating answers without keys', async () => {
       const generated = holdNext<undefined>(mockGenerateKeyCT);
       renderCoinTracking();
@@ -366,6 +390,23 @@ describe('CoinTracking', () => {
       expect(screen.queryByRole('button', { name: 'Delete API key' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
       expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    });
+
+    it('keeps the secret of a generated key while the context still names it after a delete', async () => {
+      const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+      renderCoinTracking();
+      fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+      mockKeyCT = 'key-1';
+      await settle(() => generated.resolve({ key: 'key-1', secret: 'secret-1' }));
+      expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+
+      // the SDK answers the delete at once and reloads the user afterwards; only that reload confirms the removal
+      const deleted = holdNext<void>(mockDeleteKeyCT);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete API key' }));
+      await settle(() => deleted.resolve());
+
+      expect(screen.getByText('blanked:key-1')).toBeInTheDocument();
+      expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
     });
 
     it('shows the message of a failed key deletion', async () => {
@@ -1090,6 +1131,117 @@ describe('CoinTracking', () => {
         expect(mockCopy).toHaveBeenLastCalledWith('account-key');
         fireEvent.click(copySecret);
         expect(mockCopy).toHaveBeenLastCalledWith('secret-1');
+      });
+
+      // Generates the account key beside the wallet key; the reload of the user that follows lists it.
+      async function generateAccountKey(): Promise<ReturnType<typeof renderCoinTracking>> {
+        const view = await renderWithKeys([walletKey]);
+        const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+        fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+        mockKeyCT = 'account-key';
+        mockUser = userWithKeyList();
+        const reloaded = holdNext<unknown[]>(mockGetKeysCT);
+        await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
+        await settle(() => reloaded.resolve([accountKey, walletKey]));
+        return view;
+      }
+
+      function rerenderWith(view: ReturnType<typeof renderCoinTracking>, user: object | undefined): void {
+        mockUser = user;
+        view.rerender(<CoinTracking rootRef={{ current: null }} />);
+      }
+
+      it('shows the generated key and its secret on their own when a reload fails after one that listed its row', async () => {
+        const view = await generateAccountKey();
+
+        // the row of the list holds the secret, and nothing shows twice
+        expect(screen.getAllByText('API key of your account')).toHaveLength(1);
+        expect(screen.getAllByText('blanked:secret-1')).toHaveLength(1);
+        expect(deleteButtons()).toHaveLength(2);
+
+        // a later reload of the user loads the list again, and that request fails
+        const failed = holdNext<never>(mockGetKeysCT);
+        await settle(() => rerenderWith(view, userWithKeyList()));
+        await settle(() => failed.reject({ statusCode: 500, message: 'List failed' }));
+
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('List failed');
+        expect(deleteButtons()).toHaveLength(0);
+        expect(screen.getAllByText('API key of your account')).toHaveLength(1);
+        expect(screen.getByText('blanked:account-key')).toBeInTheDocument();
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+        const copyButtons = screen.getAllByRole('button', { name: 'Copy' });
+        expect(copyButtons).toHaveLength(2);
+        fireEvent.click(copyButtons[0]);
+        expect(mockCopy).toHaveBeenLastCalledWith('account-key');
+        fireEvent.click(copyButtons[1]);
+        expect(mockCopy).toHaveBeenLastCalledWith('secret-1');
+      });
+
+      it('shows no deleted key or secret when the switch comes back after a delete in the one-key view', async () => {
+        const view = await generateAccountKey();
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+
+        // the API withdraws the switch: the one-key view shows the key with its secret
+        await settle(() => rerenderWith(view, { id: 1, capabilities: { canManageHistoryApiKeys: false } }));
+        expect(screen.getByText('blanked:account-key')).toBeInTheDocument();
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+
+        const deleted = holdNext<void>(mockDeleteKeyCT);
+        fireEvent.click(deleteButtons()[0]);
+        expect(mockDeleteKeyCT).toHaveBeenCalledTimes(1);
+        mockKeyCT = undefined;
+        await settle(() => deleted.resolve());
+        expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
+        expect(screen.queryByText('blanked:secret-1')).not.toBeInTheDocument();
+
+        // the switch on again: neither while its list loads nor after does the deleted key or its secret show
+        const reloaded = holdNext<unknown[]>(mockGetKeysCT);
+        await settle(() => rerenderWith(view, userWithKeyList()));
+        expect(screen.getByTestId('spinner')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
+        expect(screen.queryByText('blanked:account-key')).not.toBeInTheDocument();
+        expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+
+        await settle(() => reloaded.resolve([walletKey]));
+        expect(screen.queryByText('blanked:account-key')).not.toBeInTheDocument();
+        expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Generate API key' })).toBeEnabled();
+      });
+
+      it('drops the generated key and its secret when a later list of the account no longer has it', async () => {
+        const view = await generateAccountKey();
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
+
+        // the key was deleted elsewhere; the next list has no account key (keyCT of the context is not renewed yet)
+        const next = holdNext<unknown[]>(mockGetKeysCT);
+        await settle(() => rerenderWith(view, userWithKeyList()));
+        await settle(() => next.resolve([walletKey]));
+
+        expect(screen.queryByText('API key of your account')).not.toBeInTheDocument();
+        expect(screen.queryByText('blanked:account-key')).not.toBeInTheDocument();
+        expect(screen.queryByText('blanked:secret-1')).not.toBeInTheDocument();
+
+        // a failed reload afterwards brings nothing of it back
+        const failed = holdNext<never>(mockGetKeysCT);
+        await settle(() => rerenderWith(view, userWithKeyList()));
+        await settle(() => failed.reject({ statusCode: 500, message: 'List failed' }));
+        expect(screen.getByTestId('error-hint')).toHaveTextContent('List failed');
+        expect(screen.queryByText('blanked:secret-1')).not.toBeInTheDocument();
+        expect(screen.queryByText('API secret')).not.toBeInTheDocument();
+      });
+
+      it('keeps the generated key when a list requested before it arrived does not hold it yet', async () => {
+        const loaded = holdNext<unknown[]>(mockGetKeysCT);
+        const generated = holdNext<{ key: string; secret: string }>(mockGenerateKeyCT);
+        renderCoinTracking();
+        fireEvent.click(screen.getByRole('button', { name: 'Generate API key' }));
+        await settle(() => generated.resolve({ key: 'account-key', secret: 'secret-1' }));
+
+        await settle(() => loaded.resolve([walletKey]));
+
+        expect(screen.getByText('API key of your account')).toBeInTheDocument();
+        expect(screen.getByText('blanked:account-key')).toBeInTheDocument();
+        expect(screen.getByText('blanked:secret-1')).toBeInTheDocument();
       });
     });
 

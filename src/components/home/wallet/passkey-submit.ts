@@ -45,6 +45,13 @@ export function paymentRefusal(error: unknown): PaymentRefusal | undefined {
   return refusalFields((error as { refusal?: unknown }).refusal) ?? refusalFields(error);
 }
 
+// The cause of a wallet payment that failed before signing, on the sell pages (/wallet/sell, /sell-info): wallet-api's
+// sentence, else the text of the error's code (for example the device's refusals before the signature), else nothing,
+// and the page shows its general failure.
+export function paymentCause(error: unknown): string | undefined {
+  return paymentRefusal(error)?.userMessage ?? passkeyErrorText(error);
+}
+
 // What the wallet shows for a failed payment request and whether it offers to send the same request again. wallet-api
 // decides both where it sent them: the text is its `userMessage` and the retry its `retryable`. Without its sentence
 // the text is the one of the error's code (M-14, passkeyMessage: the code table, the status texts, else the general
