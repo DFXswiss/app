@@ -78,6 +78,9 @@ const RUNS = [
   { name: 'jest/trade', tests: ['buy', 'sell'] },
   { name: 'jest/buy info', tests: ['buy-'] },
 ];
+// The run of the setup of the stack the e2e runs of a call share: heavy in every repository.
+const SETUP = { name: 'e2e/stack setup', command: 'node scripts/test-runs/start.js "e2e/stack setup"' };
+RUNS.push(SETUP);
 
 test('the list of the repository has one row for every heavy run of the code', () => {
   assert.match(run(['--check']).lines[0], new RegExp(`^${loadDefinition(ROOT).runs.length} runs, \\d+ ignored$`));
@@ -106,14 +109,15 @@ test('every kind of heavy part is found in the repository', () => {
     'npm run build:dev',
     'npm run widget:dev',
     'node scripts/test-runs/light-checks.js',
+    'node scripts/test-runs/start.js "e2e/stack setup"',
   ]) {
     assert.ok(parts.includes(part), part);
   }
   // Every step of the full run is one of them, also one with another layout.
   const prCi = fs.readFileSync(path.join(ROOT, '.github/workflows/pr.yml'), 'utf8');
   const steps = prCi.match(/if: steps\.mode\.outputs\.full == 'true'/g).length;
-  // The light checks are one part more, and the update of the baselines tests nothing.
-  assert.equal(parts.filter((part) => !/^(e2e|src|\.github)/.test(part)).length, steps + 1);
+  // The light checks and the setup of the stack are two parts more, and the update of the baselines tests nothing.
+  assert.equal(parts.filter((part) => !/^(e2e|src|\.github)/.test(part)).length, steps + 2);
   assert.ok(!parts.includes('.github/workflows/visual-update.yml'));
 });
 
@@ -131,8 +135,18 @@ test('a command that starts a workflow starts the one the run names', () => {
 test('writes a row for every run, keeps a result and drops the row of a run that is gone', (t) => {
   const { root, file } = repository(t, RUNS);
   assert.equal(run(['--check'], { root }).code, 1);
-  assert.deepEqual(run([], { root }), { code: 0, lines: ['8 runs, 0 ignored'] });
-  const names = ['a', 'b', 'codeql', 'e2e/buy', 'jest/buy info', 'jest/trade', 'light', 'visual/home'];
+  assert.deepEqual(run([], { root }), { code: 0, lines: ['9 runs, 0 ignored'] });
+  const names = [
+    'a',
+    'b',
+    'codeql',
+    'e2e/buy',
+    'e2e/stack setup',
+    'jest/buy info',
+    'jest/trade',
+    'light',
+    'visual/home',
+  ];
   const rows = names.map((name) => `${name},0,0,0,,`);
   assert.equal(fs.readFileSync(file, 'utf8'), `${[HEADER, ...rows].join('\n')}\n`);
   assert.equal(run(['--check'], { root }).code, 0);
@@ -149,6 +163,7 @@ test('writes a row for every run, keeps a result and drops the row of a run that
 test('names what no run holds, what a run holds in vain, and what two runs hold', (t) => {
   const { root } = repository(t, [
     ...RUNS.slice(1, 7),
+    SETUP,
     { name: 'e2e/again', files: ['buy.spec.ts', 'gone.spec.ts'] },
     { name: 'a', command: 'make a' },
     { name: 'jest/nothing', tests: ['gone-'] },
@@ -183,13 +198,14 @@ test('prints the command that starts each run alone', (t) => {
   assert.deepEqual(run(['--commands'], { root }).lines.slice(6), [
     'jest/trade: jest src/__tests__/buy.test.ts src/__tests__/sell.test.ts',
     'jest/buy info: jest src/__tests__/buy-info.test.ts',
+    'e2e/stack setup: node scripts/test-runs/start.js "e2e/stack setup"',
   ]);
   const { commands, runs } = loadDefinition(ROOT);
   for (const entry of runs) assert.doesNotMatch(commandOf(entry, commands, ROOT), /[{}]/, entry.name);
 });
 
 test('a Jest test file whose name fits no run is named', (t) => {
-  const { root } = repository(t, RUNS.slice(0, 6).concat({ name: 'jest/trade', tests: ['buy'] }));
+  const { root } = repository(t, RUNS.slice(0, 6).concat({ name: 'jest/trade', tests: ['buy'] }, SETUP));
   assert.deepEqual(run(['--check'], { root }).lines.slice(1), ['- src/__tests__/sell.test.ts: heavy, but in no run']);
 });
 
@@ -245,7 +261,7 @@ test('--ignore and --unignore change the last column of one row alone', (t) => {
   fs.writeFileSync(file, `${HEADER}\ncodeql,${RAN},\n`);
   assert.deepEqual(call('--ignore', 'codeql', '2027-01-24T12:00:00Z'), {
     code: 0,
-    lines: ['8 runs, 1 ignored', '- codeql: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
+    lines: ['9 runs, 1 ignored', '- codeql: ignored until 2027-01-24T12:00:00Z, pass on 2026-12-24T08:00:00Z'],
   });
   // A run without a row gets one.
   assert.equal(
@@ -287,7 +303,7 @@ test('--check names a wrong time and is red, and takes a list from before the co
   ]) {
     assert.deepEqual(check(text.replace('\na,0,0,0,,', `$&${until}`)), {
       code: 1,
-      lines: ['8 runs, 0 ignored', `- a: ${reason}`],
+      lines: ['9 runs, 0 ignored', `- a: ${reason}`],
     });
   }
   assert.equal(run(['--unignore', 'a'], { root, now: NOW }).code, 0);
@@ -296,7 +312,7 @@ test('--check names a wrong time and is red, and takes a list from before the co
   // Every row without the column, with the header of then or of now, and one alone.
   const old = text.replaceAll(',,\n', ',\n');
   for (const content of [old.replace(HEADER, OLD_HEADER), old, text.replace('\na,0,0,0,,', '\na,0,0,0,')]) {
-    assert.deepEqual(check(content), { code: 0, lines: ['8 runs, 0 ignored'] });
+    assert.deepEqual(check(content), { code: 0, lines: ['9 runs, 0 ignored'] });
     run([], { root });
     assert.equal(fs.readFileSync(file, 'utf8'), text);
   }
