@@ -907,9 +907,7 @@ test.describe('Auth area e2e', () => {
     const response = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v1/auth/invite/config`);
     expect(response.status, 'GET /v1/auth/invite/config of the DFX API').toBe(200);
     const offered = ((await response.json()) as { keyPairLogin?: unknown }).keyPairLogin === true;
-    test
-      .info()
-      .annotations.push({ type: 'switch', description: `dfx-api:keyPairLogin=${offered ? 'on' : 'not offered'}` });
+    test.info().annotations.push({ type: 'switch', description: `api:keyPairLogin=${offered ? 'on' : 'off'}` });
     return offered;
   }
 
@@ -939,26 +937,38 @@ test.describe('Auth area e2e', () => {
     await expect(page.locator(KEY_PAIR_TILE)).toBeVisible();
   });
 
-  test('/login/key-pair says only that the login is not available while the DFX API does not have it', async ({
-    page,
-  }) => {
-    test.skip(
-      !testSwitch('agentWalletLogin'),
-      'the switch agentWalletLogin is off: the address shows the login choices',
-    );
-    test.skip(await keyPairLoginOffered(), 'the DFX API of this run has the key pair login');
+  /**
+   * The key pair login of /login/key-pair in the positions of the run, recorded on the case: while the switch
+   * agentWalletLogin is off the address shows the login choices and no form; while the DFX API does not have the login
+   * (keyPairLoginOffered) the page says only that the login is not available. Returns whether the case goes on with the
+   * login.
+   */
+  async function keyPairLoginOn(page: Page): Promise<boolean> {
+    if (!followSwitch('agentWalletLogin')) {
+      await page.goto('/login/key-pair?lang=en');
+      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
+      return false;
+    }
+    if (await keyPairLoginOffered()) return true;
     await page.goto('/login/key-pair?lang=en');
     await expect(page.getByRole('status')).toHaveText('This login method is not available.', { timeout: 15000 });
     await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
+    return false;
+  }
+
+  test('/login/key-pair shows the login form while the DFX API has the key pair login and says only that the login is not available while it does not', async ({
+    page,
+  }) => {
+    if (!(await keyPairLoginOn(page))) return;
+    await page.goto('/login/key-pair?lang=en');
+    await expect(page.locator('form[name="key-pair-login"]')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('This login method is not available.', { exact: true })).toHaveCount(0);
   });
 
   test('an agent logs in twice with its key pair and reaches the same account', async ({ page, browser }) => {
     test.setTimeout(90000);
-    test.skip(
-      !testSwitch('agentWalletLogin'),
-      'the switch agentWalletLogin is off: the address shows the login choices',
-    );
-    test.skip(!(await keyPairLoginOffered()), 'the DFX API of this run does not have the key pair login yet');
+    if (!(await keyPairLoginOn(page))) return;
     const { publicKey, privateKey } = generateKeyPairSync('ed25519');
     const key = required(publicKey.export({ format: 'jwk' }).x, 'the public key');
     const signatureOf = (text: string) => sign(null, Buffer.from(text, 'utf8'), privateKey).toString('base64url');
@@ -3158,7 +3168,9 @@ test.describe('Auth area e2e', () => {
     page,
   }) => {
     test.setTimeout(120000);
-    test.skip(!(await keyPairLoginOffered()), 'the DFX API of this run does not have the key pair login yet');
+    // A DFX API without the key pair login (keyPairLoginOffered, recorded on the case) has no login key to name: the
+    // answer of GET /v1/auth/invite/config proves that, and the case ends there.
+    if (!(await keyPairLoginOffered())) return;
     const keyPair = generateKeyPairSync('ed25519');
     const publicKey = required(keyPair.publicKey.export({ format: 'jwk' }).x, 'the public key');
 

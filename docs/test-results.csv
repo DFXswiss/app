@@ -88,7 +88,7 @@ jest/wallet support,2026-12-26T16:02:14Z,10.387,2,pass,
 pr review bot,2026-12-26T10:51:44Z,103.000,4,pass,2027-01-02T00:00:00Z
 tooling/light checks,2026-12-26T08:44:15Z,98.894,2,pass,
 tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass,
-tooling/release gate,2026-12-26T14:34:58Z,31.617,2,pass,
+tooling/release gate,2026-12-27T14:00:53Z,26.965,4,pass,
 visual/account,2026-12-27T09:44:20Z,132.783,8,pass,
 visual/buy and sell,2026-12-27T03:52:47Z,148.588,8,pass,
 visual/compliance,2026-12-27T09:31:13Z,106.847,8,pass,

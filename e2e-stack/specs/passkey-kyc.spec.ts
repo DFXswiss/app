@@ -29,9 +29,10 @@
  *   Back inside the step returns to the overview of the page, the API completes the step, and the page returns by
  *   itself to /wallet/buy without the return parameter.
  *
- * Follows the switches it depends on (recorded on the case): `walletKyc`, which the harness builds on (its position off
- * is proven by app-routes.test.tsx, "wallet KYC route"), and for the password account the password wallet on both
- * sides of the loc build (passwordWalletOn with target `loc`).
+ * Follows the switches it depends on in the switch set of the run (recorded on the case) and never skips: `walletKyc`
+ * (off, /wallet/kyc shows what the app shows for a path it does not know, and the case ends there; app-routes.test.tsx,
+ * "wallet KYC route", proves both positions of the route as well), and for the password account the password wallet
+ * on both sides of the loc build (passwordWalletOn with target `loc`).
  *
  * What the tests plant: the verified account the mail belongs to (createUser, KYC level 50, with personal data), as
  * the merge cases of sell-swap.spec.ts do; for the steps after the identification, on the wallet's own DFX account,
@@ -77,6 +78,7 @@ import {
   walletPage,
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn, switchOn } from './fixtures/password-wallet';
+import { expectUnknownPage } from './fixtures/switch-off';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
 const TITLE = 'Verify identity';
@@ -145,8 +147,8 @@ async function openKyc(page: Page, kind: Kind): Promise<void> {
 /**
  * A new wallet of `kind` on the loc build, open on the desk: its DFX login address (index 0) and the page's origin. A
  * password account follows the password wallet on both sides first (passwordWalletOn); undefined ends the case there.
- * The page needs the switch walletKyc, which the harness builds on (test.json); its position off is proven by
- * app-routes.test.tsx ("wallet KYC route"), since no harness build has it off.
+ * The page needs the switch walletKyc, followed in the switch set of the run: while it is off the wallet proves
+ * /wallet/kyc unreachable (expectUnknownPage) and answers undefined as well.
  */
 async function openNewWallet(
   page: Page,
@@ -155,7 +157,6 @@ async function openNewWallet(
 ): Promise<{ address: string; origin: string } | undefined> {
   await setWalletApiReachable(true);
   if (kind === 'password' && !(await passwordWalletOn(page, `${name} password switched off`, 'loc'))) return undefined;
-  expect(switchOn('walletKyc'), 'the harness builds the switch walletKyc on').toBe(true);
   await installPrfAuthenticator(page, { prf: kind === 'prf' });
   await openWallet(page);
   if (kind === 'prf') await registerWallet(page, `${name} wallet`);
@@ -163,7 +164,14 @@ async function openNewWallet(
   // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
   const address = await openReceiveAddress(page);
   await backToDesk(page, 'Receive');
-  return { address, origin: new URL(page.url()).origin };
+  const origin = new URL(page.url()).origin;
+  // walletKyc in the switch set of the run, recorded on the case: off, /wallet/kyc shows what the app shows for a path
+  // it does not know (featureRoute of App.tsx), and the case ends there.
+  if (!switchOn('walletKyc')) {
+    await expectUnknownPage(page, origin, '/wallet/kyc');
+    return undefined;
+  }
+  return { address, origin };
 }
 
 /** The DFX account the wallet's first DFX sign-in on /wallet/kyc created, and its KYC code. */

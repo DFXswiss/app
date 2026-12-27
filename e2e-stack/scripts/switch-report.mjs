@@ -12,7 +12,8 @@
 //    its function while the switch is on and proves the off position the switch defines while it is off, and a case
 //    whose backend offers no feature proves that and ends. Two kinds of skip stay, and each is listed: a pending case
 //    (`test.fixme`, a gap the spec declares in every switch set), and a case that is no case of this run (OUTSIDE_RUN:
-//    a measurement started on its own, or a check of the repository checkout the tests image does not hold).
+//    a measurement started on its own, a check of the repository checkout the tests image does not hold, or a shared
+//    file the stand-in of the test stack cannot run).
 // 4. Fails when a case failed, or when the report holds no case at all.
 //
 // Usage: node e2e-stack/scripts/switch-report.mjs <report.json> <switch set> [<features dir>]
@@ -72,13 +73,17 @@ if (tests.length === 0) errors.push('the report holds no case');
 const failed = tests.filter((t) => t.status === 'unexpected' || t.status === 'flaky');
 for (const t of failed) errors.push(`failed: ${t.file} › ${t.title} (${t.status})`);
 
-// The cases that belong to another run, by file and exact skip reason. No switch and no backend feature decides them; a
-// new entry needs the same proof.
+// The cases that belong to another run, by file and exact skip reasons. No switch and no backend feature decides them;
+// a new entry needs the same proof.
 const OUTSIDE_RUN = new Map([
-  ['response-times.spec.ts', 'measures only for scripts/response-times/measure.js'],
-  ['wallet-support-timing.spec.ts', 'measures only with the production volume (E2E_SUPPORT_*)'],
-  ['route-coverage.spec.ts', 'no repository checkout'],
-  ['test-runs.unit.spec.ts', 'the tests image holds no scripts/test-runs'],
+  ['response-times.spec.ts', ['measures only for scripts/response-times/measure.js']],
+  ['wallet-support-timing.spec.ts', ['measures only with the production volume (E2E_SUPPORT_*)']],
+  ['route-coverage.spec.ts', ['no repository checkout']],
+  ['test-runs.unit.spec.ts', ['the tests image holds no scripts/test-runs']],
+  // shared/wallet-sell.spec.ts runs only on a real environment (its line `ci` false): a passkey belongs to its
+  // relying party, and the stand-in's address is none of the stack's wallet-api; the stack runs the sale in
+  // passkey-wallet.spec.ts.
+  ['shared-run-mode.spec.ts', ['the stand-in address is no relying party of the stack’s wallet-api (PASSKEY_ORIGIN)']],
 ]);
 
 const pending = [];
@@ -86,7 +91,7 @@ const outside = [];
 for (const t of tests.filter((entry) => entry.status === 'skipped')) {
   const skips = t.annotations.filter((a) => a.type === 'skip');
   const expected = OUTSIDE_RUN.get(path.basename(t.file));
-  if (expected && skips.length > 0 && skips.every((a) => a.description === expected)) {
+  if (expected && skips.length > 0 && skips.every((a) => expected.includes(a.description))) {
     outside.push(t);
     continue;
   }

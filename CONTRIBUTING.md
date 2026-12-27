@@ -582,7 +582,8 @@ build with the switch off has it.
   names as refused, not sent or cancelled shows that state alone, without the payout. `window.__dfxWalletSellFlowOff` switches it off at runtime,
   never on (above). `src/__tests__/wallet-trade.test.tsx` and `src/__tests__/wallet-trade-sell-switch.test.ts` test
   both positions; `e2e/wallet-sell-bank-account-dialog.spec.ts`, `e2e/wallet-trade-unavailable.spec.ts` and the
-  full-stack cases named "switch walletSellFlow off" run the position off with that override.
+  full-stack cases named "switch walletSellFlow off" run the position off, with that override while the switch set of
+  the run holds the switch on.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
@@ -1035,12 +1036,14 @@ build with the switch off has it.
   `src/__tests__/tfa-screen-wallet.test.tsx`, `src/__tests__/passkey-desk.test.tsx` ("the KYC page"),
   `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
   and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
-  both positions of the switch, and `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
+  both positions of the switch, and the cases of `e2e-stack/specs/passkey-kyc.spec.ts` follow it in the switch set of
+  the run, for a PRF and a password account.
 - `sparPlaceDetails` (the owner's order of 2026-12-26): when it is on, the SPAR map on `/pl` asks the OpenCryptoPay
   place API for `shopType=SPAR` and shows the address and the description of a shop in its popup, and the address in
   the name of its pin. When it is off, the map asks for `shopName=SPAR` and shows neither. The place API belongs to
   OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
-  `src/__tests__/spar-place-map.test.tsx` tests both positions.
+  `src/__tests__/spar-place-map.test.tsx` tests both positions, and the SPAR case of
+  `e2e-stack/specs/payment-links.spec.ts` follows it in the switch set of the run.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -4744,7 +4747,8 @@ switch whose off position is the earlier behaviour (for example `walletPasskeyOn
 switch which cases ran in which position and fails when a switch of the set was followed by no case, when a case
 failed, and when a case was skipped: only a pending case (`test.fixme`) and a case of
 another run stay, and both are listed (`OUTSIDE_RUN` of `e2e-stack/scripts/switch-report.mjs`: a measurement started on
-its own, or a check of the repository checkout the tests image does not hold). A case whose backend does not offer its feature at all (for example swap in
+its own, a check of the repository checkout the tests image does not hold, or a shared file the stand-in of the test
+stack cannot run). A case whose backend does not offer its feature at all (for example swap in
 the API's loc environment) proves that and ends, as a case of a switch that is off does.
 
 The release into `main` asks for no run of its own: its gate judges the lists of the test runs and response times (see

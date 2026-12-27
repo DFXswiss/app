@@ -3,6 +3,7 @@ import { apiGet, apiPut } from './api-client';
 import { loginAs } from './auth';
 import { queryRows, waitForRow } from './db';
 import { createBankAccount, ensurePersonalDataComplete, syntheticSwissIban, TEST_IBAN, trackRow } from './factories';
+import { appSwitch } from './feature-switches';
 import { backToDesk, bitcoinReceiveAddress, expectDesk, walletPage } from './passkey-wallet';
 import { switchOn } from './password-wallet';
 
@@ -15,9 +16,10 @@ import { switchOn } from './password-wallet';
 
 /**
  * Whether the harness builds show the wallet's own two steps of the bank purchase. A case that depends on a switch reads
- * it from the test switch set (CONTRIBUTING.md; fixtures/feature-switches.ts, testSwitch, through switchOn, which
- * records each on the case): the tile opens /wallet/buy only with walletTradePages on, and /wallet/buy shows the two
- * steps only with walletBuyFlow on. Both are read, so the case records both positions.
+ * it from the switch set of the run (CONTRIBUTING.md; fixtures/feature-switches.ts, followSwitch, through switchOn,
+ * which records each on the case): the tile opens /wallet/buy only with walletTradePages on, and /wallet/buy shows the
+ * two steps only with walletBuyFlow on. Both are read, so the case records both positions. While it answers false, a
+ * case of the two steps proves the off position with expectNoWalletBuyFlow instead of skipping.
  */
 export function walletBuyFlowOn(): boolean {
   const pages = switchOn('walletTradePages');
@@ -25,8 +27,28 @@ export function walletBuyFlowOn(): boolean {
   return pages && flow;
 }
 
-/** The reason of a case of the two steps that the test switch set leaves without them. */
-export const WALLET_BUY_FLOW_OFF = 'walletTradePages or walletBuyFlow is off in the test switch set';
+/**
+ * The off position of the wallet's own bank purchase (walletBuyFlowOn false) for a case of its two steps, from the desk
+ * of an open wallet: Bank purchase of Receive leads to the app's buy form, in the wallet's page /wallet/buy while
+ * walletTradePages is on and as the hand-off to the app's /buy while it is off, and nothing of the two steps or their
+ * fitted page shows. PW-TR-022 of passkey-wallet.spec.ts runs the app's form in the wallet's page up to its order.
+ */
+export async function expectNoWalletBuyFlow(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  const receive = walletPage(page, 'Receive');
+  await bitcoinReceiveAddress(receive);
+  await receive.getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  // The positions walletBuyFlowOn followed and recorded already.
+  if (appSwitch('walletTradePages')) {
+    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+  } else {
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/buy');
+  }
+  await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
+  await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
+  await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
+}
 
 // How long the wallet waits for the answer to a confirmation (CONFIRM_TIMEOUT_MS of wallet-buy-quote.hook.ts).
 const CONFIRM_TIMEOUT_MS = 20_000;

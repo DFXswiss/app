@@ -120,7 +120,7 @@ function tableHeader(page: Page, label: string): Locator {
  * signals the feature through the data itself, the field `source` of the rows of its ticket list (DFXswiss/backend#7226).
  * Reads the row of ticket `issueId` from the same list call the dashboard makes (`GET support/issue/list`, searched for the
  * ticket's ID, which the API matches exactly) as the staff session `jwt`, records the position on the case (annotation
- * `switch`, `dfx-api:supportIssueSource=on|off`) and returns the source the API names, undefined while it sends none.
+ * `switch`, `api:supportIssueSource=on|off`) and returns the source the API names, undefined while it sends none.
  */
 async function listedTicketSource(jwt: string, issueId: number): Promise<string | undefined> {
   const listed = await apiGet<{ data: { id: number; source?: unknown }[] }>(`support/issue/list?query=${issueId}`, {
@@ -136,7 +136,7 @@ async function listedTicketSource(jwt: string, issueId: number): Promise<string 
   }
   test.info().annotations.push({
     type: 'switch',
-    description: `dfx-api:supportIssueSource=${source === undefined ? 'off' : 'on'}`,
+    description: `api:supportIssueSource=${source === undefined ? 'off' : 'on'}`,
   });
   return source;
 }

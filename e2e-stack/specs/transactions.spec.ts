@@ -1196,14 +1196,26 @@ test('a failing guest refund link reports the error without the action secret', 
 
 // The app keeps no switch of its own for the key list: it follows the DFX API's switch historyApiKeyList, which
 // GET /v2/user reports as the capability canManageHistoryApiKeys (src/util/cointracking-key-list-capability.util.ts).
-// Each case reads that capability of its own session from the harness's API at run time, records it on the case and
-// runs only while the API reports it on; an API without the switch sends no capability, and the app then shows the
-// single key as before.
-async function skipUnlessKeyListOn(jwt: string): Promise<void> {
+// Each case reads that capability of its own session from the harness's API at run time and records it on the case
+// (`api:historyApiKeyList=on|off`, scripts/switch-report.mjs). While the API reports it off (an API without the switch
+// sends no capability), the case proves the off position, the single key as before without a request to the list, and
+// ends there; it never skips.
+async function keyListOn(page: Page, jwt: string): Promise<boolean> {
   const user = await apiGet<{ capabilities?: { canManageHistoryApiKeys?: unknown } }>('user', { jwt, version: 'v2' });
   const on = user.capabilities?.canManageHistoryApiKeys === true;
-  test.info().annotations.push({ type: 'switch', description: `dfx-api:historyApiKeyList=${on ? 'on' : 'off'}` });
-  test.skip(!on, 'the DFX API reports its switch historyApiKeyList off (capability canManageHistoryApiKeys)');
+  test.info().annotations.push({ type: 'switch', description: `api:historyApiKeyList=${on ? 'on' : 'off'}` });
+  if (on) return true;
+  const listRequests: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.startsWith('/v1/user/apiKeys/')) listRequests.push(request.url());
+  });
+  await openCoinTracking(page, jwt);
+  // The account has no key yet: the single-key screen offers to generate one, and shows no key of the list.
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toBeVisible();
+  await expect(page.getByText('API key of your account', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('API key of a wallet', { exact: true })).toHaveCount(0);
+  expect(listRequests, 'no request to the key list (GET /v1/user/apiKeys/CT)').toEqual([]);
+  return false;
 }
 
 // An old key of a wallet address, as accounts from before 2022 hold one. No customer route creates such a key any more,
@@ -1244,7 +1256,7 @@ test('Cointracking lists the account key and an old wallet key and deletes exact
   page,
 }) => {
   const user = await createUser({ tag: 'tx-ct-keys', kycLevel: 30, completePersonalData: true });
-  await skipUnlessKeyListOn(user.jwt);
+  if (!(await keyListOn(page, user.jwt))) return;
   const walletKey = await seedWalletKey(user.userId);
   const accountKey = required(
     (await apiPost<{ key: string; secret: string }>('user/apiKey/CT', undefined, { jwt: user.jwt })).key,
@@ -1285,7 +1297,7 @@ test('Cointracking generates the account key beside an old wallet key once the w
   page,
 }) => {
   const user = await createUser({ tag: 'tx-ct-generate', kycLevel: 30, completePersonalData: true });
-  await skipUnlessKeyListOn(user.jwt);
+  if (!(await keyListOn(page, user.jwt))) return;
   await seedWalletKey(user.userId);
 
   await openCoinTracking(page, user.jwt);

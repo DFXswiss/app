@@ -101,7 +101,7 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
-import { pickSaleFlow, SALE_FLOW_TITLES, SALE_FLOWS, type SaleFlow } from './fixtures/wallet-sell';
+import { pickSaleFlow, SALE_FLOW_TITLES, saleFlows, type SaleFlow } from './fixtures/wallet-sell';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1802,10 +1802,11 @@ test.describe('KYC step TaxResidence', () => {
       await expectHintOpensStep(page, wallet.userDataId);
     });
 
-    // Both positions of the switch walletSellFlow. The hint with its way into the KYC step is the app's sell form's
-    // ('form', the page as a build with the switch off has it). The wallet's own sale ('own') has no way into the main
-    // app: it names the missing tax residence in a notice without a button and keeps its button off.
-    for (const flow of SALE_FLOWS) {
+    // The positions of the switch walletSellFlow the switch set of the run gives (saleFlows). The hint with its way
+    // into the KYC step is the app's sell form's ('form', the page as a build with the switch off has it). The wallet's
+    // own sale ('own') has no way into the main app: it names the missing tax residence in a notice without a button
+    // and keeps its button off.
+    for (const flow of saleFlows()) {
       test(`/wallet/sell without the self-certification ${flow === 'own' ? 'names the missing tax residence without a way into the app' : 'shows the hint, and Declare tax residence opens the step'}${SALE_FLOW_TITLES[flow]}`, async ({
         page,
       }) => {

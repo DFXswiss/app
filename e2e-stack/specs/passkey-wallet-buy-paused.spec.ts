@@ -24,8 +24,8 @@ import { setWalletApiReachable } from './fixtures/wallet-api';
 import {
   bankPurchaseFromReceive,
   deskAfterReload,
+  expectNoWalletBuyFlow,
   makeBuyReady,
-  WALLET_BUY_FLOW_OFF,
   walletBuyFlowOn,
   walletPausedConfirmationCase,
 } from './fixtures/wallet-buy';
@@ -68,7 +68,16 @@ test.describe('Passkey wallet: own bank purchase while buying is paused', () => 
     page,
   }) => {
     test.setTimeout(420_000);
-    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
+    if (!walletBuyFlowOn()) {
+      // Without the wallet's own two steps (recorded on the case) Bank purchase of a new wallet leads to the app's buy
+      // form, and the case ends there; the API's buy is never paused for it.
+      await setWalletApiReachable(true);
+      await installPrfAuthenticator(page);
+      await openWallet(page);
+      await registerWallet(page, 'E2E buy paused flow off wallet');
+      await expectNoWalletBuyFlow(page);
+      return;
+    }
     const wallet = await readyBuyWallet(page, 'E2E buy paused wallet');
     await walletPausedConfirmationCase(page, wallet);
   });

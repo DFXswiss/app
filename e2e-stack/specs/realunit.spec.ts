@@ -187,7 +187,7 @@ async function followTransferCostLimits(jwt: string): Promise<boolean> {
   let status: number | undefined;
   await apiGet(TRANSFER_COST_LIMIT, { jwt, expectOk: false, onStatus: (s) => (status = s) });
   expect([200, 404], 'GET admin/transfer-cost-limit is served or not mounted').toContain(status);
-  test.info().annotations.push({ type: 'switch', description: `dfx-api:realUnit=${status === 200 ? 'on' : 'off'}` });
+  test.info().annotations.push({ type: 'switch', description: `api:realUnit=${status === 200 ? 'on' : 'off'}` });
   return status === 200;
 }
 

@@ -1112,16 +1112,18 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   pages, one on `/wallet/buy` and two on `/wallet/sell`. They depend on the app switches `walletBuyFlow` and
   `walletSellFlow`: while the switch of the page is on, the wallet's own purchase or sale names the missing tax
   residence in a notice without a button or link, keeps its main button disabled and opens no step; while it is off,
-  the page holds the app's form and its hint opens the step. The sale has a case for each position: the one with the
-  switch off turns it off in the page, the one with the switch on is skipped while the test switch set
-  (`src/config/features/test.json`) has it off. For the purchase a run proves only the position that set selects. Each
+  the page holds the app's form and its hint opens the step. The sale runs the positions the switch set of the run
+  gives (`saleFlows` of `e2e-stack/specs/fixtures/wallet-sell.ts`): both while the set holds the switch on and its build
+  reads the runtime switch-off (the set `test`), otherwise the position of the set. For the purchase a run proves only
+  the position that set selects. Each
   case registers a wallet with a virtual passkey, lets its tile sign in to the
   API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
   mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
   They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. A third case
-  (PW-TR-022) runs `/wallet/buy` with the app switch `walletBuyFlow` off, which no build of the harness has: it sets
-  `window.__dfxWalletBuyFlowOff` before the app starts (`walletBuyFlowOn` of `src/config/feature-flags.ts` reads it
-  only in a development build and a build of the test switch set), and the page then holds the app's buy form in the
+  (PW-TR-022) runs `/wallet/buy` with the app switch `walletBuyFlow` off: in a switch set that holds it off as the set
+  has it, and while the set holds it on it sets `window.__dfxWalletBuyFlowOff` before the app starts (`walletBuyFlowOn`
+  of `src/config/feature-flags.ts` reads it only in a development build and a build of the test switch set, so the case
+  is defined there only), and the page then holds the app's buy form in the
   wallet's page, gets a quote of the real API for the wallet's own account and places its order. Three cases are written for
   the order forms of the Safe (deposit, withdrawal, swap) and do **not** run in this harness either. The Safe sends an
   order with the token of its custody user (`POST /v1/custody/order`, a route of the role Custody), so they need an
@@ -1461,8 +1463,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   with the published SPAR shop locations, which hold one Liechtenstein shop (SPAR Triesen), plus a
   synthetic Liechtenstein SPAR pin (SPAR Vaduz) and a synthetic Volg pin. The page must plot none of these three.
   Names, addresses and coordinates of the published shops are that published list.
-  This spec and the payment-link stack spec below run with the switch `sparPlaceDetails` on, as in
-  the test switch set; the unit test below covers it off.
+  This spec runs with the switch `sparPlaceDetails` on, as in the test switch set; the payment-link stack spec below
+  follows the switch set of the run (on: `shopType=SPAR` with the address and the description; off: `shopName=SPAR`
+  with the name only), and the unit test below covers it off.
   Country is on each fixture row; the page draws a pin only when country is CH.
   The map does not list shop names. Any other place URL, including `/map/filters`, is answered
   with HTTP 500. It also fulfils `**/v1/**`, `**/v2/**` and `**/paymentLink/**` so `/pl?merchant=SPAR`

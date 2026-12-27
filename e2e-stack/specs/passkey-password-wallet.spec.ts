@@ -94,7 +94,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
-import { deskAfterReload, WALLET_BUY_FLOW_OFF, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
+import { deskAfterReload, expectNoWalletBuyFlow, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -168,7 +168,9 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await page.getByLabel('Wallet name').fill('E2E password wallet');
     await device.setUserVerified(false);
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.getByLabel('Wallet name')).toHaveValue('E2E password wallet');
     expect(await device.passkeys()).toEqual([]);
     expect(requests.filter((request) => request.endsWith('/register/finish'))).toEqual([]);
@@ -317,9 +319,11 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     page,
   }) => {
     test.setTimeout(420_000);
-    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
     if (!(await passwordWalletOn(page))) return;
     await registerPasswordWallet(page, 'E2E password buy', { keepUnlocked: false });
+    // Without the wallet's own two steps (walletBuyFlowOn, recorded on the case) Bank purchase leads to the app's buy
+    // form, and the case ends there.
+    if (!walletBuyFlowOn()) return expectNoWalletBuyFlow(page);
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     await walletBuyCases(page, {
