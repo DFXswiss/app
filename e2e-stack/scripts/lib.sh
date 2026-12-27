@@ -70,32 +70,42 @@ build_tests_image() {
   compose build tests
 }
 
-# The app builds of the hosted relying parties and the isolated loc profiles (compose.yml: frontend-stg, frontend-dev,
-# frontend-locdev, frontend-locstg; images/frontend/Dockerfile). Each runs a whole `react-app-rewired build`, and one
-# `compose build` call builds all the services it names at once: four at once ran the CI runner out of memory (run
-# 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143), two at once did not. So they are
-# built in batches of at most APP_BUILD_BATCH_MAX, one batch after the other. Each batch is the same `compose build`
-# as before (same Dockerfile, build args, layer cache and dependency layer shared with `frontend`), always from this
-# checkout. No two of them can share an image: each bakes its own API and public URL into the bundle (build args).
-APP_BUILD_BATCH_MAX=2
-APP_BUILD_BATCHES=(
-  "frontend-stg frontend-dev"
-  "frontend-locdev frontend-locstg"
-)
+# The app builds of the hosted relying parties and the isolated loc profiles (compose.yml; images/frontend/Dockerfile).
+# Each runs a whole `react-app-rewired build`, and one `compose build` call builds all the services it names at once. The
+# memory of a build grows with the cores, because it starts a minifier process for each of them, so as many run at once
+# as fit into the memory of the Docker host, and never more than two: four at once ran the CI runner out of memory (run
+# 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143). Each call is the same `compose build`
+# as for a single image (same Dockerfile, build args, layer cache and dependency layer shared with `frontend`), always
+# from this checkout. No two of them can share an image: each bakes its own API and public URL into the bundle.
+APP_BUILD_SERVICES=(frontend-stg frontend-dev frontend-locdev frontend-locstg)
+APP_BUILDS_AT_ONCE_MAX=2
+# What one build takes at its peak, in MiB.
+APP_BUILD_MEMORY_BASE=5000
+APP_BUILD_MEMORY_PER_CORE=600
 
-# Builds APP_BUILD_BATCHES in order; the first batch that fails (or names more than APP_BUILD_BATCH_MAX services)
-# ends it with status 1, and no later batch is built.
+# Prints how many app builds run at once: one where two do not fit, or where Docker does not name its cores and memory.
+app_builds_at_once() {
+  local cores bytes needed count
+  read -r cores bytes <<< "$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null || true)"
+  if ! [[ "$cores" =~ ^[1-9][0-9]*$ && "$bytes" =~ ^[1-9][0-9]*$ ]]; then
+    echo 1
+    return
+  fi
+  needed=$((APP_BUILD_MEMORY_BASE + cores * APP_BUILD_MEMORY_PER_CORE))
+  count=$((bytes / 1048576 / needed))
+  echo $((count < 1 ? 1 : count > APP_BUILDS_AT_ONCE_MAX ? APP_BUILDS_AT_ONCE_MAX : count))
+}
+
+# Builds APP_BUILD_SERVICES in order, as many at once as fit; the first call that fails ends it with status 1, and no
+# later image is built.
 build_app_images() {
-  local batch services
-  for batch in "${APP_BUILD_BATCHES[@]}"; do
-    read -r -a services <<< "$batch"
-    if (( ${#services[@]} == 0 || ${#services[@]} > APP_BUILD_BATCH_MAX )); then
-      log_error "App build batch '${batch}' names ${#services[@]} services; at most ${APP_BUILD_BATCH_MAX} build at once."
-      return 1
-    fi
-    log_info "Building the app images ${batch} (at most ${APP_BUILD_BATCH_MAX} app builds at once)..."
+  local at_once first services
+  at_once="$(app_builds_at_once)"
+  for ((first = 0; first < ${#APP_BUILD_SERVICES[@]}; first += at_once)); do
+    services=("${APP_BUILD_SERVICES[@]:first:at_once}")
+    log_info "Building the app images ${services[*]} (${at_once} at once)..."
     if ! compose build "${services[@]}"; then
-      log_error "Building the app images ${batch} failed."
+      log_error "Building the app images ${services[*]} failed."
       return 1
     fi
   done

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-// The app builds of the same harness (batches of at most two), run by the same step of .github/workflows/pr.yml.
+// The app builds of the same harness (as many at once as fit into the memory), run by the same step of .github/workflows/pr.yml.
 import './e2e-stack-app-builds.test.mjs';
 // The --no-deps starts of the same harness (every dependency started and healthy before), run by the same step.
 import './e2e-stack-no-deps-starts.test.mjs';

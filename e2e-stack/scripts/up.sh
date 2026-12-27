@@ -231,8 +231,8 @@ compose build wallet-link wallet-link-dev wallet-link-locdev price-mock wallet-d
 # no prebuilt image of them, and a stale one would test old code. They share the dependency layer of `frontend`.
 # The isolated loc builds (frontend-locdev, frontend-locstg) carry the onchain cases that need DEV's or STG's
 # wallet-api switches, since the STG and DEV builds run Bitcoin mainnet, which no chain of this sandbox serves.
-# The four app builds run in batches of at most two (lib.sh, build_app_images): four at once ran the runner out of
-# memory. A failed batch ends the start here (set -e).
+# As many of the four app builds run at once as fit into the memory, at most two (lib.sh, build_app_images). A failed
+# build ends the start here (set -e).
 log_info "Building the STG and DEV databases and tls-edge..."
 compose build wallet-db-stg wallet-db-dev tls-edge
 build_app_images
