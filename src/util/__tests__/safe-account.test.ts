@@ -1,4 +1,8 @@
-import { CustodyAccount } from 'src/dto/safe.dto';
+jest.mock('@dfx.swiss/react', () => ({
+  CustodyAccessLevel: { READ: 'Read', WRITE: 'Write' },
+}));
+
+import { CustodyAccessLevel, CustodyAccount } from '@dfx.swiss/react';
 import { canActOn, isOwnAccount } from '../safe-account';
 
 function account(overrides: Partial<CustodyAccount>): CustodyAccount {
@@ -6,7 +10,7 @@ function account(overrides: Partial<CustodyAccount>): CustodyAccount {
     id: 1,
     title: 'Safe',
     isLegacy: false,
-    accessLevel: 'Write',
+    accessLevel: CustodyAccessLevel.WRITE,
     isOwner: true,
     ...overrides,
   };
@@ -19,25 +23,27 @@ function account(overrides: Partial<CustodyAccount>): CustodyAccount {
  */
 describe('canActOn', () => {
   it('allows acting on an own account with write access', () => {
-    expect(canActOn(account({ accessLevel: 'Write' }))).toBe(true);
+    expect(canActOn(account({ accessLevel: CustodyAccessLevel.WRITE }))).toBe(true);
   });
 
   it('refuses acting on an own account the owner narrowed to read', () => {
-    expect(canActOn(account({ accessLevel: 'Read' }))).toBe(false);
+    expect(canActOn(account({ accessLevel: CustodyAccessLevel.READ }))).toBe(false);
   });
 
   it('refuses acting on a foreign account held by inspection only', () => {
-    expect(canActOn(account({ accessLevel: 'Read', owner: { id: 42 } }))).toBe(false);
+    expect(canActOn(account({ accessLevel: CustodyAccessLevel.READ, owner: { id: 42 } }))).toBe(false);
   });
 
   it('allows acting on a foreign account held under a write mandate', () => {
     // The case this predicate exists for. Orders now go through the account resource, so a
     // write mandate books against the selected Safe rather than the caller.
-    expect(canActOn(account({ accessLevel: 'Write', owner: { id: 42 } }))).toBe(true);
+    expect(canActOn(account({ accessLevel: CustodyAccessLevel.WRITE, owner: { id: 42 } }))).toBe(true);
   });
 
   it("allows acting on the legacy Safe, which is the caller's own by definition", () => {
-    expect(canActOn(account({ id: null, isLegacy: true, accessLevel: 'Write', owner: { id: 7 } }))).toBe(true);
+    expect(
+      canActOn(account({ id: null, isLegacy: true, accessLevel: CustodyAccessLevel.WRITE, owner: { id: 7 } })),
+    ).toBe(true);
   });
 });
 

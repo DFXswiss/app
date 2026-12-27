@@ -124,7 +124,13 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('src/contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
   useWalletContext: () => ({ activeWallet: mockActiveWallet }),
+}));
+// passkey-submit reads its texts from passkey-host, which loads the wallet SDK; the screen needs only the codes.
+jest.mock('src/components/home/wallet/passkey-host', () => ({
+  PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
+  passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
 jest.mock('src/contexts/window.context', () => ({
   useWindowContext: () => ({ width: 800 }),
@@ -141,6 +147,18 @@ jest.mock('src/hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import SellInfoScreen from 'src/screens/sell-info.screen';
+import {
+  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+  PASSKEY_ERROR_SWAP_CHANGED,
+} from 'src/components/home/wallet/passkey-error-text';
+import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_REFUSED } from 'src/components/home/wallet/passkey-submit';
+import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
+
+// An error of the wallet package with its code (the device's refusals before the signature, a failed submit).
+function coded(code: string, fields: Record<string, unknown> = {}): Error {
+  return Object.assign(new Error(code), { code, ...fields });
+}
 
 const completionText = 'Nice! You are all set! Give us a minute to handle your transaction.';
 const confirmLabel = 'Complete transaction in your wallet';
@@ -194,6 +212,13 @@ async function advance(milliseconds: number) {
     jest.advanceTimersByTime(milliseconds);
   });
   await flush();
+}
+
+// The order with its countdown running, as a customer sees it before the click: before the first tick the countdown
+// reads as ended, and the screen loads a new quote as soon as a send ends.
+async function renderRunningQuote() {
+  await renderScreen();
+  await advance(1000);
 }
 
 // The first tick renders the running countdown before the rest of the 15 minutes passes.
@@ -300,6 +325,122 @@ describe('SellInfoScreen', () => {
     expect(mockReceiveFor).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
     expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+  });
+
+  describe('a failed passkey payment', () => {
+    beforeEach(() => {
+      mockActiveWallet = 'Passkey';
+    });
+
+    it.each([
+      ['prepare-expired', PASSKEY_ERROR_EXPIRED],
+      ['prepare-changed', PASSKEY_ERROR_SWAP_CHANGED],
+      ['sign-check-refused', PASSKEY_ERROR_SIGN_CHECK_REFUSED],
+    ])('names the refusal %s under the button and keeps the order', async (code, text) => {
+      mockSendTransaction.mockRejectedValueOnce(coded(code)).mockResolvedValueOnce('txid-2');
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(text);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-1');
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+
+      // The next click prepares a new payment of the same order and clears the text.
+      await clickButton(confirmLabel);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(2);
+      expect(mockSendTransaction).toHaveBeenLastCalledWith(expect.objectContaining({ uid: 'uid-1' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+    });
+
+    it('shows the general failure for an error without a known cause', async () => {
+      mockSendTransaction.mockRejectedValueOnce(new Error('boom'));
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(WALLET_SELL_FAILED);
+      expect(screen.queryByText('boom')).not.toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: confirmLabel })).toBeInTheDocument();
+    });
+
+    it("shows wallet-api's sentence of a refused prepare", async () => {
+      mockSendTransaction.mockRejectedValueOnce(
+        coded('AmountInvalid', { statusCode: 422, userMessage: 'Your balance is too low.', retryable: false }),
+      );
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent('Your balance is too low.');
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+    });
+
+    it('keeps the button for a refused submit, which sent nothing', async () => {
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-refused'));
+      await renderRunningQuote();
+      await clickButton(confirmLabel);
+
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_REFUSED);
+      expect(screen.getByRole('button', { name: confirmLabel })).toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides the button for a payment that may have been sent and completes once it arrives', async () => {
+      mockSendTransaction.mockRejectedValueOnce(coded('submit-unknown'));
+      await renderScreen();
+      await advance(1000);
+      await clickButton(confirmLabel);
+
+      expect(screen.getByTestId('sell-info-payment-error')).toHaveTextContent(PAYMENT_MAY_HAVE_BEEN_SENT);
+      expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+
+      // The order stays while the payment may be on its way: no new quote replaces the one the poll waits for.
+      await expireQuote();
+      expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+      expect(mockGetTransactionByRequestId).toHaveBeenLastCalledWith(1);
+
+      mockGetTransactionByRequestId.mockResolvedValue({ inputTxId: '0xin' });
+      await advance(5000);
+      expect(screen.getByText(completionText)).toBeInTheDocument();
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('offers the manual transfer after a failed payment of another wallet', async () => {
+    mockSendTransaction.mockRejectedValueOnce(new Error('chain switch failed'));
+    await renderRunningQuote();
+    await clickButton(confirmLabel);
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(SELL_FAILED_MANUAL);
+    expect(screen.queryByTestId('sell-info-payment-error')).not.toBeInTheDocument();
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(completionText)).not.toBeInTheDocument();
+
+    // Retry loads the order again; it submits nothing.
+    await clickButton('Retry');
+    expect(mockReceiveFor).toHaveBeenCalledTimes(2);
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-2');
+  });
+
+  it('keeps the order without a text when the user rejects the payment in the wallet', async () => {
+    mockSendTransaction.mockRejectedValueOnce({ code: 4001 });
+    await renderRunningQuote();
+    await clickButton(confirmLabel);
+
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toHaveTextContent('uid-1');
+    expect(screen.getByRole('button', { name: confirmLabel })).toBeInTheDocument();
   });
 
   it('completes with the order the status poll resolved', async () => {

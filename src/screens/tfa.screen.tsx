@@ -19,7 +19,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import QRCode from 'react-qr-code';
 import { useLocation } from 'react-router-dom';
@@ -67,6 +67,14 @@ export default function TfaScreen({ wallet }: { wallet?: TfaWalletMode } = {}): 
   const [tokenInvalid, setTokenInvalid] = useState(false);
 
   const [setupInfo, setSetupInfo] = useState<TfaSetup>();
+  const isMounted = useRef(true);
+
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
 
   const params = new URLSearchParams(search);
   const urlCode = params.get('code');
@@ -132,7 +140,8 @@ export default function TfaScreen({ wallet }: { wallet?: TfaWalletMode } = {}): 
     setIsSubmitting(true);
 
     (isSessionMode ? authVerify2fa(data.token) : kycVerify2fa(kycCode as string, data.token))
-      .then(() => (wallet ? wallet.onDone() : goBack()))
+      // In the wallet a verification that ends after Back closed this screen hands nothing back to the flow.
+      .then(() => (wallet ? isMounted.current && wallet.onDone() : goBack()))
       .catch((e: ApiError) => {
         if (mergedHandled(e)) return;
         if (e.statusCode === 403) {
