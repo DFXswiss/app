@@ -35,6 +35,7 @@ import { ComplianceUserData, KycFile, useCompliance } from 'src/hooks/compliance
 import { useSupportDashboardGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useSplitPane } from 'src/hooks/split-pane.hook';
+import { useTransactionDetails } from 'src/hooks/transaction-details.hook';
 import { useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { INVALID_USER_DATA_ID, parseUserDataId } from 'src/util/user-data-id';
@@ -279,6 +280,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   // Kept here, not in the transactions tab: the tab unmounts when another tab opens, the reloads it waits for do not.
   // Stale marks are cleared only when a load shows a newer dossier.
   const transactionReloadMarks = useTransactionReloadMarks(shownDossiers);
+  // Kept here for the same reason: the expanded row (expandedTxUid) stays expanded and must keep its details.
+  const transactionDetails = useTransactionDetails(userDataId);
 
   if (error && !data) return <ErrorHint message={error} />;
   if (!data || !userDataId) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
@@ -445,6 +448,7 @@ export default function ComplianceUserScreen(): JSX.Element {
               onExpandTxUid={handleExpandTxUid}
               onStatusChanged={loadData}
               reloadMarks={transactionReloadMarks}
+              details={transactionDetails}
             />
           )}
 
