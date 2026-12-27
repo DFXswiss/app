@@ -392,6 +392,7 @@
         "passkey-bytes",
         "passkey-cache",
         "passkey-copy",
+        "passkey-glass-",
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
@@ -611,7 +612,7 @@
     {
       "name": "e2e/sign-in",
       "topics": ["sign-in", "account merge and second factor", "home"],
-      "files": ["auth.spec.ts"]
+      "files": ["auth.spec.ts", "shared/key-pair-login.spec.ts"]
     },
     {
       "name": "e2e/sign-in with a wallet",
@@ -847,7 +848,7 @@
     {
       "name": "visual/kyc",
       "topics": ["kyc", "compliance", "quotes and orders"],
-      "files": ["kyc-tax-residence.spec.ts"]
+      "files": ["kyc-step-result.spec.ts", "kyc-tax-residence.spec.ts"]
     },
     {
       "name": "visual/layout",

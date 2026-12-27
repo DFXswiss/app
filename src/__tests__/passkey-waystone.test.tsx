@@ -145,6 +145,7 @@ const DEST = 'bcrt1zce6mua7lqpzry9x8gf2tvdw0s3jn54kh';
 const TX_A = 'aa'.repeat(32);
 const TX_B = 'bb'.repeat(32);
 const TX_C = 'cc'.repeat(32);
+const TX_CHANGE = 'ff'.repeat(32);
 const TX_PAY = 'dd'.repeat(32);
 
 function account(patch: Record<string, unknown> = {}): WaystoneAccount {
@@ -2481,6 +2482,7 @@ describe('Waystone as a network of the shared Testnet', () => {
           incoming: [
             { txid: TX_A, vout: 0, amountSats: 10_000, height: 101, confirmations: 3, kind: 'welcomeGrant' },
             { txid: TX_B, vout: 1, amountSats: 2_500, height: 0, confirmations: 0, kind: 'received' },
+            { txid: TX_CHANGE, vout: 2, amountSats: 500, height: 102, confirmations: 2, kind: 'change' },
           ],
         }),
       ),
@@ -2496,6 +2498,7 @@ describe('Waystone as a network of the shared Testnet', () => {
     expect(byTx(TX_A)).toMatchObject({
       type: 'receive',
       title: 'Starting test coins',
+      ownTitle: true,
       amount: '+10000 sats',
       date: 'Block 101',
       // The asset is Bitcoin; Waystone is only its network, in brackets.
@@ -2508,6 +2511,8 @@ describe('Waystone as a network of the shared Testnet', () => {
     expect(ready.history.length).toBeGreaterThan(0);
     for (const tx of ready.history) expect(tx.network).toBe('Bitcoin (Waystone)');
     expect(byTx(TX_B)).toMatchObject({ pending: true, title: 'Received' });
+    expect(byTx(TX_B)).not.toHaveProperty('ownTitle');
+    expect(byTx(TX_CHANGE)).toMatchObject({ title: 'Change of a payment', ownTitle: true });
     expect(byTx(TX_PAY)).toMatchObject({ type: 'send', title: 'Sent', href: `https://waystone.info/tx/${TX_PAY}` });
     expect(byTx(TX_C)).toMatchObject({ pending: true, pendingLabel: 'Pending' });
     // A txid that is no hash gets no link; the rejected payment says so.
@@ -2553,11 +2558,12 @@ describe('Waystone as a network of the shared Testnet', () => {
     expect(down.shown()).toMatchObject({ status: 'error', text: WAYSTONE_ERROR_TEXT['waystone-node-unavailable'] });
   });
 
-  it('shows a pending or failed welcome grant in the history until it is an incoming output, a retired one by its sentence only', () => {
+  it('shows a pending or failed grant until it is an incoming output and a retired one by its title and sentence', () => {
     const t = (key: string, params?: Record<string, string>) =>
       key.replace(/\{\{(\w+)\}\}/g, (_match, name: string) => params?.[name] ?? '');
     const grant = { status: 'queued', amountSats: 10_000, txid: TX_A, height: null, address: OWN };
     const queued = waystoneHistory(account({ payments: [], incoming: [], welcomeGrant: grant }), undefined, t);
+    expect(queued[0].ownTitle).toBe(true);
     expect(queued).toEqual([
       expect.objectContaining({
         title: 'Starting test coins',
@@ -2592,7 +2598,9 @@ describe('Waystone as a network of the shared Testnet', () => {
     expect(retired).toEqual([
       expect.objectContaining({ status: 'retired', statusLabel: GRANT_RETIRED_TEXT, amount: '' }),
     ]);
+    expect(retired[0].title).toBe('Starting test coins');
     expect(retired[0].href).toBeUndefined();
+    expect(retired[0].ownTitle).toBe(true);
     expect(retired[0].failed).toBeUndefined();
   });
 

@@ -846,6 +846,7 @@ function addressGroups(address: string): string[] {
 export function PasskeyReceivePanel({
   scrollRef,
   families,
+  preferredFamily,
   bitcoinLabel,
   receiveIndex,
   readReceive,
@@ -860,6 +861,7 @@ export function PasskeyReceivePanel({
   scrollRef?: RefObject<HTMLDivElement | null>;
   // Only the families GET /v1/wallet/config enables.
   families: ReceiveFamily[];
+  preferredFamily?: ReceiveFamily;
   bitcoinLabel: string;
   receiveIndex?: number;
   readReceive: (family: DerivedReceiveFamily) => string;
@@ -932,8 +934,10 @@ export function PasskeyReceivePanel({
   };
   useEffect(() => {
     if (family !== undefined && families.includes(family)) return;
-    setFamily(families.length === 1 ? families[0] : undefined);
-  }, [families, family]);
+    // Choose after the desk clears the previous page's notice, so it cannot clear a new receive error.
+    if (preferredFamily && families.includes(preferredFamily)) setFamily(preferredFamily);
+    else setFamily(families.length === 1 ? families[0] : undefined);
+  }, [families, family, preferredFamily]);
 
   useReceiveMain(stageRef, scrollRef);
 
