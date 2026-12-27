@@ -171,6 +171,12 @@ export async function openLogin(page: Page): Promise<void> {
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
 }
 
+// /wallet with the answers of the login screen, for the views its platform check shows.
+export async function openWalletPage(page: Page): Promise<void> {
+  await installLoginRoutes(page);
+  await page.goto('/wallet?feature=Passkey&lang=en');
+}
+
 export async function waitForPlatform(page: Page): Promise<void> {
   await page.waitForFunction(
     () => (window as unknown as { __passkeyPlatformReady?: boolean }).__passkeyPlatformReady === true,
@@ -497,13 +503,76 @@ export async function openDeskDirectly(page: Page, mode: 'unlocked' | 'held' | '
   await openWalletLogin(page);
 }
 
-// The way in of the Passkey tile of /login: the click opens /wallet, which opens the passkey prompt without its login
-// card and Log in.
-export async function openDeskFromTile(page: Page, mode: 'unlocked' | 'held' | 'refused'): Promise<void> {
+// The local API's login text (prefix `[loc]_` of @dfx.swiss/wallet's SIGN_MESSAGE_PREFIX, its `general` template), which
+// the wallet signs only for its own DFX login address.
+const DFX_LOGIN_TEXT =
+  '[loc]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
+
+// The DFX sign-in of the passkey's login address with synthetic answers: an unsigned token and a plain customer. It
+// proves no signature check of the real API.
+async function installDfxLogin(page: Page): Promise<void> {
+  let address = '';
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  await page.route(/\/v[12]\/(auth(\/signMessage)?|user)(\?|$)/, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname === '/v1/auth/signMessage') {
+      address = url.searchParams.get('address') ?? '';
+      return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
+    }
+    if (request.method() === 'POST' && url.pathname === '/v1/auth') {
+      const token = { account: 7, user: 17, address, role: 'User', blockchains: ['BitcoinRegtest'], exp: 4102444800 };
+      const accessToken = `${encode({ alg: 'none', typ: 'JWT' })}.${encode(token)}.visual`;
+      return fulfillJson(route, { accessToken }, 201);
+    }
+    if (request.method() === 'GET' && url.pathname === '/v2/user' && request.headers()['authorization']) {
+      const active = { address, wallet: 'DFX', blockchains: ['BitcoinRegtest'], isCustody: false };
+      return fulfillJson(route, {
+        id: 17,
+        accountId: 7,
+        activeAddress: active,
+        addresses: [active],
+        currency: { id: 1, name: 'CHF', buyable: true, sellable: true },
+        language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+        kyc: { level: 30, status: 'Completed', hash: '' },
+        tradingLimit: { limit: 50000, period: 'Month' },
+        disabledAddresses: [],
+        capabilities: {},
+      });
+    }
+    return route.fallback();
+  });
+}
+
+// The two ways into /login/passkey: the Passkey tile of /login, and the address itself. After the passkey the page signs in
+// to DFX; the synthetic answers below let that sign-in end on /buy.
+async function installPasskeyLogin(page: Page, mode: 'unlocked' | 'held' | 'refused'): Promise<void> {
   await installPromptedDesk(page, mode);
+  await installDfxLogin(page);
+}
+
+export async function openPasskeyLoginFromTile(page: Page, mode: 'unlocked' | 'held' | 'refused'): Promise<void> {
+  await installPasskeyLogin(page, mode);
   await page.goto('/login?feature=Passkey&lang=en');
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('[data-dfx-tile="login-with-passkey"]').click();
+}
+
+// `dfxFails`: the first DFX sign-in of the page is refused.
+export async function openPasskeyLoginDirectly(
+  page: Page,
+  mode: 'unlocked' | 'held' | 'refused',
+  dfxFails = false,
+): Promise<void> {
+  await installPasskeyLogin(page, mode);
+  if (dfxFails) {
+    await page.route(
+      '**/v1/auth/signMessage*',
+      (route) => fulfillJson(route, { statusCode: 400, message: 'DFX sign-in failed.' }, 400),
+      { times: 1 },
+    );
+  }
+  await page.goto('/login/passkey?feature=Passkey&lang=en');
 }
 
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since
