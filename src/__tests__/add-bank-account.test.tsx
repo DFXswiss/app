@@ -147,6 +147,38 @@ describe('AddBankAccount', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/support/issue?issue-type=GenericIssue');
   });
 
+  describe('without the exits into the main app (the passkey wallet)', () => {
+    it.each([
+      ['MULTI_ACCOUNT_IBAN', 'This is a multi-account IBAN and cannot be added as a personal account.'],
+      ['KYC_ONLY_ACCOUNT', 'A bank account can only be added once a wallet is linked to this account.'],
+    ])('names the refusal %s without a link or a way out', async (code, text) => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 400, code, message: 'reworded' });
+      render(<AddBankAccount onSubmit={jest.fn()} withoutExits />);
+
+      submit();
+
+      const hint = await screen.findByTestId('info-text');
+      expect(hint).toHaveTextContent(text);
+      expect(hint.querySelector('a, button')).toBeNull();
+      expect(screen.queryByText('Connect your wallet')).not.toBeInTheDocument();
+      expect(screen.queryByText(/\/support$/)).not.toBeInTheDocument();
+      expect(screen.queryByText(GENERIC_ERROR)).not.toBeInTheDocument();
+      expect(reportedMessages()).toEqual([]);
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('shows the generic error for every other rejection, as the app does', async () => {
+      mockCreateAccount.mockRejectedValue({ statusCode: 500, code: 'KYC_ONLY_ACCOUNT', message: 'KYC only account' });
+      render(<AddBankAccount onSubmit={jest.fn()} withoutExits />);
+
+      submit();
+
+      expect(await screen.findByText(GENERIC_ERROR)).toBeInTheDocument();
+      expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+      expect(reportedMessages()).toEqual(['KYC only account']);
+    });
+  });
+
   it('shows and reports the generic error for any other rejection', async () => {
     mockCreateAccount.mockRejectedValue({ statusCode: 400, message: 'Invalid IBAN' });
     render(<AddBankAccount onSubmit={jest.fn()} />);
