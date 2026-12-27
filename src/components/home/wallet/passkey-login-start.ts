@@ -2,17 +2,16 @@ import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags
 
 // The automatic start of the passkey sign-in on /wallet (owner decision of 2026-12-26): whoever opens /wallet - a typed
 // address, a link, a bookmark, the installed app or a tile - and would see the login card gets the passkey prompt at
-// once, without a click on Log in. ConnectPasskey starts it (loginStart there); this file holds the two facts it reads
+// once, without a click on Log in. /login/passkey starts it the same way. ConnectPasskey starts it (loginStart there);
+// this file holds the two facts it reads
 // besides its own state: the hand-off of the Passkey tile of /login, and how an earlier start of the same opening ended.
 //
-// The hand-off of the Passkey tile (product owner order of 2026-12-17; switch `walletPasskeyTilePrompt`), when no page
-// holds a fresh sign-in target (with a fresh target of LOGIN_RETURN_PATHS the tile signs in on /login itself,
-// loginReturn of ConnectPasskey; an expired target hands off as without one): that click is the choice of the passkey
-// sign-in, so the prompt opens also where a plain opening of /wallet leaves the login card alone, after a lock or a
-// sign-out of this tab and on a page that came with an invitation. It travels in the history state of the navigation,
-// never in the URL. ConnectPasskey reads it once when it mounts on /wallet and takes it out of the history entry in the
-// effect of its first render, before any prompt can start, so a later return to that entry is a plain opening. Read only
-// while the switch is on, on both sides (passkeyTilePromptOn).
+// The hand-off (product owner order of 2026-12-17; switch `walletPasskeyTilePrompt`) asks for the prompt also where a
+// plain opening of /wallet leaves the login card alone, after a lock or a sign-out of this tab and on a page that came
+// with an invitation. It travels in the history state of the navigation, never in the URL. ConnectPasskey reads it once
+// when it mounts on /wallet and takes it out of the history entry in the effect of its first render, before any prompt
+// can start. Nothing sends it any more: since the order of 2026-12-26 the Passkey tile of /login opens /login/passkey,
+// so the switch has no effect; taking both out needs an order of its own.
 export const PASSKEY_LOGIN_START = { passkeyLogin: true } as const;
 
 // Whether a history state is the hand-off of the Passkey tile: its flag `passkeyLogin` is exactly true. Other keys of
@@ -51,8 +50,8 @@ declare global {
   }
 }
 
-// Whether the switch `walletPasskeyTilePrompt` is on. Off, the tile opens /wallet without the hand-off, as every other
-// link does: a plain opening. `window.__dfxWalletPasskeyTilePromptOff` switches it off at runtime, never on: it is read
+// Whether the switch `walletPasskeyTilePrompt` is on. Off, /wallet ignores the hand-off. Nothing sends it
+// any more, so the switch changes nothing a visitor sees. `window.__dfxWalletPasskeyTilePromptOff` switches it off at runtime, never on: it is read
 // only in a development build and in a build of the test switch set (test.json), which no deploy builds, so a
 // full-stack case can run the app as a build with the switch off has it.
 export function passkeyTilePromptOn(

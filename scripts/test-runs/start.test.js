@@ -644,6 +644,19 @@ test('an ignored run is not due; a green result ends that, a red one does not', 
   assert.ok(list()[1].endsWith(`,fail,${until}`), list()[1]);
 });
 
+test('starts no e2e run with a switch set other than test, whose results the rows hold', async (t) => {
+  const { root, start, lines, list } = repository(t, [
+    { name: 'a', command: 'true' },
+    { name: 'e2e/x', files: ['x.spec.ts'] },
+  ]);
+  setEnv(t, 'E2E_SWITCH_SET', 'prd');
+  assert.equal(await start('e2e/x'), 2);
+  assert.match(lines[0], /^E2E_SWITCH_SET: /);
+  assert.deepEqual(list(), []);
+  assert.ok(!fs.existsSync(path.join(root, 'calls')));
+  assert.equal(await start('a'), 0);
+});
+
 test('refuses an unknown call', async (t) => {
   const { start, lines } = repository(t, [{ name: 'a', command: 'true' }]);
   for (const args of [['b'], ['--list', 'a'], ['--record']]) assert.equal(await start(...args), 2);

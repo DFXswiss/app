@@ -84,6 +84,7 @@ import { ensurePersonalDataComplete } from './fixtures/factories';
 import { swapUnavailableResponse } from './fixtures/paused';
 import {
   backToDesk,
+  chooseDeskAction,
   installPrfAuthenticator,
   openReceiveAddress,
   openWallet,
@@ -1828,7 +1829,7 @@ test.describe('KYC step TaxResidence', () => {
 
       const answers = recordAnswers(page, 'PUT', (pathname) => pathname === '/v1/sell/paymentInfos');
       await backToDesk(page, 'Receive');
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await chooseDeskAction(page, 'Send');
       await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
       await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
       const sell = walletPage(page, 'Sell');
