@@ -82,8 +82,7 @@ function roleOf(authorization: string | undefined): string | undefined {
 // The RealUnit staff capabilities the API returns on every UserV2 answer (DFXswiss/backend #7029,
 // src/shared/auth/realunit-staff-capabilities.ts), for the role of the session that asks. The DFX internal staff roles
 // Admin and Compliance satisfy the RealUnit entry role, and the staff sessions of these cases are active and hold the
-// staff KYC clearance, so the API grants them the four of its staff dashboard; a pending (Account) or customer (User)
-// session gets none. The transfer cost limits stay out: the API offers them only with its product switch realUnit on.
+// staff KYC clearance, so the API grants them all four; a pending (Account) or customer (User) session gets none.
 function realUnitCapabilities(role: string | undefined): Record<string, unknown> {
   const granted = role === 'Admin' || role === 'Compliance';
   return {
@@ -91,7 +90,6 @@ function realUnitCapabilities(role: string | undefined): Record<string, unknown>
     realUnitQuotes: { available: granted },
     canConfirmRealUnitPayment: granted,
     canGrantRealUnitManualPrize: granted,
-    canManageRealUnitTransferCostLimits: false,
   };
 }
 
