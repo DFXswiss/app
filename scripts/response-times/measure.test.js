@@ -170,6 +170,23 @@ describe('what is not measured is said', () => {
       assert.equal(text, options.text);
     }
   });
+
+  test('an entry that cannot be read starts nothing, also for --list', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-measure-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'response-times.csv');
+    fs.writeFileSync(file, FRESH);
+    fs.mkdirSync(path.join(directory, 'response-times'));
+    fs.writeFileSync(path.join(directory, 'response-times', '20260101T000000Z-0a1b2c3d.csv'), 'x\n');
+    for (const args of [[], ['--list'], ['/a']]) {
+      const output = [];
+      const prepare = () => assert.fail('nothing may start');
+      const log = (line) => output.push(line);
+
+      assert.equal(await main(args, { file, endpoints: ENDPOINTS, visits: VISITED, log, prepare }), 2);
+      assert.match(output[0], /^update\.js cannot read the list, so nothing is measured: /);
+    }
+  });
 });
 
 describe('the stack', () => {

@@ -145,20 +145,23 @@ test('the scripts the release gate fetches one by one are all it needs', (t) => 
   const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/release-gate-main.yml'), 'utf8');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-gate-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
-  const scripts = ['test-runs/check.js', 'test-runs/list.js', 'test-runs/entries.js', 'response-times/check.js'];
-  for (const script of [...scripts, 'response-times/update.js', 'response-times/routes.js']) {
-    const file = `scripts/${script}`;
-    const [folder, name] = script.split('/');
-    assert.ok(workflow.includes(file) || new RegExp(`${folder}/[^\\n]*|\\b${name}\\b`).test(workflow), file);
+  const loops = workflow.matchAll(/for script in ([^;]+); do\s+fetch "(scripts\/[\w-]+)\/\$\{script\}" ''/g);
+  const scripts = [
+    ...[...loops].flatMap(([, names, folder]) => names.split(' ').map((name) => `${folder}/${name}`)),
+    ...Array.from(workflow.matchAll(/fetch (scripts\/\S+\.js) ''/g), ([, file]) => file),
+  ];
+  for (const file of scripts) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.copyFileSync(path.join(ROOT, file), path.join(root, file));
   }
-  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(root, 'node_modules'));
+  // The compiler: the last job of full-stack-e2e.yml installs the packages of e2e-stack/ alone.
+  const modules = ['node_modules', 'e2e-stack/node_modules'].map((folder) => path.join(ROOT, folder));
+  const env = { ...process.env, NODE_PATH: modules.join(path.delimiter) };
   for (const folder of ['test-runs', 'response-times']) {
     const { status, stderr } = spawnSync(
       process.execPath,
       [path.join(root, `scripts/${folder}/check.js`), '--root', ROOT],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', env },
     );
     assert.ok([0, 1].includes(status) && !stderr, stderr);
   }

@@ -140,7 +140,17 @@ async function main(
     return 2;
   }
 
-  const text = fs.existsSync(file) ? readList(TIMES, file) : null;
+  const refuse = (error) => {
+    log(`update.js cannot read the list, so nothing is measured: ${error.message}`);
+    log('Restore the last version update.js wrote (git), then start again.');
+    return 2;
+  };
+  let text;
+  try {
+    text = fs.existsSync(file) ? readList(TIMES, file) : null;
+  } catch (error) {
+    return refuse(error); // an entry; a row of the file that cannot be read is due
+  }
   const { due, ignored } = judge(text, endpoints);
   const asked = names.length ? names : [...due.keys()].filter((page) => due.get(page) !== 'ignore');
   if (ignored.length) {
@@ -173,9 +183,7 @@ async function main(
   try {
     timeOf(measurable[0]);
   } catch (error) {
-    log(`update.js cannot read the file, so nothing is measured: ${error.message}`);
-    log('Restore the last version update.js wrote (git), then start again.');
-    return 2;
+    return refuse(error);
   }
 
   const failed = [];
