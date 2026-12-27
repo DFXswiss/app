@@ -13,6 +13,8 @@ import './e2e-stack-app-builds.test.mjs';
 import './e2e-stack-no-deps-starts.test.mjs';
 // The build of the same harness with one switch off (images/frontend-pages/switch-off.mjs), run by the same step.
 import './e2e-stack-switch-off.test.mjs';
+// The switch set of a run of the same harness, refused where it cannot be built, run by the same step.
+import './e2e-stack-switch-set.test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');

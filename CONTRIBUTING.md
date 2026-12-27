@@ -4627,9 +4627,9 @@ The input `switch_set` chooses the feature switches the app is built with:
 
 - `test` (the default): the test switch set `src/config/features/test.json`.
 - `prd`: `src/config/features/prd.json` of the app commit under test. wallet-api of the loc app then runs STG's test
-  profile, whose switches equal Production's. The names of the run and of its summary job end in ` switch set prd`, so
-  no gate counts it as a run of the set `test`. A gate that looks only at the newest run of a branch finds no valid one
-  after it: start the set `test` again before a release that needs one.
+  profile: it has none of Production, and the A38 method keeps the switches of both equal. The names of the run and of
+  its summary job end in ` switch set prd`, so no gate counts it as a run of the set `test`. A gate that looks only at
+  the newest run of a branch finds no valid one after it: start the set `test` again before a release that needs one.
 
 A build with `prd` takes more from Production than the switches, because the app reads the name of the chosen file as its
 environment: it ignores the runtime switch-offs of the tests (`window.__dfxWallet…Off`), offers no key pair login of DEV

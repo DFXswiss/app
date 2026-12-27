@@ -24,9 +24,9 @@
 # Which switch set: the input `switch_set` (CONTRIBUTING.md, "The switch set of a run"). `test` (the default) builds every
 # app image with the tests' own set src/config/features/test.json and runs wallet-api of the loc app in its `loc`
 # environment. `prd` builds them with the file of Production src/config/features/prd.json of the app commit under test and
-# runs that wallet-api with STG's test profile (WALLET_LOC_PROFILE=stg; wallet-api's stg.ts equals its prd.ts). Neither set
-# is copied here: the build reads the file. A run of the set prd is no result of docs/test-results.csv, whose rows are
-# those of the set test: its partial run prints no `test-run` line.
+# runs that wallet-api with STG's test profile (WALLET_LOC_PROFILE=stg): wallet-api has none of Production, and the A38
+# method keeps the switches of both equal. Neither set is copied here: the build reads the file. A run of the set prd is
+# no result of docs/test-results.csv, whose rows are those of the set test: its partial run prints no `test-run` line.
 #
 # What ran, in a checkable form (release gates of other repositories read it; keep both formats stable):
 # - the run name (the API's display_title) names the inputs, `-` for an empty override:
