@@ -210,7 +210,8 @@ describe('fit-screen', () => {
   });
 
   it('takes the layers of the sliding selection for no part of the layout', async () => {
-    document.body.innerHTML = '<div id="root"><p id="text">1</p><span id="lens" data-glass-lens-layer="clip"></span></div>';
+    document.body.innerHTML =
+      '<div id="root"><p id="text">1</p><span id="lens" data-glass-lens-layer="clip"></span></div>';
     const root = document.getElementById('root') as HTMLElement;
     const lens = document.getElementById('lens') as HTMLElement;
     box(root, { bottom: 500, right: 300, width: 300, height: 500 });

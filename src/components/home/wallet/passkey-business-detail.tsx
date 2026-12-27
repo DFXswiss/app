@@ -190,9 +190,7 @@ export default function PasskeyBusinessDetail({
   );
 
   return (
-    <main
-      className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}
-    >
+    <main className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}>
       <div className="flex items-center gap-2 pt-2">
         {glass ? (
           <button

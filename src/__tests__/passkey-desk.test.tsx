@@ -598,6 +598,7 @@ async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}
 
 // Lets the named part take time to draw its new answer, until the returned function is called. An answer drawn inside
 // the press would break the page here: nothing above the desk waits for it.
+afterEach(() => (mockUseRenderTime = undefined));
 function slowPart(slow: 'history' | 'balance' | 'assets'): () => Promise<void> {
   let ready: () => void = () => undefined;
   const drawing = new Promise<void>((resolve) => (ready = resolve));
@@ -4125,6 +4126,7 @@ describe('PasskeyDesk', () => {
   it('keeps the page and shows the chosen period while the balance of that period is drawn', async () => {
     open();
     await renderDesk();
+    await click('Show wallet');
     const drawn = slowPart('balance');
     await click('1M');
     expect(screen.getByRole('button', { name: '1M' })).toHaveAttribute('aria-pressed', 'true');
