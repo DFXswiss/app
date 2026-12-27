@@ -57,7 +57,7 @@ describe('Safe price chart', () => {
     expect(chart.options.chart?.animations?.enabled).toBe(false);
   });
 
-  it('keeps the entry before a timeframe that holds only one, and shows nothing for an empty one', () => {
+  it('keeps the entry before a timeframe that holds only one', () => {
     render(
       <PriceChart
         isLoading={false}
@@ -74,6 +74,14 @@ describe('Safe price chart', () => {
 
     fireEvent.click(screen.getByText('1W'));
     expect(values()).toEqual([4, 5]);
+  });
+
+  it('shows nothing for a timeframe without an entry', () => {
+    render(<PriceChart isLoading={false} history={[entry(400, 1), entry(10, 4)]} currency={FiatCurrency.CHF} />);
+
+    fireEvent.click(screen.getByText('24h'));
+    expect(values()).toEqual([]);
+    expect(yMax()).toBe(0);
   });
 
   it('draws a single entry and an empty history', () => {

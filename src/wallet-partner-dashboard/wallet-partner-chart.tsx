@@ -1,6 +1,6 @@
 import { type ApexOptions } from 'apexcharts';
 import { type JSX, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import Chart from 'react-apexcharts';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { formatMoney, formatNumber } from './data';
 import './wallet-partner-chart.css';
 import type { Bucket, Granularity, Metric, WalletPartnerChartProps } from './types';

@@ -78,7 +78,7 @@ import {
   walletPage,
 } from './fixtures/passkey-wallet';
 import { resetWalletLink } from './fixtures/wallet-api';
-import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN, SIGN_IN } from './passkey-virtual-authenticator';
 
 const MINIMAL_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -1186,7 +1186,7 @@ test.describe('Passkey wallet support', () => {
     trackRow('user_data', mailAccount.id);
     await ensurePasskeyPage();
     await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E support replace');
 
     const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
