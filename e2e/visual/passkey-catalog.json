@@ -405,6 +405,24 @@
       "description": "Wallet choice after the dismissed prompt of /wallet, with Back to DFX at the top left"
     },
     {
+      "id": "login-passkey-preparing",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-login-passkey-preparing",
+      "description": "/login/passkey during its passkey prompt: the sign-in card of DFX with the preparing view and Cancel"
+    },
+    {
+      "id": "login-passkey-choice",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-login-passkey-choice",
+      "description": "/login/passkey after a dismissed prompt: the wallet choice in the sign-in card, the way back in the app header"
+    },
+    {
+      "id": "login-passkey-failed",
+      "source": "src/components/home/wallet/passkey-login-account.tsx",
+      "baseline": "passkey-login.spec.ts-login-passkey-failed",
+      "description": "/login/passkey after a failed DFX sign-in: the sentence and Try again, which asks for no passkey again"
+    },
+    {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
