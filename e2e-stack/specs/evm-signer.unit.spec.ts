@@ -4,9 +4,11 @@
  *
  * Covered: keccak-256 of the empty input, of a short text and of inputs at and around the block size of 136 bytes, as
  * ethers computes it; the address of a key and its EIP-55 form; the `personal_sign` signature of a text, of a 0x-hex
- * message, of an empty and of a non-ASCII text, byte for byte as ethers' Wallet.signMessage and recovered by ethers to
- * the signer's address; a low s and both values of v; a fresh random key is inside the group order and signs as
- * ethers does; a malformed key or address is refused.
+ * message, of an empty and of a non-ASCII text and of a message given as bytes, byte for byte as ethers'
+ * Wallet.signMessage and recovered by ethers to the signer's address; the keys 1 and N - 1 at the ends of the group
+ * order; a low s and both values of v; a fresh random key is inside the group order and signs as ethers does; a
+ * malformed key or address is refused. Every line and branch of evm-signer.ts runs here; the branches RFC 6979 has for
+ * a chance below 2^-127 the signer does not carry (see its nonce).
  */
 
 import { test, expect } from '@playwright/test';
@@ -62,6 +64,23 @@ test.describe('evm-signer', () => {
         expect(ethers.utils.verifyMessage(bytes, signature)).toBe(signer.address);
       }
     }
+  });
+
+  test('a message given as bytes is signed as those bytes, as ethers does', async () => {
+    const signer = evmSigner(KEYS[1]);
+    const wallet = new ethers.Wallet(KEYS[1]);
+    for (const bytes of [
+      new Uint8Array(),
+      Uint8Array.of(0, 1, 2, 255),
+      Uint8Array.from(Buffer.from('Hello', 'utf8')),
+    ]) {
+      expect(messageBytes(bytes)).toBe(bytes);
+      const signature = signer.signMessage(bytes);
+      expect(signature, Buffer.from(bytes).toString('hex')).toBe(await wallet.signMessage(bytes));
+      expect(ethers.utils.verifyMessage(bytes, signature)).toBe(signer.address);
+    }
+    // the same bytes as text in 0x-hex give the same signature
+    expect(signer.signMessage(Uint8Array.from(Buffer.from('Hello', 'utf8')))).toBe(signer.signMessage('0x48656c6c6f'));
   });
 
   test('every signature has a low s, and v takes both values', async () => {

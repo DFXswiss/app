@@ -74,13 +74,20 @@ so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it.
 
 ## The company sign-in on dev
 
-Owner decision of 2026-12-27 (task 01a2b292): the live check on dev proves that a company wallet sees the WalletPartner
-dashboard at `/partner-dashboard`, and that another wallet does not. `shared/wallet-partner-dashboard.spec.ts` does it.
+The task owner ordered on 2026-12-27 (task 01a2b292) that the check on dev that a company wallet sees the
+WalletPartner dashboard at `/partner-dashboard` be written as a spec the live check runs; it also proves that another
+wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
 
+- It breaks criterion 3 on purpose, on dev only: a company sign-in is part of the ordered check, and every company
+  sign-in stores one row of table `ip_log` (`IpCountryGuard` on `POST /v1/auth/signIn` calls `IpLogService.create`,
+  which saves the row with the IP, its country, the result, the path and the company wallet's address). That row is
+  the one stored change of this test on dev: one per sign-in, so one every 5 minutes once the key is set and none while
+  the case is skipped. The challenge stores nothing: the API keeps the challenge of `GET /v1/auth/challenge` in its
+  memory and drops it at the sign-in (`AuthService.getCompanyChallenge` and `companySignIn` of DFXswiss/backend), and
+  the refused challenge of a fresh key stores nothing either. No mail, no KYC and no payment follows.
 - The company sign-in is a write on the list of dev: `POST /v1/auth/signIn`, an entry of its own whose reason says
-  `a write (owner decision of 2026-12-27, dev only)`. It stores nothing in the database: the API keeps the challenge of
-  `GET /v1/auth/challenge` in its memory, drops it at the sign-in and returns a session token
-  (`AuthService.getCompanyChallenge` and `companySignIn` of DFXswiss/backend). No mail, no KYC and no payment follows.
+  `a write (owner decision of 2026-12-27, dev only)`. The entry matches method and path only, so it would also let a
+  user sign-in through; the spec sends only the company sign-in.
 - The run needs a company wallet: one row of table `wallet` with `address` = the EIP-55 address of a key made for this
   check and `isKycClient` false (role ClientCompany, the least that passes the summary route). No seed of the backend
   creates one, and the seed script refuses dev; the admin route `POST /v1/admin/wallet` creates it, by a person with the
@@ -89,10 +96,11 @@ dashboard at `/partner-dashboard`, and that another wallet does not. `shared/wal
   with a message naming what it needs; the other tests of the file run. The test holds the key in Node
   (`specs/fixtures/evm-signer.ts`, only `crypto`) and signs the challenge for the page's wallet; the key never enters
   the page or the log.
-- On dev the API grants the dashboard (`capabilities.canViewPaymentSummary` true): the test expects the dashboard and a
-  payment summary answered with 200. Everywhere else the signal is not true, and the test expects the screen of an
-  unknown path in its layout and no summary request. The file stays false for stg and prd: there the summary route
-  answers 404 and the list takes no write.
+- The test reads the position from the sign-in's answer, not from the environment, and records it as an annotation
+  `switch`: with `capabilities.canViewPaymentSummary` true it expects the dashboard and a payment summary answered
+  with 200; otherwise the screen of an unknown path in its layout and no summary request. The check of the summary
+  without a session expects 401 and is skipped with the annotation `switch` where the route answers 404 (the product
+  switch `partnerPaymentSummary` off). The file stays false for stg and prd: the list there takes no write.
 
 ## The key pair login on dev
 

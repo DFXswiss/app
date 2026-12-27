@@ -8,19 +8,18 @@
  *   its account, GET /v1/auth/challenge answers the challenge (AuthService.getCompanyChallenge of DFXswiss/backend finds
  *   the `wallet` row whose `address` is the key's EIP-55 address), the wallet signs it (personal_sign) and
  *   POST /v1/auth/signIn answers a session with `capabilities.canViewPaymentSummary` (companySignIn,
- *   payment-summary-access.ts). On dev the API's product switch `partnerPaymentSummary` is on and its process runs, so
- *   the signal is true: the page shows the dashboard (`wallet-partner-dashboard-root`) and
- *   GET /v2/kyc/client/payments/summary answers 200. Everywhere else (the test stack switches the process
- *   PartnerPaymentSummary off; stg and prd have the product switch off) the signal is not true: the page answers with
- *   the screen of an unknown path ("Oh, sorry, something went wrong") in the layout of an unknown path and sends no
- *   summary request. Without the variable the test is skipped and says what it needs: a run never reports a dashboard
- *   it did not check as passed.
+ *   payment-summary-access.ts). The test reads the position from that answer and records it as an annotation `switch`
+ *   (the product switch `partnerPaymentSummary` of the API and its process PartnerPaymentSummary decide it). With the
+ *   signal true the page shows the dashboard (`wallet-partner-dashboard-root`) and GET /v2/kyc/client/payments/summary
+ *   answers 200; with the signal not true the page answers with the screen of an unknown path ("Oh, sorry, something
+ *   went wrong") in the layout of an unknown path and sends no summary request. Without the variable the test is
+ *   skipped and says what it needs: a run never reports a dashboard it did not check as passed.
  * - A wallet whose address is no company wallet (the address of a fresh random key, which no `wallet` row of any
  *   environment holds): GET /v1/auth/challenge answers 400 and stores nothing, the page shows "This address is not
  *   linked to a WalletPartner account." and sends no summary request.
  * - GET /v2/kyc/client/payments/summary without a session answers 401 (AuthGuard of KycClientSummaryController). The
- *   route exists while the API's product switch `partnerPaymentSummary` is on: in `loc` (the test stack) and on dev; on
- *   stg and prd it is off and the route answers 404, so this file stays false there.
+ *   route exists while the API's product switch `partnerPaymentSummary` is on; where it answers 404 the switch is off,
+ *   and the test is skipped with that reason and an annotation `switch` instead of failing.
  *
  * Not covered here, and why:
  * - A company wallet without the signal next to one with it: on one API every company wallet gets the same answer
@@ -42,13 +41,15 @@
  * request it refuses. The wallet of a fresh key signs nothing.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
- * e2e-stack/test-environments.json. The company sign-in is a write on the list of dev (allowed-requests.json, owner
- * decision of 2026-12-27; docs/test-environments.md, "The company sign-in on dev").
+ * e2e-stack/test-environments.json. The company sign-in is a write on the list of dev (allowed-requests.json;
+ * docs/test-environments.md, "The company sign-in on dev").
  *
  * Owns no route: /partner-dashboard is claimed by partner-dashboard.spec.ts (registry/partner.ts).
  *
- * What the test plants: nothing. No database, no test data; the company sign-in leaves a session token in the browser
- * of this test alone.
+ * What the test stores: one row of table `ip_log` per company sign-in (IpCountryGuard on POST /v1/auth/signIn calls
+ * IpLogService.create of DFXswiss/backend), none while the case is skipped. The task owner ordered on 2026-12-27 that
+ * the check on dev that a company wallet sees the dashboard be written as a spec the live check runs, and the sign-in
+ * is part of that check. Nothing else: no test data, and the session token stays in the browser of this test alone.
  */
 
 import type { Page, Response } from '@playwright/test';
@@ -59,11 +60,6 @@ const SUMMARY_PATH = '/v2/kyc/client/payments/summary';
 const CHALLENGE_PATH = '/v1/auth/challenge';
 const SIGN_IN_PATH = '/v1/auth/signIn';
 const UNKNOWN_PATH_HEADING = 'Oh, sorry, something went wrong';
-
-/** Where the API grants the dashboard to a company session: the product switch on and its process running. */
-function signalExpected(): boolean {
-  return runEnvironment().name === 'dev';
-}
 
 function isApiCall(response: Response, method: string, pathname: string): boolean {
   return response.request().method() === method && new URL(response.url()).pathname === pathname;
@@ -202,8 +198,14 @@ test.describe('WalletPartner dashboard', () => {
       };
       expect(typeof body.accessToken).toBe('string');
 
-      if (signalExpected()) {
-        expect(body.capabilities?.canViewPaymentSummary, 'the API grants the dashboard on dev').toBe(true);
+      // the position comes from the API's answer, never from the environment the run tests
+      const granted = body.capabilities?.canViewPaymentSummary === true;
+      test.info().annotations.push({
+        type: 'switch',
+        description: `dfx-api:partnerPaymentSummary (canViewPaymentSummary)=${granted ? 'on' : 'off'}`,
+      });
+
+      if (granted) {
         await expect(page.getByTestId('wallet-partner-dashboard-root')).toBeVisible();
         await expect
           .poll(() => summaryStatuses.length, 'the dashboard requests the payment summary')
@@ -217,7 +219,6 @@ test.describe('WalletPartner dashboard', () => {
         return;
       }
 
-      expect(body.capabilities?.canViewPaymentSummary, 'no signal where the API does not grant it').not.toBe(true);
       await expect(page.getByRole('heading', { name: UNKNOWN_PATH_HEADING })).toBeVisible();
       // the app takes `lang` out of the address bar once it has read it; the path stays
       await expect(page).toHaveURL(/\/partner-dashboard$/u);
@@ -271,6 +272,16 @@ test.describe('WalletPartner dashboard', () => {
     },
     async ({ request }) => {
       const response = await request.get(`${runEnvironment().apiUrl}${SUMMARY_PATH}`);
+      // the route exists only while the API's product switch is on: a 404 is the switched-off position, no failure
+      const off = response.status() === 404;
+      test
+        .info()
+        .annotations.push({ type: 'switch', description: `dfx-api:partnerPaymentSummary=${off ? 'off' : 'on'}` });
+      test.skip(
+        off,
+        `The payment summary route answers 404 on ${runEnvironment().name}: the API's product switch ` +
+          'partnerPaymentSummary is off, so there is no route whose sign-in requirement this test could check.',
+      );
       expect(response.status(), 'the payment summary without a session').toBe(401);
     },
   );

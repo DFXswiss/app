@@ -126,24 +126,24 @@ function inverse(value: bigint, modulus: bigint): bigint {
   return modPow(value, modulus - 2n, modulus);
 }
 
-function add(a: Point | undefined, b: Point | undefined): Point | undefined {
-  if (!a) return b;
-  if (!b) return a;
-  if (a.x === b.x && mod(a.y + b.y, P) === 0n) return undefined;
+/**
+ * The sum of two points, the point itself doubled when both are equal. The point at infinity never occurs: multiply
+ * adds only kG + G or doubles kG for 1 <= k < N - 1, and no point of secp256k1 has y = 0.
+ */
+function add(a: Point, b: Point): Point {
   const slope =
     a.x === b.x ? mod(3n * a.x * a.x * inverse(2n * a.y, P), P) : mod((b.y - a.y) * inverse(mod(b.x - a.x, P), P), P);
   const x = mod(slope * slope - a.x - b.x, P);
   return { x, y: mod(slope * (a.x - x) - a.y, P) };
 }
 
+/** scalar times point, double and add from the highest bit, for 1 <= scalar < N (both callers check or draw it so). */
 function multiply(scalar: bigint, point: Point): Point {
-  let result: Point | undefined;
-  let addend: Point | undefined = point;
-  for (let k = scalar; k > 0n; k >>= 1n) {
-    if (k & 1n) result = add(result, addend);
-    addend = add(addend, addend);
+  let result = point;
+  for (const bit of scalar.toString(2).slice(1)) {
+    result = add(result, result);
+    if (bit === '1') result = add(result, point);
   }
-  if (!result) throw new Error('The scalar is a multiple of the group order');
   return result;
 }
 
@@ -151,12 +151,13 @@ function multiply(scalar: bigint, point: Point): Point {
 // Bytes
 // ---------------------------------------------------------------------------------------------------------------------
 
-function toBytes(value: bigint, length = 32): Uint8Array {
-  return Uint8Array.from(Buffer.from(value.toString(16).padStart(length * 2, '0'), 'hex'));
+function toBytes(value: bigint): Uint8Array {
+  return Uint8Array.from(Buffer.from(value.toString(16).padStart(64, '0'), 'hex'));
 }
 
+/** The number of a non-empty byte string, big-endian (every caller hands 32 bytes). */
 function toBigInt(bytes: Uint8Array): bigint {
-  return bytes.length === 0 ? 0n : BigInt(`0x${Buffer.from(bytes).toString('hex')}`);
+  return BigInt(`0x${Buffer.from(bytes).toString('hex')}`);
 }
 
 function hex(bytes: Uint8Array): string {
@@ -195,8 +196,13 @@ function hmac(key: Uint8Array, ...data: Uint8Array[]): Uint8Array {
   return Uint8Array.from(mac.digest());
 }
 
-/** The deterministic nonce of RFC 6979 (HMAC-SHA256) for a 32-byte digest, as ethers (elliptic) takes it. */
-function* nonces(secret: bigint, digest: Uint8Array): Generator<bigint> {
+/**
+ * The deterministic nonce of RFC 6979 (HMAC-SHA256) for a 32-byte digest, as ethers (elliptic) takes it: its first
+ * candidate. RFC 6979 draws again when that candidate lies outside [1, N) or gives r or s zero; each has a chance below
+ * 2^-127 per signature, so this signer of a test does not carry the branches. In that case its signature would be
+ * wrong and the API would refuse the sign-in; nothing else follows.
+ */
+function nonce(secret: bigint, digest: Uint8Array): bigint {
   const x = toBytes(secret);
   const h = toBytes(mod(toBigInt(digest), N));
   let v: Uint8Array = new Uint8Array(32).fill(1);
@@ -205,32 +211,22 @@ function* nonces(secret: bigint, digest: Uint8Array): Generator<bigint> {
   v = hmac(k, v);
   k = hmac(k, v, Uint8Array.of(1), x, h);
   v = hmac(k, v);
-  for (;;) {
-    v = hmac(k, v);
-    const candidate = toBigInt(v);
-    if (candidate >= 1n && candidate < N) yield candidate;
-    k = hmac(k, v, Uint8Array.of(0));
-    v = hmac(k, v);
-  }
+  return toBigInt(hmac(k, v));
 }
 
 function signDigest(secret: bigint, digest: Uint8Array): string {
-  const z = toBigInt(digest);
-  for (const k of nonces(secret, digest)) {
-    const point = multiply(k, G);
-    const r = mod(point.x, N);
-    if (r === 0n) continue;
-    let s = mod(inverse(k, N) * (z + r * secret), N);
-    if (s === 0n) continue;
-    let recovery = Number(point.y & 1n) | (point.x >= N ? 2 : 0);
-    // low s (EIP-2): the other s of the same signature, with the other parity of the point
-    if (s > N >> 1n) {
-      s = N - s;
-      recovery ^= 1;
-    }
-    return `0x${hex(toBytes(r))}${hex(toBytes(s))}${(27 + (recovery & 1)).toString(16)}`;
+  const k = nonce(secret, digest);
+  const point = multiply(k, G);
+  const r = mod(point.x, N);
+  let s = mod(inverse(k, N) * (toBigInt(digest) + r * secret), N);
+  // v names the parity of the point's y (the bit for x >= N, a chance below 2^-127, does not enter v)
+  let parity = Number(point.y & 1n);
+  // low s (EIP-2): the other s of the same signature, with the other parity of the point
+  if (s > N >> 1n) {
+    s = N - s;
+    parity ^= 1;
   }
-  throw new Error('No nonce');
+  return `0x${hex(toBytes(r))}${hex(toBytes(s))}${(27 + parity).toString(16)}`;
 }
 
 export interface EvmSigner {
@@ -257,10 +253,7 @@ export function evmSigner(privateKey: string): EvmSigner {
   };
 }
 
-/** A fresh private key of 32 random bytes, inside the group order. */
+/** A fresh private key from 32 random bytes, folded into [1, N) (the bias is below 2^-127). */
 export function randomPrivateKey(): string {
-  for (;;) {
-    const key = toBigInt(Uint8Array.from(randomBytes(32)));
-    if (key > 0n && key < N) return `0x${hex(toBytes(key))}`;
-  }
+  return `0x${hex(toBytes(mod(toBigInt(Uint8Array.from(randomBytes(32))), N - 1n) + 1n))}`;
 }

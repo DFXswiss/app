@@ -82,8 +82,9 @@ tests:
   [Test environments](docs/test-environments.md). On dev alone that list also
   names the writes of three tests: the passkey wallet, which registers a fresh
   wallet on every run, the key pair login, which opens a new customer on every
-  run, and the company sign-in of the WalletPartner dashboard (owner decisions
-  of 2026-12-27); stg and prd keep reads only; see
+  run, and the company sign-in of the WalletPartner dashboard, which stores one
+  `ip_log` row per sign-in (owner decisions and order of 2026-12-27); stg and
+  prd keep reads only; see
   [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
   [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
   and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
