@@ -998,7 +998,9 @@ build with the switch off has it.
   second one. The page that opens it names itself as the return target in the URL (`?return=buy`, `walletKycPath` and
   `walletKycReturn` of `passkey-wallet-routes.ts`; only the names of the wallet pages count, anything else returns to
   `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
-  return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
+  return page of the merge confirmation mail. A return page whose own switch is off (`/wallet/ultra` while `ultra` is
+  off) is never the way back: Back and the completion return to `/wallet` instead, also when the browser history holds
+  that page as the one that opened this one (`WALLET_PAGE_SWITCHES` of `passkey-wallet-routes.ts`). Inside the page nothing leads into the main app: see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
   authentication before it continues past the identification (the financial data). The product owner decided on
   2026-12-17 that the mail address the customer gives in the contact step is that second factor, with no change of the
@@ -1009,7 +1011,9 @@ build with the switch off has it.
   first in the API's order of steps. The authenticator app is the factor of staff accounts only; the wallet does not
   set it up and shows a hint without a way out instead (`WALLET_TFA_APP_HINT`). Back inside a step, the mail hint or
   the consent returns to the overview of the page, as on `/kyc`, and only then leaves it: the flow registers that Back
-  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. Every step of the flow
+  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. The consent of a client that
+  Back left stays dismissed for the rest of the visit, so the page can be left without granting it; the next visit of
+  the page asks again. Every step of the flow
   works there, the tax residence declaration included. The page shows in every mode of the wallet, Testnet included,
   like `/wallet/referral` and `/wallet/support`, because it holds the DFX account and no chain data. The code of the
   flow is requested beside the sign-in on arrival (`kycCode`, `preloadWalletKyc`), as the support code is, so no load
@@ -1544,10 +1548,10 @@ nothing left to say.
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
-| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                            |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, the shell of container jobs, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
+| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                                                         |
 
 They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
 checked by its deploy workflow, and a release pull request shows the checks of that push run (see
@@ -3549,6 +3553,10 @@ request. The digest names a multi-architecture image; the runner uses its
 (`docker run --platform linux/arm64 …`). The workflows install with
 `npm ci --ignore-scripts`: the image has no compiler for the native modules
 without an arm64 build, and the dev server needs none of their install scripts.
+In a job container a `run` step defaults to `sh`, not Bash: a step with Bash-only
+syntax needs `shell: bash` (on the step or in the job's `defaults`), and
+`node scripts/checks/container-shell.mjs` (lint job) fails on such a step
+without it.
 
 `playwright.config.ts` fixes everything else a screenshot depends on: viewport
 1280×720 at device scale 1, locale `en-US`, time zone `Europe/Zurich`, light
