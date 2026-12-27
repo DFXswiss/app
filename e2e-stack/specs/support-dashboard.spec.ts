@@ -112,6 +112,43 @@ function tableHeader(page: Page, label: string): Locator {
   return page.locator('thead').getByText(label, { exact: true });
 }
 
+/**
+ * The App column follows the harness's DFX API (CONTRIBUTING.md, "No app pull request waits for the backend"): the API
+ * signals the feature through the data itself, the field `source` of the rows of its ticket list (DFXswiss/backend#7226).
+ * Reads the row of ticket `issueId` from the same list call the dashboard makes (`GET support/issue/list`, searched for the
+ * ticket's ID, which the API matches exactly) as the staff session `jwt`, records the position on the case (annotation
+ * `switch`, `dfx-api:supportIssueSource=on|off`) and returns the source the API names, undefined while it sends none.
+ */
+async function listedTicketSource(jwt: string, issueId: number): Promise<string | undefined> {
+  const listed = await apiGet<{ data: { id: number; source?: unknown }[] }>(`support/issue/list?query=${issueId}`, {
+    jwt,
+  });
+  const row = required(
+    listed.data.find((item) => item.id === issueId),
+    `GET support/issue/list must list ticket ${issueId}`,
+  );
+  const source = row.source ?? undefined;
+  if (source !== undefined && typeof source !== 'string') {
+    throw new Error(`GET support/issue/list names a source that is no text for ticket ${issueId}: ${String(source)}`);
+  }
+  test.info().annotations.push({
+    type: 'switch',
+    description: `dfx-api:supportIssueSource=${source === undefined ? 'off' : 'on'}`,
+  });
+  return source;
+}
+
+/**
+ * Checks the App cell of the ticket row named `name` in the position the API is in: the cell reads `expected` exactly
+ * while the API names the ticket's source, and `-` while it sends none. The header App is there in both positions.
+ */
+async function expectAppCell(page: Page, name: string, source: string | undefined, expected: string): Promise<void> {
+  if (source !== undefined) expect(source, 'the source the API names for the ticket').toBe(expected);
+  await expect(tableHeader(page, 'App')).toBeVisible();
+  const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row.getByRole('cell', { name: source === undefined ? '-' : expected, exact: true })).toBeVisible();
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -265,13 +302,13 @@ test.describe('Support dashboard (staff)', () => {
 
     // The App column names the app the ticket was opened from. The API keeps it as the ticket's wallet, chosen when the
     // ticket is opened: the wallet named RealUnit for the X-Client `realunit-app`, else its DFX default wallet. This
-    // ticket was opened without that header, so the list answers the source DFX for it.
-    await expect(tableHeader(page, 'App')).toBeVisible();
-    const row = page.getByRole('row').filter({ has: page.getByText(issue.name, { exact: true }) });
-    await expect(row.getByRole('cell', { name: 'DFX', exact: true })).toBeVisible();
+    // ticket was opened without that header, so an API that names the source answers DFX for it; an API that names none
+    // leaves the cell at `-`.
+    const source = await listedTicketSource(jwt, issue.id);
+    await expectAppCell(page, issue.name, source, 'DFX');
   });
 
-  test('/support/dashboard/all shows RealUnit in the App column for a ticket opened from the RealUnit app', async ({
+  test('/support/dashboard/all App column follows the API for a ticket opened from the RealUnit app', async ({
     page,
   }) => {
     // Opened as the RealUnit app opens it (X-Client `realunit-app`), so the API attributes it to the wallet RealUnit.
@@ -290,9 +327,9 @@ test.describe('Support dashboard (staff)', () => {
     await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
 
     await expect(page.getByText(name, { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(tableHeader(page, 'App')).toBeVisible();
-    const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
-    await expect(row.getByRole('cell', { name: 'RealUnit', exact: true })).toBeVisible();
+    // RealUnit while the API names the source, `-` while it names none.
+    const source = await listedTicketSource(jwt, created.supportIssueId);
+    await expectAppCell(page, name, source, 'RealUnit');
   });
 
   // The internal limit-request mail no longer carries the customer's source of funds (DFXswiss/backend#6279);
