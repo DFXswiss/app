@@ -3463,8 +3463,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   and no `accessToken` (a confirmation from a mail app where nobody is signed in) or with a `409` or one of two
   `400` answers, `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no user, KYC or bank accounts. A green run
-  proves how `/account-merge` renders each of those answers (one baseline per visual state; the line about a login key,
-  which a preview with `loginKey` adds, is checked by its text and has no baseline), that opening the link
+  proves how `/account-merge` renders each of those answers (one baseline per visual state, one of them the open
+  preview with `loginKey`, which adds the line about a login key), that opening the link
   calls neither confirm nor reject, that "Add wallet address" sends one confirm and shows "Wallet address added" with the
   "My account" button, that "Reject wallet address" sends one reject and shows that nothing was merged, and that the final
   states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
