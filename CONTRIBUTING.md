@@ -1378,8 +1378,8 @@ The budget is in the A38 method,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
 How each automatic event of this repository stays within the budget (how to count: [docs/ci-runner-budget.md](docs/ci-runner-budget.md)):
 
-- **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1: `Lint and Markdown
-format` (eslint and the checks that take seconds) and `Build and test` (the type check of the app build,
+- **A pull request into `develop`** gets the light checks of PR CI from the Hub after Review 1:
+  `Lint and Markdown format` (eslint and the checks that take seconds) and `Build and test` (the type check of the app build,
   `scripts/checks/type-check.sh`, and Jest in its scope, the whole suite where the scope asks for it). It builds
   nothing: both builds take longer than the budget leaves beside a whole Jest suite, and they run on `develop`, before
   any release pull request. The release gate tests and the PRD deploy test are heavy test runs; a change of their code
