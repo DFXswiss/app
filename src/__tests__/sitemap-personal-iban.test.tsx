@@ -106,7 +106,7 @@ describe('Sitemap personal-iban navigation', () => {
   });
 
   // the WalletPartner statistics follow the signal of a company sign-in, which a staff session never has, so no link
-  // of this app leads there (src/util/partner-capability.util.ts)
+  // of this app leads there (src/util/payment-summary-capability.util.ts)
   it('lists no link to the WalletPartner statistics', () => {
     render(
       <MemoryRouter>

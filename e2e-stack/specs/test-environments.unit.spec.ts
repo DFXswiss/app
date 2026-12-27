@@ -737,7 +737,72 @@ test.describe('allowed-requests.json', () => {
     expect(() => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [quote] }))).toThrow(
       /prd\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
     );
-    expect(loadAllowedRequests(file({ dev: [quote], stg: [reads], prd: [reads] })).dev).toEqual([quote]);
+    const three = file({ dev: [quote], stg: [reads], prd: [reads] });
+    expect(loadAllowedRequests(three).dev).toEqual([quote]);
+    fs.rmSync(three, { force: true });
+  });
+
+  test('the writes of dev are exactly those of the passkey wallet test, and every other write stays blocked', () => {
+    const dev = loadAllowedRequests().dev;
+    const writes = dev
+      .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
+      .map((entry) => `${entry.method} ${entry.host}${entry.path}`);
+    // The whole exception, entry by entry: a new write is a decision of the owner and a change of this list.
+    expect(writes.sort()).toEqual(
+      [
+        'DELETE dev.api.dfx.swiss/v1/historyGrant/*',
+        'DELETE dev.api.dfx.swiss/v1/wallet/spark/session',
+        'POST dev.api.dfx.swiss/v1/auth',
+        'POST dev.api.dfx.swiss/v1/historyGrant',
+        'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
+        'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
+        'POST dev.api.dfx.swiss/v1/wallet/register/begin',
+        'POST dev.api.dfx.swiss/v1/wallet/register/finish',
+        'POST dev.api.dfx.swiss/v1/wallet/session/activity',
+        'POST dev.api.dfx.swiss/v1/wallet/session/reload-secret',
+        'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
+        'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
+        'PUT dev.api.dfx.swiss/v1/wallet/addresses',
+        'PUT dev.api.dfx.swiss/v1/wallet/dfx-link',
+        'PUT dev.api.dfx.swiss/v1/wallet/spark/session',
+      ].sort(),
+    );
+    // No write of dev covers all of wallet-api or all of the API.
+    for (const entry of dev) {
+      if (['GET', 'HEAD'].includes(entry.method)) continue;
+      expect(['/*', '/v1/*', '/v1/wallet/*', '/v1/wallet/bitcoin/*', '/v1/wallet/spark/*']).not.toContain(entry.path);
+    }
+    const sent = (method: string, pathname: string) =>
+      allowedEntry(dev, method, `https://dev.api.dfx.swiss${pathname}`, true);
+    // What the test sends passes.
+    expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
+    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction or another setting.
+    for (const [method, pathname] of [
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/submit'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare/1/confirm/begin'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare/1/cancel'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/incoming/abc/speed-up'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
+      ['POST', '/v1/wallet/bitcoin/Testnet/account'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
+      ['POST', '/v1/wallet/settings'],
+      ['POST', '/v1/wallet/spark/sends'],
+      ['POST', '/v1/wallet/spark/payments'],
+      ['PUT', '/v1/wallet/settings'],
+      ['PUT', '/v1/wallet/spark/session/x'],
+      ['DELETE', '/v1/wallet/addresses'],
+      ['DELETE', '/v1/wallet/dfx-link'],
+      ['PATCH', '/v1/wallet/settings'],
+      ['POST', '/v1/bankAccount'],
+      ['PUT', '/v1/sell/quote'],
+      ['PUT', '/v1/sell/paymentInfos'],
+      ['PUT', '/v1/buy/quote'],
+    ] as const) {
+      expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
+    }
   });
 });
 

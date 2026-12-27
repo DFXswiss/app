@@ -57,6 +57,13 @@ so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it.
   `e2e-stack/specs/fixtures/test-environments.ts`). Each write is an entry of its own whose reason starts with the
   test and says `a write (owner decision of 2026-12-27, dev only)`. The lists of stg and prd take reads only, as
   before, and loading the lists refuses a write there.
+- A write names its exact path, never all of `/v1/wallet/*`: the dev list holds for every spec switched on for dev, so
+  it allows only what this test sends. Everything else of wallet-api that writes - submitting, preparing or speeding
+  up a transaction, the settings - stays blocked before it leaves. `specs/test-environments.unit.spec.ts` pins the
+  whole set of writes; a new one is a decision of the owner and a change of that test.
+- The test enters the sale as a customer does (Send, then "To bank") and needs the switches `walletTradePages` and
+  `walletSellFlow`. Where one is off it is skipped before it creates a wallet, so a run never reports a sale it did
+  not check as passed.
 - The passkey comes from the fixture `virtualPasskey` of `e2e-stack/specs/fixtures/environment.ts`: a Chromium
   virtual passkey device that answers every passkey prompt by itself. The spec gets no DevTools session.
 - It stays `false` for stg and prd: a run would store a wallet and an account there. On prd that is customer-like data
