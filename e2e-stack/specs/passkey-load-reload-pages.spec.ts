@@ -93,7 +93,8 @@ async function visitPages(
     expect(shownAddress).not.toBe(address);
     await backToDesk(page, 'Receive');
   }
-  // Off: no passkey prompt at all. On: one ceremony per load, none at a reload.
+  // Off: no passkey prompt at all. On: one sign-in per load, two on /wallet, whose own prompt the device refuses, none
+  // at a reload.
   const signIns = countPasskeySignIns(page);
   for (const { path, shows } of visits) {
     await loadOpen(page, `${origin}${path}`, path, shows, kind, opening, accountId);
@@ -106,7 +107,12 @@ async function visitPages(
   // The receive address after all of it is the wallet's own: the keys came back with the restore and, with the switch
   // on, with each passkey sign-in.
   await loadOpen(page, `${origin}/wallet`, '/wallet', PAGES[0].shows, kind, opening, accountId);
-  expect(signIns()).toBe(opening ? visits.length + 1 : 0);
+  // /wallet asks by itself first (the device refuses it), then the click; every other page asks once.
+  const asked = [...visits.map(({ path }) => path), '/wallet'].reduce(
+    (sum, path) => sum + (path === '/wallet' ? 2 : 1),
+    0,
+  );
+  expect(signIns()).toBe(opening ? asked : 0);
   expect(await openReceiveAddress(page)).toBe(shownAddress);
 }
 

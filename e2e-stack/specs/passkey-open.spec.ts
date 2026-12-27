@@ -15,7 +15,8 @@
  * wallet without the passkey as before (a password wallet not kept unlocked with its password step first).
  *
  * An opening while wallet-api cannot be reached (front-api answers 503 for it, and the installed app started offline
- * from the app-shell worker) shows the sign-in only, never the offline view with "Last synchronized on", and the kept
+ * from the app-shell worker) shows the sign-in only (the error card of the
+ * prompt /wallet opens by itself, whose Back leads to the choice), never the offline view with "Last synchronized on", and the kept
  * entry and its display copy are gone from IndexedDB at once. wallet-api cannot get the sign-out then, so its session
  * stays live; the page holds the token in memory only and sends the sign-out again at the browser's online event and at
  * the next sign-in on the page, which the cases check in wallet-api's `wallet_session` rows. A page closed before either
@@ -30,7 +31,8 @@
  *
  * The reload proof holds for one restore of the document: a reload whose token check the page's route answers with 500
  * shows the sign-in, the entry is gone and its session revoked, and the wallet screen mounted again after leaving
- * /wallet inside the app (history.pushState, no page load) shows the sign-in again without a passkey ceremony.
+ * /wallet inside the app (history.pushState, no page load) shows the sign-in again. In all of these the device refuses
+ * the prompt /wallet opens by itself (fixtures/passkey-wallet.ts, installPrfAuthenticator), so only a click opens a wallet.
  *
  * A tab that held the wallet and is closed while a new tab shows "Your wallet is open in another tab." leaves its entry
  * and its live session; Use here in the new tab is a passkey sign-in, whose session replaces that entry and ends the
@@ -52,7 +54,7 @@
  * An e-mail account (wallet-api feature `emailPasswordLogin`, DFXswiss/app#2065; owner decision of 2026-12-15) has no
  * passkey: kept unlocked on this device, a reload of its open tab keeps the wallet, and a closed and reopened tab shows
  * the start screen with "Use e-mail and password", opens nothing before the e-mail login with the password and asks for
- * no passkey; the entry is gone from IndexedDB and its session is ended on wallet-api. No authenticator is installed for
+ * the passkey only by the prompt /wallet opens by itself, which the page refuses here; the entry is gone from IndexedDB and its session is ended on wallet-api. No authenticator is installed for
  * it, as in passkey-email.spec.ts, so nothing could answer a passkey ceremony. Its case follows the switches of the
  * e-mail account (the app's `passwordWallet` and the pair's wallet-api feature `emailPasswordLogin`, emailLoginOn of
  * fixtures/email-login.ts), `walletReload` and `walletPasskeyOnOpen` (emailOpeningOn): while the e-mail account is off
@@ -99,7 +101,6 @@ import {
   expectReopenedTabKeeps,
   keptToken,
   liveSessions,
-  LOGIN,
   nextPage,
   openingOn,
   openNewWallet,
@@ -110,8 +111,9 @@ import {
   RELOAD_MARKER,
   signInWithPasskey,
 } from './fixtures/passkey-open';
-import { countPasskeySignIns, expectDesk, walletPage } from './fixtures/passkey-wallet';
+import { countPasskeySignIns, expectDesk, expectSignInUnreachable, walletPage } from './fixtures/passkey-wallet';
 import { setWalletApiReachable, walletDb } from './fixtures/wallet-api';
+import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
 
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
 // local API.
@@ -167,13 +169,13 @@ async function revokedSessions(accountId: string): Promise<number> {
 }
 
 /**
- * An opening while wallet-api cannot be reached: the sign-in shows and nothing else, no offline view with "Last
- * synchronized on", no wallet and no passkey ceremony by itself; the entry a reload would open and its display copy are
+ * An opening of /wallet while wallet-api cannot be reached: the prompt it asks for by itself ends on the error card, whose
+ * Back leads to the sign-in, and nothing else shows, no offline view with "Last synchronized on" and no wallet; the entry a reload would open and its display copy are
  * gone from the browser's IndexedDB, and the reload marker with them. wallet-api did not get the sign-out, so the
  * session is still live there.
  */
 async function expectSignInOnly(page: Page, accountId: string, signIns: () => number): Promise<void> {
-  await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 60_000 });
+  await expectSignInUnreachable(page);
   await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
   await expect(page.getByText(/^Last synchronized on .+/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
@@ -182,7 +184,7 @@ async function expectSignInOnly(page: Page, accountId: string, signIns: () => nu
   await expect.poll(() => keptDisplayCopies(page), { timeout: 30_000 }).toBe(0);
   expect(await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_MARKER)).toBeNull();
   expect(await liveSessions(accountId)).toBe(1);
-  expect(signIns()).toBe(0);
+  expect(signIns()).toBe(1);
 }
 
 /** Plants the sessionStorage mark a restored tab brings back (see the header), once, in the first document of `page`. */
@@ -274,8 +276,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       await openInApp(page, '/wallet?lang=en');
       await expect(page).toHaveURL(/\/wallet\?lang=en$/, { timeout: 30_000 });
       // The session was ended above; this restore is an opening and finds nothing to open or end.
-      await expectAsksForPasskey(page, accountId, signIns, { session: 'ended' });
-      expect(signIns()).toBe(0);
+      await expectAsksForPasskey(page, accountId, signIns, { session: 'ended', asked: 2 });
       expect(await revokedSessions(accountId)).toBe(revoked + 1);
     });
 
@@ -452,9 +453,12 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       // Another site (answered empty by the page fixture: the sandbox has no internet), then Back.
       await page.goto('https://example.org/');
       await page.goBack({ waitUntil: 'commit' });
-      await expectAsksForPasskey(page, accountId, signIns);
-      // Whether the browser restored the page from its back/forward cache or loaded it again, it is an opening.
-      const fromCache = await page.evaluate(() => (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache);
+      // Whether the browser restored the page from its back/forward cache or loaded it again, it is an opening. Only a
+      // load is a new opening of /wallet with a prompt of its own; the page of the cache was locked as it left.
+      const cached = () => page.evaluate(() => (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache);
+      await expect.poll(cached, { timeout: 30_000 }).toBeDefined();
+      const fromCache = await cached();
+      await expectAsksForPasskey(page, accountId, signIns, { asked: fromCache ? 0 : 1 });
       test.info().annotations.push({ type: 'back/forward cache', description: String(fromCache ?? false) });
       await signInWithPasskey(page, kind, signIns);
     });
@@ -600,6 +604,7 @@ type OpenedEmail = { origin: string; accountId: string; address: string };
 async function openNewEmailWallet(page: Page): Promise<OpenedEmail> {
   await installClock(page.context());
   await allowHostedNames(page);
+  await refusePromptBeforeClick(page);
   const origin = await ensureLocalBuildPage(ENV);
   await page.goto(`${origin}/wallet?lang=en`);
   await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
@@ -698,6 +703,7 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
     const reopened = await context.newPage();
     await isolateContextFromExternalHosts(context);
     await allowHostedNames(reopened);
+    await refusePromptBeforeClick(reopened);
     await restoreTabMark(reopened, end);
     const reopenedSignIns = countPasskeySignIns(reopened);
     await reopened.goto(`${origin}/wallet?lang=en`);
@@ -711,14 +717,15 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
     expect(await reopened.evaluate((key) => window.localStorage.getItem(key), RELOAD_MARKER)).toBeNull();
     await endedLater(reopened, accountId);
 
-    // The e-mail login with the password opens it; no passkey was asked at any point.
+    // The e-mail login with the password opens it; the passkey was asked for only by the opening itself (a new tab does
+    // not know that this browser used an e-mail account).
     await useEmail.click();
     await expect(reopened.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
     await reopened.getByLabel('E-mail address').fill(address);
     await reopened.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await reopened.getByRole('button', { name: 'Log in', exact: true }).click();
     await expectDesk(reopened);
-    expect(reopenedSignIns()).toBe(0);
+    expect(reopenedSignIns()).toBe(1);
     await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(1);
   });
 });

@@ -1,6 +1,6 @@
 // The CI start rule (CONTRIBUTING.md, "CI start rule"), checked on every workflow under .github/workflows:
 //   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 record for its current head
-//      exists; the label `ci` does not lift this, and a new commit voids it;
+//      exists; the label `ci` does not lift this;
 //   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (draft or not, without the label `ci`); no
 //      workflow of this repository is that gate any more, and the retired workflows (RETIRED_WORKFLOWS) stay gone;
 //   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
@@ -211,7 +211,7 @@ export const DISPATCH_CLAUSE = "github.event_name == 'workflow_dispatch'";
 export const STALE_RUN_LINES = [
   'if [ "$EVENT" = workflow_dispatch ]; then',
   '  if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then',
-  '    echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."',
+  '    echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."',
   '    exit 1',
   '  fi',
   '  exit 0',
@@ -1230,7 +1230,7 @@ export const OLD_BRANCH_SENTENCES = [
 ];
 // The remedy for an old branch whose required checks never run, the safe way for a fork, and what runs on comments.
 export const FORK_AND_REMEDY_SENTENCES = [
-  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 record starts the light checks.',
+  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`.',
   "Never push a fork's head to a branch of this repository and dispatch it: that would run the fork's workflows and scripts with this repository's secrets.",
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
   'No workflow of this repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the `local_ci` record without a runner of this repository.',
@@ -1244,7 +1244,7 @@ export const RULE_DOC_SENTENCES = [
   "The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
   "**Where the workflows run from.** The light runs the Hub dispatches run from the head branch's files, and the cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has no cancellers of its own.",
   'The former workflows `a38-guard.yml` (`dfx pr guard`), `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule test fails when one comes back, when a workflow carries one of their names and when a `workflow_run` lists one.',
-  'The accepted cost of that race is a runner for seconds; the new commit needs its own Review 1 record.',
+  'The accepted cost of that race is a runner for seconds.',
   'No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...): GitHub would treat it as the release branch in every expression.',
   "No two branches may differ only in case (`fix/A` and `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy groups, and a push of one would cancel the runs of the other.",
   'Only a closed pull request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for those).',
@@ -1270,7 +1270,6 @@ export const RULE_DOC_SENTENCES = [
 export const RULE_ITEM_SENTENCES = [
   "On a pull request no run takes a runner before a Review 1 record for its **current** head exists for it: no light check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the platform's CI controller.",
   'The label `ci` does not lift this.',
-  'A new commit voids it until a Review 1 record names the new head.',
   'Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically.',
   'The label `ci` is no condition of the gate.',
   'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says.',
@@ -1290,9 +1289,9 @@ export const DOC_SENTENCES = [
 // The topics of the pinned sentences, each with its sentences. The bullet of CONTRIBUTING.md that lists what this test
 // fails on names every topic; every pinned sentence belongs to exactly one topic, so a new one needs its topic there.
 export const DOC_TOPICS = [
-  ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 9)],
-  ['the release exception', RULE_ITEM_SENTENCES.slice(9, 10)],
-  ['the bot rule', RULE_ITEM_SENTENCES.slice(10, 11)],
+  ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 8)],
+  ['the release exception', RULE_ITEM_SENTENCES.slice(8, 9)],
+  ['the bot rule', RULE_ITEM_SENTENCES.slice(9, 10)],
   ['the draft rule', DRAFT_ORDER_SENTENCES],
   [
     'branches from before this rule',
@@ -3142,8 +3141,8 @@ export const MUTATIONS = [
   [
     'Y03 first step exits 1 only conditionally',
     'pr.yml',
-    'post Review 1 for the new head."\n              exit 1\n',
-    'post Review 1 for the new head."\n              [ -z "${CI:-}" ] && exit 1\n',
+    'the new head needs its own dispatch."\n              exit 1\n',
+    'the new head needs its own dispatch."\n              [ -z "${CI:-}" ] && exit 1\n',
     ['c'],
   ],
   [

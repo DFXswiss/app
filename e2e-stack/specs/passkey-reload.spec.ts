@@ -93,11 +93,13 @@ import {
   backToDesk,
   countPasskeySignIns,
   expectDesk,
+  expectSignInUnreachable,
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
   registerPasswordWallet,
   registerWallet,
+  SIGN_IN,
   signOutWallet,
 } from './fixtures/passkey-wallet';
 import {
@@ -242,10 +244,11 @@ async function newWallet(
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
     const signIns = countPasskeySignIns(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await keptEntry(page)).toBeUndefined();
-    expect(signIns()).toBe(0);
+    // Only the prompt /wallet opens by itself, which the device refused.
+    expect(signIns()).toBe(1);
     expect(secrets).toEqual([]);
     await expectWalletApiSideOff('walletReload', ENV);
   } else if (!secret) {
@@ -257,10 +260,11 @@ async function newWallet(
     expect(await keptEntry(page)).toBeUndefined();
     const signIns = countPasskeySignIns(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await keptEntry(page)).toBeUndefined();
-    expect(signIns()).toBe(0);
+    // Only the prompt /wallet opens by itself, which the device refused.
+    expect(signIns()).toBe(1);
     await expectWalletApiSideOff('walletReload', ENV);
   }
   return { origin, accountId: account!.wallet_account_id, address, on: app && secret };
@@ -287,7 +291,7 @@ async function offlineViewOn(page: Page, offlineView: boolean): Promise<boolean>
     await page.reload();
     // Settled: the restore could not reach wallet-api and, without an offline view, the login form shows (after
     // RESTORE_CHECK_MS at most) and the loading circle is gone; only then the absence of the offline view counts.
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+    await expectSignInUnreachable(page);
     await expect(page.getByText('Loading ...')).toHaveCount(0);
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByText(/^Last synchronized on/)).toHaveCount(0);
@@ -326,7 +330,7 @@ async function startRegistration(page: Page, name: string): Promise<void> {
  *   the sentence "This passkey cannot hold a wallet on this device.", no password step, no request for the seed, no
  *   wallet-api account for the passkey the ceremony created, and wallet-api's refusal of the seed where its own feature
  *   is off), registered as `offName`;
- * - walletReload off: the password wallet opens, the browser keeps no reload entry, and a reload shows the login form.
+ * - walletReload off: the password wallet opens, the browser keeps no reload entry, and a reload shows the sign-in.
  */
 async function newPasswordWallet(
   page: Page,
@@ -364,10 +368,11 @@ async function newPasswordWallet(
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
     const signIns = countPasskeySignIns(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await keptEntry(page)).toBeUndefined();
-    expect(signIns()).toBe(0);
+    // Only the prompt /wallet opens by itself, which the device refused.
+    expect(signIns()).toBe(1);
   }
   return { accountId: account!.wallet_account_id, on: reload };
 }
@@ -426,7 +431,7 @@ async function lastUseMinutesAgo(accountId: string, minutes: number): Promise<vo
 
 /** A reload that opens nothing: Log in shows without an alert, the desk does not, and the kept entry is gone. */
 async function expectReloadAsksForPasskey(page: Page): Promise<void> {
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   await expect.poll(async () => (await keptEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
@@ -535,7 +540,7 @@ test.describe('Passkey wallet reload with wallet-api', () => {
       // "Use another passkey" ends it for every later load as well, and wallet-api erases the secret with the session.
       await signOutWallet(page);
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       expect(await keptEntry(page)).toBeUndefined();
       await expect
@@ -628,7 +633,7 @@ test.describe('Passkey wallet reload with wallet-api', () => {
         const notice = page.getByTestId('passkey-offline');
         await expect(notice).toBeVisible({ timeout: 60_000 });
         await notice.getByRole('button', { name: 'Sign out' }).click();
-        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
         await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
         await expect.poll(async () => (await keptEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
         expect(await keptDisplay(page)).toBeUndefined();
@@ -636,13 +641,13 @@ test.describe('Passkey wallet reload with wallet-api', () => {
         await setWalletApiReachable(true, ENV);
       }
 
-      // A reload shows the login form, not the offline view, and the passkey opens the wallet.
+      // A reload shows the sign-in, not the offline view, and the passkey opens the wallet.
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await loginWallet(page);
     });
 
-    test(`a session wallet-api ended is not opened by a reload: the login form shows, and the passkey opens the wallet${passkeyOnOpenRunTitle(run)}`, async ({
+    test(`a session wallet-api ended is not opened by a reload: the sign-in shows, and the passkey opens the wallet${passkeyOnOpenRunTitle(run)}`, async ({
       page,
       context,
     }) => {
@@ -655,14 +660,14 @@ test.describe('Passkey wallet reload with wallet-api', () => {
       // The starting state of the case: wallet-api's clock has passed the end of the session (its 12 hours).
       await walletDb(`UPDATE wallet_session SET expires_at = now() WHERE wallet_account_id = $1`, [accountId], ENV);
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await expect(page.getByRole('alert')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
 
       // The refused session is gone: a second reload does not try it again, and the passkey opens a new one.
       expect(await keptEntry(page)).toBeUndefined();
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await loginWallet(page);
       await page.reload();
       await expectDesk(page);

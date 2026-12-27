@@ -27,6 +27,7 @@ import {
   openWallet,
   PASSKEY_PAGE_ORIGIN,
   registerWallet,
+  SIGN_IN,
   type StoredPasskey,
 } from './fixtures/passkey-wallet';
 import {
@@ -229,11 +230,11 @@ test.describe('Passkey wallet lock and sign-out with wallet-api (M-07)', () => {
     const secondToken = watchSessionToken(second);
     // While the switch walletReload is on the second tab claims the tab already for the restore of a reload: while the
     // first tab holds the wallet it reopens nothing and shows the other-tab view at once. While it is off there is no
-    // restore: the second tab shows the login, and its Log in meets the wallet open in the first tab before any
-    // ceremony.
+    // restore: the second tab shows the sign-in (after the prompt /wallet opens by itself, which the device refuses),
+    // and its Log in meets the wallet open in the first tab before any ceremony.
     await second.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
     if (!followSwitch('walletReload')) {
-      await expect(second.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(second.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await second.getByRole('button', { name: 'Log in' }).click();
     }
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({

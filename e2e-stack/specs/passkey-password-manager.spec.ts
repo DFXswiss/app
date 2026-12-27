@@ -30,7 +30,7 @@ import {
   recordPasswordAnswers,
 } from './fixtures/further-wallets';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup, showChoice } from './fixtures/passkey-wallet';
 import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import {
   setPriceMockMode,
@@ -86,8 +86,7 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
     await openWalletAt(page, origin);
 
     // A new wallet with a passkey without PRF: the password step follows.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
+    await showChoice(page);
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password manager');
     await page.getByRole('button', { name: 'Create wallet' }).click();

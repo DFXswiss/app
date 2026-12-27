@@ -56,7 +56,12 @@ import {
 } from './fixtures/invitation';
 import { appSwitch, followInviteSwitches, followSwitch, runSwitchSet } from './fixtures/feature-switches';
 import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
-import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import {
+  ensurePasskeyPage,
+  installVirtualPasskey,
+  PASSKEY_PAGE_ORIGIN,
+  SIGN_IN,
+} from './passkey-virtual-authenticator';
 
 /** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
 function rootLoginRedirect(): boolean {
@@ -1653,14 +1658,18 @@ test.describe('Auth area e2e', () => {
     expect(sent).toEqual(['/v1/log/clientError']);
   });
 
-  test('/wallet opens the passkey login form without the feature flag', async ({ page }) => {
+  test('/wallet asks for the passkey by itself without the feature flag and rests on the choice once refused', async ({
+    page,
+  }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+    await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
@@ -1756,7 +1765,7 @@ test.describe('Auth area e2e', () => {
     await page.getByRole('button', { name: 'Open wallet' }).click();
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
   });
 
   // The old page /wallet/waystone is gone (owner decision of 2026-12-18): Waystone is a network of the main wallet
@@ -1794,7 +1803,9 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
+  test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the sign-in of the wallet', async ({
+    page,
+  }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
     // The switch walletEntryPoints, where the set of the run holds it on, would show both entries without the flag;
@@ -1810,7 +1821,7 @@ test.describe('Auth area e2e', () => {
     await tile.click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
 
     // The menu entry Wallet, opened from the start page.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
@@ -1821,7 +1832,7 @@ test.describe('Auth area e2e', () => {
     await menu.getByText('Wallet', { exact: true }).click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     await expect(page.getByRole('navigation')).toHaveCount(0);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
   });
 
   test('a third-party page that frames the app never gets the passkey wallet, also after in-app navigation', async ({

@@ -69,7 +69,7 @@ import {
   walletAddresses,
   walletRow,
 } from './fixtures/further-wallets';
-import { countPasskeySignIns, expectDesk, signOutWallet } from './fixtures/passkey-wallet';
+import { countPasskeySignIns, expectDesk, SIGN_IN, signOutWallet } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   setPriceMockMode,
@@ -546,7 +546,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       expect(await storedCurrency(walletAccountId)).toBeUndefined();
       await signOutWallet(page);
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Log in' }).click();
       await expectDesk(page);
       await page.getByRole('button', { name: 'Settings' }).click();
@@ -571,7 +571,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // Use another passkey, then a new passkey sign-in: the currency comes from GET /v1/wallet/settings.
     await signOutWallet(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     const read = page.waitForResponse(
       (response) => response.url().endsWith('/v1/wallet/settings') && response.request().method() === 'GET',
     );
@@ -657,10 +657,11 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       await page.keyboard.press('Escape');
       await expect(settings).toBeHidden();
     } else {
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Log in' }).click();
       await expectDesk(page);
-      expect(signIns()).toBe(1);
+      // The prompt /wallet opened by itself, which the device refused, and Log in.
+      expect(signIns()).toBe(2);
       await openWallets(page);
       await expect(walletRow(page, name)).toBeVisible();
       return;
@@ -670,10 +671,11 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // same passkey on this device.
     await signOutWallet(page);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expectDesk(page);
-    expect(signIns()).toBe(1);
+    // The prompt /wallet opened by itself, which the device refused, and Log in.
+    expect(signIns()).toBe(2);
     await openWallets(page);
     await expect(walletRow(page, name)).toBeVisible();
   });

@@ -13,7 +13,7 @@
  *
  * Covered:
  * - the loc app (http://localhost:3001, the loc relying party, as pwa-shell.spec.ts): an offline start of `/wallet`
- *   shows the wallet's login form and an offline start of `/` (no DFX session) what rootLoginRedirect (followed in the
+ *   shows the wallet's sign-in and an offline start of `/` (no DFX session) what rootLoginRedirect (followed in the
  *   switch set of the run) selects: the login card at /login, or the start page with its tiles when it is off; back
  *   online without a reload, the page asks the DFX API for the languages and the countries again and gets them, and
  *   the screen stays;
@@ -48,13 +48,21 @@ import {
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
+import {
+  expectDesk,
+  expectSignInUnreachable,
+  installPrfAuthenticator,
+  registerWallet,
+} from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, walletApiFeatures } from './fixtures/wallet-api';
-import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import {
+  ensurePasskeyPage,
+  installVirtualPasskey,
+  PASSKEY_PAGE_ORIGIN,
+  SIGN_IN,
+} from './passkey-virtual-authenticator';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
-
-const LOGIN_FORM = 'Log in with your passkey';
 
 /** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
 function rootLoginRedirect(): boolean {
@@ -92,7 +100,7 @@ async function expectRootStart(page: Page): Promise<void> {
 async function appShellOn(page: Page, context: BrowserContext): Promise<boolean> {
   if (followSwitch('pwaAppShell')) return true;
   await page.reload();
-  await expectStarted(page, page.getByText(LOGIN_FORM));
+  await expectStarted(page, page.getByText(SIGN_IN));
   await page.waitForTimeout(3_000);
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
   expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBeNull();
@@ -163,18 +171,20 @@ test.describe('Offline start of the app', () => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
-    await expectStarted(page, page.getByText(LOGIN_FORM));
+    await expectStarted(page, page.getByText(SIGN_IN));
     if (!(await appShellOn(page, context))) return;
     await controlledByWorker(page, PASSKEY_PAGE_ORIGIN);
     // `/` once under the worker, so its document and the files of the start page are kept.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/`);
     await expectRootStart(page);
 
-    // Offline start of /wallet: the login form of the wallet, not a loading circle.
+    // Offline start of /wallet: the sign-in of the wallet, not a loading circle. The prompt it opens by itself cannot
+    // reach wallet-api, so its error card shows first.
     await context.setOffline(true);
     const offlineWallet = await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet`);
     expect(offlineWallet?.fromServiceWorker()).toBe(true);
-    await expectStarted(page, page.getByText(LOGIN_FORM));
+    await expectSignInUnreachable(page);
+    await expectStarted(page, page.getByText(SIGN_IN));
 
     // Back online without a reload: the page asks for the languages and the countries again and gets them.
     let answers = recordStartLoads(page);
@@ -191,7 +201,7 @@ test.describe('Offline start of the app', () => {
         },
       )
       .toEqual(['/v1/country', '/v1/language']);
-    await expect(page.getByText(LOGIN_FORM)).toBeVisible();
+    await expect(page.getByText(SIGN_IN)).toBeVisible();
 
     // Offline start of /: what rootLoginRedirect selects (the login card at /login, or the start page with its tiles,
     // whose images cannot load offline), not a loading circle.

@@ -14,13 +14,14 @@ import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-w
 import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './passkey-open';
 import {
   backToDesk,
+  bitcoinReceiveAddress,
   countPasskeySignIns,
   expectDesk,
   installPrfAuthenticator,
-  bitcoinReceiveAddress,
   openReceiveAddress,
   registerWallet,
   reloadUntilShown,
+  SIGN_IN,
   walletPage,
 } from './passkey-wallet';
 import {
@@ -87,9 +88,10 @@ export async function openWalletOf(
   if (!secret) await expectWalletApiRefuses('POST', '/v1/wallet/session/reload-secret');
   const signIns = countPasskeySignIns(page);
   await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-  expect(signIns()).toBe(0);
+  // Only the prompt /wallet opens by itself, which the device refused.
+  expect(signIns()).toBe(1);
   return undefined;
 }
 
@@ -157,7 +159,7 @@ async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> 
 export async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
   await expect(page).toHaveURL((url) => isOnPath(url, path), { timeout: 30_000 });
   await shows(page);
-  await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+  await expect(page.getByText(SIGN_IN)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
   // Still on that page once it shows: the open wallet did not move to another page.
   expect(new URL(page.url()).pathname).toBe(path);
@@ -169,7 +171,7 @@ export async function expectOpenOn(page: Page, path: string, shows: (page: Page)
  * opening (CONTRIBUTING.md, "Passkey on every opening"; passkey-opening.ts counts only a reload of the tab that held the
  * wallet), so the passkey sign-in shows and nothing opens before it, the kept entry goes and its session ends
  * (expectAsksForPasskey, run forward with the page clock the case installed), and the passkey ceremony opens the wallet
- * on that page without the password (signInWithPasskey, one ceremony). The sign-in stores the kept entry of its new
+ * on that page without the password (signInWithPasskey, one more ceremony). The sign-in stores the kept entry of its new
  * session only after the desk shows (keepTask of passkey-reload.ts), so the load waits for it, as openNewWallet of
  * fixtures/passkey-open.ts does: these cases are about the reload of each page, and a reload right after a sign-in stays
  * the subject of the unchanged cases of passkey-reload.spec.ts and of DFXswiss/app#2154. While the switch is off the

@@ -67,6 +67,7 @@ import {
   walletApiPost,
   walletDb,
 } from './fixtures/wallet-api';
+import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
 
 /**
  * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featureLocPair): which of wallet-api's features
@@ -93,6 +94,8 @@ function emailLoginOn(page: Page): Promise<boolean> {
 /** /wallet of the build of the pair, then "Use e-mail and password". */
 async function openEmailStep(page: Page): Promise<void> {
   await allowHostedNames(page);
+  // The prompt /wallet opens by itself is refused; the choice it rests on offers the e-mail sign-in.
+  await refusePromptBeforeClick(page);
   const origin = await ensureLocalBuildPage(ENV);
   await page.goto(`${origin}/wallet?lang=en`);
   await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });

@@ -33,6 +33,7 @@ import {
   openSettingsGroup,
   openWallet,
   registerWallet,
+  SIGN_IN,
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
 import { recordRequests } from './fixtures/switch-off';
@@ -291,7 +292,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     // A reload ends the session; a new login with the same passkey opens the import with its name and addresses.
     await page.keyboard.press('Escape');
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
     sheet = await openImports(page);

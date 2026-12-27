@@ -55,9 +55,11 @@ import {
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   expectDesk,
+  expectSignInUnreachable,
   installPrfAuthenticator,
   openSettingsGroup,
   registerPasswordWallet,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { PASSWORD_ENV, passwordWalletOn } from './fixtures/password-wallet';
 import { expectNoOfflineView } from './fixtures/switch-positions';
@@ -236,7 +238,7 @@ test.describe('Offline view of a password wallet', () => {
         expect(await keptDisplayCopy(page)).toBeUndefined();
         expect(await displayCopies(page)).toBe(0);
         await page.reload();
-        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
         await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
         await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
         expect(await keptReloadEntry(page)).toBeUndefined();
@@ -299,7 +301,7 @@ test.describe('Offline view of a password wallet', () => {
       // the wallet nor the password step opens, and Log in shows.
       await setWalletApiReachable(false, ENV);
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expectSignInUnreachable(page);
       await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
       await expect(notice).toHaveCount(0);
       await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
@@ -318,7 +320,7 @@ test.describe('Offline view of a password wallet', () => {
       await setWalletApiReachable(true, ENV);
       await page.reload();
       if (reload && passkeyOnOpen) {
-        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
         await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
         expect(await keptReloadEntry(page)).toBeUndefined();
@@ -336,7 +338,7 @@ test.describe('Offline view of a password wallet', () => {
       if (!reload) {
         // Switch walletReload off: nothing is kept for a reload (no reload entry, no marker) and nothing of the session is
         // restored, the reload asks for the passkey and shows no password step.
-        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
         await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
         expect(await keptReloadEntry(page)).toBeUndefined();
