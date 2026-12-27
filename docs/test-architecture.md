@@ -1033,8 +1033,12 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the swap routes; while it is off, the process `Swap` stays off whatever `DISABLED_PROCESSES` says) and `!Swap` in
   `DISABLED_PROCESSES` of the api service; the flags are in `src/config/feature-flags.ts` and
   `src/config/environments/` of DFXswiss/backend. A skipped case checks nothing, so `/swap` has no executed case of
-  the hint until a run with such an API. Two further cases do the same on the DFX Web Wallet's own
-  pages `/wallet/buy` and `/wallet/sell`: each registers a wallet with a virtual passkey, lets its tile sign in to the
+  the hint until a run with such an API. Two further cases check the same refusal on the DFX Web Wallet's own
+  pages `/wallet/buy` and `/wallet/sell`. `/wallet/sell` opens the step the same way. `/wallet/buy` also follows the
+  app switch `walletBuyFlow`: while it is on, the wallet's own purchase names the missing tax residence in a notice
+  without a button or link, keeps its main button disabled and opens no step; while it is off, the page holds the app's
+  buy form and its hint opens the step. A run proves only the position the test switch set
+  (`src/config/features/test.json`) selects. Each case registers a wallet with a virtual passkey, lets its tile sign in to the
   API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
   mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
   They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. Three cases are written for
