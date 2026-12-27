@@ -15,7 +15,7 @@ export type Metric = 'volume' | 'transactions';
 export type Bucket = PaymentSummaryBucket;
 export type BreakdownRow = PaymentSummaryBreakdown;
 
-export interface PartnerDashboardProps {
+export interface WalletPartnerDashboardProps {
   loadPaymentSummary: (
     period: Period,
     currency: Currency,
@@ -27,7 +27,7 @@ export interface PartnerDashboardProps {
   onSignOut?: () => void;
 }
 
-export interface PartnerChartProps {
+export interface WalletPartnerChartProps {
   buckets: Bucket[];
   from: string;
   to: string;

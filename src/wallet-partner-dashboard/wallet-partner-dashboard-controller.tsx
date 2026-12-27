@@ -1,16 +1,16 @@
 import type { PaymentSummary, PaymentSummaryQuery } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { type JSX, useCallback, useMemo, useRef, useState } from 'react';
+import { type JSX, useCallback, useRef, useState } from 'react';
 import logo from 'src/static/assets/logo-dark.svg';
-import { canViewPaymentSummary } from 'src/util/partner-capability.util';
+import { canViewPaymentSummary } from 'src/util/payment-summary-capability.util';
 import { hasUserRejectedCode } from 'src/util/user-rejection';
-import { dashboardCopy } from './copy';
-import { PartnerDashboard } from './partner-dashboard';
+import { useDashboardCopy } from './copy';
+import { WalletPartnerDashboard } from './wallet-partner-dashboard';
 import type { Currency, Granularity, Language, Period } from './types';
 
-type SignInError = 'no-wallet' | 'not-registered' | 'signature-rejected' | 'failed';
+type SignInError = 'no-wallet' | 'connection-rejected' | 'not-registered' | 'signature-rejected' | 'failed';
 
-export interface PartnerDashboardControllerProps {
+export interface WalletPartnerDashboardControllerProps {
   language: Language;
   onLanguageChange: (language: Language) => void;
   getCompanyChallenge: (address: string) => Promise<string>;
@@ -36,23 +36,23 @@ function statusCode(error: unknown): number | undefined {
     : undefined;
 }
 
-interface SignedInPartnerDashboardProps {
-  getPaymentSummary: PartnerDashboardControllerProps['getPaymentSummary'];
+interface SignedInWalletPartnerDashboardProps {
+  getPaymentSummary: WalletPartnerDashboardControllerProps['getPaymentSummary'];
   language: Language;
-  onLanguageChange: PartnerDashboardControllerProps['onLanguageChange'];
+  onLanguageChange: WalletPartnerDashboardControllerProps['onLanguageChange'];
   onSessionExpired: () => void;
   onSignOut: () => void;
   token: string;
 }
 
-function SignedInPartnerDashboard({
+function SignedInWalletPartnerDashboard({
   getPaymentSummary,
   language,
   onLanguageChange,
   onSessionExpired,
   onSignOut,
   token,
-}: SignedInPartnerDashboardProps): JSX.Element {
+}: SignedInWalletPartnerDashboardProps): JSX.Element {
   const loadPaymentSummary = useCallback(
     async (
       period: Period,
@@ -72,7 +72,7 @@ function SignedInPartnerDashboard({
     [getPaymentSummary, onSessionExpired, token],
   );
   return (
-    <PartnerDashboard
+    <WalletPartnerDashboard
       loadPaymentSummary={loadPaymentSummary}
       language={language}
       onLanguageChange={onLanguageChange}
@@ -81,7 +81,7 @@ function SignedInPartnerDashboard({
   );
 }
 
-export function PartnerDashboardController({
+export function WalletPartnerDashboardController({
   language,
   onLanguageChange,
   getCompanyChallenge,
@@ -89,8 +89,8 @@ export function PartnerDashboardController({
   signInCompany,
   onUnavailable,
   wallet,
-}: PartnerDashboardControllerProps): JSX.Element {
-  const copy = useMemo(() => dashboardCopy(language), [language]);
+}: WalletPartnerDashboardControllerProps): JSX.Element {
+  const copy = useDashboardCopy(language);
   const [token, setToken] = useState<string>();
   const [error, setError] = useState<SignInError>();
   const [expired, setExpired] = useState(false);
@@ -109,7 +109,17 @@ export function PartnerDashboardController({
     setError(undefined);
     setExpired(false);
     try {
-      const address = await wallet.requestAccount();
+      let address: string | undefined;
+      try {
+        address = await wallet.requestAccount();
+      } catch (connectionError) {
+        // EIP-1193 code 4001 while asking for the account: the user refused the connection, which is no failure of DFX
+        if (hasUserRejectedCode(connectionError)) {
+          setError('connection-rejected');
+          return;
+        }
+        throw connectionError;
+      }
       if (!address) throw new Error('Wallet returned no address');
 
       let challenge: string;
@@ -161,6 +171,7 @@ export function PartnerDashboardController({
   const errorMessage = error
     ? {
         'no-wallet': copy.noWallet,
+        'connection-rejected': copy.connectionRejected,
         'not-registered': copy.addressNotRegistered,
         'signature-rejected': copy.signatureRejected,
         failed: copy.signInFailed,
@@ -171,7 +182,7 @@ export function PartnerDashboardController({
 
   if (token) {
     return (
-      <SignedInPartnerDashboard
+      <SignedInWalletPartnerDashboard
         getPaymentSummary={getPaymentSummary}
         language={language}
         onLanguageChange={onLanguageChange}
@@ -184,10 +195,10 @@ export function PartnerDashboardController({
 
   return (
     <section
-      className="partner-sign-in-root w-full flex flex-grow items-center justify-center bg-dfxGray-300 p-5"
+      className="wallet-partner-sign-in-root w-full flex flex-grow items-center justify-center bg-dfxGray-300 p-5"
       lang={language}
     >
-      <div className="partner-sign-in-card w-full max-w-md rounded-lg border border-dfxGray-500 bg-white p-8 text-center shadow-dfx">
+      <div className="wallet-partner-sign-in-card w-full max-w-md rounded-lg border border-dfxGray-500 bg-white p-8 text-center shadow-dfx">
         <img className="mx-auto mb-6 h-8 w-auto" src={logo} alt="DFX" />
         <h1 className="mb-3 text-2xl font-semibold text-dfxBlue-800">{copy.title}</h1>
         <p className="mb-6 text-sm text-dfxGray-800">{copy.signInIntro}</p>

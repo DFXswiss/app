@@ -27,8 +27,33 @@ export function formatNumber(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
+// A money value of the API is a plain decimal string ("1234.50"), kept as text for its exact precision.
+const DECIMAL_MONEY = /^([+-]?)(\d+)(?:\.(\d*))?$/;
+
+export function isDecimalMoney(value: unknown): value is string {
+  return typeof value === 'string' && DECIMAL_MONEY.test(value);
+}
+
+// Every money value the dashboard formats. A summary with one that is no plain decimal string is not shown (the page
+// offers the error state with its retry instead), so formatMoney never meets such a value while rendering.
+export function hasValidMoneyValues(summary: PaymentSummary): boolean {
+  const rows = [summary.assets, summary.fiats, summary.blockchains, summary.paymentMethods];
+  return (
+    isDecimalMoney(summary.volume) &&
+    isDecimalMoney(summary.averageVolume) &&
+    rows.every((list) => Array.isArray(list) && list.every((row) => isDecimalMoney(row?.volume))) &&
+    Array.isArray(summary.buckets) &&
+    summary.buckets.every(
+      (bucket) =>
+        isDecimalMoney(bucket?.volume?.buy) &&
+        isDecimalMoney(bucket?.volume?.sell) &&
+        isDecimalMoney(bucket?.volume?.total),
+    )
+  );
+}
+
 export function formatMoney(value: string, currency: string, locale: string): string {
-  const match = /^([+-]?)(\d+)(?:\.(\d*))?$/.exec(value);
+  const match = DECIMAL_MONEY.exec(value);
   if (!match) throw new Error(`Invalid decimal money value: ${value}`);
   const [, sign, rawInteger, rawFraction = ''] = match;
   const { decimal, formatter } = localeDecimalFormatParts(locale);
