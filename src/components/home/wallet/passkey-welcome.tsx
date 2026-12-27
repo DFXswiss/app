@@ -28,7 +28,9 @@ interface PasskeyWelcomeProps {
   onNameChange: (name: string) => void;
   // Called inside the click (or Enter key) that the user made, so the passkey ceremony keeps its activation.
   onCreate: (name: string) => void;
-  onBack: () => void;
+  // The way back at the top left; without it the step draws none (on /login the arrow of the app header is the way
+  // back, CONTRIBUTING.md, "Navigation: the way back").
+  onBack?: () => void;
   // Translation key of a rejection of this name by the wallet package; the parent clears it on a name change.
   nameError?: string;
   // Only while wallet-api offers the e-mail account (feature emailPasswordLogin): creates the wallet with an e-mail address and a password instead.
@@ -80,7 +82,7 @@ export default function PasskeyWelcome({
   return (
     <PasskeyFlowFrame
       variant="signup"
-      back={{ label: t('Back'), onClick: onBack }}
+      back={onBack ? { label: t('Back'), onClick: onBack } : undefined}
       actions={
         <>
           <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />

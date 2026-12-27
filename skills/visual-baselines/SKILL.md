@@ -36,10 +36,15 @@ rendered only in CI, in one pinned image, and end in `-chromium-linux.png`. The 
 
    When a shard or part fails for a reason outside your change, continue the run with
    `gh run rerun <run id> --repo DFXswiss/app --failed` (only the failed shards render again, the green
-   ones keep their screenshots). A push of the branch cancels the run; start a new one then.
+   ones keep their screenshots). The green shards' screenshots are kept for seven days; after that, or
+   after a push of the branch, which cancels the run, start a new one. A full run that fails in every
+   shard (for example a broken install) runs all remaining shards; cancel it with
+   `gh run cancel <run id> --repo DFXswiss/app`.
 
 4. The workflow commits the changed and new baselines to the branch and removes the ones no test takes
-   any more (in a partial run only those of the named specs). Pull that commit before you continue.
+   any more (in a partial run only those of the named specs). A named spec that rendered nothing keeps
+   its baselines, but within a spec that rendered, the baseline of a test that was skipped or failed to
+   capture is removed, in a partial run as in a full one. Pull that commit before you continue.
 5. Look at every changed image in the pull-request diff. Only screens your change touches may differ. If
    another one changed, find the cause before you go on.
 6. Compare the new head. This run, not the update, decides:

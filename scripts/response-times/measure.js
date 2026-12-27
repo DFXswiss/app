@@ -15,8 +15,10 @@
  * ignored row is not due, and a wrong `ignored_until` is for update.js to correct. The measuring
  * test of a page is its entry in e2e-stack/specs/fixtures/page-visits.json (e2e-stack/specs/response-times.spec.ts).
  *
- * The app and its backends are built once per start, into a directory that is removed at the end. Each page gets a run of
- * its own with a fresh stack, and only the record of that page out of that run goes through update.js into the file.
+ * The app and its backends are built once per start, into a directory that is removed at the end. PAGE_STACK_BUILD names
+ * a directory `page-stack.sh prepare` built before instead: it is taken as it is and stays, so several starts share one
+ * build. Each page gets a run of its own with a fresh stack, and only the record of that page out of that run goes
+ * through update.js into the file.
  *
  * Exit code: 0 every asked page has a new measurement (or none is due), 1 at least one has none, 2 a wrong argument or
  * a file update.js cannot read.
@@ -61,9 +63,10 @@ function execute(command, args, env, onStart) {
 }
 
 // Builds the stack once and gives what runs the test of a page on a fresh one, and what removes the build. A signal ends
-// what runs; the caller then removes the build as after any other failure.
-async function prepareStack(stack = STACK) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'page-stack-build-'));
+// what runs; the caller then removes the build as after any other failure. A build made before (`built`) is taken as it
+// is and never removed.
+async function prepareStack(stack = STACK, built = process.env.PAGE_STACK_BUILD) {
+  const directory = built || fs.mkdtempSync(path.join(os.tmpdir(), 'page-stack-build-'));
   let child;
   let stopped;
   const stop = (signal) => {
@@ -73,7 +76,7 @@ async function prepareStack(stack = STACK) {
   SIGNALS.forEach((signal) => process.on(signal, stop));
   const remove = () => {
     SIGNALS.forEach((signal) => process.off(signal, stop));
-    fs.rmSync(directory, { recursive: true, force: true });
+    if (!built) fs.rmSync(directory, { recursive: true, force: true });
   };
   const start = async (args, env = {}) => {
     const checkStopped = () => {
@@ -85,7 +88,7 @@ async function prepareStack(stack = STACK) {
     return result;
   };
   try {
-    const { code } = await start(['prepare', directory]);
+    const { code } = built ? { code: 0 } : await start(['prepare', directory]);
     if (code) throw new Error(`the stack was not built (exit code ${code}), nothing is measured`);
   } catch (error) {
     remove();

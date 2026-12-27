@@ -786,7 +786,8 @@ without one cannot be measured, and the command names it:
 - `keeps`: how a status message begins that the loaded page keeps showing.
 
 `measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, wallet-api, the
-app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page
+app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start, or takes the build
+`PAGE_STACK_BUILD` names (`page-stack.sh prepare <directory>`), which stays for the next start. Then each page
 gets a stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not
 meet (only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves
 off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
@@ -981,14 +982,19 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f br
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy.spec.ts shared/bank-transfer.spec.ts'
 ```
 
-`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the resolved app commit (a bare `*.spec.ts` name
-or `shared/` and such a name, no other folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`,
-no symlink; a spec of the `chromium` project) and fails before any image is built otherwise. Then one job
-`Partial run (<files>)` brings one stack up and runs only these files (`--project=chromium specs/<file>...`) within 75
-minutes; no shard runs. Its run name starts with `Full-stack E2E (partial: `, the job `Full-stack E2E` with the route
-gate over the whole suite is skipped, its report is the artifact `full-stack-e2e-partial-report`, and its job summary
-says that it is partial. It is no evidence of a full run: `scripts/test-runs/start.js` enters no partial run into
-`docs/test-results.csv`.
+`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the workflow's own commit (`github.workflow_sha`)
+against the spec files of the resolved app commit (a bare `*.spec.ts` name or `shared/` and such a name, no other
+folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`, no symlink; a spec of the `chromium`
+project) and fails before any image is built otherwise. Then one job `Partial run (<files>)` brings one stack up and
+runs only these files (`--project=chromium specs/<file>...`) within 75 minutes; no shard runs. After the tests it runs
+the route gate of each file against the navigations the job recorded (`E2E_ROUTES_OF=<file>`, as `scripts/tests.sh`
+checks it after a run of whole spec files), within the time of the tests. Its run name starts with
+`Full-stack E2E (partial: `, the job `Full-stack E2E` with the route gate over the whole suite is skipped, its report is
+the artifact `full-stack-e2e-partial-report`, and its job summary says that it is partial. It is no evidence of a full
+run: `scripts/test-runs/start.js` never reads a partial run as a run of the suite. The job prints one line `test-run …`
+for each run of `scripts/test-runs/runs.json` whose files all ran completely in it by Playwright's json report and whose
+route gates ran: fail when a test of its own files or the route gate of one of them failed, else pass. The line is
+entered with `start.js --record` (CONTRIBUTING.md, "Tests on demand").
 
 ## Relationship with the other repositories
 
