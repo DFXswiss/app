@@ -393,7 +393,9 @@ for (const scenario of ['signal-off', 'signal-absent'] as const) {
     expect((await signedIn).status()).toBe(201);
 
     await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible();
-    await expect(page).toHaveURL(/\/partner-dashboard\?lang=en$/u);
+    // the page stays on its path like an unknown one; the app strips `lang` from every address once it has initialised
+    // (urlParamsToRemove in src/contexts/app-handling.context.tsx), before or after this assertion
+    await expect(page).toHaveURL(/\/partner-dashboard(?:\?|$)/u);
     await expect(page.getByTestId('partner-dashboard-root')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
