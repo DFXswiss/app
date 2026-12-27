@@ -3,7 +3,7 @@ let mockSession: { address?: string; blockchains?: string[] } | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { ETHEREUM: 'Ethereum', BITCOIN: 'Bitcoin' },
-  SellAddressCheckResult: { OK: 'Ok', LIKELY_RETURN: 'LikelyReturn', UNKNOWN: 'Unknown' },
+  SellAddressCheckResult: { OK: 'Ok', LIKELY_RETURN: 'LikelyReturn', UNKNOWN: 'Unknown', PENDING: 'Pending' },
   useAuthContext: () => ({ session: mockSession }),
   useSell: () => ({ checkAddress: mockCheckAddress }),
 }));
@@ -24,6 +24,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { Blockchain, SellAddressCheckResult } from '@dfx.swiss/react';
 import { SellAddressCheckHint } from '../components/sell-address-check-hint';
+import { SELL_ADDRESS_CHECK_RETRIES, SELL_ADDRESS_CHECK_RETRY_MS } from '../hooks/sell-address-check.hook';
 
 const BANNER =
   'Warning: According to our blockchain analysis, cryptocurrencies sent from this wallet address will most likely not be processed but returned to you.';
@@ -135,6 +136,73 @@ describe('SellAddressCheckHint', () => {
     });
 
     expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+  });
+
+  describe('while the address check answers Pending', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    async function waitForRetry() {
+      await act(async () => {
+        jest.advanceTimersByTime(SELL_ADDRESS_CHECK_RETRY_MS);
+        await Promise.resolve();
+      });
+    }
+
+    it('asks again and shows the banner once the verdict says likely return', async () => {
+      mockCheckAddress
+        .mockResolvedValueOnce({ result: SellAddressCheckResult.PENDING })
+        .mockResolvedValueOnce({ result: SellAddressCheckResult.PENDING })
+        .mockResolvedValue({ result: SellAddressCheckResult.LIKELY_RETURN });
+
+      renderHint(Blockchain.ETHEREUM);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+
+      await waitForRetry();
+      expect(mockCheckAddress).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+
+      await waitForRetry();
+      expect(mockCheckAddress).toHaveBeenCalledTimes(3);
+      expect(screen.getByTestId('info-text')).toHaveTextContent(BANNER);
+
+      await waitForRetry();
+      expect(mockCheckAddress).toHaveBeenCalledTimes(3);
+    });
+
+    it('stops asking after the bounded number of retries', async () => {
+      mockCheckAddress.mockResolvedValue({ result: SellAddressCheckResult.PENDING });
+
+      renderHint(Blockchain.ETHEREUM);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      for (let i = 0; i < SELL_ADDRESS_CHECK_RETRIES + 2; i++) await waitForRetry();
+
+      expect(mockCheckAddress).toHaveBeenCalledTimes(SELL_ADDRESS_CHECK_RETRIES + 1);
+      expect(screen.queryByTestId('info-text')).not.toBeInTheDocument();
+    });
+
+    it('asks no more once the hint is gone', async () => {
+      mockCheckAddress.mockResolvedValue({ result: SellAddressCheckResult.PENDING });
+
+      const { unmount } = renderHint(Blockchain.ETHEREUM);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      unmount();
+      await waitForRetry();
+
+      expect(mockCheckAddress).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('hides the banner when switching to a blockchain whose address check returns Ok', async () => {
