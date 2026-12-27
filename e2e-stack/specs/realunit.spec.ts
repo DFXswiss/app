@@ -1100,8 +1100,12 @@ test.describe('RealUnit area', () => {
 
     const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
     await expect(row).toBeVisible({ timeout: 15000 });
-    await expect(tableHeader(page, 'Type')).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'App' })).toHaveCount(0);
+    // The header row is there with the columns this screen shows, so the thead lookup can match a header at all; among
+    // them there is no App.
+    for (const label of ['Type', 'Name', 'Clerk', 'State']) {
+      await expect(tableHeader(page, label)).toBeVisible();
+    }
+    await expect(tableHeader(page, 'App')).toHaveCount(0);
     await expect(row.getByRole('cell', { name: 'RealUnit', exact: true })).toHaveCount(0);
 
     assertNoErrors(pageErrors, consoleErrors);
