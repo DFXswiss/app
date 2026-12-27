@@ -824,8 +824,10 @@
         "compliance-bank-tx-unassigned.spec.ts",
         "compliance-call-queue-list.spec.ts",
         "compliance-call-queue-outcome.spec.ts",
+        "compliance-change-route-dialog.spec.ts",
         "compliance-chargeback-dialog.spec.ts",
         "compliance-review-kyc-status.spec.ts",
+        "compliance-stop-resume-dialog.spec.ts",
         "compliance-tag-list.spec.ts"
       ]
     },

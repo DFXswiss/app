@@ -6,7 +6,7 @@ import {
   StyledIconButton,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   BankDatasTable,
@@ -437,7 +437,7 @@ export default function ComplianceUserScreen(): JSX.Element {
               expandedBankDataId={expandedBankDataId}
               expandedFiatOutputId={expandedFiatOutputId}
               expandedTxUid={expandedTxUid}
-              canPerformActions={data.permissions.canPerformTransactionActions === true}
+              canPerformActions={staffAccountPermissions(data.permissions).canPerformTransactionActions}
               onExpandBankTx={handleExpandBankTx}
               onExpandCryptoInput={handleExpandCryptoInput}
               onExpandBankData={handleExpandBankData}

@@ -1,17 +1,19 @@
-// The CI start rule (CONTRIBUTING.md, "CI start rule"), checked on every workflow under .github/workflows:
-//   1. no CI before Review 1: on a pull request no run takes a runner before a Review 1 record for its current head
-//      exists; the label `ci` does not lift this, and a new commit voids it;
-//   2. after Review 1 the Hub of agent.dfx.swiss dispatches the light checks (draft or not, without the label `ci`); no
+// The CI start rule, checked on every workflow under .github/workflows. The rule is in the A38 method
+// (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks), the facts of this
+// repository are in CONTRIBUTING.md, "CI start rule":
+//   1. the rule covers every run of a pull request that takes a runner; the label `ci` does not lift it;
+//   2. the Hub of agent.dfx.swiss dispatches the light checks (draft or not, without the label `ci`); no
 //      workflow of this repository is that gate any more, and the retired workflows (RETIRED_WORKFLOWS) stay gone;
-//   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
-//      keep the light checks (and their control workflow) automatically;
-//   4. heavy suites start only by hand (workflow_dispatch, or workflow_call from such a run);
-//   5. a newer commit, or closing the pull request, cancels the CI run of the older one at once (a canceller per light
+//   3. the release pull requests develop -> staging and staging -> main of this repository are an exception: they
+//      keep the light checks (and their control workflow) automatically; the pull requests of measuring runs are
+//      another exception of the A38 method, whose light checks the Hub starts, no workflow of this repository;
+//   4. a heavy suite has only the trigger workflow_dispatch, or workflow_call from such a run;
+//   5. closing the pull request cancels its CI run as a newer commit does (a canceller per light
 //      workflow and per heavy suite, without a runner), within the limits that CONTRIBUTING.md lists: skip
 //      instructions in a commit message (the trailer skip-checks: true included), the close of a conflicted pull
 //      request, a release pull request that a newer commit leaves conflicted (GitHub starts no pull_request run then,
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
-//      deploy workflows keep their serialization.
+//      deploy workflows keep their serialization, and a running release gate is never cancelled.
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t), (u) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
@@ -100,7 +102,7 @@ export const RELEASE_ONLY_CONTROL = ['release-source-branch.yml'];
 
 // The workflows the Hub of agent.dfx.swiss replaced (ADR-871 section 7 phase 3 of DFXswiss/agent): the A38 guard and
 // its pull request signal (the check run agent/approval judges A38, Draft/Ready are the author's) and the gate
-// of the CI start rule (the Hub dispatches the light checks after Review 1). No file of these names may come back, no
+// of the CI start rule (the Hub dispatches the light checks). No file of these names may come back, no
 // workflow may carry one of their names, and no workflow_run may list one: it would never start, or start on a copy.
 export const RETIRED_WORKFLOWS = {
   'a38-guard.yml': 'dfx pr guard',
@@ -211,7 +213,7 @@ export const DISPATCH_CLAUSE = "github.event_name == 'workflow_dispatch'";
 export const STALE_RUN_LINES = [
   'if [ "$EVENT" = workflow_dispatch ]; then',
   '  if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then',
-  '    echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."',
+  '    echo "::error::The branch moved after the gate\'s check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); the new head needs its own dispatch."',
   '    exit 1',
   '  fi',
   '  exit 0',
@@ -1230,7 +1232,7 @@ export const OLD_BRANCH_SENTENCES = [
 ];
 // The remedy for an old branch whose required checks never run, the safe way for a fork, and what runs on comments.
 export const FORK_AND_REMEDY_SENTENCES = [
-  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`, and its next Review 1 record starts the light checks.',
+  'The remedy, by the owner\'s order for such branches, is to merge `develop` into the branch once (an exception to "merge the base only on a conflict"); the branch then carries the new `pr.yml`.',
   "Never push a fork's head to a branch of this repository and dispatch it: that would run the fork's workflows and scripts with this repository's secrets.",
   'A person with write access takes the change into a branch of this repository by a new commit, and only after a review confirmed that no `.github/` change and no workflow or script change of the fork is taken over unreviewed.',
   'No workflow of this repository runs on a comment of the review process: the Hub of agent.dfx.swiss reads the review records and the `local_ci` record without a runner of this repository.',
@@ -1241,10 +1243,10 @@ export const FORK_AND_REMEDY_SENTENCES = [
 // CONTRIBUTING.md.
 export const RULE_DOC_SENTENCES = [
   'The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).',
-  "The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
+  "Here it holds for the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
   "**Where the workflows run from.** The light runs the Hub dispatches run from the head branch's files, and the cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has no cancellers of its own.",
   'The former workflows `a38-guard.yml` (`dfx pr guard`), `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule test fails when one comes back, when a workflow carries one of their names and when a `workflow_run` lists one.',
-  'The accepted cost of that race is a runner for seconds; the new commit needs its own Review 1 record.',
+  'The accepted cost of that race is a runner for seconds.',
   'No branch may be named like `develop`, `staging` or `main` in another case (`Develop`, `MAIN`, ...): GitHub would treat it as the release branch in every expression.',
   "No two branches may differ only in case (`fix/A` and `fix/a`): GitHub's concurrency group names are case-insensitive, so both branches would share their light and heavy groups, and a push of one would cancel the runs of the other.",
   'Only a closed pull request into `develop` from another branch of this repository is keyed by its head branch (the Hub dispatches only for those).',
@@ -1268,16 +1270,15 @@ export const RULE_DOC_SENTENCES = [
 ];
 // The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
 export const RULE_ITEM_SENTENCES = [
-  "On a pull request no run takes a runner before a Review 1 record for its **current** head exists for it: no light check, no control or signal workflow (`Release source branch`, notices), no CodeQL, no review bot, nothing of the platform's CI controller.",
+  "Here the rule covers every run that takes a runner on a pull request: the light checks, the control and signal workflows (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller.",
   'The label `ci` does not lift this.',
-  'A new commit voids it until a Review 1 record names the new head.',
-  'Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically.',
+  'A draft is treated like any other pull request.',
   'The label `ci` is no condition of the gate.',
   'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says.',
-  'That a newer commit cancels the runs of the older one says the A38 method, [Full suite after Review 1](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#full-suite-after-review-1).',
+  'That a newer commit cancels the runs of the older one says the A38 method, [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks). On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running release gate (`release-gate-main.yml`): that runs to its end (see [What runs where](#what-runs-where)).',
   'The limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
-  'By the rule of this repository they get no review records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
+  'They get no review records in this repository and keep these checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
   "A bot's association counts for nothing: no comment counts as a Review 1, whatever its author, also not one of `dfx-agent[bot]`.",
 ];
 export const DOC_SENTENCES = [
@@ -1290,9 +1291,9 @@ export const DOC_SENTENCES = [
 // The topics of the pinned sentences, each with its sentences. The bullet of CONTRIBUTING.md that lists what this test
 // fails on names every topic; every pinned sentence belongs to exactly one topic, so a new one needs its topic there.
 export const DOC_TOPICS = [
-  ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 9)],
-  ['the release exception', RULE_ITEM_SENTENCES.slice(9, 10)],
-  ['the bot rule', RULE_ITEM_SENTENCES.slice(10, 11)],
+  ['the rule items 1 to 5', RULE_ITEM_SENTENCES.slice(0, 8)],
+  ['the release exception', RULE_ITEM_SENTENCES.slice(8, 9)],
+  ['the bot rule', RULE_ITEM_SENTENCES.slice(9, 10)],
   ['the draft rule', DRAFT_ORDER_SENTENCES],
   [
     'branches from before this rule',
@@ -3142,8 +3143,8 @@ export const MUTATIONS = [
   [
     'Y03 first step exits 1 only conditionally',
     'pr.yml',
-    'post Review 1 for the new head."\n              exit 1\n',
-    'post Review 1 for the new head."\n              [ -z "${CI:-}" ] && exit 1\n',
+    'the new head needs its own dispatch."\n              exit 1\n',
+    'the new head needs its own dispatch."\n              [ -z "${CI:-}" ] && exit 1\n',
     ['c'],
   ],
   [
