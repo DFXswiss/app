@@ -18,11 +18,13 @@ The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including 
 referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
 
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
-opaque controls and no optical effects. Without a choice the effect follows reduced transparency and increased contrast,
-either of which turns it off. A saved choice takes precedence across tabs and on the next visit before sign-in.
+opaque surfaces and no optical effects; sizes, edges and shadows stay the same.
+Without a choice the effect follows reduced transparency and increased contrast, either of which turns it off. A saved
+choice takes precedence across tabs and on the next visit before sign-in.
 If the browser refuses the write, the next sync (a change in reduced transparency, increased contrast or forced colours,
 a return from the browser cache or a change in another tab) or reload restores the last saved choice or, if none exists,
-the system preference.
+the system preference. A blocked read counts as no choice: the system preference applies, and the switch still changes
+the effect until the next read.
 Forced colours or a browser without backdrop filters always give opaque controls. Reduced motion skips the switch travel.
 
 ## Wallet öffnen
@@ -318,11 +320,12 @@ Bei Bankeinzahlungen (auch ohne Zuordnung), Bankauszahlungen, Empfehlungsprämie
 Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den Titel als Art des Vorgangs.
 
 Unter **Settings** → **Display** wählst du mit **Glass effect** (**Glaseffekt**) zwischen **Off** (**Aus**) und **On**
-(**An**). Aus macht die Flächen deckend. Die untere Leiste, die Auswahlfenster und der Verlauf bleiben erhalten.
+(**An**). Aus macht die Flächen deckend; Grössen, Kanten und Schatten bleiben gleich. Die untere Leiste, die Auswahlfenster und der Verlauf bleiben erhalten.
 Die gespeicherte Wahl gilt für diesen Browser, auch auf der Anmeldeseite. Lehnt der Browser das Speichern ab, gilt beim
 nächsten Abgleich (Änderung bei reduzierter Transparenz, erhöhtem Kontrast oder erzwungenen Farben, Rückkehr aus dem
 Browser-Cache oder Änderung in einem anderen Tab) oder Neuladen wieder die zuletzt gespeicherte Wahl oder, falls keine
-vorliegt, die Geräteeinstellung.
+vorliegt, die Geräteeinstellung. Sperrt der Browser das Lesen, zählt das als keine Wahl: Es gilt die Geräteeinstellung,
+und der Schalter ändert den Effekt trotzdem bis zum nächsten Lesen.
 Ohne eigene Wahl folgt die Wallet dem Gerät. Weniger Transparenz oder mehr Kontrast schalten den Effekt aus.
 Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen immer deckend. Bei ausgeschaltetem
 `walletGlassDesign` fehlt die Einstellung.

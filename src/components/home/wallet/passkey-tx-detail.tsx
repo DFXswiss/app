@@ -21,6 +21,7 @@ import {
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { GlassDesignContext } from './passkey-glass/context';
+import { CopyGlyph } from './passkey-glass/copy-glyph';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
@@ -780,8 +781,20 @@ export default function PasskeyTxDetail({
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const title = shown ? t(shown.title) : view.status === 'missing' ? t(TX_NOT_FOUND) : t('Transaction');
 
+  const name = (
+    <h1
+      ref={heading}
+      tabIndex={-1}
+      className={`${glass ? 'min-w-0 text-[20px] leading-[1.3]' : 'mt-2 text-2xl'} font-bold focus:outline-none`}
+    >
+      {title}
+    </h1>
+  );
+
   return (
-    <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+    <main
+      className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}
+    >
       <div className="flex items-center gap-2 pt-2">
         {glass ? (
           <button
@@ -810,10 +823,10 @@ export default function PasskeyTxDetail({
             {t('Back')}
           </button>
         )}
+        {/* In the glass design the title stands beside the back button, as on every other wallet page. */}
+        {glass && name}
       </div>
-      <h1 ref={heading} tabIndex={-1} className="mt-2 text-2xl font-bold focus:outline-none">
-        {title}
-      </h1>
+      {!glass && name}
       {view.status === 'loading' && (
         <p role="status" className="py-5 text-dfxGray-700">
           {t('Loading transaction…')}
@@ -1254,7 +1267,7 @@ function TxFacts({
                 aria-label={t('Copy address')}
                 onClick={() => onCopyAddress(recipient.address)}
               >
-                ⧉
+                <CopyGlyph />
               </button>
             </dd>
           </div>
@@ -1269,7 +1282,7 @@ function TxFacts({
               aria-label={t('Copy transaction ID')}
               onClick={() => onCopy(row.txid)}
             >
-              ⧉
+              <CopyGlyph />
             </button>
           </dd>
         </div>
@@ -1344,7 +1357,7 @@ function CancelTxs({
             aria-label={t('Copy transaction ID')}
             onClick={() => onCopy(tx.txid)}
           >
-            ⧉
+            <CopyGlyph />
           </button>
         </div>
         {lines.map((line) => (

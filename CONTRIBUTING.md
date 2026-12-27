@@ -946,7 +946,8 @@ build with the switch off has it.
   History shows two rows with the kind below the date or in its place when the date is missing, and Show all for more.
   The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
   referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
-  Settings offers Glass effect under Display. Turning it off keeps the layout with opaque controls. The app root and the
+  Settings offers Glass effect under Display. Turning it off keeps layout, sizes, edges and shadows with opaque
+  surfaces; outlines are drawn only for increased contrast and forced colours. The app root and the
   body share the design so the payment confirmation sheet beside the router follows it too. With the feature off or
   outside the standalone wallet, the existing controls and history apply, with no Glass effect row, storage read or
   glass listeners. Neither position adds a route or backend request. `src/__tests__/layout.test.tsx` and
@@ -2175,7 +2176,8 @@ a function strictly requires, each place with its reason.** This is binding:
      transparency, increased contrast or forced colours change, on return from the browser cache and when another tab
      changes or clears it. Only operating the switch writes it. A saved choice applies across sign-outs until changed
      or cleared. If the browser refuses the write, the next of these reads, also after a reload, restores the last saved
-     choice or, by default, the system preference.
+     choice or, by default, the system preference. A blocked read counts as no choice: the system preference applies,
+     and the switch still changes the effect until the next read.
    - The reload without signing in again ([Reload of the DFX Web Wallet](#reload-of-the-dfx-web-wallet), switch
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,

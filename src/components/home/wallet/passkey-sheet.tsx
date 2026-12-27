@@ -54,7 +54,7 @@ export default function PasskeySheet({
         dialog.current.querySelectorAll<HTMLElement>(
           'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]',
         ),
-      );
+      ).filter((item) => !item.closest('[inert]'));
       if (!items.length) {
         event.preventDefault();
         return;

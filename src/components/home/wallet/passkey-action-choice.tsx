@@ -10,6 +10,8 @@ import {
   GLASS_SEND_ICON,
 } from './passkey-wallet-icons';
 
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
 export default function PasskeyActionChoice({
   action,
   trigger,
@@ -27,6 +29,7 @@ export default function PasskeyActionChoice({
   const t = (key: string) => translate('screens/home', key);
   const receive = action === 'Receive';
   const [closing, setClosing] = useState(false);
+  const [opening, setOpening] = useState(true);
   const timer = useRef<number | undefined>(undefined);
   const bankAction = useRef(onBank);
   bankAction.current = onBank;
@@ -34,7 +37,10 @@ export default function PasskeyActionChoice({
   useLayoutEffect(() => {
     trigger.setAttribute('data-choice-pressed', '');
     const release = window.setTimeout(() => trigger.removeAttribute('data-choice-pressed'), 90);
+    // A second dock tap can hit Buy before the labels have faded in.
+    const ready = window.setTimeout(() => setOpening(false), reducedMotion() ? 150 : 430);
     return () => {
+      window.clearTimeout(ready);
       window.clearTimeout(release);
       trigger.removeAttribute('data-choice-pressed');
       window.clearTimeout(timer.current);
@@ -45,13 +51,12 @@ export default function PasskeyActionChoice({
     if (timer.current !== undefined) return;
     setClosing(true);
     trigger.focus();
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     timer.current = window.setTimeout(
       () => {
         onClose();
         then?.();
       },
-      reduced ? 150 : 330,
+      reducedMotion() ? 150 : 330,
     );
   }
 
@@ -90,7 +95,7 @@ export default function PasskeyActionChoice({
 
   return (
     <PasskeySheet title={t(action)} choice={{ trigger, closing }} returnFocus={trigger} onClose={() => close()}>
-      <div className="passkey-action-choice">
+      <div className="passkey-action-choice" inert={opening}>
         {row(
           receive ? GLASS_RECEIVE_ICON : GLASS_SEND_ICON,
           receive ? 'Receive Bitcoin' : 'Send Bitcoin',

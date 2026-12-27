@@ -31,6 +31,7 @@ import {
 } from './passkey-business';
 import { useBusinessClient } from './passkey-business-history';
 import { GlassDesignContext } from './passkey-glass/context';
+import { CopyGlyph } from './passkey-glass/copy-glyph';
 import { useLiveVersion } from './passkey-live';
 import { fiatKey, isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS, SALE_PROCEEDS_ABOUT } from './passkey-sale';
@@ -178,8 +179,20 @@ export default function PasskeyBusinessDetail({
       ? t(view.entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[view.entry.kind])
       : t('Transaction');
 
+  const name = (
+    <h1
+      ref={heading}
+      tabIndex={-1}
+      className={`${glass ? 'min-w-0 text-[20px] leading-[1.3]' : 'mt-2 text-2xl'} font-bold focus:outline-none`}
+    >
+      {title}
+    </h1>
+  );
+
   return (
-    <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
+    <main
+      className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}
+    >
       <div className="flex items-center gap-2 pt-2">
         {glass ? (
           <button
@@ -208,10 +221,10 @@ export default function PasskeyBusinessDetail({
             {t('Back')}
           </button>
         )}
+        {/* In the glass design the title stands beside the back button, as on every other wallet page. */}
+        {glass && name}
       </div>
-      <h1 ref={heading} tabIndex={-1} className="mt-2 text-2xl font-bold focus:outline-none">
-        {title}
-      </h1>
+      {!glass && name}
       {view.status === 'loading' && (
         <p role="status" className="py-5 text-dfxGray-700">
           {t('Loading transaction…')}
@@ -422,7 +435,7 @@ function EntryFacts({
                     aria-label={t('Copy transaction ID')}
                     onClick={() => onCopy(chain.txId)}
                   >
-                    ⧉
+                    <CopyGlyph />
                   </button>
                 </div>
                 <ChainExplorerLink chain={chain} button={button} t={t} />

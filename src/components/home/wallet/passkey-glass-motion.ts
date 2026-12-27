@@ -1,6 +1,8 @@
 import { useLayoutEffect } from 'react';
 
 const ultraSetup = '[aria-labelledby="passkey-ultra-setup-title"]';
+// The choice of two or three options of the trade kit (Segment of wallet-trade-kit/trade-parts.tsx).
+const tradeSegment = '.wtk-seg';
 const selectionButtons = [
   '[data-glass="segment"]',
   '[data-glass="switch"]',
@@ -13,6 +15,7 @@ const selectionButtons = [
   '[data-testid="passkey-spark-send-entry"] > .flex.justify-center',
   'header [role="group"].auto-cols-fr',
   '.passkey-review-speeds',
+  tradeSegment,
   ultraSetup,
 ]
   .map((group) => `${group} > button[aria-pressed]`)
@@ -41,7 +44,6 @@ export const glassMotionSelectors = {
     'button.border.border-dfxGray-500:not([aria-pressed]):not(.text-white)',
     'a[href].border.border-dfxGray-500:not([aria-pressed]):not(.text-white)',
     'button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed])',
-    'button.w-full.border-0.px-4.py-1.text-dfxBlue-800',
     'button.grid.h-11.w-11.place-items-center.bg-white, .passkey-amount-unit',
     'main .flex.items-start.justify-between > button.rounded-lg[aria-label]',
     'main button.-ml-2.items-center.gap-1',
@@ -57,7 +59,7 @@ export const glassMotionSelectors = {
     '.dfx-modal-header > button',
     '.dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white',
     // The main button of the support pages (SUPPORT_BUTTON, the chat's send button), in the wallet's accent blue.
-    'button[class~="bg-[#1e6ef7]"]:not([aria-pressed]):not([aria-checked])',
+    'button[class~="bg-[#1e6ef7]"]:not([aria-pressed]):not([aria-checked]), .wtk-primary',
     'button.w-full.border-dfxGray-400.text-left',
     'a[href].w-full.border-dfxGray-400.text-left',
     '[data-testid="passkey-asset-row"] > button[aria-expanded]',
@@ -73,6 +75,7 @@ export const glassMotionSelectors = {
   glassRoot: '.dfx-wallet-glass',
   feeGroup: '.passkey-review-speeds',
   feeLines: 'span, small',
+  tradeSegment,
   ultraSetup,
   ultraLines: 'b, span.flex > span, span.block',
   tileIcon: 'svg[aria-hidden="true"]',
@@ -91,24 +94,24 @@ const controlProperties = [
   '--glass-light-size',
   '--glass-glow',
 ];
-const lensProperties = [
-  '--glass-lens-x',
-  '--glass-lens-y',
-  '--glass-lens-scale-x',
-  '--glass-lens-scale-y',
-  '--glass-lens-glow',
-];
 const rest = [1, 0, 0, 0, 1, 18, 0, 0, 0];
 const restingLightSize = 90;
 const pressLightSize = 145;
-const lensZoom = 1.08;
 const press = { duration: 200, damping: 1 };
 const glowIn = { duration: 250, damping: 1 };
 const release = { duration: 300, damping: 1 };
 const hover = { duration: 150, damping: 0.86 };
 const rubber = { duration: 300, damping: 0.7 };
+// The travel of a selection after its choice changed: 200ms to the new option, 80ms lifted above it, 250ms down into the
+// resting pill, which fades in during the second half of the landing. 530ms in all, whatever the frame rate.
+const travel = { duration: 200, damping: 1 };
+const hold = 80;
 const land = { duration: 250, damping: 1 };
-const releaseLiftDelay = 80;
+const fade = land.duration / 2;
+// The lifted lens: 24px wider, 18px higher, its content 8% larger (20% on the tile rows). At this speed (px per ms; the
+// peak of a travel of about 105px) it is stretched most: 35% wider, 8% flatter.
+const lifted = { width: 24, height: 18, zoom: 0.08, tileZoom: 0.2 };
+const stretch = { speed: 1.2, width: 0.35, height: 0.08 };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -160,7 +163,7 @@ function springState(initial: number[]) {
       const settled = intervals.every(([distance, speed]) => Math.abs(distance) < 0.0007 && Math.abs(speed) < 0.00006);
       value = settled ? target : intervals.map(([distance], index) => target[index] + distance);
       velocity = intervals.map(([, speed]) => speed * Number(!settled));
-      return { value, settled };
+      return { value, velocity, settled };
     },
   };
 }
@@ -253,6 +256,7 @@ function lensContent(group: HTMLElement, track: DOMRect, tiles: boolean) {
   const scene = lensLayer('scene');
   const labels = lensLayer('labels');
   const tileLabels = new Map<Element, HTMLElement>();
+  const choiceLabels = new Map<Element, HTMLElement>();
   // Use the rendered wallet surfaces in paint order. Only the background and track enter the refracting layer.
   for (let surface: HTMLElement | null = group; surface; surface = surface.parentElement) {
     scene.prepend(copyLensBackground(surface.getBoundingClientRect(), track, getComputedStyle(surface)));
@@ -272,6 +276,15 @@ function lensContent(group: HTMLElement, track: DOMRect, tiles: boolean) {
       }
     } else {
       const label = copyLensLabel(button, box, track, style);
+      if (group.matches(glassMotionSelectors.tradeSegment)) {
+        // The option carries its currency's flag beside the name.
+        label.replaceChildren(...Array.from(button.childNodes, (child) => child.cloneNode(true)));
+        label.style.display = style.display;
+        label.style.justifyContent = style.justifyContent;
+        label.style.alignItems = style.alignItems;
+        label.style.gap = style.gap;
+      }
+      choiceLabels.set(button, label);
       if (tiles) {
         label.style.alignContent = style.alignContent;
         label.style.justifyItems = style.justifyItems;
@@ -299,7 +312,7 @@ function lensContent(group: HTMLElement, track: DOMRect, tiles: boolean) {
   }
   optics.append(scene);
   lens.append(optics, labels);
-  return { lens, scene, labels, tileObserver };
+  return { layer: lens, scene, labels, choiceLabels, tileObserver };
 }
 
 function nearestTile(group: HTMLElement, current: Element, x: number, y: number) {
@@ -317,72 +330,118 @@ function nearestTile(group: HTMLElement, current: Element, x: number, y: number)
   return nearest;
 }
 
-function lensAt(group: HTMLElement, bounds: DOMRect, initial: Element, opacity: number) {
-  const track = group.getBoundingClientRect();
+// The moving part of one selection. `flat` is the design without optics: the pill itself slides to the new option, with
+// the same timing. Every frame writes only the transform and the opacity of the lens's own layers, never a property the
+// options inherit, so no frame restyles the group.
+function lensAt(group: HTMLElement, initial: Element, flat: boolean) {
+  let track = group.getBoundingClientRect();
   const tiles = group.matches(glassMotionSelectors.tileRows);
-  const zoom = tiles ? 1.2 : lensZoom;
-  const { lens: layer, scene, labels, tileObserver } = lensContent(group, track, tiles);
-  const hadStyle = group.hasAttribute('style');
-  group.setAttribute('data-glass-lifted', '');
-  group.style.setProperty('--glass-lens-width', `${bounds.width}px`);
-  group.style.setProperty('--glass-lens-height', `${bounds.height}px`);
-  function restingAt(selected: Element) {
-    const currentTrack = group.getBoundingClientRect();
-    const box = selected.getBoundingClientRect();
-    return [
-      box.left - currentTrack.left,
-      box.top - currentTrack.top,
-      box.width / bounds.width,
-      box.height / bounds.height,
-      0,
-    ];
+  const content = flat ? null : lensContent(group, track, tiles);
+  const layer = content?.layer ?? lensLayer('pill');
+  const state = flat ? 'data-glass-sliding' : 'data-glass-lifted';
+  const bounds = initial.getBoundingClientRect();
+  const boxOf = (choice: Element) => {
+    track = group.getBoundingClientRect();
+    const { left, top, width, height } = choice.getBoundingClientRect();
+    return [left - track.left, top - track.top, width, height];
+  };
+  const start = boxOf(initial);
+  const box = springState(start);
+  const raise = springState([0]);
+  let destination = initial;
+  // The time the landing starts; null while a finger holds the lens.
+  let landAt: number | null = null;
+  let landing = false;
+  let committedAt = -Infinity;
+  let shown = 1;
+  let last = 0;
+
+  function paint([left, top, width, height]: number[], speed: number, raised: number) {
+    const pull = clamp(Math.abs(speed) / stretch.speed, 0, 1) * raised;
+    const shownWidth = Math.min(track.width, (width + lifted.width * raised) * (1 + stretch.width * pull));
+    const shownHeight = (height + lifted.height * raised) * (1 - stretch.height * pull);
+    const x = clamp(left + (width - shownWidth) / 2, 0, track.width - shownWidth);
+    const y = top + (height - shownHeight) / 2;
+    const scaleX = shownWidth / bounds.width;
+    const scaleY = shownHeight / bounds.height;
+    layer.style.transform = `translate(${x}px, ${y}px) scale(${scaleX}, ${scaleY})`;
+    if (!content) return;
+    layer.style.opacity = String(tiles ? raised : shown);
+    // The snapshots use track coordinates: undo the scale of the clip, then enlarge around the lens's own centre.
+    const zoom = 1 + (tiles ? lifted.tileZoom : lifted.zoom) * raised;
+    const offsetX = (1 - zoom) * (x + shownWidth / 2) - x;
+    const offsetY = (1 - zoom) * (y + shownHeight / 2) - y;
+    const transform = `scale(${1 / scaleX}, ${1 / scaleY}) translate(${offsetX}px, ${offsetY}px) scale(${zoom})`;
+    content.scene.style.transform = transform;
+    content.labels.style.transform = transform;
   }
-  function paint([left, top, scaleX, scaleY, glow]: number[]) {
-    setProperties(group, lensProperties, [
-      `${left}px`,
-      `${top}px`,
-      String(scaleX),
-      String(scaleY),
-      String(clamp(glow, 0, 1)),
-    ]);
-    // The snapshots use track coordinates. Follow the moving centre while keeping labels out of the optics filter.
-    const centerX = left + (bounds.width * scaleX) / 2;
-    const centerY = top + (bounds.height * scaleY) / 2;
-    const x = (1 - zoom) * centerX - left;
-    const y = (1 - zoom) * centerY - top;
-    const transform = `translate(${x}px, ${y}px) scale(${zoom})`;
-    scene.style.transform = transform;
-    labels.style.transform = transform;
-  }
-  const initialBox = [...restingAt(initial).slice(0, 4), opacity];
-  paint(initialBox);
+
+  layer.style.width = `${bounds.width}px`;
+  layer.style.height = `${bounds.height}px`;
+  paint(start, 0, 0);
+  group.setAttribute(state, '');
   group.append(layer);
+
   return {
     group,
-    layer,
-    hadStyle,
-    tiles,
-    tileObserver,
-    destination: initial,
-    liftUntil: 0,
-    hasPaintedLift: false,
-    landing: null as { time: number; startOnFrame: boolean } | null,
-    paint,
-    restingAt,
-    liftedAt(origin: DOMRect, offset: number, stretch: number, verticalOffset: number) {
-      const maxLift = Math.max(0, track.width - origin.width);
-      const width = Math.min(origin.width + maxLift, (origin.width + 24) * (1 + 0.35 * stretch));
-      const height = (origin.height + 18) * (1 - 0.08 * stretch);
-      const grown = width - origin.width;
-      return [
-        clamp(origin.left - track.left + offset - grown / 2, 0, maxLift - grown),
-        origin.top - track.top + verticalOffset - (height - origin.height) / 2,
-        width / bounds.width,
-        height / bounds.height,
-        1,
-      ];
+    lift() {
+      landAt = null;
+      landing = false;
+      raise.aim([Number(!flat)], press);
     },
-    animation: springState(initialBox),
+    // The choice changed: from the painted place and speed to the new option.
+    choose(choice: Element, held: boolean) {
+      const from = content?.choiceLabels.get(destination)?.style;
+      const to = content?.choiceLabels.get(choice)?.style;
+      if (from && to && from !== to) {
+        [from.fontWeight, to.fontWeight] = [to.fontWeight, from.fontWeight];
+        [from.color, to.color] = [to.color, from.color];
+      }
+      destination = choice;
+      committedAt = performance.now();
+      this.lift();
+      box.aim(boxOf(choice), travel);
+      if (!held) landAt = committedAt + travel.duration + hold;
+    },
+    // The finger moves the lens from `origin`, the option it started at, along the bar (over the tiles in both axes).
+    drag(origin: number[], dx: number, dy: number, over: Element) {
+      if (tiles) destination = over;
+      box.aim([origin[0] + dx, origin[1] + (tiles ? dy : 0), origin[2], origin[3]], travel);
+    },
+    origin: () => boxOf(destination),
+    release(dragged: boolean, cancelled: boolean) {
+      const now = performance.now();
+      const travels = dragged && !tiles;
+      if (travels) box.aim(boxOf(destination), travel);
+      const rested = now + (cancelled ? 0 : hold + (travels ? travel.duration : 0));
+      landAt = Math.max(rested, committedAt + travel.duration + hold);
+    },
+    // Paints the frame; false when the selection rests again and the lens can go.
+    step(now: number): boolean {
+      if (landAt !== null && now >= landAt && !landing) {
+        if (flat) return false;
+        landing = true;
+        box.animate(landAt);
+        raise.animate(landAt);
+        box.aim(boxOf(destination), land, land, landAt);
+        raise.aim([0], land, land, landAt);
+      }
+      const sinceLanding = landing ? now - (landAt as number) : 0;
+      if (sinceLanding >= land.duration) return false;
+      const fading = sinceLanding >= fade;
+      if (!tiles) group.toggleAttribute('data-glass-landing', fading);
+      shown = clamp(shown + (fading ? -Math.min(now - last, sinceLanding - fade) : now - last) / fade, 0, 1);
+      last = now;
+      const place = box.animate(now);
+      paint(place.value, place.velocity[0], raise.animate(now).value[0]);
+      return true;
+    },
+    clear() {
+      content?.tileObserver?.disconnect();
+      layer.remove();
+      group.removeAttribute(state);
+      group.removeAttribute('data-glass-landing');
+    },
   };
 }
 
@@ -401,20 +460,12 @@ function controlAt(target: EventTarget | null): HTMLElement | null {
   return control instanceof HTMLElement && !unavailable(control) ? control : null;
 }
 
-function clearLens({ group, layer, hadStyle, tileObserver }: ReturnType<typeof lensAt>) {
-  tileObserver?.disconnect();
-  layer.remove();
-  group.removeAttribute('data-glass-lifted');
-  clearProperties(group, [...lensProperties, '--glass-lens-width', '--glass-lens-height'], hadStyle);
-}
-
 interface GlassSurface {
   control: HTMLElement;
   hadStyle: boolean;
   bounds: DOMRect;
   lightBounds: DOMRect;
   animation: ReturnType<typeof springState>;
-  lens: ReturnType<typeof lensAt> | null;
   held: {
     id: number;
     x: number;
@@ -429,33 +480,61 @@ interface GlassSurface {
 
 // Delegate from the body so the wallet and the payment confirmation sheet share the same pointer feedback.
 // The backgrounds move independently of the hit targets, so clicks, focus and native scrolling keep their timing.
-export function useGlassMotion(enabled: boolean): void {
+// `lens` is the glass effect; `slide` is the opaque design, where only the pill of a selection moves.
+export function useGlassMotion(mode: 'lens' | 'slide' | null): void {
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!mode) return;
     const node = document.body;
+    const flat = mode === 'slide';
     const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
     let active: GlassSurface | null = null;
     let frame = 0;
     let fading = false;
+    const lenses = new Map<HTMLElement, ReturnType<typeof lensAt>>();
+    // The press on an option of a selection. The selection has no pressed surface of its own: the lens is the feedback.
+    let grip: {
+      id: number;
+      x: number;
+      y: number;
+      control: HTMLElement;
+      lens: ReturnType<typeof lensAt>;
+      origin: number[];
+      dragged: boolean;
+    } | null = null;
 
-    function clear(preservedLens: GlassSurface['lens'] = null) {
-      if (frame) cancelAnimationFrame(frame);
-      frame = 0;
+    function clear() {
       if (!active) return;
       active.control.removeAttribute('data-glass-pressed');
       clearProperties(active.control, controlProperties, active.hadStyle);
-      if (active.lens && active.lens !== preservedLens) clearLens(active.lens);
       active = null;
     }
 
-    function tick(now: number, surface: GlassSurface) {
-      frame = 0;
-      if (!node.contains(surface.control)) {
+    function drop(lens: ReturnType<typeof lensAt>) {
+      lens.clear();
+      lenses.delete(lens.group);
+    }
+
+    function letGo(cancelled: boolean) {
+      if (!grip) return;
+      grip.control.removeAttribute('data-glass-pressed');
+      grip.lens.release(grip.dragged, cancelled);
+      grip = null;
+      schedule();
+    }
+
+    function lensOf(group: HTMLElement, from: Element) {
+      const lens = lenses.get(group) ?? lensAt(group, from, flat);
+      lenses.set(group, lens);
+      return lens;
+    }
+
+    // Whether the pressed or hovered control still moves.
+    function tickControl(now: number, { control, animation }: GlassSurface): boolean {
+      if (!node.contains(control)) {
         clear();
-        return;
+        return false;
       }
-      const { control, animation, lens } = surface;
       const { value, settled } = animation.animate(now);
       const [scale, x, y, angle, squash, lightX, lightY, reach, glow] = value;
       setProperties(control, controlProperties, [
@@ -469,29 +548,21 @@ export function useGlassMotion(enabled: boolean): void {
         `${pressLightSize * clamp(reach, 0, 1)}%`,
         String(clamp(glow, 0, 1)),
       ]);
-      let lensSettled = true;
-      if (lens) {
-        if (lens.landing && now >= lens.landing.time) {
-          const start = lens.landing.startOnFrame ? now : lens.landing.time;
-          lens.animation.animate(start);
-          lens.animation.aim(lens.restingAt(lens.destination), land, land, start);
-          lens.landing = null;
-        }
-        const lensFrame = lens.animation.animate(now);
-        lensSettled = lensFrame.settled && lens.landing === null;
-        lens.paint(lensFrame.value);
-        lens.hasPaintedLift = lensFrame.value[4] > 0;
-        if (lensSettled && !surface.held) {
-          clearLens(lens);
-          surface.lens = null;
-        }
-      }
-      if (!settled || !lensSettled) schedule(surface);
-      else if (fading) clear();
+      if (settled && fading) clear();
+      return !settled;
     }
 
-    function schedule(surface: GlassSurface) {
-      if (!frame) frame = requestAnimationFrame((now) => tick(now, surface));
+    function tick(now: number) {
+      frame = 0;
+      for (const lens of lenses.values()) {
+        if (!node.contains(lens.group) || !lens.step(now)) drop(lens);
+      }
+      const moving = active !== null && tickControl(now, active);
+      if (moving || lenses.size > 0) schedule();
+    }
+
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(tick);
     }
 
     function surface(control: HTMLElement) {
@@ -510,16 +581,13 @@ export function useGlassMotion(enabled: boolean): void {
         active.lightBounds = lightBounds;
         return active;
       }
-      const lens = active?.lens;
-      const preservedLens = lens && lens.group === lensGroup(control) ? lens : null;
-      clear(preservedLens);
+      clear();
       active = {
         control,
         hadStyle: control.hasAttribute('style'),
         bounds,
         lightBounds,
         animation: springState(rest),
-        lens: preservedLens,
         held: null,
       };
       return active;
@@ -532,14 +600,34 @@ export function useGlassMotion(enabled: boolean): void {
       ];
     }
 
+    // The lens lifts at once, whole, at the option that is selected now. It travels when the choice changes.
+    function takeHold(event: PointerEvent, control: HTMLElement, group: HTMLElement) {
+      const { width, height } = control.getBoundingClientRect();
+      if (width <= 0 || height <= 0) return;
+      const selected = choicesIn(group).find((choice) => choice.matches(glassMotionSelectors.selected)) ?? control;
+      const lens = lensOf(group, selected);
+      lens.lift();
+      control.setAttribute('data-glass-pressed', '');
+      const { pointerId: id, clientX: x, clientY: y } = event;
+      grip = { id, x, y, control, lens, origin: lens.origin(), dragged: false };
+      schedule();
+    }
+
     function down(event: PointerEvent) {
       if (active && !node.contains(active.control)) clear();
-      if (active?.held || event.button !== 0 || !event.isPrimary) return;
+      if (grip && !node.contains(grip.control)) letGo(true);
+      if (active?.held || grip || event.button !== 0 || !event.isPrimary) return;
       const control = controlAt(event.target);
       if (!control) return;
+      const group = lensGroup(control);
+      if (group) {
+        clear();
+        takeHold(event, control, group);
+        return;
+      }
       const selected = surface(control);
       if (!selected) return;
-      const { bounds, lightBounds, animation } = selected;
+      const { lightBounds, animation } = selected;
       const scale = Math.min(1 + 16 / Math.max(lightBounds.width, lightBounds.height), 1.4);
       selected.held = {
         id: event.pointerId,
@@ -553,17 +641,6 @@ export function useGlassMotion(enabled: boolean): void {
       };
       fading = false;
       control.setAttribute('data-glass-pressed', '');
-      const group = lensGroup(control);
-      if (group) {
-        const destination = choicesIn(group).find((choice) => choice.matches(glassMotionSelectors.selected)) ?? control;
-        const lens = selected.lens ?? lensAt(group, bounds, destination, 0);
-        selected.lens = lens;
-        lens.destination = destination;
-        lens.liftUntil = performance.now() + releaseLiftDelay;
-        lens.hasPaintedLift = false;
-        lens.landing = null;
-        lens.animation.aim(lens.liftedAt(bounds, 0, 0, 0), press);
-      }
       const [lightX, lightY] = lightPoint(lightBounds, event);
       animation.place(5, lightX);
       animation.place(6, lightY);
@@ -572,12 +649,23 @@ export function useGlassMotion(enabled: boolean): void {
       control.style.setProperty('--glass-light-y', `${lightY}%`);
       control.style.setProperty('--glass-light-size', '0%');
       animation.aim([scale, 0, 0, 0, scale, lightX, lightY, 1, 1], press, glowIn);
-      schedule(selected);
+      schedule();
     }
 
     function move(event: PointerEvent) {
+      if (grip) {
+        if (grip.id !== event.pointerId) return;
+        const dx = event.clientX - grip.x;
+        const dy = event.clientY - grip.y;
+        if (!grip.dragged && Math.hypot(dx, dy) < 4) return;
+        grip.dragged = true;
+        const over = nearestTile(grip.lens.group, grip.control, event.clientX, event.clientY);
+        grip.lens.drag(grip.origin, dx, dy, over);
+        schedule();
+        return;
+      }
       if (active?.held) {
-        const { held, bounds, lightBounds, animation, lens } = active;
+        const { held, lightBounds, animation } = active;
         if (held.id !== event.pointerId) return;
         const dx = event.clientX - held.x;
         const dy = event.clientY - held.y;
@@ -605,19 +693,15 @@ export function useGlassMotion(enabled: boolean): void {
           ],
           press,
         );
-        if (lens) {
-          if (lens.tiles) lens.destination = nearestTile(lens.group, active.control, event.clientX, event.clientY);
-          lens.animation.aim(lens.liftedAt(bounds, dx, pull, lens.tiles ? dy : 0), press);
-        }
         held.lastX = event.clientX;
         held.lastY = event.clientY;
         held.lastTime = now;
-        schedule(active);
+        schedule();
         return;
       }
-      if (active?.lens || event.pointerType !== 'mouse' || event.buttons !== 0) return;
+      if (event.pointerType !== 'mouse' || event.buttons !== 0) return;
       const control = controlAt(event.target);
-      if (!control) return;
+      if (!control || lensGroup(control)) return;
       const selected = surface(control);
       if (!selected) return;
       fading = false;
@@ -625,30 +709,28 @@ export function useGlassMotion(enabled: boolean): void {
         [1, 0, 0, 0, 1, ...lightPoint(selected.lightBounds, event), restingLightSize / pressLightSize, 0.2],
         hover,
       );
-      schedule(selected);
+      schedule();
     }
 
     function end(event: PointerEvent) {
+      if (grip?.id === event.pointerId) {
+        letGo(event.type !== 'pointerup');
+        return;
+      }
       if (!active?.held || active.held.id !== event.pointerId) return;
-      const { control, lens, animation, held } = active;
+      const { control, animation, held } = active;
       control.removeAttribute('data-glass-pressed');
       animation.aim(rest, held.dragged ? rubber : release);
-      if (lens) {
-        lens.landing = {
-          time: performance.now() + (event.type === 'pointerup' ? releaseLiftDelay : 0),
-          startOnFrame: true,
-        };
-      }
       active.held = null;
       fading = true;
-      schedule(active);
+      schedule();
     }
 
     function out(event: PointerEvent) {
       if (!active || active.held || controlAt(event.relatedTarget) === active.control) return;
       active.animation.aim(rest, hover);
       fading = true;
-      schedule(active);
+      schedule();
     }
 
     const observer = new MutationObserver((records) => {
@@ -658,11 +740,11 @@ export function useGlassMotion(enabled: boolean): void {
       const seen = new Set<HTMLElement>();
       for (const { target, attributeName, oldValue } of records) {
         if (!(target instanceof HTMLElement) || seen.has(target)) continue;
-        const group = choiceGroup(target);
-        if (!group || !node.contains(group)) continue;
         // The SDK marks its committed tab with a background class.
         const tabChange = attributeName === 'class';
         if (!target.matches(tabChange ? tabChoices : selectionButtons)) continue;
+        const group = choiceGroup(target);
+        if (!group || !node.contains(group)) continue;
         seen.add(target);
         const wasSelected = tabChange ? activeTabClass.test(oldValue ?? '') : oldValue === 'true';
         const isSelected = target.matches(glassMotionSelectors.selected);
@@ -671,33 +753,12 @@ export function useGlassMotion(enabled: boolean): void {
         else committed.set(group, target);
       }
       for (const [group, control] of committed) {
-        const from = previous.get(group);
-        if (active?.held && active.lens?.group !== group) continue;
-        const selected = active?.lens?.group === group ? active : surface(from ?? control);
-        if (!selected) continue;
-        const now = performance.now();
-        if (selected.lens) {
-          const lens = selected.lens;
-          lens.destination = control;
-          // A fast native commit supplies the destination while the lift is still being painted.
-          if (!selected.held && lens.hasPaintedLift && now >= lens.liftUntil) {
-            lens.landing = null;
-            lens.animation.aim(lens.restingAt(control), land);
-          }
-        } else {
-          const { bounds } = selected;
-          const lens = lensAt(group, bounds, selected.control, 1);
-          const destination = control.getBoundingClientRect();
-          lens.destination = control;
-          lens.liftUntil = now + press.duration;
-          lens.landing = { time: lens.liftUntil, startOnFrame: false };
-          const dx = destination.left - bounds.left;
-          const dy = destination.top - bounds.top;
-          lens.animation.aim(lens.liftedAt(bounds, dx, 0, dy), press);
-          selected.lens = lens;
-        }
-        fading = !selected.held;
-        schedule(selected);
+        // The cards of the Ultra setup carry their own surface and border; without the lens nothing slides over them.
+        if (flat && group.matches(ultraSetup)) continue;
+        const from = previous.get(group) ?? control;
+        if (from.getBoundingClientRect().width <= 0) continue;
+        lensOf(group, from).choose(control, grip?.lens.group === group);
+        schedule();
       }
     });
     const listeners = { pointerdown: down, pointermove: move, pointerup: end, pointercancel: end, pointerout: out };
@@ -708,6 +769,11 @@ export function useGlassMotion(enabled: boolean): void {
         node.removeEventListener(type, listener as EventListener, options),
       );
       node.removeEventListener('pointerleave', end);
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      grip?.control.removeAttribute('data-glass-pressed');
+      grip = null;
+      lenses.forEach(drop);
       clear();
     }
 
@@ -716,10 +782,12 @@ export function useGlassMotion(enabled: boolean): void {
         detach();
         return;
       }
-      Object.entries(listeners).forEach(([type, listener]) =>
-        node.addEventListener(type, listener as EventListener, options),
-      );
-      node.addEventListener('pointerleave', end, { passive: true });
+      if (!flat) {
+        Object.entries(listeners).forEach(([type, listener]) =>
+          node.addEventListener(type, listener as EventListener, options),
+        );
+        node.addEventListener('pointerleave', end, { passive: true });
+      }
       observer.observe(node, {
         attributes: true,
         subtree: true,
@@ -734,5 +802,5 @@ export function useGlassMotion(enabled: boolean): void {
       preference?.removeEventListener('change', updateMotion);
       detach();
     };
-  }, [enabled]);
+  }, [mode]);
 }
