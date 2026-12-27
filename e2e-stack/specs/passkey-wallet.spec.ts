@@ -715,8 +715,11 @@ test.describe('Passkey wallet with wallet-api', () => {
       await isolateFromExternalHosts(tab);
       await allowHostedNames(tab);
       await tab.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
-      const message = switchOn('walletReload') ? 'Your wallet is open in another tab.' : 'Log in with your passkey';
-      await expect(tab.getByText(message, { exact: true })).toBeVisible({ timeout: 30_000 });
+      // Without walletReload the other tab rests on the sign-in: the choice of /wallet, whose own prompt the device refuses.
+      const message = switchOn('walletReload')
+        ? tab.getByText('Your wallet is open in another tab.', { exact: true })
+        : tab.getByText(SIGN_IN);
+      await expect(message).toBeVisible({ timeout: 30_000 });
       const otherRoot = tab.locator('#app-root');
       await expect(otherRoot).not.toHaveClass(/dfx-wallet-opaque/);
       const openedAt = await tab.evaluate(() => performance.timeOrigin);
@@ -738,7 +741,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close', exact: true }).click();
       await signOutWallet(page);
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await expect(root).toHaveClass(/dfx-wallet-opaque/);
       await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
       if (session === 'password') await loginWithPassword(page);
