@@ -161,7 +161,7 @@ function cancellationsOf(accountId: string, txid: string) {
 
 /**
  * Cancel payment on a review whose cancellation wallet-api no longer keeps (`ended`). `expired`: its validity ran out
- * (`expiresAt`), which the device sees on its own clock (@dfx.swiss/wallet since 2.0.0-beta.10, `signRefusal` right after the
+ * (`expiresAt`), which the device sees on its own clock (@dfx.swiss/wallet 2.0.0-beta.10, `signRefusal` right after the
  * review and before the passkey gate): it refuses with `prepare-expired`, begins no passkey confirmation, signs nothing,
  * and the review says that the cancellation has expired, whatever wallet-api's feature transactionPasskeyConfirmation
  * says. `replaced`: a newer cancellation ended it before its time, which only wallet-api knows, so the case follows that

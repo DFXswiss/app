@@ -250,6 +250,11 @@ export const PASSKEY_ERROR_SIGN_REFUSED =
   'Your wallet refused a signature it does not give. Nothing was sent. Please try again.';
 export const PASSKEY_ERROR_SEND_UNCONFIRMED =
   'This payment is not confirmed by you. Nothing was sent. Please try again.';
+// The app's check between the passkey confirmation and the signature refused (`sign-check-refused` of @dfx.swiss/wallet,
+// DFXswiss/packages#405; wallet-client.ts openSessionCheck): the wallet was locked or signed out, or another session
+// opened, while the passkey was asked. Nothing was signed, and the package released the prepared payment.
+export const PASSKEY_ERROR_SIGN_CHECK_REFUSED =
+  'This payment can no longer be signed. Nothing was sent. Please start it again.';
 export const PASSKEY_ERROR_RECEIVE_MISMATCH =
   "This payment request is not your wallet's own. Do not use it. Please create a new one.";
 export const PASSKEY_ERROR_CLAIM_PENDING =
@@ -706,10 +711,6 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // PasskeyCredentialNotFound) names the reason and wins when it has a text (DEFERRING_CODES).
   'passkey-refused': PASSKEY_ERROR_REVOKED,
   'platform-unsupported': PASSKEY_ERROR_PLATFORM,
-  // The checks BitcoinSend repeats after the review and right before the signature (DFXswiss/packages#405): the prepared
-  // payment changed or expired meanwhile. Nothing was signed, and the payment was released.
-  'prepare-changed': PASSKEY_ERROR_PAYMENT_MISMATCH,
-  'prepare-expired': PASSKEY_ERROR_EXPIRED,
   'prepare-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'previous-output-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'previous-transaction-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
@@ -720,9 +721,6 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'provider-unavailable': PASSKEY_ERROR_UNREACHABLE,
   'seed-mismatch': PASSKEY_ERROR_SEED_MISMATCH,
   'send-cancelled': PASSKEY_ERROR_CANCELLED,
-  // The optional check before a signature (`beforeSign` of BitcoinSend, DFXswiss/packages#405), which this app does not
-  // set, refused: nothing was signed, and the payment was released.
-  'sign-check-refused': PASSKEY_ERROR_NOT_SENT,
   'signing-failed': null,
   'spark-account-missing': null,
   'spark-amount-invalid': PASSKEY_ERROR_AMOUNT,
@@ -916,6 +914,15 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'passkey-challenge-expired': PASSKEY_ERROR_PASSKEY_EXPIRED,
   'passkey-challenge-used': PASSKEY_ERROR_PASSKEY_EXPIRED,
   'passkey-not-started': PASSKEY_ERROR_PASSKEY_NOT_STARTED,
+  // Added in @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): BitcoinSend re-checks the prepared transaction
+  // after the review and again right before the signature, and runs the app's check after the passkey ceremony. Each
+  // refusal signs nothing and releases the prepared transaction. A prepare whose lifetime ran out on this device's clock
+  // (also a clock ahead of wallet-api's) has the expired text of wallet-api's PrepareExpired; one that changed after its
+  // review the text of a payment that no longer matches what was confirmed. Cancel payment names the three in the words
+  // of the cancellation (passkey-cancel-payment.tsx).
+  'prepare-expired': PASSKEY_ERROR_EXPIRED,
+  'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
+  'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 };
 
 // A wrapper whose cause names the reason better: `submit-refused` carries wallet-api's refusal (for example

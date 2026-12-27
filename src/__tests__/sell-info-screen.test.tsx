@@ -149,8 +149,8 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import SellInfoScreen from 'src/screens/sell-info.screen';
 import {
   PASSKEY_ERROR_EXPIRED,
-  PASSKEY_ERROR_PAYMENT_MISMATCH,
-  PASSKEY_ERROR_SESSION,
+  PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+  PASSKEY_ERROR_SWAP_CHANGED,
 } from 'src/components/home/wallet/passkey-error-text';
 import { PAYMENT_MAY_HAVE_BEEN_SENT, PAYMENT_REFUSED } from 'src/components/home/wallet/passkey-submit';
 import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
@@ -334,8 +334,8 @@ describe('SellInfoScreen', () => {
 
     it.each([
       ['prepare-expired', PASSKEY_ERROR_EXPIRED],
-      ['prepare-changed', PASSKEY_ERROR_PAYMENT_MISMATCH],
-      ['keyring-wiped', PASSKEY_ERROR_SESSION],
+      ['prepare-changed', PASSKEY_ERROR_SWAP_CHANGED],
+      ['sign-check-refused', PASSKEY_ERROR_SIGN_CHECK_REFUSED],
     ])('names the refusal %s under the button and keeps the order', async (code, text) => {
       mockSendTransaction.mockRejectedValueOnce(coded(code)).mockResolvedValueOnce('txid-2');
       await renderRunningQuote();

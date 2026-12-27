@@ -414,11 +414,7 @@ export default function SellInfoScreen(): JSX.Element {
                   </div>
                 )}
                 {paymentError && (
-                  <p
-                    role="alert"
-                    className="pt-2 w-full text-left text-dfxRed-150"
-                    data-testid="sell-info-payment-error"
-                  >
+                  <p role="alert" className="pt-2 w-full text-left text-dfxRed-150" data-testid="sell-info-payment-error">
                     {paymentError}
                   </p>
                 )}

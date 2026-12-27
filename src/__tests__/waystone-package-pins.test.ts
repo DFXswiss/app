@@ -15,10 +15,14 @@ import { join } from 'path';
 // DFXswiss/packages#359 (`gitHead` a846826c of both): the types of the tax self-certification
 // (`TaxTinRequirement`, `Country.tinIndividual` and `tinEntity` in place of `tinRequired`,
 // `KycTaxResidenceEntry.noTin`) and the reason `TaxResidenceNeeded` of a transaction and of the AML check; their type
-// declarations differ from core 2.0.0-beta.7 and react 2.0.0-beta.9 in nothing else. Wallet 2.0.0-beta.5 before 2.0.0-beta.14 was the release of DFXswiss/packages#399 (merge
-// 856f5597, release commit 1aadb501, its `gitHead`): the device pays a Lightning address whose LNURL pay request names
-// its callback on another public https host (LUD-06; Wallet of Satoshi answers on walletofsatoshi.com with a callback
-// on livingroomofsatoshi.com); it needed core ^2.0.0-beta.4. React 2.0.0-beta.9 (core ^2.0.0-beta.7) before it was the release of
+// declarations differ from core 2.0.0-beta.7 and react 2.0.0-beta.9 in nothing else. Wallet 2.0.0-beta.10 (`gitHead`
+// 03058e2e) before 2.0.0-beta.14 was the release of DFXswiss/packages#405: BitcoinSend re-checks the prepared transaction on the device right
+// before the signature (`prepare-expired`, `prepare-changed`, `send-cancelled`), signs a frozen copy of what was shown,
+// and awaits the caller's `beforeSign` (`sign-check-refused`); it needed core ^2.0.0-beta.7.
+// It kept wallet 2.0.0-beta.5, the release of DFXswiss/packages#399 (merge 856f5597, release commit 1aadb501):
+// the device pays a Lightning address whose LNURL pay request names its callback on another public https host (LUD-06;
+// Wallet of Satoshi answers on walletofsatoshi.com with a callback on livingroomofsatoshi.com). React 2.0.0-beta.9
+// (core ^2.0.0-beta.7) before it was the release of
 // DFXswiss/packages#404 (release commit 2da17a7a, its `gitHead`): a call refused with 401 goes out again only with a
 // refreshed session of the same account (sdk-api-resend-account.test.ts), which react 2.0.0-beta.11 keeps; its code
 // differs from 2.0.0-beta.3 only in hooks/api.hook. Core 2.0.0-beta.7 (`gitHead` f7595fac) had the code of

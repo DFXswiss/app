@@ -3171,7 +3171,7 @@ describe('SellScreen', () => {
         },
         'Your bitcoin is not enough for this payment.',
       ],
-      // The device's refusals before the signature (@dfx.swiss/wallet since 2.0.0-beta.10, DFXswiss/packages#405): nothing
+      // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing
       // was signed, and the sale names each in its own words.
       [
         'the text of the expired prepare the device refused',
@@ -3181,7 +3181,12 @@ describe('SellScreen', () => {
       [
         'the text of the changed prepare the device refused',
         Object.assign(new Error('internal detail'), { code: 'prepare-changed' }),
-        'The prepared payment does not match your request. Nothing was signed.',
+        'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+      ],
+      [
+        "the text of the app's refused check before the signature",
+        Object.assign(new Error('internal detail'), { code: 'sign-check-refused' }),
+        'This payment can no longer be signed. Nothing was sent. Please start it again.',
       ],
     ])(
       'names a payment wallet-api refused before signing with %s, not the general failure',

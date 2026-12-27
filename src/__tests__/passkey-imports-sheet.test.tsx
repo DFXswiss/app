@@ -764,11 +764,18 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
-  // The device's re-check after the confirmation (@dfx.swiss/wallet since 2.0.0-beta.10): nothing was signed.
+  // The re-check of @dfx.swiss/wallet 2.0.0-beta.10 between the confirmation and the signature (DFXswiss/packages#405):
+  // the prepare expired or changed, or the app's check before the signature (beforeSign: the session ended, the ring was
+  // wiped) refused. Nothing was signed, the prepare is released: the sheet names that, never the package's own English
+  // sentence, and offers no Try again of a payment that no longer exists.
   it.each([
     ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
-    ['prepare-changed', 'The prepared payment does not match your request. Nothing was signed.'],
-  ])('names the refusal %s of the device after the confirmation', async (code, text) => {
+    [
+      'prepare-changed',
+      'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+    ],
+    ['sign-check-refused', 'This payment can no longer be signed. Nothing was sent. Please start it again.'],
+  ])('names the refusal %s of the re-check before the signature', async (code, text) => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
       throw Object.assign(new Error('package detail of the re-check'), { code });
@@ -779,6 +786,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
     expect(screen.getByRole('alert').textContent).toBe(text);
+    expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
+    expect(screen.queryByText(/package detail/)).toBeNull();
     expect(screen.queryByText('Try again')).toBeNull();
     expect(mockSubmit).not.toHaveBeenCalled();
     view.unmount();
