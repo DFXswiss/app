@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { expect, type Page, type Request, type Response } from '@playwright/test';
+import { SIGN_IN } from '../passkey-virtual-authenticator';
 
 /**
  * The passkey wallet on the hosted relying parties, inside the harness (compose.yml, "The hosted relying parties"):
@@ -176,10 +177,10 @@ export async function ensureLocalBuildPage(env: BuildPage): Promise<string> {
   return `http://localhost:${localPort}`;
 }
 
-/** Opens `/wallet` on `origin` and waits for the passkey login form. */
+/** Opens `/wallet` on `origin` and waits for its sign-in. */
 export async function openWalletAt(page: Page, origin: string): Promise<void> {
   await page.goto(`${origin}/wallet?lang=en`);
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
 }
 
 /**
