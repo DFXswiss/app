@@ -841,7 +841,7 @@
     {
       "name": "visual/kyc",
       "topics": ["kyc", "compliance", "quotes and orders"],
-      "files": ["kyc-tax-residence.spec.ts"]
+      "files": ["kyc-step-result.spec.ts", "kyc-tax-residence.spec.ts"]
     },
     {
       "name": "visual/layout",
