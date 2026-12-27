@@ -1019,8 +1019,8 @@ repository:
 - Where such a feature has a switch, the switch is defined in the backend (wallet-api for a feature of the DFX Web
   Wallet), and the API reports its state live, at runtime. The app reads that state and follows it, without a value of
   its own, a copy made at build time or a guess. A missing or unknown state means off.
-- Deviation from the method: a feature that lives entirely in the app, and only such a feature, may have its switch in
-  the app.
+- A feature that lives entirely in the app, and only such a feature, may have its switch in the app, in
+  `src/config/features/` ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)).
 - Review: a new app switch for a feature that depends on the backend blocks the merge.
 - Existing app switches that break this rule are debt; each is removed only by an order of its own.
 
