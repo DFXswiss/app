@@ -10,7 +10,10 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # No optional branch here. This script is the gate: if the tests service cannot be resolved, the
 # run must fail rather than report success for having started a stack and executed nothing.
 # `compose config` keeps its stderr for the same reason — a broken compose file has to be readable.
-if ! compose config --services | grep -qx tests; then
+# The list is read in full before it is searched: piped into `grep -q`, which stops at the first match, Compose could
+# still be writing the services after `tests`, end on the closed pipe (exit 255), and pipefail turned a configuration
+# that defines `tests` into this error (4 of 10 calls with the 45 services of compose.yml and compose.tests.yml).
+if ! services="$(compose config --services)" || ! grep -qx tests <<< "$services"; then
   log_error "No 'tests' service in the compose configuration — nothing would be executed."
   log_error "Check that ${STACK_DIR}/compose.tests.yml exists and defines it."
   exit 1

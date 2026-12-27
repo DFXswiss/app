@@ -8,16 +8,19 @@ interface TransferCostLimitPanelProps {
   translate: (ns: string, key: string) => string;
 }
 
-const LIMIT_PATTERN = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
+// Plain digits, or digits in correct Swiss thousands grouping with one kind of apostrophe throughout, as in
+// parseOnboardingFeeAmount (src/util/onboarding-fee.util.ts). A comma or a point as grouping stays refused.
+const LIMIT_PATTERN = /^(?:0|[1-9]\d*|[1-9]\d{0,2}(['’])\d{3}(?:\1\d{3})*)(?:\.(\d+))?$/;
+const GROUP_SEPARATOR = /['’]/g;
 const ETH_MAX_FRACTION_DIGITS = 18;
 const CHF_MAX_FRACTION_DIGITS = 2;
 
-function isValidLimit(raw: string, maxFractionDigits: number): boolean {
+// The limit as the API takes it (digits and a decimal point), or undefined for input that is no valid limit.
+function parseLimit(raw: string, maxFractionDigits: number): string | undefined {
   const trimmed = raw.trim();
-  if (!LIMIT_PATTERN.test(trimmed)) return false;
-  const dotIndex = trimmed.indexOf('.');
-  if (dotIndex !== -1 && trimmed.length - dotIndex - 1 > maxFractionDigits) return false;
-  return true;
+  const match = LIMIT_PATTERN.exec(trimmed);
+  if (!match || (match[2] ?? '').length > maxFractionDigits) return undefined;
+  return trimmed.replace(GROUP_SEPARATOR, '');
 }
 
 function displayChf(value: string | null): string {
@@ -77,33 +80,18 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
       });
   }
 
+  const ethLimit = parseLimit(ethInput, ETH_MAX_FRACTION_DIGITS);
+  const chfLimit = parseLimit(chfInput, CHF_MAX_FRACTION_DIGITS);
   const canSave =
-    !isLoading &&
-    !isSubmitting &&
-    !loadError &&
-    hasLoaded &&
-    isValidLimit(ethInput, ETH_MAX_FRACTION_DIGITS) &&
-    isValidLimit(chfInput, CHF_MAX_FRACTION_DIGITS);
+    !isLoading && !isSubmitting && !loadError && hasLoaded && ethLimit !== undefined && chfLimit !== undefined;
 
   function onSubmit(event?: FormEvent): void {
     event?.preventDefault();
-    if (isSubmittingRef.current) return;
-    const ethRaw = ethInput.trim();
-    const chfRaw = chfInput.trim();
-    if (
-      isLoading ||
-      isSubmitting ||
-      loadError ||
-      !hasLoaded ||
-      !isValidLimit(ethRaw, ETH_MAX_FRACTION_DIGITS) ||
-      !isValidLimit(chfRaw, CHF_MAX_FRACTION_DIGITS)
-    ) {
-      return;
-    }
+    if (isSubmittingRef.current || !canSave) return;
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     setSaveError(undefined);
-    updateTransferCostLimit({ maxEthPerTransfer: ethRaw, maxChfPerCustomerMonth: chfRaw })
+    updateTransferCostLimit({ maxEthPerTransfer: ethLimit, maxChfPerCustomerMonth: chfLimit })
       .then((saved) => {
         setEthInput(displayEth(saved.maxEthPerTransfer));
         setChfInput(displayChf(saved.maxChfPerCustomerMonth));
@@ -175,7 +163,7 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
               inputMode="decimal"
               value={ethInput}
               onChange={(e) => setEthInput(e.target.value)}
-              disabled={isLoading}
+              disabled={isLoading || isSubmitting}
             />
           </label>
         </div>
@@ -197,7 +185,7 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
               inputMode="decimal"
               value={chfInput}
               onChange={(e) => setChfInput(e.target.value)}
-              disabled={isLoading}
+              disabled={isLoading || isSubmitting}
             />
           </label>
         </div>
