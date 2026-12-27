@@ -38,7 +38,7 @@
  *
  * Every case follows the app switch and the wallet-api features it depends on and never skips (followBusinessHistory of
  * fixtures/business-history.ts), as in passkey-business-history.spec.ts. The DFX API's switch walletHistoryGrant is not
- * followed: the link once, the refusal with 503 DfxLinkNotConfigured, the buy order and the password account need it on
+ * followed: the link once, the sign-in on /login/passkey, the refusal with 503 DfxLinkNotConfigured, the buy order and the password account need it on
  * to get the grant, because the harness can neither read nor vary its position (fixtures/business-history.ts,
  * DFXswiss/app#2107).
  *
@@ -193,8 +193,8 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     const grantId = await expectLinked(calls, walletAccountId);
     await expect(page).toHaveURL(/\/buy(\?|$)/, { timeout: 60_000 });
 
-    // The next DFX login of the wallet finds the link active, so its link step is over once wallet-api answered: one
-    // grant and one link for both, no revocation.
+    // A buy of the wallet over the DFX session that is still open, and back to the desk: by then the link step is over,
+    // and the page sent one grant and one link in all, no revocation. A new DFX login is the case above.
     await openInApp(page, '/wallet?lang=en');
     await expectDesk(page);
     await openBuy(page);
