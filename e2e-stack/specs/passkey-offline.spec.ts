@@ -34,6 +34,7 @@ import {
   openSettingsGroup,
   openWallet,
   registerWallet,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -143,7 +144,7 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await context.setOffline(true);
     await expect(notice).toBeVisible({ timeout: 30_000 });
     await notice.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await keptDisplayCopies(page)).toBe(0);

@@ -43,10 +43,8 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       test.setTimeout(150_000);
 
       await page.goto('/wallet?lang=en');
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 
-      // A device without a passkey of this site: Log in finds none and offers a new wallet.
-      await page.getByRole('button', { name: 'Log in' }).click();
+      // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
       await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
       await page.getByLabel('Wallet name').fill('Live check');
