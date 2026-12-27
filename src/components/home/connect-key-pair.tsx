@@ -19,6 +19,8 @@ function errorText(error: ApiError): string {
       return 'The public key or the signature is not valid.';
     case 401:
       return 'Login failed. Sign the new challenge and try again.';
+    case 403:
+      return 'This login is not allowed. Please contact our support.';
     case 429:
       return 'Too many attempts. Please wait a moment and try again.';
     default:

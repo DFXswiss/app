@@ -1182,6 +1182,7 @@
     "Challenge": "Challenge",
     "Signature (base64url)": "Firma (base64url)",
     "Login failed. Sign the new challenge and try again.": "Accesso non riuscito. Firma la nuova challenge e riprova.",
+    "This login is not allowed. Please contact our support.": "Questo accesso non è consentito. Contatta la nostra assistenza.",
     "The public key or the signature is not valid.": "La chiave pubblica o la firma non è valida.",
     "This login method is not available.": "Questo metodo di accesso non è disponibile.",
     "Crypto wallet": "Portafoglio crypto",
