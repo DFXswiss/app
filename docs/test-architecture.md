@@ -1123,7 +1123,7 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   association accounts.
 - **The video-ident review case SQL-inserts two Ident steps beside each other.**
   `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id/kyc accepts a new video ident in ManualReview
-  beside a completed auto ident`) inserts, through `createKycStep` in `e2e-stack/specs/fixtures/factories.ts`, two
+beside a completed auto ident`) inserts, through `createKycStep` in `e2e-stack/specs/fixtures/factories.ts`, two
   `kyc_step` rows named `Ident` on a synthetic account at KYC level 30: a `SumsubAuto` step in status `Completed`
   with sequence number 1 and a newer `SumsubVideo` step in status `ManualReview` with sequence number 0. A green run
   proves which of the two the review shows on the Ident tab and that accepting it completes the video ident and
