@@ -173,7 +173,8 @@ export function SparPlaceMap(): JSX.Element {
       if (FeatureFlags.sparPlaceDetails && typeof place.description === 'string' && place.description.length > 0) {
         const description = document.createElement('div');
         description.textContent = place.description;
-        description.style.cssText = 'margin-top:2px;';
+        // A long text scrolls, so the popup does not grow past the map.
+        description.style.cssText = 'margin-top:2px;max-height:96px;overflow-y:auto;overflow-wrap:anywhere;';
         content.appendChild(description);
       }
       if (typeof place.category === 'string' && place.category.length > 0) {
