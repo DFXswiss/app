@@ -1242,7 +1242,7 @@ export const FORK_AND_REMEDY_SENTENCES = [
 // CONTRIBUTING.md.
 export const RULE_DOC_SENTENCES = [
   'The Hub of agent.dfx.swiss reads the review records without a runner of this repository: it judges A38 with its check run `agent/approval` and starts the light checks (see [The gate](#the-gate)).',
-  "The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
+  "Here it holds for the release pull requests `develop` -> `staging` and `staging` -> `main` that `auto-release-pr.yaml` opens from this repository's own branches.",
   "**Where the workflows run from.** The light runs the Hub dispatches run from the head branch's files, and the cancellers (`push`, and `pull_request` `closed`) run from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit), not from the default branch; a branch from before this rule therefore has no cancellers of its own.",
   'The former workflows `a38-guard.yml` (`dfx pr guard`), `a38-pr-event.yml` (`a38 pr event`) and `ci-after-review-1.yml` (`ci after review 1`) are removed: the CI start rule test fails when one comes back, when a workflow carries one of their names and when a `workflow_run` lists one.',
   'The accepted cost of that race is a runner for seconds.',
@@ -1269,15 +1269,15 @@ export const RULE_DOC_SENTENCES = [
 ];
 // The rule itself (items 1 to 5 and the release exception) and who counts as a poster, stated in CONTRIBUTING.md.
 export const RULE_ITEM_SENTENCES = [
-  "Here the rule covers every run that takes a runner: the light checks, the control and signal workflows (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller.",
+  "Here the rule covers every run that takes a runner on a pull request: the light checks, the control and signal workflows (`Release source branch`, notices), CodeQL, the review bot and the platform's CI controller.",
   'The label `ci` does not lift this.',
   'A draft is treated like any other pull request.',
   'The label `ci` is no condition of the gate.',
   'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says.',
-  'That a newer commit cancels the runs of the older one says the A38 method, [Full suite after Review 1](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#full-suite-after-review-1).',
+  'That a newer commit cancels the runs of the older one says the A38 method, [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks); here it holds for a release pull request as well.',
   'The limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
-  'By the rule of this repository they get no review records, so they keep their checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
+  'They get no review records in this repository and keep these checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',
   "A bot's association counts for nothing: no comment counts as a Review 1, whatever its author, also not one of `dfx-agent[bot]`.",
 ];
 export const DOC_SENTENCES = [
