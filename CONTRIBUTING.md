@@ -4374,7 +4374,15 @@ content:
   the platform screens (system too old, wrong host, blocked, in-app browser)
   lead "Back to DFX" (see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
-  On `/login` the arrow of the app header is their way back.
+  On `/login` the arrow of the app header is their way back, and no step draws
+  a second one: also the welcome, password and e-mail steps take no `back`
+  there (the e-mail step keeps "Use a passkey instead" among its actions). The
+  unlock step of a session a reload reopened offers "Use another passkey" there
+  (an e-mail account: "Use a passkey instead") as an action below its form: the
+  header's arrow keeps that session, so choosing Passkey again would only show
+  the same step, while the action leaves it in place for the login card, whose
+  pending return opens the passkey prompt. Every other password step ends its
+  session when the arrow removes it, so it offers no such action.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
@@ -4416,13 +4424,30 @@ Enforced by tests:
 - `src/__tests__/home-screen.test.tsx`, "the way back of a sign-in step in the
   auth card": the step's way back is the first element of the card's header,
   before its title, exactly once, with no row of its own below the title, and
-  it follows the step's label and handler.
+  it follows the step's label and handler (a new handler under the same label
+  keeps the same button and only the newest handler runs).
 - `e2e/wallet-entry.spec.ts`, "/wallet sign-in: the way back at the very top
   left of the card" (visual gate): measured in the browser at 390 px and
-  1280 px on the login card, the error card and a blocked platform (also with
-  the German title), nothing of the card lies above the way back or to its
-  left, the title does not touch it, its touch target is 44 px, and its arrow
-  stands at the card's left content edge.
+  1280 px on the login card (also with the longest title, the French one), the
+  error card, a blocked platform (also with the German title), the choice after
+  a dismissed prompt and the welcome step, nothing of the card lies above the
+  way back or to its left, the title does not touch it and its first line
+  (also of a wrapped title) stands beside it on the right, its touch target is
+  44 px, its focus ring - the wallet shell's 3 px ring, which the way back draws
+  inside its touch target (`outline-offset: -3px`, as the rate details and the
+  rows of a support card do), read with the button focused by the keyboard -
+  lies inside the card's border, and its arrow stands at the card's left
+  content edge.
+- `src/__tests__/connect-passkey.test.tsx`, "outside a wallet page", and the
+  unit tests of the welcome, password and e-mail steps: on `/login` the choice,
+  welcome, password and e-mail steps draw no way back of their own, neither in
+  the card's header nor inline; the e-mail step keeps "Use a passkey instead"
+  among its actions.
+- `src/__tests__/connect-passkey.test.tsx`, "ConnectPasskey after a reload":
+  on `/login` the unlock step of a kept wallet offers "Use another passkey"
+  (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off and a
+  pending `loginReturn`), and the unlock step of a fresh sign-in and the set
+  step after a registration do not.
 
 ## Colours come from the Tailwind theme
 
