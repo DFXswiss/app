@@ -960,6 +960,18 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('qr-code').getAttribute('data-value')).toContain('LI0000000000000000000');
   });
 
+  // The bank row belongs to the held transfer: a live answer that no longer shows the quote's bank does not take it
+  // away from the details the customer may have paid to.
+  it('keeps the bank row of the held transfer when the live answer no longer shows its bank', () => {
+    const { update } = show(quote(withCollection()));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    update(quote(withCollection({ showBank: false })));
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.getByTestId('wallet-buy-remittance')).toHaveTextContent('8A6F-2C1D-94B7');
+  });
+
   // The bank of the collection account shows also next to a quote whose own bank does not (no verified Bank Frick
   // answer); "I have transferred" confirms the same quote.
   it('shows the bank of the collection account and confirms the same quote from it', async () => {

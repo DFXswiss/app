@@ -74,12 +74,15 @@ type Done = { buy: Buy; result: 'confirmed' | 'earlier'; amount: number };
 // `collection`: the transfer shows the collection account the API offers next to the personal IBAN instead of it. The
 // choice belongs to the held transfer: it stays over Back and Continue to transfer (the customer may have paid to that
 // account), and ends only with another held quote or a switch of the provider.
+// `showBank`: the quote's own bank is shown (a verified Bank Frick answer), as the API said when the transfer was held;
+// a later live answer does not take the row away from the details the customer may have paid to.
 export type HeldTransfer = {
   buy: Buy;
   key: string;
   amount: number;
   provider?: PersonalIbanProvider;
   collection?: boolean;
+  showBank: boolean;
 };
 
 // What the confirmations proved, by quote id (WalletBuyFlow).
@@ -172,7 +175,13 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   useEffect(() => {
     if (!switching || step !== 'pay' || !held) return;
     if (payable && (payable.key !== held.key || refusedSwitch)) {
-      setHeld({ buy: payable.buy, key: payable.key, amount: payable.requested, provider: payable.provider });
+      setHeld({
+        buy: payable.buy,
+        key: payable.key,
+        amount: payable.requested,
+        provider: payable.provider,
+        showBank: quote.showBank,
+      });
       setSwitching(false);
     } else if (
       (live && (live.key !== held.key || refusedSwitch)) ||
@@ -206,6 +215,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
         provider: target.provider,
         // The same quote opened again keeps the account it showed; another quote starts on its personal IBAN.
         collection: held?.buy.id === target.buy.id ? held.collection : undefined,
+        showBank: quote.showBank,
       });
     }
     setSwitching(false);
@@ -288,6 +298,7 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
         // answer is explicitly no personal IBAN.
         fallbackHint={quote.personalIbanFallbackHint && held.provider === undefined && held.buy.isPersonalIban !== true}
         showCollection={held.collection === true}
+        showBank={held.showBank}
         onShowCollection={(shown) => setHeld({ ...held, collection: shown })}
         onSwitchProvider={(provider) => {
           setSwitchFallbacks(quote.personalIbanFallbacks);
@@ -713,6 +724,7 @@ function BuyTransfer({
   unknown,
   fallbackHint,
   showCollection,
+  showBank,
   onShowCollection,
   onSwitchProvider,
   onTransferred,
@@ -734,6 +746,8 @@ function BuyTransfer({
   // The collection account the API offers next to the personal IBAN is shown instead of it (display only: the same
   // quote, the same remittance info, the same confirmation). The choice is the held transfer's (HeldTransfer).
   showCollection: boolean;
+  // The quote's own bank is shown: the held transfer's (HeldTransfer), never the live answer's.
+  showBank: boolean;
   onShowCollection: (shown: boolean) => void;
   onSwitchProvider: (provider: PersonalIbanProvider) => void;
   onTransferred: (buy: Buy) => void;
@@ -791,8 +805,8 @@ function BuyTransfer({
   const shownIban = shownCollection?.iban ?? (buy.iban as string);
   const shownBic = shownCollection?.bic ?? buy.bic;
   // The bank of the collection account whenever the API names one; the quote's own bank only for a verified Bank Frick
-  // answer (showBank, as on the app's buy page).
-  const shownBank = shownCollection ? shownCollection.bank : quote.showBank ? buy.bank : undefined;
+  // answer (showBank, as on the app's buy page, as it was when the transfer was held).
+  const shownBank = shownCollection ? shownCollection.bank : showBank ? buy.bank : undefined;
   // The other provider is offered for the held quote only (the live answer it was read from is that quote).
   const switchTarget =
     quote.state.kind === 'quote' && quote.state.buy.id === buy.id ? quote.providerSwitchTarget : undefined;
