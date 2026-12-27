@@ -706,11 +706,18 @@ export interface AllowedRequest {
 
 const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
 /**
- * The methods a list of dev, stg or prd may name: reads only. PUT /v1/buy/quote, the public price quote, is no pure
+ * The methods a list of stg or prd may name: reads only (dev: see WRITING_ENVIRONMENTS below). PUT /v1/buy/quote, the public price quote, is no pure
  * read (it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
  * mail), so it stays out until the owner decides; a test-only stand-in list may name any method.
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
+/**
+ * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for two tests of
+ * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
+ * (specs/shared/wallet-sell.spec.ts), and the key pair login, which opens a new customer on every run
+ * (specs/shared/key-pair-new-customer.spec.ts). Each write is one entry with its reason; stg and prd keep reads only.
+ */
+export const WRITING_ENVIRONMENTS: readonly RealEnvironment[] = ['dev'];
 
 /** Checks one list of allowed requests; `label` names it in the errors; `readsOnly` for the lists of dev, stg, prd. */
 export function checkAllowedList(
@@ -772,7 +779,11 @@ export function loadAllowedRequests(file = ALLOWED_REQUESTS_FILE): Record<RealEn
       errors.push(`${ALLOWED_LABEL} has the unknown environment "${key}"; only dev, stg and prd exist`);
   }
   for (const environment of REAL_ENVIRONMENTS) {
-    const checked = checkAllowedList(parsed[environment], `${ALLOWED_LABEL} ${environment}`, true);
+    const checked = checkAllowedList(
+      parsed[environment],
+      `${ALLOWED_LABEL} ${environment}`,
+      !WRITING_ENVIRONMENTS.includes(environment),
+    );
     errors.push(...checked.errors);
     lists[environment] = checked.list;
   }

@@ -306,13 +306,13 @@
       "id": "entry-signed-out",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-signed-out",
-      "description": "/wallet signed out: the passkey form"
+      "description": "/wallet signed out, after the refused prompt: the wallet choice"
     },
     {
       "id": "entry-signed-in",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-signed-in",
-      "description": "/wallet with a DFX session: the passkey form"
+      "description": "/wallet with a DFX session, after the refused prompt: the wallet choice"
     },
     {
       "id": "entry-signed-in-passkey",
@@ -324,7 +324,7 @@
       "id": "entry-sign-in-card-back",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-sign-in-card-back",
-      "description": "/wallet, a sign-in card after the login card (the error card of a failed sign-in) with its way back at the top left"
+      "description": "/wallet, a sign-in card (the error card of a failed sign-in) with its way back at the top left"
     },
     {
       "id": "entry-blocked-wallet",
@@ -336,7 +336,7 @@
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready: Log in and Create a new wallet, with Back to DFX at the top left"
+      "description": "Login card of a wallet page: Log in, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
@@ -402,19 +402,37 @@
       "id": "login-choice",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-choice",
-      "description": "Wallet choice after a dismissed login, with Back to the login card at the top left"
+      "description": "Wallet choice after the dismissed prompt of /wallet, with Back to DFX at the top left"
+    },
+    {
+      "id": "login-passkey-preparing",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-login-passkey-preparing",
+      "description": "/login/passkey during its passkey prompt: the sign-in card of DFX with the preparing view and Cancel"
+    },
+    {
+      "id": "login-passkey-choice",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-login-passkey-choice",
+      "description": "/login/passkey after a dismissed prompt: the wallet choice in the sign-in card, the way back in the app header"
+    },
+    {
+      "id": "login-passkey-failed",
+      "source": "src/components/home/wallet/passkey-login-account.tsx",
+      "baseline": "passkey-login.spec.ts-login-passkey-failed",
+      "description": "/login/passkey after a failed DFX sign-in: the sentence and Try again, which asks for no passkey again"
     },
     {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
-      "description": "This passkey does not belong to a DFX Web Wallet, with Back to the login card at the top left"
+      "description": "This passkey does not belong to a DFX Web Wallet, with Back to the wallet choice at the top left"
     },
     {
       "id": "login-error",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-error",
-      "description": "General ceremony error (your bitcoin is safe) with Try again and Back to the login card at the top left"
+      "description": "General ceremony error (your bitcoin is safe) with Try again and Back at the top left"
     },
     {
       "id": "login-unreachable",
@@ -630,13 +648,13 @@
       "id": "login-revoked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-revoked",
-      "description": "Login form after the passkey was blocked, with Create a new wallet"
+      "description": "Login card after the passkey was blocked"
     },
     {
       "id": "login-another",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-another",
-      "description": "Login form after Use another passkey, with Create a new wallet"
+      "description": "Login card after Use another passkey"
     },
     {
       "id": "login-locked-idle",
@@ -660,7 +678,7 @@
       "id": "login-elsewhere",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
-      "description": "The wallet is open in another tab: Use here, or Back to the login card at the top left"
+      "description": "The wallet is open in another tab: Use here, or Back at the top left"
     },
     {
       "id": "welcome",
@@ -679,6 +697,60 @@
       "source": "src/components/home/wallet/passkey-welcome.tsx",
       "unreachable": "The welcome step refuses every name the wallet package refuses (same empty, control-character, 64-character and 64-byte rules) before register() runs, so the package's rejection never arrives.",
       "description": "Welcome step after the wallet package rejected the name"
+    },
+    {
+      "id": "dock-bank-phone",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-dock-bank-phone",
+      "description": "Home with Buy and Sell on the two dock buttons (phone)"
+    },
+    {
+      "id": "choice-receive-phone",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-phone",
+      "description": "Receive Bitcoin and Buy sheet (phone)"
+    },
+    {
+      "id": "choice-send-phone",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-send-phone",
+      "description": "Send Bitcoin, Sell and disabled contact entry (phone)"
+    },
+    {
+      "id": "dock-bank-desk",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-dock-bank-desk",
+      "description": "Home with Buy and Sell on the two dock buttons (desk)"
+    },
+    {
+      "id": "choice-receive-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-desk",
+      "description": "Receive Bitcoin and Buy sheet (desk)"
+    },
+    {
+      "id": "choice-send-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-choice-send-desk",
+      "description": "Send Bitcoin, Sell and disabled contact entry (desk)"
+    },
+    {
+      "id": "dock-direct-desk",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-dock-direct-desk",
+      "description": "Desktop home with direct actions on a wallet without Bitcoin"
+    },
+    {
+      "id": "dock-direct",
+      "source": "src/components/home/wallet/passkey-wallet-actions.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-dock-direct",
+      "description": "Home without bank options on a wallet without Bitcoin"
+    },
+    {
+      "id": "wallet-history-expanded-desk",
+      "source": "src/components/home/wallet/passkey-wallet-history.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-expanded-desk",
+      "description": "Expanded transaction history on desktop"
     },
     {
       "id": "desk-home",
@@ -954,7 +1026,7 @@
       "id": "history-populated",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
-      "description": "Five rows and Show more, with a pending payout"
+      "description": "The first two transactions and Show all"
     },
     {
       "id": "history-expanded",
@@ -1153,6 +1225,84 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-required",
       "description": "The tab read wallet-api's transactionPasskeyConfirmation as off while wallet-api has it on: wallet-api refused the submit without a confirmation, nothing was sent"
+    },
+    {
+      "id": "glass-settings-on",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-on",
+      "description": "Display with the glass effect on"
+    },
+    {
+      "id": "glass-settings-off",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-off",
+      "description": "Display with the glass effect off"
+    },
+    {
+      "id": "glass-home-off",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-off",
+      "description": "Wallet home with opaque controls"
+    },
+    {
+      "id": "glass-settings-forced",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-forced",
+      "description": "Display with the glass effect disabled by forced colours"
+    },
+    {
+      "id": "glass-home-forced",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-forced",
+      "description": "Wallet home in forced colours"
+    },
+    {
+      "id": "glass-choice-off",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off",
+      "description": "Receive Bitcoin and Buy sheet with the glass effect off"
+    },
+    {
+      "id": "glass-home-dfx-error",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error",
+      "description": "Wallet home after the DFX sign-in for Sell failed"
+    },
+    {
+      "id": "glass-settings-off-desk",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-off-desk",
+      "description": "Display with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "glass-home-off-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-off-desk",
+      "description": "Wallet home with opaque controls (1280 × 720)"
+    },
+    {
+      "id": "glass-settings-forced-desk",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-settings-forced-desk",
+      "description": "Display with the glass effect disabled by forced colours (1280 × 720)"
+    },
+    {
+      "id": "glass-home-forced-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-forced-desk",
+      "description": "Wallet home in forced colours (1280 × 720)"
+    },
+    {
+      "id": "glass-choice-off-desk",
+      "source": "src/components/home/wallet/passkey-action-choice.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk",
+      "description": "Receive Bitcoin and Buy sheet with the glass effect off (1280 × 720)"
+    },
+    {
+      "id": "glass-home-dfx-error-desk",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-desk",
+      "description": "Wallet home after the DFX sign-in for Sell failed (1280 × 720)"
     },
     {
       "id": "send-prepare-expired",
@@ -1578,7 +1728,7 @@
       "id": "business-history",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history",
-      "description": "Merged history of a linked DFX account: a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit (a returned bank deposit and a received payment behind Show more), without export buttons"
+      "description": "Expanded merged history with swaps, pending purchases, failed sales, bank transfers and payments"
     },
     {
       "id": "business-history-chain-only",
@@ -4176,7 +4326,7 @@
       "id": "email-start",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-start",
-      "description": "The /wallet start screen with Create a new wallet and Use e-mail and password while wallet-api offers it"
+      "description": "The /wallet choice with Log in with existing wallet, Create a new wallet and Use e-mail and password while wallet-api offers it"
     },
     {
       "id": "email-welcome",
@@ -4399,6 +4549,12 @@
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-config-failed-390",
       "description": "/wallet/buy when the wallet's config read failed: the wallet could not be loaded, in the fitted screen of the buy, Try again pinned as the main button"
+    },
+    {
+      "id": "wallet-buy-app-form-390",
+      "source": "src/components/home/wallet/passkey-desk.tsx",
+      "baseline": "wallet-buy-flow.spec.ts-wallet-buy-app-form-390",
+      "description": "/wallet/buy with the switch walletBuyFlow off (runtime switch-off __dfxWalletBuyFlowOff): the app's buy form in the wallet's page with its amount and the quote's payment details, not the wallet's two steps"
     },
     {
       "id": "wallet-buy-personal-iban-unverified-390",
@@ -5051,13 +5207,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.10 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.10 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {

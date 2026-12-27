@@ -1,5 +1,12 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { expectDesk, installPrfAuthenticator, loginWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  chooseDeskAction,
+  expectDesk,
+  installPrfAuthenticator,
+  loginWallet,
+  registerWallet,
+  SIGN_IN,
+} from './fixtures/passkey-wallet';
 import { grantProblems, triplePaymentProblems, type ExplorerTx } from './fixtures/waystone-triple-witness';
 
 /**
@@ -121,18 +128,13 @@ function waystoneRow(page: Page): Locator {
  */
 async function historyRows(page: Page, kind?: string, status?: string): Promise<Locator> {
   const history = page.getByRole('region', { name: 'History' });
-  // The history shows five rows until Show more lists all of them.
-  const more = history.getByRole('button', { name: 'Show more', exact: true });
+  // The history shows a preview until Show more or Show all lists all of them.
+  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
   if (await more.isVisible()) await more.click();
   let selector = '[data-testid="passkey-history-link"][data-network="waystone"]';
   if (kind) selector += `[data-kind="${kind}"]`;
   if (status) selector += `[data-status="${status}"]`;
   return history.locator(selector);
-}
-
-/** A primary action of the desk itself (Receive, Send). */
-function deskAction(page: Page, name: 'Receive' | 'Send'): Locator {
-  return page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name, exact: true });
 }
 
 /**
@@ -231,7 +233,7 @@ async function newWallet(browser: Browser, name: 'A' | 'B', run: string): Promis
   );
   await page.goto(`${DEV_ORIGIN}/wallet?lang=en`);
   onDev(page);
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
   await registerWallet(page, `Waystone ${name} ${run}`);
   TESTNET_NETWORKS = testnetNetworksOf(await (await config).json());
   expect(TESTNET_NETWORKS, "DEV's wallet-api offers Waystone").toContain('waystone');
@@ -243,7 +245,7 @@ async function newWallet(browser: Browser, name: 'A' | 'B', run: string): Promis
 
 /** After a reload: the login form or the desk, whichever the page shows, then the desk. */
 async function afterReload(page: Page): Promise<void> {
-  const login = page.getByText('Log in with your passkey');
+  const login = page.getByText(SIGN_IN);
   const desk = page.getByRole('button', { name: 'Settings' });
   await expect(login.or(desk).first()).toBeVisible({ timeout: 60_000 });
   if (await login.isVisible()) await loginWallet(page);
@@ -303,7 +305,7 @@ async function checkDeposit(page: Page): Promise<string> {
  */
 async function receiveAddress(wallet: Wallet): Promise<string> {
   const page = await front(wallet);
-  await deskAction(page, 'Receive').click();
+  await chooseDeskAction(page, 'Receive');
   await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
   await chooseWaystone(page);
   return checkDeposit(page);
@@ -312,7 +314,7 @@ async function receiveAddress(wallet: Wallet): Promise<string> {
 /** The desk's own Send of Testnet, Waystone without a network choice: its steps on the Send page itself (no sheet). */
 async function openSend(wallet: Wallet): Promise<Locator> {
   const page = await front(wallet);
-  await deskAction(page, 'Send').click();
+  await chooseDeskAction(page, 'Send');
   await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
   await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-network', 'waystone', {
     timeout: 120_000,
@@ -396,7 +398,7 @@ async function paymentConfirmed(wallet: Wallet, txid: string, what: string): Pro
     `[data-testid="passkey-history-link"][data-network="waystone"][data-kind="payment"][href="https://waystone.info/tx/${txid}"]`,
   );
   await expect(async () => {
-    // Lists every row (Show more), then looks for the payment once it is confirmed.
+    // Opens the full history, then looks for the payment once it is confirmed.
     await historyRows(page);
     await expect(row).toHaveAttribute('data-status', 'confirmed');
   }).toPass({ timeout: CHAIN_WAIT_MS, intervals: [15_000] });

@@ -625,8 +625,10 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       if (!isMounted.current) throw e;
 
       if (e.statusCode === 401 && 'switchToCode' in e && wallet) {
-        // The account was merged into another one: the wallet's DFX session ends, and the wallet signs in again with
-        // its own login address (which now belongs to the merged account) and shows this page for that account.
+        // The account was merged into another one: the wallet's DFX session ends. That DFX logout locks the passkey
+        // wallet as well (lockOpenPasskey of wallet.context.tsx), so the customer opens it again with the passkey (and
+        // the password of a password wallet); then the wallet signs in again with its own login address (which now
+        // belongs to the merged account) and shows this page for that account.
         setIsLoading(true);
         logout();
       } else if (e.statusCode === 401 && 'switchToCode' in e) {
@@ -810,6 +812,15 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
                 <p className="text-dfxRed-100">{translate('screens/kyc', 'This step has failed.')}</p>
                 {stepInProgress.reason && <p className="text-dfxGray-800 text-sm">{stepInProgress.reason}</p>}
               </>
+            ) : stepInProgress.name === KycStepName.RECOMMENDATION &&
+              stepInProgress.status === KycStepStatus.IN_REVIEW ? (
+              // the API reports more than one review state as InReview, so the text names only what the step needs
+              <p className="text-dfxGray-700">
+                {translate(
+                  'screens/kyc',
+                  'This step is not finished yet. Your recommendation request must be confirmed by the existing DFX customer.',
+                )}
+              </p>
             ) : (
               <p className="text-dfxGray-700">{translate('screens/kyc', 'This step has already been finished.')}</p>
             )}

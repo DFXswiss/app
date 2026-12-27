@@ -1,6 +1,7 @@
 import {
   isWalletNewPath,
   isWalletPath,
+  isWalletRootPath,
   isWalletTxPath,
   openedFromParent,
   walletKycPath,
@@ -99,6 +100,21 @@ describe('passkey wallet routes', () => {
     expect(isWalletPath('/wallet/new/more')).toBe(false);
   });
 
+  // Only /wallet itself starts the passkey sign-in without a click (connect-passkey.tsx).
+  it('knows /wallet itself like the router, and none of the pages below it', () => {
+    for (const path of ['/wallet', '/wallet/', '/Wallet']) expect(isWalletRootPath(path)).toBe(true);
+    for (const path of [
+      '/wallet/receive',
+      '/wallet/new',
+      '/wallet/tx/abc',
+      '/wallet//',
+      '/walletconnect',
+      '/login',
+      '/',
+    ])
+      expect(isWalletRootPath(path)).toBe(false);
+  });
+
   it('accepts every wallet page route, with or without a trailing slash', () => {
     for (const path of Object.values(WALLET_PATHS)) {
       expect(isWalletPath(path)).toBe(true);
@@ -136,11 +152,52 @@ describe('passkey wallet routes', () => {
   it('knows a page was opened by its parent only from the parent marker', () => {
     expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-address')).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send-address')).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', '', undefined, true)).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'receive-address', '', undefined, true)).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);
     expect(openedFromParent(null, 'send')).toBe(false);
     expect(openedFromParent(undefined, 'send')).toBe(false);
     expect(openedFromParent('/wallet', 'send')).toBe(false);
+  });
+
+  it.each(['send', 'receive'] as const)('accepts home path variants for %s only in the glass design', (page) => {
+    for (const walletParent of ['/wallet/', '/Wallet']) {
+      expect(openedFromParent({ walletParent }, page, '', undefined, true)).toBe(true);
+      expect(openedFromParent({ walletParent }, page, '', undefined, false)).toBe(false);
+    }
+  });
+
+  it('recognizes a mixed-case Send parent with a trailing slash only in the glass design', () => {
+    const state = { walletParent: '/Wallet/Send/' };
+    expect(openedFromParent(state, 'send-address', '', undefined, true)).toBe(true);
+    expect(openedFromParent(state, 'send-address', '', undefined, false)).toBe(false);
+  });
+
+  it('never treats a transaction as a parent', () => {
+    for (const page of Object.keys(WALLET_PARENT) as (keyof typeof WALLET_PARENT)[]) {
+      const state = { walletParent: '/wallet/tx/abc' };
+      expect(openedFromParent(state, page, '', undefined, true)).toBe(false);
+      expect(openedFromParent(state, page, '', undefined, false)).toBe(false);
+    }
+  });
+
+  it.each([
+    ['buy', '/wallet/receive'],
+    ['sell', '/wallet/send'],
+  ] as const)('accepts only the dock and the original tile as parents of %s', (page, tile) => {
+    expect(openedFromParent({ walletParent: '/wallet' }, page, '', undefined, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet' }, page, '', undefined, false)).toBe(false);
+    for (const walletParent of ['/wallet/', '/Wallet']) {
+      expect(openedFromParent({ walletParent }, page, '', undefined, true)).toBe(true);
+      expect(openedFromParent({ walletParent }, page, '', undefined, false)).toBe(false);
+    }
+    expect(openedFromParent({ walletParent: '/wallet/unknown' }, page, '', undefined, true)).toBe(false);
+    expect(openedFromParent({}, page, '', undefined, true)).toBe(false);
+    expect(openedFromParent({ walletParent: tile }, page, '', undefined, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/login' }, page, '', undefined, true)).toBe(false);
+    expect(openedFromParent(null, page, '', undefined, true)).toBe(false);
+    expect(WALLET_PATHS[WALLET_PARENT[page]]).toBe(tile);
   });
 
   it('opens the KYC page with the page that opened it as its return target', () => {

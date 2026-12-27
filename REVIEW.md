@@ -20,7 +20,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#the-app-holds-no-authority).
 
 ## Every page and every API call within 100 ms
 
-See [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-100-ms).
+See [Response times](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#response-times) of the A38
+method and [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-100-ms).
 
 - A pull request that adds or changes a page, or an API call the app makes, without figures measured at a volume like
   production's is a defect, except as the provisional point below allows; figures from an empty or small database are
@@ -38,10 +39,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-100-m
 
 ## No app switch for a feature that depends on the backend
 
-See [CONTRIBUTING.md](CONTRIBUTING.md#a-feature-switch-exists-only-once).
+See [Feature switches](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches) of the
+A38 method and [CONTRIBUTING.md](CONTRIBUTING.md#a-feature-switch-exists-only-once).
 
-- A new switch in `src/config/features/` for a feature that depends on the backend is a merge blocker. A feature without
-  any switch is no defect.
+- A new switch in `src/config/features/` for a feature that depends on the backend is a merge blocker.
 
 ## No app pull request waits for the backend
 
@@ -55,9 +56,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)
 
 ## Switching a feature on or off is a one-line change
 
-See [CONTRIBUTING.md](CONTRIBUTING.md#switching-a-feature-on-or-off-is-a-one-line-change). The configuration files are
-`src/config/features/<env>.json`.
-
-- An activation or deactivation pull request that changes more than the switch line of each environment it switches is
-  a defect.
-- A test that pins the shipped value of a real switch is a defect.
+See rule 6 of the [A38 quality rules](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#pull-request-quality-rules)
+and [CONTRIBUTING.md](CONTRIBUTING.md#switching-a-feature-on-or-off-is-a-one-line-change). Tests of this repository quote
+this sentence: A test that pins the shipped value of a real switch is a defect.

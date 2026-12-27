@@ -278,6 +278,11 @@
     "as": "guest",
     "text": "Choose how to continue"
   },
+  "/login/key-pair": {
+    "as": "guest",
+    "text": "Key pair (suitable for AI agents)",
+    "keeps": "This login method is not available."
+  },
   "/login/mail": {
     "as": "guest",
     "text": "Email address"
@@ -285,6 +290,11 @@
   "/login/wallet": {
     "as": "guest",
     "text": "Choose a wallet to continue"
+  },
+  "/login/passkey": {
+    "as": "guest",
+    "refused": "net::ERR_FAILED",
+    "text": "Log in to DFX"
   },
   "/mail-login": {
     "as": "guest",
@@ -560,8 +570,7 @@
   },
   "/wallet/buy": {
     "as": "wallet",
-    "text": "Exchange rate",
-    "keeps": "0"
+    "text": "You spend"
   },
   "/wallet/fiat-balance": {
     "as": "customer",

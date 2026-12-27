@@ -16,7 +16,6 @@ import './passkey-fonts.css';
 import './wallet-transfer.css';
 
 const ConnectBitbox = lazy(() => import('./wallet/connect-bitbox'));
-const ConnectAgent = lazy(() => import('./connect-agent'));
 const ConnectCli = lazy(() => import('./wallet/connect-cli'));
 const ConnectLedger = lazy(() => import('./wallet/connect-ledger'));
 const ConnectMetaMask = lazy(() => import('./wallet/connect-metamask'));
@@ -97,6 +96,10 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
   // due while the API reports it as pending; otherwise while no passkey sign-in of this browser has carried it.
   const { invite } = useAppParams();
   const invitation = isPendingInviteOn() ? Boolean(invitePending) : Boolean(invite && !isInviteDelivered(invite));
+  // Whether this page came with an invitation, for the automatic start of the passkey sign-in on /wallet. While the DFX
+  // API keeps the invite, `invite` is the one of this visit's link, before the API reports it as pending; otherwise it
+  // stays stored on this device after it was carried, so only one that is still due counts.
+  const invited = invitation || (isPendingInviteOn() && Boolean(invite));
 
   switch (props.wallet) {
     case WalletType.META_MASK:
@@ -115,8 +118,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
       return <ConnectTrezor {...props} wallet={props.wallet} />;
 
     case WalletType.CLI_ETH:
-      return props.agentLogin ? <ConnectAgent {...props} /> : <ConnectCli {...props} />;
-
     case WalletType.CLI_BTC:
     case WalletType.CLI_SPARK:
     case WalletType.CLI_ARK:
@@ -169,6 +170,7 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
             scrollRef={scrollRef}
             invitation={invitation}
             invite={invite}
+            invited={invited}
             trade={walletTrade}
             tradeFrame={walletTradeFrame}
             fitsTrade={walletTradeFits}

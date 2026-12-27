@@ -4,6 +4,7 @@ import { queryOne, queryRows } from './db';
 import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
+  chooseDeskAction,
   backToDesk,
   bitcoinReceiveAddress,
   countPasskeySignIns,
@@ -12,8 +13,9 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
-  walletPage,
+  SIGN_IN,
   type VirtualPasskeyDevice,
+  walletPage,
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
 import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, walletDb } from './wallet-api';
@@ -283,7 +285,7 @@ export async function followWalletReload(): Promise<boolean> {
 
 /**
  * Reloads the page as a visitor does and waits until `reopened` holds, following the reload of the open wallet
- * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the login form
+ * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the sign-in
  * shows and «Log in» signs in with the passkey once. A kept wallet also needs activity of the user within the idle limit
  * of a reload (SEC-260, 15 minutes, passkey-reload.ts); the cases reload a few minutes after their sign-in and clicks,
  * well within it.
@@ -293,9 +295,10 @@ export async function reloadOpenWallet(page: Page, reopened: () => Promise<void>
   const signIns = countPasskeySignIns(page);
   await page.reload();
   if (!kept) {
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    // The reload itself asked for no passkey; only «Log in» does.
-    expect(signIns(), 'passkey sign-ins before «Log in»').toBe(0);
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+    // The reload itself asked for no passkey, except on /wallet, whose own prompt the device refused; «Log in» does.
+    const refused = /^\/wallet\/?$/.test(new URL(page.url()).pathname) ? 1 : 0;
+    expect(signIns(), 'passkey sign-ins before «Log in»').toBe(refused);
     await page.getByRole('button', { name: 'Log in' }).click();
   }
   await reopened();
@@ -533,8 +536,8 @@ export async function expectBuyOpen(page: Page, ownPages: boolean, timeoutMs = 6
  */
 export async function openBuy(page: Page): Promise<boolean> {
   const ownPages = followTradePages();
-  await page.getByRole('button', { name: 'Receive', exact: true }).click();
-  // Bank purchase buys to the Bitcoin address: with Spark on as well, the visitor chooses Bitcoin first.
+  await chooseDeskAction(page, 'Receive');
+  // With Spark also offered, choose Bitcoin only if Receive Bitcoin has not already selected it.
   await bitcoinReceiveAddress(walletPage(page, 'Receive'));
   await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
   await expectBuyOpen(page, ownPages);

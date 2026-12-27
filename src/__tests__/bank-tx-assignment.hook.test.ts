@@ -51,16 +51,31 @@ describe('useBankTxAssignment', () => {
     });
   });
 
-  it('assignBankTxToBuy calls PUT bankTx/:id/assign with the buy id only', async () => {
+  it('resendUnassignedTxMail calls PUT bankTx/:id/unassignedMail without a body', async () => {
     const { result } = renderHook(() => useBankTxAssignment());
-    await result.current.assignBankTxToBuy(227507, 1018324);
+    await result.current.resendUnassignedTxMail(227507);
 
     expect(mockCall).toHaveBeenCalledTimes(1);
-    expect(mockCall).toHaveBeenCalledWith({
-      url: 'bankTx/227507/assign',
-      method: 'PUT',
-      data: { buyId: 1018324 },
-    });
+    expect(mockCall).toHaveBeenCalledWith({ url: 'bankTx/227507/unassignedMail', method: 'PUT' });
+  });
+
+  it('passes a refusal of the resend on unchanged', async () => {
+    const refusal = { statusCode: 409, message: 'Conflict' };
+    mockCall.mockRejectedValue(refusal);
+    const { result } = renderHook(() => useBankTxAssignment());
+
+    await expect(result.current.resendUnassignedTxMail(1)).rejects.toBe(refusal);
+  });
+
+  it('offers no staff buy assignment (PUT bankTx/:id/assign)', () => {
+    const { result } = renderHook(() => useBankTxAssignment());
+
+    expect(Object.keys(result.current).sort()).toEqual([
+      'assignBankTx',
+      'createManualBankTx',
+      'getUnassignedBankTx',
+      'resendUnassignedTxMail',
+    ]);
   });
 
   it('createManualBankTx calls POST bankTx/manual with the fields as JSON and no statement file', async () => {

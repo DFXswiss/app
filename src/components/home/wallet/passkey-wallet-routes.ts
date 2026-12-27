@@ -1,3 +1,5 @@
+import type { Feature } from '../../../config/feature-flags';
+
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
@@ -45,7 +47,7 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
 
 // Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
 // Sell (opened from Send), /wallet for those pages. The KYC page returns to the page named in its URL (walletKycReturn)
-// and only without one to /wallet.
+// and only without one to /wallet. Buy and Sell opened from the glass dock return directly to the wallet home.
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
@@ -90,8 +92,10 @@ export function walletKycPath(from: WalletPage): string {
 }
 
 // The switch of each wallet page that has one (src/config/features/): App.tsx answers 404 for the page while it is off.
-// This file names the switches only and reads no configuration, so scripts can load it without the app's build.
-export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, string>> = {
+// This file names the switches only and reads no configuration, so scripts can load it without the app's build (the
+// import of the switch names is a type only, which Node and the build drop). The names are typed against the switch
+// list (Feature of feature-flags.ts), so a renamed or removed switch fails the type check instead of counting as off.
+export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, Feature>> = {
   ultra: 'ultra',
   referral: 'walletReferral',
   support: 'walletSupport',
@@ -101,7 +105,7 @@ export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, string>> = {
 };
 
 // Whether a switch is on; the app passes its feature configuration (passkey-desk.tsx), the default counts every one on.
-export type WalletSwitchOn = (name: string) => boolean;
+export type WalletSwitchOn = (name: Feature) => boolean;
 const everySwitchOn: WalletSwitchOn = () => true;
 
 // The return target of /wallet/kyc from its search: a wallet page other than the KYC page itself whose switch is on,
@@ -166,6 +170,11 @@ export function isWalletNewPath(pathname: string): boolean {
   return trimSlash(pathname).toLowerCase() === WALLET_NEW;
 }
 
+// /wallet itself, with or without a trailing slash and in any letter case, like the router.
+export function isWalletRootPath(pathname: string): boolean {
+  return trimSlash(pathname).toLowerCase() === WALLET_ROOT;
+}
+
 // True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
 export function isWalletPath(pathname: string): boolean {
   return findPage(trimSlash(pathname)) !== undefined || isWalletNewPath(pathname) || isWalletTxPath(pathname);
@@ -189,16 +198,20 @@ export interface WalletNavigationState {
   walletParent?: string;
 }
 
-// `search`: the search of the page, for the return target of the KYC page (walletParent).
+// `search`: the search of the page, for the return target of the KYC page (walletParent). `glass`: the glass design
+// reads the parent like the router (trailing slash, letter case) and takes the wallet home as a parent of Buy and Sell.
 export function openedFromParent(
   state: unknown,
   page: WalletSubpage,
   search = '',
   isOn: WalletSwitchOn = everySwitchOn,
+  glass = false,
 ): boolean {
-  return (
-    typeof state === 'object' &&
-    state !== null &&
-    (state as WalletNavigationState).walletParent === WALLET_PATHS[walletParent(page, search, isOn)]
-  );
+  if (typeof state !== 'object' || state === null) return false;
+  const parent = (state as WalletNavigationState).walletParent;
+  const target = walletParent(page, search, isOn);
+  if (!glass) return parent === WALLET_PATHS[target];
+  if (typeof parent !== 'string') return false;
+  const from = findPage(trimSlash(parent));
+  return from === target || ((page === 'buy' || page === 'sell') && from === 'home');
 }

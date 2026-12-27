@@ -1,6 +1,6 @@
 /**
  * The offline view of a kept passkey wallet (switches `walletOfflineView`, `walletReload` and `pwaAppShell`, their values
- * in `src/config/features/`; scenario IDs PW-OF-004, PW-OF-005 and PW-XI-003 of the passkey wallet catalogue, #1964): a
+ * in `src/config/features/`; PW-OF-004, PW-OF-005, PW-OF-011 and PW-XI-003 of the passkey wallet catalogue, #1964): a
  * reload while wallet-api cannot be reached shows the display copy kept beside the reload entry, read-only, without an
  * open session; a new start does so only while the switch `walletPasskeyOnOpen` is off (PW-XI-003 below).
  *
@@ -18,6 +18,8 @@
  * - PW-OF-005: another tab of the same browser signs out of DFX: its logout locks the passkey wallet and removes the
  *   reload entry and marker, and the offline view in this tab ends at once (the storage event of the marker), without
  *   a reload of this tab;
+ * - PW-OF-011: a reload without wallet-api shows the confirmed payment with its stored title even when the merged
+ *   history of the version 2 display copy has no `ownTitle` flags. The Bitcoin history keeps its own row instead;
  * - PW-XI-003: the app started under its app-shell worker with the browser offline: the worker serves the document and
  *   the app starts. Such a start is an opening (a new load, no reload of the tab), so it follows the switch
  *   `walletPasskeyOnOpen` (CONTRIBUTING.md, "Passkey on every opening"): while it is on, the start shows the passkey
@@ -41,8 +43,11 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: the outage of front-api-locdev's link to its wallet-api (fixtures/wallet-api.ts), and for
- * PW-OF-005 a DFX session of a new EVM account in the second tab (a signature login, fixtures/auth.ts). Outcomes are
- * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
+ * PW-OF-005 a DFX session of a new EVM account in the second tab (a signature login, fixtures/auth.ts). PW-OF-011
+ * funds the wallet on regtest and removes only `ownTitle` from the merged rows in IndexedDB to match the earlier copy.
+ * It follows `walletBusinessHistory` and wallet-api's `dfxHistory` for the list and `walletGlassDesign` for its labels.
+ * Outcomes are checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
+ * PW-OF-011 also reads the display copy before the reload to check that it holds the payment.
  *
  * Not covered here (docs/test-architecture.md): a real quarter of an hour or a background tab whose timers the browser
  * throttles, an app installed to a real home screen (the case starts the page under the worker the app registered, as
@@ -53,21 +58,27 @@ import { ethers } from 'ethers';
 import type { Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test, trackRow, waitForRow } from './fixtures';
 import { gotoWithSession, signatureLogin } from './fixtures/auth';
+import { BUSINESS_HISTORY_SWITCH, btc, historyRegion } from './fixtures/business-history';
 import { cleanupCreatedData } from './fixtures/factories';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  clickOfflineAction,
   backToDesk,
   expectDesk,
+  expectSignInUnreachable,
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
   registerWallet,
+  reloadUntilShown,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { expectWalletApiRefuses, walletApiFeatureOn } from './fixtures/password-wallet';
 import { installClock } from './fixtures/passkey-open';
+import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
 import { followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
-import { setWalletApiReachable } from './fixtures/wallet-api';
+import { setWalletApiReachable, waitForChainTip, walletApiGet } from './fixtures/wallet-api';
 
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -113,13 +124,13 @@ async function keptWallet(page: Page, name: string): Promise<{ origin: string; a
 /**
  * One of the app switches `walletReload` and `walletOfflineView`, or wallet-api's feature `sessionReloadSecret`, off:
  * nothing is kept for the offline view, and a reload while wallet-api cannot be reached shows no offline view, only the
- * passkey login form.
+ * passkey sign-in.
  */
 async function expectNoKeptOfflineView(page: Page): Promise<void> {
   expect(await keptDisplayCopy(page)).toBeUndefined();
   await setWalletApiReachable(false, ENV);
   await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+  await expectSignInUnreachable(page);
   await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
   await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
   expect(await keptDisplayCopy(page)).toBeUndefined();
@@ -133,6 +144,38 @@ async function reloadIntoOfflineView(page: Page): Promise<void> {
   await expect(notice).toBeVisible({ timeout: 60_000 });
   await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+}
+
+/** Restore the shape of the earlier merged rows in place, keeping the store key and the rest of the copy intact. */
+async function removeOwnTitleFlags(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = Array.from(db.objectStoreNames);
+          const transaction = db.transaction(names, 'readwrite');
+          db.close();
+          transaction.onabort = () => reject(transaction.error);
+          transaction.oncomplete = () => resolve();
+          for (const name of names) {
+            const request = transaction.objectStore(name).openCursor();
+            request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) return;
+              const record = cursor.value;
+              const copy = record?.value ?? record;
+              if (typeof copy?.syncedAt !== 'number' || typeof copy.accountId !== 'string') return cursor.continue();
+              if (copy.v !== 2 || copy.history?.list !== 'merged') return transaction.abort();
+              for (const row of copy.history.rows) delete row.ownTitle;
+              cursor.update(record);
+            };
+          }
+        };
+      }),
+  );
 }
 
 test.describe('Offline view of a kept passkey wallet', () => {
@@ -184,7 +227,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     // seconds ago: the view ends and the login form shows; the marker, the entry and its copy are gone.
     await page.clock.runFor(90_000);
     await page.clock.resume();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
@@ -195,7 +238,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     // wallet-api answers again: the next load opens nothing of the ended view, the passkey is asked for.
     await setWalletApiReachable(true, ENV);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   });
@@ -235,7 +278,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
 
     // This tab follows without a reload: the view ends and the login form shows.
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0, { timeout: 30_000 });
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await reloadMarker(page)).toBeNull();
     await expect.poll(async () => (await keptReloadEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
@@ -245,8 +288,64 @@ test.describe('Offline view of a kept passkey wallet', () => {
     // wallet-api answers again: a reload opens nothing, the passkey is asked for.
     await setWalletApiReachable(true, ENV);
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  });
+
+  test('an offline reload shows the payment title kept before the ownTitle flag', async ({ page }) => {
+    test.setTimeout(360_000);
+    const { address, kept } = await keptWallet(page, 'Offline history wallet');
+    if (!kept) return expectNoKeptOfflineView(page);
+    const business = followAppSwitch(BUSINESS_HISTORY_SWITCH);
+    const config = await walletApiGet('/v1/wallet/config', ENV);
+    expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
+    const dfxHistory = (config.body as { features?: Record<string, unknown> }).features?.dfxHistory;
+    if (typeof dfxHistory !== 'boolean') throw new Error(`wallet-api ${ENV} names no feature dfxHistory`);
+    test.info().annotations.push({ type: 'switch', description: `wallet-api:dfxHistory=${dfxHistory ? 'on' : 'off'}` });
+    const merged = business && dfxHistory;
+    const glass = followAppSwitch('walletGlassDesign');
+    const sats = 200_000;
+    const amount = `+${btc(sats)}`;
+    const title = merged ? 'Received' : 'Received Bitcoin';
+    await payTo(address, sats);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount(), 60_000, ENV);
+    const received = historyRegion(page)
+      .getByRole('button')
+      .filter({ has: page.getByText(title, { exact: true }) })
+      .filter({ hasText: amount })
+      .filter({ hasNotText: /Pending|Processing|Unconfirmed/ });
+    await reloadUntilShown(page, received, 180_000);
+
+    // The desk can show the payment before the write beside the reload entry finishes.
+    const payment = merged
+      ? { title, amount: expect.stringContaining(amount), pending: false }
+      : { netAmount: sats, confirmed: true };
+    const rows = expect.arrayContaining([expect.objectContaining(payment)]);
+    const expected = { v: 2, history: { list: merged ? 'merged' : 'bitcoin', rows } };
+    const readCopy = async () => JSON.parse((await keptDisplayCopy(page))?.text ?? 'null');
+    await expect.poll(readCopy, { timeout: 30_000 }).toMatchObject(expected);
+    if (merged) await removeOwnTitleFlags(page);
+    await reloadIntoOfflineView(page);
+
+    const history = page.getByTestId('passkey-offline-desk').getByRole('region', { name: 'History' });
+    const row = history.getByTestId('passkey-history-row').filter({ hasText: amount });
+    await expect(row).toBeVisible();
+    if (!merged) {
+      await expect(row.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+      return;
+    }
+
+    // A late sync of the open desk must not have replaced the older copy before the reload.
+    const copy = await readCopy();
+    expect(copy).toMatchObject(expected);
+    for (const item of copy.history.rows) expect(item).not.toHaveProperty('ownTitle');
+
+    const label = row.getByText('Received', { exact: true });
+    await expect(label).toBeVisible();
+    // Glass can keep the title for screen readers alone. The visitor must see it in place of the kind.
+    await expect(label).not.toHaveClass(/\bsr-only\b/);
+    if (glass) await expect(history.getByText('Receive', { exact: true })).toHaveCount(0);
   });
 
   test('the app started offline under its app-shell worker asks for the passkey and removes the kept wallet, or with passkey on opening off shows it read-only; online the wallet opens again', async ({
@@ -287,7 +386,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
       // Switch walletPasskeyOnOpen on: the opening asks for the passkey, also offline (CONTRIBUTING.md, "Passkey on
       // every opening"): the sign-in shows and nothing else, no offline view, and the kept entry, its display copy and
       // the reload marker are gone from the browser at once.
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expectSignInUnreachable(page);
       await expect(notice).toHaveCount(0);
       await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
@@ -305,7 +404,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     // Read-only: Receive opens nothing.
-    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await clickOfflineAction(page, 'Receive');
     expect(new URL(page.url()).pathname).toBe('/wallet');
     await expect(notice).toBeFocused();
     // The entry and its copy stay for the next start.

@@ -1,5 +1,10 @@
 import { expect, type CDPSession, type Locator, type Page } from '@playwright/test';
-import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from '../passkey-virtual-authenticator';
+import {
+  ensurePasskeyPage,
+  PASSKEY_PAGE_ORIGIN,
+  refusePromptBeforeClick,
+  SIGN_IN,
+} from '../passkey-virtual-authenticator';
 import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
 
 /**
@@ -12,7 +17,7 @@ import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
  * specs that never reach wallet-api: it adds a fixed PRF result in the page, which a wallet-api run does not need.
  */
 
-export { PASSKEY_PAGE_ORIGIN };
+export { PASSKEY_PAGE_ORIGIN, SIGN_IN };
 
 export type StoredPasskey = {
   credentialId: string;
@@ -68,11 +73,16 @@ function base64UrlOfBase64(value: string): string {
  * hmac-secret), as a phone or laptop passkey provider. Chromium computes the PRF output itself, the same for
  * registration and every login of that passkey. With `prf: false` it is a passkey without PRF, as many password
  * managers are: the app then opens the wallet as a password account (switch passwordWallet).
+ *
+ * The prompt /wallet opens by itself is refused by default until the visitor's first click in the document
+ * (refusePromptBeforeClick), so /wallet rests on its choice and the case signs in itself. With `promptByItself: true`
+ * the browser stays as it is: a passkey on the device then opens the wallet without a click.
  */
 export async function installPrfAuthenticator(
   page: Page,
-  options: { prf?: boolean } = {},
+  options: { prf?: boolean; promptByItself?: boolean } = {},
 ): Promise<VirtualPasskeyDevice> {
+  if (!options.promptByItself) await refusePromptBeforeClick(page);
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -139,11 +149,58 @@ export async function installPrfAuthenticator(
   };
 }
 
-/** Opens `/wallet` (or a wallet subpage) on the loc relying party and waits for the passkey login form. */
+/**
+ * Opens `/wallet` (or a wallet subpage) on the loc relying party and waits for the sign-in: the choice of /wallet, whose
+ * own prompt the device refuses, or the login card of a subpage.
+ */
 export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
   await ensurePasskeyPage();
   await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * The sign-in at rest while wallet-api cannot be reached. The prompt /wallet opens by itself asks wallet-api for its
+ * challenge first, so the error card shows, and its Back leads to the choice; every other page rests on the login card.
+ */
+export async function expectSignInUnreachable(page: Page): Promise<void> {
+  if (/^\/wallet\/?$/.test(new URL(page.url()).pathname)) {
+    await expect(page.getByRole('alert')).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
+  }
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
+}
+
+/** The question between an existing and a new wallet: at rest on /wallet already, else after Log in finds no passkey. */
+export async function showChoice(page: Page): Promise<void> {
+  const question = page.getByText('Do you already have a DFX Web Wallet?');
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+  if (!(await question.isVisible())) await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(question).toBeVisible({ timeout: 30_000 });
+}
+
+export async function clickOfflineAction(page: Page, action: 'Receive' | 'Send'): Promise<void> {
+  const actions = page.getByRole('navigation', { name: 'Actions' });
+  await actions.getByRole('button', { name: action, exact: true }).click();
+}
+
+export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send' | 'Senden'): Promise<void> {
+  const actions = page.getByRole('navigation', { name: action === 'Senden' ? 'Aktionen' : 'Actions' });
+  const name = {
+    Receive: /^Receive( or buy)?$/,
+    Send: /^Send( or sell)?$/,
+    Senden: /^Senden( oder verkaufen)?$/,
+  }[action];
+  await actions.getByRole('button', { name }).click();
+  const sheet = page.getByRole('dialog', { name: action, exact: true });
+  const destination = walletPage(page, action);
+  await expect(sheet.or(destination)).toBeVisible();
+  if (await sheet.isVisible()) {
+    const row = action === 'Senden' ? /^Bitcoin senden / : new RegExp(`^${action} Bitcoin `);
+    await sheet.getByRole('button', { name: row }).click();
+    await expect(sheet).not.toBeAttached();
+  }
+  await expect(destination).toBeVisible();
 }
 
 /**
@@ -153,18 +210,18 @@ export async function openWallet(page: Page, path = '/wallet'): Promise<void> {
 export async function expectDesk(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
   const actions = page.getByRole('navigation', { name: 'Actions' });
-  await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
-  await expect(actions.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
+  await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeVisible();
+  await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeVisible();
 }
 
 /**
- * Creates a new wallet the way a visitor does on a device without a passkey of this site: Log in finds no
- * passkey, the choice asks whether the visitor already has a DFX wallet (M-14 wording), the visitor creates a new
- * one, names it and confirms; the browser saves a new passkey, wallet-api registers it and the desk opens.
+ * Creates a new wallet the way a visitor does on a device without a passkey of this site: no prompt finds a passkey
+ * (the one /wallet opens by itself, or that of Log in), the choice asks whether the visitor already has a DFX Web Wallet
+ * (M-14 wording), the visitor creates a new one, names it and confirms; the browser saves a new passkey, wallet-api
+ * registers it and the desk opens.
  */
 export async function registerWallet(page: Page, walletName?: string): Promise<void> {
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
@@ -184,8 +241,7 @@ export async function registerPasswordWallet(
   password: string,
   keepUnlocked = false,
 ): Promise<void> {
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
+  await showChoice(page);
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
@@ -233,7 +289,8 @@ export async function signOutWallet(page: Page): Promise<void> {
 
 /**
  * Counts the passkey sign-ins the page starts from now on: each one asks wallet-api for its challenge
- * (`authenticate/begin`) before the browser's passkey prompt.
+ * (`authenticate/begin`) before the browser's passkey prompt. The prompt /wallet opens by itself counts too, also when
+ * the browser refuses it.
  */
 export function countPasskeySignIns(page: Page): () => number {
   let signIns = 0;
@@ -296,13 +353,10 @@ export async function recoveryWords(page: Page): Promise<string> {
 }
 
 /**
- * The address paragraph of the Receive page `receive`, showing the Bitcoin address. With more than one family on in
- * wallet-api (Bitcoin and Spark on the DEV pair), Receive asks which one first (`PasskeyReceivePanel`, no family
- * preselected): the Bitcoin chooser is pressed as a visitor does. A session change of the desk right after a reload or a
- * new tab (new token or keys) reads wallet-api's families again and hides the chooser meanwhile; it comes back with no
- * family chosen, so the visitor presses Bitcoin again until the choice holds, within the same 15 s. With a single family
- * the address shows at once. The address is shown in groups; the paragraph carries the whole address as its accessible
- * name.
+ * With several families, Receive asks the visitor to choose one when opened without a network. In the glass design,
+ * Receive Bitcoin opens the page with Bitcoin selected. A session change after a reload or in a new tab hides the
+ * chooser while the desk reads the families again, so select Bitcoin if needed until the choice holds. With a single
+ * family the address shows at once. The paragraph shows the address in groups and has the full address as its name.
  */
 export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> {
   const address = receive.getByTestId('passkey-receive-address');
@@ -321,7 +375,7 @@ export async function bitcoinReceiveAddress(receive: Locator): Promise<Locator> 
 
 /** Opens Receive from the desk and returns the Bitcoin receive address it shows (bitcoinReceiveAddress). */
 export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainnet' = 'regtest'): Promise<string> {
-  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await chooseDeskAction(page, 'Receive');
   const receive = walletPage(page, 'Receive');
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
   const address = await bitcoinReceiveAddress(receive);
@@ -386,7 +440,7 @@ export async function openManualRecipient(
 
 /** Opens Send, enters the destination by hand (openManualRecipient) and returns the amount step. */
 export async function openSendAmount(page: Page, destination: string, env: WalletApiConfigEnv): Promise<Locator> {
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await chooseDeskAction(page, 'Send');
   const { dialog, field } = await openManualRecipient(page, env);
   await field.fill(destination);
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();

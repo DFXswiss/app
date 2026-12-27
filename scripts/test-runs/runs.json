@@ -44,7 +44,7 @@
     "navigation and layout": ["error.screen"],
     "notes": ["notes."],
     "partner": ["src/components/partner/"],
-    "partner dashboard": ["src/partner-wallets/", "partner-dashboard", "partner-capability"],
+    "partner dashboard": ["src/wallet-partner-dashboard/", "partner-dashboard", "payment-summary-capability"],
     "passkey cancel": ["passkey-cancel"],
     "passkey email": ["passkey-email"],
     "passkey exit": ["passkey-exit"],
@@ -194,6 +194,7 @@
         "bank-data-panel",
         "bank-tx",
         "call-queue",
+        "change-route-dialog",
         "chargeback",
         "compliance",
         "pending-review-navigation",
@@ -294,7 +295,7 @@
     {
       "name": "jest/partner dashboard",
       "topics": ["partner dashboard"],
-      "tests": ["partner-capability", "partner-chart", "partner-dashboard", "partner-wallets"]
+      "tests": ["payment-summary-capability", "wallet-partner-chart", "wallet-partner-dashboard"]
     },
     { "name": "jest/passkey business", "tests": ["passkey-business", "passkey-dfx", "passkey-sale"] },
     { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
@@ -390,6 +391,7 @@
         "passkey-bytes",
         "passkey-cache",
         "passkey-copy",
+        "passkey-glass-",
         "passkey-live",
         "passkey-offline",
         "passkey-pull-refresh",
@@ -459,6 +461,7 @@
         "chat-screen",
         "message-composer",
         "note-",
+        "reply-suggestion",
         "support",
         "template-",
         "ticket-note",
@@ -495,7 +498,6 @@
     {
       "name": "jest/wallet connections",
       "tests": [
-        "agent-wallet",
         "blockchain",
         "connect-",
         "evm",
@@ -605,7 +607,7 @@
     {
       "name": "e2e/sign-in",
       "topics": ["sign-in", "account merge and second factor", "home"],
-      "files": ["auth.spec.ts"]
+      "files": ["auth.spec.ts", "shared/key-pair-login.spec.ts"]
     },
     {
       "name": "e2e/sign-in with a wallet",
@@ -822,8 +824,10 @@
         "compliance-bank-tx-unassigned.spec.ts",
         "compliance-call-queue-list.spec.ts",
         "compliance-call-queue-outcome.spec.ts",
+        "compliance-change-route-dialog.spec.ts",
         "compliance-chargeback-dialog.spec.ts",
         "compliance-review-kyc-status.spec.ts",
+        "compliance-stop-resume-dialog.spec.ts",
         "compliance-tag-list.spec.ts"
       ]
     },
@@ -839,7 +843,7 @@
     {
       "name": "visual/kyc",
       "topics": ["kyc", "compliance", "quotes and orders"],
-      "files": ["kyc-tax-residence.spec.ts"]
+      "files": ["kyc-step-result.spec.ts", "kyc-tax-residence.spec.ts"]
     },
     {
       "name": "visual/layout",
@@ -928,7 +932,12 @@
     {
       "name": "visual/support",
       "topics": ["support"],
-      "files": ["support-debug.spec.ts", "support-issue-ticket-closed.spec.ts", "support-message-origin.spec.ts"]
+      "files": [
+        "support-dashboard-issue.spec.ts",
+        "support-debug.spec.ts",
+        "support-issue-ticket-closed.spec.ts",
+        "support-message-origin.spec.ts"
+      ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }
   ]

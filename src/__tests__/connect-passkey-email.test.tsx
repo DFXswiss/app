@@ -19,10 +19,12 @@ jest.mock('../contexts/settings.context', () => ({
 
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
+// A wallet page whose login card waits for a click; /wallet itself starts the passkey sign-in by itself (its own case).
+let mockPathname = '/wallet/receive';
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => ({}),
-  useLocation: () => ({ pathname: '/wallet', search: '', state: null }),
+  useLocation: () => ({ pathname: mockPathname, search: '', state: null }),
 }));
 
 jest.mock('@dfx.swiss/wallet', () => ({
@@ -140,8 +142,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-async function renderReady() {
-  mockCheckPasskeyPlatform.mockResolvedValue(READY);
+async function renderReady(report: unknown = READY) {
+  mockCheckPasskeyPlatform.mockResolvedValue(report);
   const view = render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
@@ -157,9 +159,10 @@ async function renderReady() {
   return view;
 }
 
-// The passkey sign-in of /login for a page that asked for it (loginReturn of ConnectPasskey).
-async function renderAutoLogin() {
-  mockCheckPasskeyPlatform.mockResolvedValue(READY);
+// The passkey sign-in of /login/passkey (loginReturn of ConnectPasskey).
+async function renderAutoLogin(report: unknown = READY) {
+  mockPathname = '/login/passkey';
+  mockCheckPasskeyPlatform.mockResolvedValue(report);
   const view = render(
     <ConnectPasskey
       rootRef={createRef<HTMLDivElement>()}
@@ -204,13 +207,12 @@ async function logIn(address = ADDRESS, password = PASSWORD): Promise<void> {
 describe('ConnectPasskey with the e-mail sign-in', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // The passkey on every opening (walletPasskeyOnOpen) is switched on only by the cases of that switch below, and the
-    // new wallet on the login card (walletLoginCreate) only by its own case, so the other cases keep their buttons.
+    mockPathname = '/wallet/receive';
+    // The passkey on every opening (walletPasskeyOnOpen) is switched on only by the cases of that switch below.
     Object.assign(FeatureFlags, flags, {
       passwordWallet: true,
       walletReload: false,
       walletPasskeyOnOpen: false,
-      walletLoginCreate: false,
     });
     // wallet-api offers the e-mail account (`features.emailPasswordLogin` of GET /v1/wallet/config).
     resetWalletFeatures();
@@ -225,9 +227,17 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
     Object.assign(FeatureFlags, flags);
   });
 
-  // loginReturn (a page of LOGIN_RETURN_PATHS asked for the sign-in): the passkey prompt opens at once only where the
-  // passkey login card itself would show, never over the e-mail step of an e-mail account of this tab.
-  describe('the in-place passkey prompt (loginReturn)', () => {
+  // /login/passkey (loginReturn): the passkey prompt opens at once only where the passkey login card itself would show,
+  // never over the e-mail step of an e-mail account of this tab.
+  describe('the passkey prompt of /login/passkey (loginReturn)', () => {
+    it('opens no prompt after "Use a passkey instead" where this browser has no passkeys', async () => {
+      rememberEmailAccount({ address: ADDRESS });
+      await renderAutoLogin({ available: false, prf: 'no' });
+      await click('Use a passkey instead');
+      await act(async () => undefined);
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
     it('opens the passkey prompt at once while the e-mail sign-in is offered but no e-mail account of this tab waits', async () => {
       mockLogin.mockReturnValue(new Promise(() => undefined));
       await renderAutoLogin();
@@ -253,15 +263,79 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
   });
 
   describe('switch on', () => {
-    it('offers Log in, a new wallet and the e-mail sign-in with walletLoginCreate, without a passkey prompt', async () => {
-      FeatureFlags.walletLoginCreate = true;
+    // The way back of the wallet page at the top left has only its label.
+    const buttonNames = () =>
+      screen.getAllByRole('button').map((button) => button.textContent || button.getAttribute('aria-label'));
+
+    it('offers Log in and the e-mail sign-in on the login card, without a passkey prompt', async () => {
       await renderReady();
-      // The way back of the wallet page at the top left has only its label.
-      const names = screen
-        .getAllByRole('button')
-        .map((button) => button.textContent || button.getAttribute('aria-label'));
-      expect(names).toEqual(['Back to DFX', 'Log in', 'Create a new wallet', 'Use e-mail and password']);
+      expect(buttonNames()).toEqual(['Back to DFX', 'Log in', 'Use e-mail and password']);
       expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    // /wallet opened directly: its prompt opens by itself, and the login card with the e-mail sign-in never shows, so the
+    // choice after the dismissed prompt offers it.
+    it('offers the e-mail sign-in on the choice after the prompt /wallet opened by itself', async () => {
+      mockPathname = '/wallet';
+      mockLogin.mockRejectedValue(Object.assign(new Error('NotAllowedError'), { name: 'NotAllowedError' }));
+      await renderReady();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(buttonNames()).toEqual([
+        'Back to DFX',
+        'Log in with existing wallet',
+        'Create a new wallet',
+        'Use e-mail and password',
+      ]);
+      await click('Use e-mail and password');
+      expect(screen.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+      // leaving it for the passkey returns to the choice, with no second prompt
+      await click('Use a passkey instead');
+      expect(screen.getByRole('button', { name: 'Log in with existing wallet' })).toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    // A browser that names WebAuthn but cannot run it (no authenticator): the platform check reports passkeys, and only the
+    // request answers NotSupportedError, at once and with nothing shown.
+    it('offers the e-mail sign-in on the choice when the browser turns out to have no passkey support', async () => {
+      mockPathname = '/wallet';
+      mockLogin.mockRejectedValue(Object.assign(new Error('not supported'), { name: 'NotSupportedError' }));
+      await renderReady();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText('This browser has no passkey support')).not.toBeInTheDocument();
+      expect(buttonNames()).toEqual([
+        'Back to DFX',
+        'Log in with existing wallet',
+        'Create a new wallet',
+        'Use e-mail and password',
+      ]);
+      await click('Use e-mail and password');
+      expect(screen.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['no-webauthn', 'no-prf'])(
+      'starts no passkey prompt and offers the e-mail sign-in in a browser the platform check refuses (%s)',
+      async (reason) => {
+        mockPathname = '/wallet';
+        const opened = emailSession();
+        mockEmailLogin.mockResolvedValue(opened);
+        await renderReady({ available: false, reason, prf: 'unknown' });
+        expect(screen.getByText('This browser has no passkey support')).toBeInTheDocument();
+        expect(buttonNames()).toEqual(['Back to DFX', 'Use e-mail and password']);
+        await click('Use e-mail and password');
+        await logIn();
+        expect(getOpenPasskey()).toBe(opened);
+        expect(mockLogin).not.toHaveBeenCalled();
+      },
+    );
+
+    it('offers no e-mail sign-in in a frame of another site or on a host that is not the passkey host', async () => {
+      mockPathname = '/wallet';
+      const framed = await renderReady({ available: false, reason: 'embedded', prf: 'unknown' });
+      expect(buttonNames()).toEqual(['Back to DFX']);
+      framed.unmount();
+      await renderReady({ available: false, reason: 'wrong-origin', prf: 'unknown' });
+      expect(buttonNames()).toEqual(['Back to DFX']);
     });
 
     it('offers the e-mail sign-in beside the passkey login and opens the wallet with it', async () => {
@@ -326,7 +400,9 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       await click('Create a new wallet');
       expect(screen.getByRole('heading', { name: 'Create a wallet with e-mail and password' })).toBeInTheDocument();
       expect(screen.getByLabelText('E-mail address')).toHaveValue(ADDRESS);
-      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(/^DFX Web Wallet \d{4}-\d{2}-\d{2}/);
+      expect((screen.getByLabelText('Wallet name') as HTMLInputElement).value).toMatch(
+        /^DFX Web Wallet \d{4}-\d{2}-\d{2}/,
+      );
       type('Password', PASSWORD);
       type('Confirm password', PASSWORD);
       type('Wallet name', 'Savings');

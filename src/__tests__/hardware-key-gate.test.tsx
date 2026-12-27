@@ -6,11 +6,11 @@
 // test brings the page to the front (bringToFront) to start the prompt; the start at once of a page in front, the wait
 // itself and the guards against a second prompt have their own tests ('the automatic YubiKey prompt').
 // The buttons other-tab-token, other-tab-pending and other-tab-logout of the harness set the token of this small auth
-// state, and the tests name that "another tab". The gate of a running tab today does not see a token another tab renewed:
-// the SDK's auth context reads the stored token only while its tab has none, and the one path that takes the stored
-// token into a running tab (wallet.context.tsx, after a failed passkey wallet sign-in) runs where no gate is mounted. So
-// these tests prove how the gate reacts to a new token in its auth state, not that a token of a real second tab reaches
-// it.
+// state, and the tests name that "another tab". The gate of a running tab today does not see a token another tab
+// renewed: the SDK's auth context reads the stored token only while its tab has none, and the one path that takes the
+// stored token into a running tab (wallet.context.tsx, after a failed passkey wallet sign-in) is started where no gate
+// is mounted. So these tests prove how the gate reacts to a new token in its auth state, not that a token of a real
+// second tab reaches it.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createContext, PropsWithChildren, StrictMode, useState, type JSX } from 'react';

@@ -42,11 +42,11 @@
   "walletLoginMetrics": true,
   "walletNewEntry": true,
   "agentWalletLogin": true,
-  "walletLoginCreate": true,
   "walletExpertMode": true,
   "walletReferral": true,
   "complianceBankDataReReview": true,
   "walletSupport": true,
+  "walletGlassDesign": true,
   "walletKyc": true,
   "sparPlaceDetails": true
 }

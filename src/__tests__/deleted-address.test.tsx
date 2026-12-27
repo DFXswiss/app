@@ -163,7 +163,9 @@ describe('deleted session address', () => {
     expect(carriesLogin('/login/')).toBe(true);
     expect(carriesLogin('/LOGIN')).toBe(true);
     expect(carriesLogin('/login/mail')).toBe(true);
+    expect(carriesLogin('/login/key-pair')).toBe(true);
     expect(carriesLogin('/login/wallet')).toBe(true);
+    expect(carriesLogin('/login/passkey')).toBe(true);
     expect(carriesLogin('/connect')).toBe(true);
     expect(carriesLogin('/Connect/')).toBe(true);
     expect(carriesLogin('/login/other')).toBe(false);

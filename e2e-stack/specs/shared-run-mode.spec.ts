@@ -61,6 +61,19 @@ test.describe('Shared spec files in the run mode (stand-in of the test stack)', 
         spec === 'shared/front-api-version.spec.ts' && !/^[0-9a-f]{40}$/.test(process.env.E2E_FRONT_API_COMMIT ?? ''),
         'the stack names no front-api commit (E2E_FRONT_API_COMMIT), which a real environment always has',
       );
+      // A passkey belongs to its relying party: the stack's wallet-api takes passkeys of http://localhost:3001 only
+      // (compose.yml, PASSKEY_ORIGIN), and the stand-in's loopback address is another origin, so no wallet can be
+      // created through it. The sale of a fresh passkey wallet runs in the stack in passkey-wallet.spec.ts.
+      test.skip(
+        spec === 'shared/wallet-sell.spec.ts',
+        'the stand-in address is no relying party of the stack’s wallet-api (PASSKEY_ORIGIN)',
+      );
+      // This check carries reads only and leaves no rows behind; the login of a fresh key pair writes a customer. In
+      // the stack auth.spec.ts does the same login and tracks its rows.
+      test.skip(
+        spec === 'shared/key-pair-new-customer.spec.ts',
+        'the login of a fresh key pair writes; auth.spec.ts does it in the stack',
+      );
       const { allowed, answered } = standInListOf(loadAllowedRequests().dev, DEV, {
         appHost: app.host,
         apiHost: new URL(STACK_API_URL).host,

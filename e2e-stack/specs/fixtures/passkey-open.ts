@@ -11,6 +11,7 @@ import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-w
 import {
   expectDesk,
   installPrfAuthenticator,
+  SIGN_IN,
   registerPasswordWallet,
   registerWallet,
   type StoredPasskey,
@@ -43,7 +44,6 @@ export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<v
 
 export const ENV = 'locdev';
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
-export const LOGIN = 'Log in with your passkey';
 export const PASSWORD = 'E2E open password 1';
 
 export type Kind = { name: string; prf: boolean; keepUnlocked?: boolean };
@@ -197,8 +197,9 @@ export async function liveSessions(accountId: string): Promise<number> {
 }
 
 /**
- * The opening asked for the passkey: the sign-in shows, no wallet opened and no passkey ceremony ran by itself, the
- * entry a reload would open is gone from the browser, and wallet-api ended its session.
+ * The opening asked for the passkey: the sign-in shows, no wallet opened, the entry a reload would open is gone from the
+ * browser, and wallet-api ended its session. An opening of /wallet asked for one prompt by itself, which the device
+ * refused (installPrfAuthenticator); every other page asked for none.
  */
 export async function expectAsksForPasskey(
   page: Page,
@@ -206,15 +207,16 @@ export async function expectAsksForPasskey(
   signIns: () => number,
   // `later`: the session of the closed tab's entry, ended after the delay of Invariant B (endedLater); `own`: the page
   // kept that session itself and ended it at once; `ended`: the session was ended by an earlier step of the case.
-  { session = 'later' }: { session?: 'later' | 'own' | 'ended' } = {},
+  // `asked`: the prompts asked for by itself since `signIns` counts, when not one per opening of /wallet.
+  { session = 'later', asked }: { session?: 'later' | 'own' | 'ended'; asked?: number } = {},
 ): Promise<void> {
-  await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
   await expect.poll(() => keptToken(page), { timeout: 30_000 }).toBeUndefined();
   if (session === 'later') await endedLater(page, accountId);
   else await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
-  expect(signIns()).toBe(0);
+  expect(signIns()).toBe(asked ?? (/^\/wallet\/?$/.test(new URL(page.url()).pathname) ? 1 : 0));
 }
 
 /**
@@ -240,6 +242,7 @@ export async function signInWithPasskey(
   signIns: () => number,
   expectOpen: (page: Page) => Promise<void> = expectDesk,
 ): Promise<void> {
+  const before = signIns();
   await page.getByRole('button', { name: 'Log in' }).click();
   if (!kind.prf && !kind.keepUnlocked) {
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30_000 });
@@ -247,7 +250,7 @@ export async function signInWithPasskey(
     await page.getByRole('button', { name: 'Unlock' }).click();
   }
   await expectOpen(page);
-  await expect(page.getByText(LOGIN)).toHaveCount(0);
+  await expect(page.getByText(SIGN_IN)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
-  expect(signIns()).toBe(1);
+  expect(signIns()).toBe(before + 1);
 }

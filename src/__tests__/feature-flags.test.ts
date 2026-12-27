@@ -12,6 +12,7 @@ import {
   featureEnvironment,
   FeatureFlags,
   type FeatureFlagSet,
+  walletBuyFlowOn,
 } from 'src/config/feature-flags';
 
 // A complete switch set built from FEATURE_FLAG_NAMES, each value chosen by its position.
@@ -65,10 +66,9 @@ describe('feature configuration files', () => {
     expect(text).toBe(`${JSON.stringify(JSON.parse(text), null, 2)}\n`);
   });
 
-  // Owner decision of 2026-12-14: the feature switches of Staging and Production are always identical, and a difference
-  // is a bug (CONTRIBUTING.md, "Staging and Production have identical feature switches"). No switch is excepted, and
-  // this test has no allowlist and no skip. An activation or deactivation changes the line of the switch in stg.json and
-  // in prd.json in the same pull request, one line per environment. The check compares the two files, never a value
+  // Holds stg.json and prd.json to the A38 method
+  // (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches). No switch is excepted, and
+  // this test has no allowlist and no skip. The check compares the two files, never a value
   // with a copy; loc.json and test.json are not part of it.
   it('keeps the feature switches of Staging and Production identical', () => {
     const differences = stagingProductionDifferences(
@@ -561,6 +561,65 @@ describe('FeatureFlags', () => {
     loaded.FeatureFlags.serviceNotice = !loaded.FeatureFlags.serviceNotice;
 
     expect(loaded.FEATURE_CONFIG.prd).toEqual(readConfigFile('prd'));
+  });
+});
+
+// /wallet/buy is the wallet's own bank purchase only with both switches; the runtime override takes it away for the
+// tests, never adds it, and no shipped build reads it. Every case sets the switches it needs itself.
+describe('walletBuyFlowOn', () => {
+  const configured = { pages: FeatureFlags.walletTradePages, flow: FeatureFlags.walletBuyFlow };
+
+  function setSwitches(pages: boolean, flow: boolean): void {
+    FeatureFlags.walletTradePages = pages;
+    FeatureFlags.walletBuyFlow = flow;
+  }
+
+  afterEach(() => {
+    setSwitches(configured.pages, configured.flow);
+    delete window.__dfxWalletBuyFlowOff;
+  });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+    [false, false, false],
+  ])('with walletTradePages %p and walletBuyFlow %p is %p in every build', (pages, flow, on) => {
+    setSwitches(pages, flow);
+
+    expect(walletBuyFlowOn('production', 'prd')).toBe(on);
+    expect(walletBuyFlowOn('production', 'test')).toBe(on);
+    expect(walletBuyFlowOn('development', 'loc')).toBe(on);
+    expect(walletBuyFlowOn()).toBe(on);
+  });
+
+  it('reads the override only in a development build or a build of the test switch set', () => {
+    setSwitches(true, true);
+    window.__dfxWalletBuyFlowOff = true;
+
+    expect(walletBuyFlowOn('development', 'loc')).toBe(false);
+    expect(walletBuyFlowOn('test', 'loc')).toBe(false);
+    expect(walletBuyFlowOn('production', 'test')).toBe(false);
+    expect(walletBuyFlowOn()).toBe(false);
+    // A shipped build ignores it.
+    expect(walletBuyFlowOn('production', 'prd')).toBe(true);
+    expect(walletBuyFlowOn('production', 'stg')).toBe(true);
+    expect(walletBuyFlowOn('production', 'dev')).toBe(true);
+  });
+
+  it('takes only true as the override', () => {
+    setSwitches(true, true);
+    (window as unknown as { __dfxWalletBuyFlowOff: unknown }).__dfxWalletBuyFlowOff = 'true';
+
+    expect(walletBuyFlowOn('development', 'loc')).toBe(true);
+  });
+
+  it('never switches the flow on: the override cannot turn a switch that is off on', () => {
+    window.__dfxWalletBuyFlowOff = false;
+    setSwitches(true, false);
+    expect(walletBuyFlowOn('development', 'test')).toBe(false);
+    setSwitches(false, true);
+    expect(walletBuyFlowOn('development', 'test')).toBe(false);
   });
 });
 

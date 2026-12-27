@@ -20,6 +20,7 @@ import {
   DetailRow,
   display,
   extractLegalEntity,
+  findLatestStep,
   formatBirthday,
   formatDate,
   formatDateTime,
@@ -347,6 +348,87 @@ describe('extractLegalEntity', () => {
     ['for a result that is no JSON', [step(1, 'not json')]],
   ])('gives - %s', (_case, steps) => {
     expect(extractLegalEntity(steps)).toBe('-');
+  });
+
+  it('reads the open review, not a step with a higher sequence number', () => {
+    expect(
+      extractLegalEntity([
+        { ...step(5, '{"legalEntity":"GmbH"}'), id: 1, status: 'ManualReview' },
+        { ...step(6, '{"legalEntity":"AG"}'), id: 2, sequenceNumber: 9 },
+      ]),
+    ).toBe('GmbH');
+  });
+});
+
+describe('findLatestStep', () => {
+  const step = (id: number, sequenceNumber: number, status = 'Completed', name = 'Ident'): KycStepInfo => ({
+    id,
+    name,
+    status,
+    sequenceNumber,
+    created: '',
+  });
+
+  it('gives undefined without a step of the name', () => {
+    expect(findLatestStep([], 'Ident')).toBeUndefined();
+    expect(findLatestStep([step(1, 0, 'Completed', 'LegalEntity')], 'Ident')).toBeUndefined();
+  });
+
+  it('gives the only step of the name', () => {
+    const only = step(1, 0, 'Failed');
+    expect(findLatestStep([only, step(2, 5, 'Completed', 'LegalEntity')], 'Ident')).toBe(only);
+  });
+
+  // The API counts the sequence number per name and type: a new video ident starts at 0 beside an auto ident at 1
+  it('gives a new video ident in ManualReview with sequence 0 before a completed auto ident with sequence 1', () => {
+    const video = { ...step(20, 0, 'ManualReview'), type: 'SumsubVideo' };
+    const auto = { ...step(10, 1, 'Completed'), type: 'SumsubAuto' };
+    expect(findLatestStep([auto, video], 'Ident')).toBe(video);
+    expect(findLatestStep([video, auto], 'Ident')).toBe(video);
+  });
+
+  it('gives an open review before a newer completed step', () => {
+    const open = step(1, 0, 'ManualReview');
+    expect(findLatestStep([open, step(2, 1, 'Completed')], 'Ident')).toBe(open);
+  });
+
+  it('gives the newest step by id when none is in review, whatever its sequence number', () => {
+    const newest = step(7, 0, 'Failed');
+    expect(findLatestStep([step(3, 4, 'Completed'), newest, step(5, 2, 'InProgress')], 'Ident')).toBe(newest);
+  });
+
+  // An account merge keeps the id of the inherited rows and gives them a negative sequence number
+  it('gives the account own step before an inherited completed step with a higher id', () => {
+    const own = step(4, 0, 'Failed');
+    expect(findLatestStep([step(9, -101, 'Completed'), own], 'Ident')).toBe(own);
+  });
+
+  it('gives the newest inherited step when the account has no own step', () => {
+    const newer = step(9, -101, 'Completed');
+    expect(findLatestStep([step(3, -102, 'Completed'), newer], 'Ident')).toBe(newer);
+  });
+
+  // Rule 1 before rule 2: an inherited step still in ManualReview is an open review of this account. The API cancels
+  // open steps at a merge, so only an older merge or a late provider update leaves one; hiding it would hide a review.
+  it('gives an inherited open review before an own completed step', () => {
+    const inheritedOpen = step(2, -101, 'ManualReview');
+    expect(findLatestStep([step(8, 0, 'Completed'), inheritedOpen], 'Ident')).toBe(inheritedOpen);
+  });
+
+  it('gives an own open review before an inherited open review', () => {
+    const ownOpen = step(2, 0, 'ManualReview');
+    expect(findLatestStep([step(8, -101, 'ManualReview'), ownOpen], 'Ident')).toBe(ownOpen);
+  });
+
+  it('gives the newest of several open reviews', () => {
+    const newer = step(6, 0, 'ManualReview');
+    expect(findLatestStep([step(5, 1, 'ManualReview'), newer], 'Ident')).toBe(newer);
+  });
+
+  it('leaves the given list in its order', () => {
+    const steps = [step(1, 1), step(2, 0, 'ManualReview')];
+    findLatestStep(steps, 'Ident');
+    expect(steps.map((s) => s.id)).toEqual([1, 2]);
   });
 });
 

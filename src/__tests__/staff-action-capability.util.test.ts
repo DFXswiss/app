@@ -7,14 +7,16 @@ const NO_SESSION_CAPABILITIES = {
   canOpenSupportStaffArea: false,
   canUseDebugQuery: false,
   canManuallySetAmlPass: false,
+  canSendAmlNote: false,
   canTransferMessageFileToKycFile: false,
-  canAssignBankTxToBuy: false,
   canAssignBankTx: false,
+  canHandleReplySuggestions: false,
   supportDepartments: [],
   supportNoteDepartments: [],
 };
 
 const NO_ACCOUNT_PERMISSIONS = {
+  canPerformTransactionActions: false,
   canManageAccountAccess: false,
   accountAccessApplies: false,
   canMergeAccounts: false,
@@ -36,15 +38,20 @@ describe('staffSessionCapabilities', () => {
         canOpenSupportStaffArea: true,
         canUseDebugQuery: true,
         canManuallySetAmlPass: true,
+        canSendAmlNote: true,
         canTransferMessageFileToKycFile: true,
-        canAssignBankTxToBuy: true,
         canAssignBankTx: true,
+        canHandleReplySuggestions: true,
         supportDepartments: ['Support', 'Compliance', 'Marketing', 'Cooperation'],
         supportNoteDepartments: ['Support', 'Compliance', 'Marketing'],
       },
     };
 
     expect(staffSessionCapabilities(user)).toEqual(user.capabilities);
+  });
+
+  it('reads no staff buy assignment, also when an older API still sends canAssignBankTxToBuy', () => {
+    expect(staffSessionCapabilities({ capabilities: { canAssignBankTxToBuy: true } })).toEqual(NO_SESSION_CAPABILITIES);
   });
 
   it.each([
@@ -63,6 +70,7 @@ describe('staffSessionCapabilities', () => {
         canOpenSupportDashboard: null,
         canUseDebugQuery: {},
         canManuallySetAmlPass: [true],
+        canSendAmlNote: 'true',
       },
     };
 
@@ -83,6 +91,7 @@ describe('staffAccountPermissions', () => {
     expect(
       staffAccountPermissions({
         viewKycFiles: true,
+        canPerformTransactionActions: true,
         canManageAccountAccess: true,
         accountAccessApplies: true,
         canMergeAccounts: true,
@@ -94,6 +103,7 @@ describe('staffAccountPermissions', () => {
         canShowResetRecommendation: true,
       }),
     ).toEqual({
+      canPerformTransactionActions: true,
       canManageAccountAccess: true,
       accountAccessApplies: true,
       canMergeAccounts: true,
@@ -116,6 +126,7 @@ describe('staffAccountPermissions', () => {
   it('drops unknown fields and reads non-lists and non-booleans as nothing', () => {
     expect(
       staffAccountPermissions({
+        canPerformTransactionActions: 'true',
         canMergeAccounts: 'yes',
         editableUserDataFields: ['mail', 'birthday', 'mail'],
         editableOrganizationFields: 'name',

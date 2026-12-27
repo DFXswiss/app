@@ -33,6 +33,9 @@
  *   test-run <start of the run> <seconds> <cores of the machine> <pass or fail> <name>
  *
  * A green result empties the `ignored_until` of its row (list.js), a red one leaves it.
+ *
+ * A row of an e2e run is a result with the switch set `test`, so with E2E_SWITCH_SET=prd (e2e-stack/scripts/up.sh) none is
+ * started here: e2e-stack/scripts/run.sh runs spec files with that set and enters nothing.
  */
 
 const { execFileSync, spawn } = require('node:child_process');
@@ -78,7 +81,9 @@ const NOT_COPIED =
 // What the workflows that run only on GitHub print about their machine.
 const CORES = /\bcpu cores: ([1-9]\d*)$/m;
 // The run name of a partial run, which ran only some spec files (full-stack-e2e.yml with the input specs:
-// `Full-stack E2E (partial: <files>; branch …)`): it is never the result of a run of the list.
+// `Full-stack E2E (partial: <files>; branch …)`, visual.yml with it: `Visual regression (partial: <files>)`): it is never
+// the result of a run of the list. Its job prints the lines of the runs it ran completely (job-runs.js), which --record
+// enters.
 const PARTIAL = /^[^(]*\(partial: /;
 // How many of the newest runs on the branch are read to find the newest one that is no partial run.
 const RUNS_READ = 20;
@@ -349,6 +354,15 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
     return 0;
   }
 
+  // A wrong `ignored_until` is no reason to start a run: list.js corrects it.
+  const started = args.length
+    ? runs.filter(({ name }) => args.includes(name))
+    : due.filter(({ reason }) => reason !== REASONS.ignore).map(({ run }) => run);
+  if ((process.env.E2E_SWITCH_SET || 'test') !== 'test' && started.some(isOnStack)) {
+    log('E2E_SWITCH_SET: a row of an e2e run is a result of the switch set test; use e2e-stack/scripts/run.sh');
+    return 2;
+  }
+
   let isRed = false;
   let isMissing = false;
   const report = (run, line, isOnGithub = false) => {
@@ -362,10 +376,6 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
     if (isOnGithub) log(`${run.name}: runs only on GitHub; no new result there, start it: ${run.command}`);
     else log(`${run.name}: no test ran, its row stays as it is`);
   };
-  // A wrong `ignored_until` is no reason to start a run: list.js corrects it.
-  const started = args.length
-    ? runs.filter(({ name }) => args.includes(name))
-    : due.filter(({ reason }) => reason !== REASONS.ignore).map(({ run }) => run);
   let hasStack = false;
   for (const run of started) {
     // The runs on the stack all start at the place of the first of them.
@@ -381,7 +391,7 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
   return isMissing ? 2 : 0;
 }
 
-module.exports = { main };
+module.exports = { lineOf, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => {

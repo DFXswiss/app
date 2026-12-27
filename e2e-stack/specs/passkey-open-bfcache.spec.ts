@@ -125,8 +125,9 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       expect(await page.evaluate(() => (window as unknown as { __e2eDocument?: string }).__e2eDocument)).toBe(
         'before Back',
       );
-      // The page kept that session itself: it ends at once when the page goes into the cache.
-      await expectAsksForPasskey(page, accountId, signIns, { session: 'own' });
+      // The page kept that session itself: it ends at once when the page goes into the cache. The same document is no new
+      // opening of /wallet: it asks for no prompt by itself.
+      await expectAsksForPasskey(page, accountId, signIns, { session: 'own', asked: 0 });
       await signInWithPasskey(page, kind, signIns);
     });
 

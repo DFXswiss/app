@@ -14,10 +14,12 @@ import type { Page } from '@playwright/test';
 import { cleanupCreatedData, expect, test, waitForRow } from './fixtures';
 import {
   backToDesk,
+  chooseDeskAction,
   installPrfAuthenticator,
   openReceiveAddress,
   openWallet,
   registerWallet,
+  SIGN_IN,
   walletPage,
 } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -46,7 +48,7 @@ test.describe('Passkey wallet: own bank purchase while buying is paused', () => 
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     const openTile = async () => {
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await bankPurchaseFromReceive(page);
     };
     // The first visit of the buy page signs the wallet in to DFX, which opens its account.
@@ -57,7 +59,7 @@ test.describe('Passkey wallet: own bank purchase while buying is paused', () => 
     await backToDesk(page, 'Receive');
     await makeBuyReady(page, address, async () => {
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Log in' }).click();
       await deskAfterReload(page);
     });

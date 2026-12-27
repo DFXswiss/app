@@ -220,6 +220,19 @@ export default function AccountMergeScreen(): JSX.Element {
       : translate('screens/kyc', 'These wallet addresses will be added to an existing account:');
   }
 
+  function loginKeyText({ accountMail }: AccountMergePreview): string {
+    return accountMail
+      ? translate(
+          'screens/kyc',
+          'One of the two accounts has a login key. Whoever holds this key can log in to the account {{mail}} after the merge.',
+          { mail: accountMail },
+        )
+      : translate(
+          'screens/kyc',
+          'One of the two accounts has a login key. Whoever holds this key can log in to the account after the merge.',
+        );
+  }
+
   function finalTexts(state: FinalState): [string, string] {
     switch (state) {
       case AccountMergeStatus.COMPLETED:
@@ -296,6 +309,7 @@ export default function AccountMergeScreen(): JSX.Element {
                 ))}
               </ul>
             )}
+            {preview.loginKey && <p className="text-dfxGray-700">{loginKeyText(preview)}</p>}
             {reason && <p className="text-dfxGray-700">{reason}</p>}
           </>
         );

@@ -189,24 +189,34 @@ const REQUESTS: [string, (a: Api) => Promise<unknown>, { url: string; method: st
   ['resumeTransaction', (a) => a.resumeTransaction(3), { url: 'transaction/admin/3/resume', method: 'POST' }],
   [
     'updateBuyCrypto',
-    (a) => a.updateBuyCrypto(3, { comment: 'c' }),
-    { url: 'buyCrypto/3', method: 'PUT', data: { comment: 'c' } },
+    (a) => a.updateBuyCrypto(3, { amlCheck: 'Fail', amlReason: 'NA', note: 'n' }),
+    { url: 'buyCrypto/3', method: 'PUT', data: { amlCheck: 'Fail', amlReason: 'NA', note: 'n' } },
+  ],
+  [
+    'changeBuyCryptoRoute',
+    (a) => a.changeBuyCryptoRoute(3, 9),
+    { url: 'buyCrypto/3', method: 'PUT', data: { buyId: 9 } },
   ],
   [
     'updateBuyFiat',
-    (a) => a.updateBuyFiat(3, { comment: 'c' }),
-    { url: 'buyFiat/3', method: 'PUT', data: { comment: 'c' } },
+    (a) => a.updateBuyFiat(3, { amlCheck: 'Fail', amlReason: 'NA', note: 'n' }),
+    { url: 'buyFiat/3', method: 'PUT', data: { amlCheck: 'Fail', amlReason: 'NA', note: 'n' } },
   ],
   [
     'resetBuyCryptoReviewAml',
-    (a) => a.resetBuyCryptoReviewAml(3, { expectedAmlCheck: 'Pass' as never, expectedAmlReason: null }),
+    (a) => a.resetBuyCryptoReviewAml(3, { expectedAmlCheck: 'Pass' as never, expectedAmlReason: null, note: 'n' }),
     {
       url: 'buyCrypto/3/amlCheck/reviewReset',
       method: 'PUT',
-      data: { expectedAmlCheck: 'Pass', expectedAmlReason: null },
+      data: { expectedAmlCheck: 'Pass', expectedAmlReason: null, note: 'n' },
     },
   ],
-  ['resetBuyFiatAml', (a) => a.resetBuyFiatAml(3), { url: 'buyFiat/3/amlCheck', method: 'DELETE' }],
+  [
+    'resetBuyFiatAml',
+    (a) => a.resetBuyFiatAml(3, 'n'),
+    { url: 'buyFiat/3/amlCheck', method: 'DELETE', data: { note: 'n' } },
+  ],
+  ['resetBuyFiatAml without a note', (a) => a.resetBuyFiatAml(3), { url: 'buyFiat/3/amlCheck', method: 'DELETE' }],
   ['listSupportNotes without params', (a) => a.listSupportNotes({}), { url: 'support/note', method: 'GET' }],
   [
     'listSupportNotes with all params',
@@ -397,44 +407,137 @@ describe('useCompliance().saveCallOutcome branches', () => {
 
   it('sets Pass on the transaction for BuyCrypto and BuyFiat', async () => {
     const a = api();
-    await a.saveCallOutcome(buyCrypto, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Pass' });
+    await a.saveCallOutcome(buyCrypto, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Pass',
+    });
     expect(urls).toContain('buyCrypto/42/amlCheck');
 
     urls = [];
-    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Pass' });
+    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Pass',
+    });
     expect(urls).toContain('buyFiat/42/amlCheck');
     expect(mockCall).toHaveBeenLastCalledWith(expect.objectContaining({ url: 'kyc/admin/log' }));
   });
 
   it('sets Fail with the phone-failed reason for BuyCrypto and BuyFiat', async () => {
     const a = api();
-    await a.saveCallOutcome(buyCrypto, CallOutcome.FAILED, { signature: 'JR', amlAction: 'Fail' });
+    await a.saveCallOutcome(buyCrypto, CallOutcome.FAILED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Fail',
+      canSendAmlNote: true,
+    });
     expect(mockCall).toHaveBeenCalledWith(
       expect.objectContaining({
         url: 'buyCrypto/42/amlCheck',
-        data: { amlCheck: 'Fail', amlReason: 'ManualCheckPhoneFailed', responsible: 'JR' },
+        data: { amlCheck: 'Fail', amlReason: 'ManualCheckPhoneFailed', responsible: 'JR', note: 'checked' },
       }),
     );
 
-    await a.saveCallOutcome(buyFiat, CallOutcome.FAILED, { signature: 'JR', amlAction: 'Fail' });
+    await a.saveCallOutcome(buyFiat, CallOutcome.FAILED, { signature: 'JR', comment: ' checked ', amlAction: 'Fail' });
     expect(urls).toContain('buyFiat/42/amlCheck');
   });
 
   it('resets BuyFiat through the AML delete and refuses an ineligible BuyCrypto reset', async () => {
     const a = api();
-    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    await a.saveCallOutcome(buyFiat, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+    });
     expect(urls).toContain('buyFiat/42/amlCheck');
 
     const ineligible = { ...(buyCrypto as object), buyCryptoResetEligible: false } as never;
-    const res = await a.saveCallOutcome(ineligible, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    const res = await a.saveCallOutcome(ineligible, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+    });
     expect(res.success).toBe(false);
     expect(res.failedStep).toBe('transaction');
     expect(res.message).toContain('BuyCrypto AML reset is unavailable');
 
     const noStatus = { ...(buyCrypto as object), amlCheck: undefined } as never;
-    const res2 = await a.saveCallOutcome(noStatus, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    const res2 = await a.saveCallOutcome(noStatus, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+    });
     expect(res2.failedStep).toBe('transaction');
     expect(res2.message).toContain('AML status is missing');
+  });
+
+  // The API writes the note with the AML action, so the entry of the call names neither the note nor the action.
+  it.each(['Pass', 'Fail', 'Reset'] as const)('sends the note with %s and not a second time', async (amlAction) => {
+    const a = api();
+    for (const context of [buyCrypto, buyFiat]) {
+      mockCall.mockClear();
+      const res = await a.saveCallOutcome(context, CallOutcome.UNAVAILABLE, {
+        signature: 'JR',
+        comment: ' checked ',
+        amlAction,
+        canSendAmlNote: true,
+      });
+      expect(res.success).toBe(true);
+      const sent = mockCall.mock.calls.map(([cfg]) => cfg);
+      expect(sent.filter((cfg) => JSON.stringify(cfg.data).includes('checked'))).toHaveLength(1);
+      expect(sent[1].url).toMatch(/42\/amlCheck/);
+      expect(sent[1].data.note).toBe('checked');
+      expect(sent[2].url).toBe('kyc/admin/log');
+      expect(sent[2].data.comment).toBe(
+        'Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable',
+      );
+    }
+  });
+
+  // An API that does not say it stores the note (off, or absent in an older one) gets no note: the entry of the call
+  // carries the action and the note.
+  describe.each([false, undefined])('with canSendAmlNote %s', (canSendAmlNote) => {
+    it.each(['Pass', 'Fail', 'Reset'] as const)('logs the note of %s itself, once', async (amlAction) => {
+      const a = api();
+      for (const [context, table] of [
+        [buyCrypto, 'buyCrypto'],
+        [buyFiat, 'buyFiat'],
+      ] as const) {
+        mockCall.mockClear();
+        const res = await a.saveCallOutcome(context, CallOutcome.UNAVAILABLE, {
+          signature: 'JR',
+          comment: ' checked ',
+          amlAction,
+          canSendAmlNote,
+        });
+        expect(res.success).toBe(true);
+        const sent = mockCall.mock.calls.map(([cfg]) => cfg);
+        expect(sent).toHaveLength(3);
+        expect(sent[1].url).toMatch(/42\/amlCheck/);
+        expect(sent[1].data ?? {}).not.toHaveProperty('note');
+        expect(sent[2].url).toBe('kyc/admin/log');
+        const reason = amlAction === 'Fail' ? `, ${table}-amlReason-ManualCheckPhoneFailed` : '';
+        expect(sent[2].data.comment).toBe(
+          `Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable, ${table}-amlCheck-${amlAction}${reason}; comment: checked`,
+        );
+      }
+    });
+  });
+
+  it.each([undefined, '', ' \n '])('saves nothing for an AML action with the note %j', async (comment) => {
+    const res = await api().saveCallOutcome(buyCrypto, CallOutcome.UNAVAILABLE, {
+      signature: 'JR',
+      comment,
+      amlAction: 'Fail',
+    });
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'transaction',
+      completedSteps: [],
+      message: 'An AML decision needs a note; nothing was saved',
+    });
+    expect(mockCall).not.toHaveBeenCalled();
   });
 
   it('reports the log step when writing the KYC log fails', async () => {
@@ -448,11 +551,16 @@ describe('useCompliance().saveCallOutcome branches', () => {
 
   it('resets BuyCrypto with a null expected reason when the transaction carries none', async () => {
     const noReason = { ...(buyCrypto as object), amlReason: undefined } as never;
-    await api().saveCallOutcome(noReason, CallOutcome.COMPLETED, { signature: 'JR', amlAction: 'Reset' });
+    await api().saveCallOutcome(noReason, CallOutcome.COMPLETED, {
+      signature: 'JR',
+      comment: ' checked ',
+      amlAction: 'Reset',
+      canSendAmlNote: true,
+    });
     expect(mockCall).toHaveBeenCalledWith(
       expect.objectContaining({
         url: 'buyCrypto/42/amlCheck/reviewReset',
-        data: { expectedAmlCheck: 'Pass', expectedAmlReason: null },
+        data: { expectedAmlCheck: 'Pass', expectedAmlReason: null, note: 'checked' },
       }),
     );
   });

@@ -29,11 +29,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
+  clickOfflineAction,
   expectDesk,
   installPrfAuthenticator,
   openSettingsGroup,
   openWallet,
   registerWallet,
+  SIGN_IN,
 } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -125,8 +127,8 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await expect(notice).toContainText('You are offline. Sending, receiving and changes need a connection.');
 
     // Sending and receiving need the connection: the actions open nothing.
-    await page.getByRole('button', { name: 'Send', exact: true }).click();
-    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await clickOfflineAction(page, 'Send');
+    await clickOfflineAction(page, 'Receive');
     await page.getByRole('button', { name: 'Settings' }).click();
     expect(new URL(page.url()).pathname).toBe('/wallet');
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -143,7 +145,7 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await context.setOffline(true);
     await expect(notice).toBeVisible({ timeout: 30_000 });
     await notice.getByRole('button', { name: 'Sign out' }).click();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(await keptDisplayCopies(page)).toBe(0);

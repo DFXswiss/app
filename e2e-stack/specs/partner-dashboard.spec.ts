@@ -11,7 +11,7 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, queryOne, test, testWallet } from './fixtures';
 import { cleanupCreatedData, trackRow } from './fixtures/factories';
-import { injectWallet, walletAnswers } from './fixtures/injected-wallet';
+import { USER_REJECTION, injectWallet, walletAnswers } from './fixtures/injected-wallet';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -32,6 +32,20 @@ function recordSummaryRequests(page: Page): string[] {
   return requests;
 }
 
+// What the layout puts around a screen: the wallet design, the page heading, the width and the padding.
+function layoutOf(page: Page) {
+  return page.locator('#app-root').evaluate((root) => {
+    const content = root.querySelector('.dfx-layout-content');
+    return {
+      wallet: root.getAttribute('data-dfx-wallet'),
+      shell: root.classList.contains('dfx-wallet-shell'),
+      heading: root.querySelector('.dfx-wallet-page-heading')?.textContent ?? null,
+      width: content?.getAttribute('data-dfx-width') ?? null,
+      padding: content?.getAttribute('data-dfx-padding') ?? null,
+    };
+  });
+}
+
 async function openWithWallet(page: Page, signer = companyWallet, address = signer.address): Promise<void> {
   await injectWallet(
     page,
@@ -44,7 +58,7 @@ async function openWithWallet(page: Page, signer = companyWallet, address = sign
   await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toBeVisible();
 }
 
-test.describe('Partner Wallets dashboard without the API signal', () => {
+test.describe('WalletPartner dashboard without the API signal', () => {
   test.beforeAll(async () => {
     // A company wallet the company challenge knows; its rules are copied from the wallet the API seeds at boot.
     const row = await queryOne<{ id: number }>(
@@ -78,14 +92,17 @@ test.describe('Partner Wallets dashboard without the API signal', () => {
     expect(body.capabilities?.canViewPaymentSummary).not.toBe(true);
 
     await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible();
-    await expect(page).toHaveURL(/\/partner-dashboard\?lang=en$/u);
-    await expect(page.getByTestId('partner-dashboard-root')).toHaveCount(0);
+    // the app takes `lang` out of the address bar once it has read it; the path stays
+    await expect(page).toHaveURL(/\/partner-dashboard$/u);
+    await expect(page.getByTestId('wallet-partner-dashboard-root')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
+    const layout = await layoutOf(page);
 
-    // the same screen as a path the app does not know
+    // the same screen in the same layout as a path the app does not know
     await page.goto('/partner-dashboard-unknown?lang=en');
     await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible();
+    expect(layout).toEqual(await layoutOf(page));
     expect(summaryRequests).toEqual([]);
   });
 
@@ -112,6 +129,37 @@ test.describe('Partner Wallets dashboard without the API signal', () => {
     );
     expect(challengeResponse.status()).toBe(400);
     await expect(page.getByRole('alert')).toHaveText('This address is not linked to a WalletPartner account.');
+    expect(summaryRequests).toEqual([]);
+  });
+
+  test('says that the wallet refused the connection and never asks for a challenge', async ({ page }) => {
+    const summaryRequests = recordSummaryRequests(page);
+    const challengeRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/v1/auth/challenge') {
+        challengeRequests.push(request.url());
+      }
+    });
+    // the wallet throws MetaMask's rejection of a closed connection request
+    const calls = await injectWallet(
+      page,
+      walletAnswers(companyWallet, {
+        connected: () => false,
+        requestAccounts: () => ({ error: USER_REJECTION }),
+      }),
+    );
+    await page.goto('/partner-dashboard?lang=en');
+    const signIn = page.getByRole('button', { name: 'Sign in with wallet' });
+    await expect(signIn).toBeVisible();
+    await signIn.click();
+
+    await expect(page.getByRole('alert')).toHaveText(
+      'Wallet connection rejected. Approve the connection in your wallet to sign in.',
+    );
+    expect(calls).toContain('eth_requestAccounts');
+    expect(calls).not.toContain('personal_sign');
+    await expect(signIn).toBeEnabled();
+    expect(challengeRequests).toEqual([]);
     expect(summaryRequests).toEqual([]);
   });
 });
