@@ -350,7 +350,7 @@ In this app the model covers the switches in the files; a feature that depends o
 feature switch exists only once](#a-feature-switch-exists-only-once)).
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-eight runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+nine runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -361,6 +361,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
 switches `walletPasskeyTilePrompt` off under the same condition; `window.__dfxWalletExpertModeOff` (`expertModeOn`
 in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition;
+`window.__dfxWalletBuyFlowOff` (`walletBuyFlowOn` in `src/config/feature-flags.ts`) switches `walletBuyFlow` off under
+the same condition, so the visual gate and a full-stack case show `/wallet/buy` as a build with the switch off has it;
 `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
 takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
 build with the switch off has them; the routes of the support pages follow the switch alone;
@@ -580,11 +582,18 @@ build with the switch off has it.
   targets the API answers, among them the collection account a quote names next to a personal IBAN ("Show collection
   IBAN", kept over Back and Continue to transfer), no collection IBAN of its own. The code of the page loads as
   soon as `/wallet/buy` is the page, alongside the desk's requests (`WalletBuyPreload` of
-  `src/components/home/wallet-trade.tsx`). When it is off, `/wallet/buy` frames the app's buy form as before. Neither
+  `src/components/home/wallet-trade.tsx`). The frame of the page's sign-in states comes with that code, so the wallet
+  requests neither the flow nor `wallet-trade-kit` (its fit code and style sheet) while the switch is off; the sale's
+  frame comes with the sale's code the same way (`walletSellFlow`). When that code cannot be loaded, the page stays
+  in the wallet: a sign-in state shows without its frame, the flow's place says that DFX could not be reached, and Try
+  again requests the code again (`src/__tests__/wallet-trade-code-failed.test.tsx`). When it is
+  off, `/wallet/buy` frames the app's buy form as before. Neither
   position has a route or a backend request of its own: both ask the DFX API's buy quote (`PUT /v1/buy/paymentInfos`
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
-  `src/__tests__/passkey-desk.test.tsx` test both positions.
+  `src/__tests__/passkey-desk.test.tsx` test both positions. The position off is switched off at runtime with
+  `window.__dfxWalletBuyFlowOff` (above) for its visual case (`e2e/wallet-buy-flow.spec.ts`, "wallet buy page with
+  walletBuyFlow off") and its full-stack case (`e2e-stack/specs/passkey-wallet.spec.ts`, PW-TR-022).
 - `walletSellFlow` (only together with `walletTradePages`): when it is on, `/wallet/sell` shows the wallet's own bank
   sale (`src/components/home/wallet-sell/`) in two steps and a confirmation: the amount with what the wallet can spend,
   the payout currency, the payout account, whose menu opens at its row, and the exchange rate, whose details open in
