@@ -932,7 +932,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `fails a pending ManualCheck with a note via UI and logs it` and
   `fails the AML check with the note of the call`) writes, through `createTransaction` with state `pending_buy`, a
   `buy_crypto` row with `amlCheck` `Fail` and `amlReason` `HighRiskKycNeeded`, or `Pending` with `ManualCheck` or
-  `ManualCheckPhone`. For the two manual Fail cases `setOutputAssetOfRoute` also SQL-writes `outputAssetId` from the
+  `ManualCheckPhone`. For the three manual Fail cases `setOutputAssetOfRoute` also SQL-writes `outputAssetId` from the
   buy route, which the API sets when it creates the purchase. A green run proves that the decision is stored and
   its note is in the KYC log exactly once, on the path the API's `canSendAmlNote` selects: written by the API where it
   is on, else by the app. It does **not** prove the other path (the unit tests cover both), that the AML pipeline
@@ -944,7 +944,11 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   API stores it once with the purchase and the previous reason. It does **not** prove when a real API refuses that
   entry. A fifth case (`writes only the missing log entry of a saved outcome again`) does the same in the call queue
   with the `Pending` purchase of `ManualCheckPhone`: a green run proves that the Fail is stored and sent once, and that
-  the button writes only the entry and then returns to the queue.
+  the button writes only the entry and then returns to the queue. A sixth case
+  (`keeps a log entry that fails after the account was left and opened again`) holds the browser's first two
+  `POST /v1/kyc/admin/log` until another account and then the same one were opened inside the app, and answers them
+  with 503. A green run proves that the entry stays, that a late refusal shows no reason of its own and scrolls
+  nothing, and that the third try stores the entry once.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,
