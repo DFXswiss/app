@@ -19,6 +19,10 @@ alone. In this repository:
 - The list of the heavy test runs is `docs/test-results.csv`, their definition `scripts/test-runs/runs.json`; change it
   with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
+- Both lists are a CSV file with entries on top: a renewed row is a new file in `docs/test-results/` or
+  `docs/response-times/`, never a change of the CSV file, so two pull requests never conflict there. Commit that file;
+  only the scripts write and remove entries, and `--show` of `list.js` and of `update.js` prints a list with them
+  ([why](https://github.com/DFXswiss/agent/blob/develop/docs/platform/adr/3245-two-branches-never-conflict-in-a-result-list.md)).
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM, and the job of a partial run on GitHub ([Tests on demand](#tests-on-demand)), prints a
   line `test-run ...`; `--record <file>` enters it here.
@@ -46,7 +50,8 @@ alone. In this repository:
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
 - `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
-  commands above; a change of their output or of what they need changes it and `scripts/measuring-setup.sh` as well.
+  commands above, with `--into-file`, because that run alone writes the CSV files; a change of their output or of what
+  they need changes it and `scripts/measuring-setup.sh` as well.
   CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
 
 ## Complete test coverage is mandatory
@@ -80,11 +85,14 @@ tests:
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
   [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of two tests: the passkey wallet, which registers a fresh
-  wallet on every run, and the key pair login, which opens a new customer on
-  every run (owner decisions of 2026-12-27); stg and prd keep reads only; see
-  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev)
-  and [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev).
+  names the writes of three tests: the passkey wallet, which registers a fresh
+  wallet on every run, the key pair login, which opens a new customer on every
+  run, and the company sign-in of the WalletPartner dashboard, which stores one
+  `ip_log` row per sign-in (owner decisions and order of 2026-12-27); stg and
+  prd keep reads only; see
+  [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
+  [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
+  and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
 - A new end-to-end test that only reads and needs no test data is written as a
   **shared** test in `e2e-stack/specs/shared/` from the start, so the same test
   runs in `ci` and can be switched on for dev, stg and prd; see
@@ -3059,14 +3067,15 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 ### RealUnit staff access comes from the API
 
 Who opens the RealUnit staff dashboard (`/realunit`), which section tabs and menu entry a session sees, where the staff
-sign-in lands and who confirms a payment or awards a manual prize is decided by the API alone. The API returns it in
-the capabilities of every `GET /v2/user` answer (DFXswiss/backend `src/shared/auth/realunit-staff-capabilities.ts`,
-computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
-`realUnitStaffRoleAccess` and the staff KYC clearance): `realUnitStaffDashboard` and `realUnitQuotes`
-(`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment` and `canGrantRealUnitManualPrize`. This app keeps
-no role list, switch or prerequisite of its own for it.
+sign-in lands and who confirms a payment, awards a manual prize or manages the transfer cost limits is decided by the
+API alone. The API returns it in the capabilities of every `GET /v2/user` answer (DFXswiss/backend
+`src/shared/auth/realunit-staff-capabilities.ts`, computed with the same predicates as the guards of its routes,
+including its switches `realUnitStaffDashboard` and `realUnitStaffRoleAccess` and the staff KYC clearance):
+`realUnitStaffDashboard` and `realUnitQuotes` (`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment`,
+`canGrantRealUnitManualPrize` and `canManageRealUnitTransferCostLimits`. This app keeps no role list, switch or
+prerequisite of its own for it.
 
-- `src/util/realunit-capability.util.ts` reads the four fields; a missing or malformed value (an older API) grants
+- `src/util/realunit-capability.util.ts` reads the five fields; a missing or malformed value (an older API) grants
   nothing. `src/hooks/realunit-access.hook.ts` adds the state of the load: `loading` until the user of this very
   session has answered (`isSettled` of `SessionUserProvider`, so no answer of an earlier session decides), `loggedOut`,
   `ready`; a failed load is `ready` with nothing granted.
@@ -3075,7 +3084,8 @@ no role list, switch or prerequisite of its own for it.
   `/realunit/quotes`): a spinner while loading, the screen once granted, `/staff-kyc-required` when only the staff
   KYC clearance is missing (`missingPrerequisite: StaffKyc`), else the root (`/`) without remembering the page. The
   menu entry shows a granted dashboard and one held back only by that clearance; the tabs, the payment confirmation
-  and the manual prize show only what is granted. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
+  and the manual prize show only what is granted, and the treasury shows the transfer cost limits as "Not available",
+  without a request for them, while they are not. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
   roles (`STAFF_HOME`) and lands on `/realunit` only when the proven session's capabilities say so.
 - The API's routes stay the authority: a screen shown by mistake still meets the route's 403. Since the app renders
   what the API grants, a session the API admits on these routes (also SuperAdmin) sees the dashboard.
@@ -3084,8 +3094,8 @@ no role list, switch or prerequisite of its own for it.
   nothing, as for any missing signal.
 - Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
   granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
-  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
-  `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
+  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx`, `realunit-referral-detail.screen.test.tsx`
+  and `transfer-cost-limit-panel.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
   `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
   areas; what that leaves unproven is listed in `docs/test-architecture.md`.
 
@@ -4734,7 +4744,7 @@ green result:
    branch as `app`), one run at a time.
 3. Once the run ended, save its lines without the job, step and time GitHub
    puts before every line of a log, enter them and commit
-   `docs/test-results.csv`:
+   the new entries in `docs/test-results/`:
 
    ```
    gh run view <run id> --repo DFXswiss/app --log | grep -oE 'test-run [0-9TZ:-]+ [0-9]+\.[0-9]{3} [1-9][0-9]* (pass|fail) .+$' > run.log

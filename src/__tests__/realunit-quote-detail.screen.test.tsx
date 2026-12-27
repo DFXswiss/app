@@ -27,6 +27,7 @@ jest.mock('src/hooks/realunit-access.hook', () => ({
       quotes: { available: true },
       canConfirmPayment: mockCanConfirmPayment,
       canGrantManualPrize: false,
+      canManageTransferCostLimits: false,
     },
   }),
 }));

@@ -122,7 +122,8 @@ sets `"ci": true` (`playwright test --list` over every project, with the two syn
 file Playwright refuses to load fails there too, and the same run checks that file itself (a line for every spec file,
 the four places `ci`, `dev`, `stg` and `prd` each `true` or `false`; a run outside the light check takes a file
 without its line as `ci` only, with a notice; `e2e-stack/README.md`, "Where a test runs").
-It also checks that every page has exactly one row in `docs/response-times.csv` and that no row is left over.
+It also checks that every page has exactly one row in the list of `docs/response-times.csv` and that no row is left
+over.
 Whether each claimed route was opened is checked in `Full-stack E2E`.
 
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the
@@ -199,6 +200,15 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (an API that does not know the feature) or sends it false (the process `PartnerPaymentSummary` stays off in this
   stack). A green run does not prove the statistics against a real API, a real extension or WalletPartner onboarding
   ([No app pull request waits for the backend](../CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)).
+- **The shared WalletPartner dashboard case supplies the wallet and its signature itself.**
+  `e2e-stack/specs/shared/wallet-partner-dashboard.spec.ts` installs an EIP-1193 provider into the loaded page with
+  `page.evaluate` in place of the wallet extension and signs the company challenge in Node with the hand-written
+  `e2e-stack/specs/fixtures/evm-signer.ts` (keccak-256, secp256k1 and `personal_sign`, proven against ethers by
+  `e2e-stack/specs/evm-signer.unit.spec.ts`). Its company case is skipped in `ci` and on dev until the variable
+  `E2E_COMPANY_WALLET_KEY` and the company `wallet` row on that environment exist
+  ([The company sign-in on dev](test-environments.md#the-company-sign-in-on-dev)); until then a green run proves only the
+  refusal of a wallet that is no company wallet and the 401 of the summary without a session. A green run does not
+  prove a real wallet extension, its prompts or its signing, or WalletPartner onboarding.
 - **The buy-process specs answer the quote endpoint themselves.** `e2e/buy-process.spec.ts` fulfils
   `**/v1/buy/paymentInfos` with static payloads, so a green run proves that the screen renders those
   payloads, not that the API produces them. Unit tests against the utility pin the payload shapes
@@ -331,14 +341,14 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   loaded panel without an error hint. A green run does not prove that the export writes a formula-leading cell as
   text. `src/__tests__/payouts-panel.test.tsx` replaces `toSemicolonCsv`, and only the unit tests of
   `src/util/semicolon-csv.ts` check the escaping itself.
-- **Loading and saving the RealUnit transfer cost limits run only while the API serves them.** The API mounts
-  `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and answers `404`
-  otherwise. `e2e-stack/specs/realunit.spec.ts` reads the position from the API and records it in the annotation
-  `switch`: `/realunit/treasury: the panel of the transfer cost limits follows whether the API serves them` runs in both
-  positions. `/realunit/treasury: saved transfer cost limits are still there after a reload` saves only while the
-  limits are served; otherwise it records the position `api:realUnit=off` after the API's `404` and ends there. A green
-  run that recorded `api:realUnit=off` does not prove that the panel loads or saves the two limits against the real
-  API.
+- **Loading and saving the RealUnit transfer cost limits run only while the API offers them.** The API mounts
+  `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and says so in
+  `canManageRealUnitTransferCostLimits` of `GET /v2/user`; an API without the field offers none.
+  `e2e-stack/specs/realunit.spec.ts` reads the field from the API and records it in the annotation `switch`:
+  `/realunit/treasury: the panel of the transfer cost limits follows whether the API offers them` runs either way.
+  `/realunit/treasury: saved transfer cost limits are still there after a reload` saves only while the limits are
+  offered; otherwise it records `api:canManageRealUnitTransferCostLimits=off` and ends there. A green run that recorded
+  this does not prove that the panel loads or saves the two limits against the real API.
 - **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switches `realUnitStaffDashboard` and
   `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979), so DFXswiss/backend mounts its RealUnit staff
@@ -483,7 +493,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET /v1/realunit/account/:address` and `GET /v1/realunit/account/:address/history`,
   and it answers price history, buy volume, holder count, registration, the prize wallet,
   the buy limit and the transfer cost limits with HTTP errors when a scenario asks for the error state (for the
-  transfer cost limits also the `404` of an API that does not serve them).
+  transfer cost limits also a `/v2/user` that does not offer them).
   The dashboard answers `GET /v1/realunit/admin/holders` itself. Fixture rows carry `mail`
   or null, and the spec also requests `registration=registered` and `registration=unregistered`.
   A green run proves the overview, treasury, insights, holder, transaction and account
@@ -810,7 +820,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   that the decision is saved; the full-stack case covers the save. The spec also answers a synthetic
   failed BuyFiat with `buyFiatReviewResetBlocked` false. A green run proves that the reset section renders
   the BuyFiat entry with its editor, not that the API returns that flag or that the reset is saved; the
-  full-stack case covers the reset.
+  full-stack case covers the reset. The spec also answers `canSendAmlNote` `false` and refuses the first
+  `POST /v1/kyc/admin/log` with 503. A green run proves that the screen keeps the missing entry and sends only it
+  again, not that the API stores it; the full-stack case covers that.
 - **The call-queue outcome spec answers staff identity and the dossier itself.**
   `e2e/compliance-call-queue-outcome.spec.ts` fulfils `GET /v1/support/issue/clerk` with
   `{ clerk }`, a differently named fallback on `GET /v1/support/{staffAccount}`,
@@ -820,7 +832,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   clerks list, not that the API returns those records or the logged-in staff member's
   `verifiedName`. The full-page snapshot is the same synthetic dossier. The session is a
   synthetic unsigned JWT, so a green run also does not
-  prove login or token verification.
+  prove login or token verification. A second case answers every write itself and refuses the first
+  `POST /v1/kyc/admin/log` with 503. A green run proves that the form then sends only that entry again, not that the
+  API stores the outcome or the entry.
 - **The call-queue list spec answers the queue items itself.**
   `e2e/compliance-call-queue-list.spec.ts` fulfils
   `GET /v1/support/call-queues/{queue}/items` for ManualCheckPhone,
@@ -910,7 +924,12 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   its note is in the KYC log exactly once, on the path the API's `canSendAmlNote` selects: written by the API where it
   is on, else by the app. It does **not** prove the other path (the unit tests cover both), that the AML pipeline
   creates these states, that the API sets that asset, or that the pipeline re-runs the check after the reset, because
-  the AML processes are off during the run.
+  the AML processes are off during the run. A fourth case
+  (`writes only the missing log entry of a saved AML reset again`) seeds the same failed purchase, sets
+  `canSendAmlNote` to `false` in the browser's `GET /v2/user` answer and answers the first `POST /v1/kyc/admin/log`
+  itself with 503. A green run proves that the reset is stored, that the button writes only the entry, and that the
+  API stores it once with the purchase and the previous reason. It does **not** prove when a real API refuses that
+  entry.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,

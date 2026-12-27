@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { TESTS, readList, rowsIn } = require('./entries');
 const { HEADER } = require('./list');
 const { main } = require('./start');
 
@@ -76,7 +77,10 @@ function repository(t, runs, { rows = '', prepare = 'true', shared = {}, lock } 
   const lines = [];
   const start = (...args) => main(args, { root, log: (line) => lines.push(line) });
   const calls = () => fs.readFileSync(path.join(root, 'calls'), 'utf8').trimEnd().split('\n');
-  return { root, file, lines, start, calls, list: () => fs.readFileSync(file, 'utf8').split('\n').slice(1, -1) };
+  // The rows with the entries, in the order of the names.
+  const names = () => rowsIn(TESTS, readList(TESTS, file));
+  const list = () => [...names()].sort(([a], [b]) => (a < b ? -1 : 1)).map((row) => row.flat().join(','));
+  return { root, file, lines, start, calls, list };
 }
 
 const secondsOf = (row) => Number(row.split(',')[2]);
@@ -84,7 +88,7 @@ const secondsOf = (row) => Number(row.split(',')[2]);
 test('without a name it starts exactly the due runs, each in a clean copy that is removed', async (t) => {
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-outside-'));
   t.after(() => fs.rmSync(outside, { recursive: true }));
-  const look = `pwd >> ${outside}/copies; ls -A . e2e-stack > ${outside}/files; touch left`;
+  const look = `pwd >> ${outside}/copies; ls -A . docs e2e-stack > ${outside}/files; touch left`;
   const fresh = new Date().toISOString().replace(/\.\d+Z/, 'Z');
   const { root, lines, start, list } = repository(
     t,
@@ -95,6 +99,7 @@ test('without a name it starts exactly the due runs, each in a clean copy that i
     ],
     { rows: `a,0,0,0,\nfresh,${fresh},1.000,4,pass\n`, prepare: `echo x >> ${outside}/prepared` },
   );
+  for (const directory of ['test-results', 'docs/test-results']) fs.mkdirSync(path.join(root, directory));
   assert.equal(await start('--list'), 0);
   assert.deepEqual(lines, ['a: never run', 'b: without a row', '2 of 3 runs are due, 0 ignored']);
 
@@ -111,6 +116,8 @@ test('without a name it starts exactly the due runs, each in a clean copy that i
   for (const copy of copies) assert.ok(copy !== root && !fs.existsSync(copy));
   const files = fs.readFileSync(`${outside}/files`, 'utf8').split('\n');
   assert.ok(files.includes('.env.sample') && files.includes('src'));
+  // The entries of the list, and not the output of a run.
+  assert.equal(files.filter((name) => name === 'test-results').length, 1);
   for (const name of ['.env', '.git', 'node_modules', '.env.generated']) assert.ok(!files.includes(name), name);
   assert.equal(fs.readFileSync(`${outside}/prepared`, 'utf8'), 'x\nx\n');
 });
@@ -615,6 +622,41 @@ test('--record enters the newest result of each run and leaves out what is none'
   assert.deepEqual(list(), ['a,2026-12-24T08:30:00Z,2.500,8,fail,', 'b,2026-12-24T09:00:00Z,1.000,4,pass,']);
   assert.equal(lines.filter((line) => line.startsWith('left out: ')).length, 4);
   assert.equal(lines.at(-1), '2 results entered');
+});
+
+test('--record adds an entry and leaves the file, --into-file changes the file and adds none', async (t) => {
+  const row = 'a,2026-12-24T09:00:00Z,1.000,4,pass,';
+  const { root, file, start, list } = repository(t, [{ name: 'a', command: 'true' }], { rows: `${row}\n` });
+  const before = fs.readFileSync(file, 'utf8');
+  const output = path.join(root, 'output');
+  const entries = () => fs.readdirSync(path.join(root, 'docs/test-results')).length;
+
+  fs.writeFileSync(output, 'test-run 2026-12-24T10:00:00Z 2.000 4 pass a\n');
+  assert.equal(await start('--record', output), 0);
+  assert.deepEqual([fs.readFileSync(file, 'utf8'), entries()], [before, 1]);
+  assert.deepEqual(list(), ['a,2026-12-24T10:00:00Z,2.000,4,pass,']);
+
+  fs.writeFileSync(output, 'test-run 2026-12-24T11:00:00Z 3.000 4 fail a\n');
+  assert.equal(await start('--into-file', output), 0);
+  assert.equal(fs.readFileSync(file, 'utf8'), `${HEADER}\na,2026-12-24T11:00:00Z,3.000,4,fail,\n`);
+  assert.equal(entries(), 1);
+  assert.deepEqual(list(), ['a,2026-12-24T11:00:00Z,3.000,4,fail,']);
+});
+
+test('of two results of the same time the failure is entered, whichever comes first', async (t) => {
+  const results = ['2.000 4 pass a', '3.000 4 fail a'].map((result) => `test-run 2026-12-24T10:00:00Z ${result}`);
+  for (const option of ['--record', '--into-file']) {
+    for (const lines of [results, results.toReversed()]) {
+      const { root, start, list } = repository(t, [{ name: 'a', command: 'true' }]);
+      const output = path.join(root, 'output');
+      // In one call, and again in a call of its own for each.
+      for (const text of [lines.join('\n'), ...lines]) {
+        fs.writeFileSync(output, `${text}\n`);
+        assert.equal(await start(option, output), 0);
+        assert.deepEqual(list(), ['a,2026-12-24T10:00:00Z,3.000,4,fail,'], `${option} ${text}`);
+      }
+    }
+  }
 });
 
 test('an ignored run is not due; a green result ends that, a red one does not', async (t) => {

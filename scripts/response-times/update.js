@@ -1,12 +1,18 @@
 'use strict';
 
 /*
- * Renews docs/response-times.csv: one row per endpoint with its last measured response time.
+ * Renews the list of docs/response-times.csv: one row per endpoint with its last measured response time. A renewed row is
+ * a new entry in docs/response-times/ (scripts/test-runs/entries.js), so two branches never conflict; the list is the CSV
+ * file with the entries on top.
  *
  *   node scripts/response-times/update.js [file ...]   renew the file from recorded requests ("-" reads stdin)
  *   node scripts/response-times/update.js --check      fail when the file is not what this script writes
  *   node scripts/response-times/update.js --ignore <endpoint> <time>   ignore the row until then (2027-01-10T00:00:00Z)
  *   node scripts/response-times/update.js --unignore <endpoint>        end that
+ *   node scripts/response-times/update.js --show       print the list with its entries
+ *   node scripts/response-times/update.js --into-file [file ...]   for the nightly measuring run alone (fold.js): renew
+ *                                                      the CSV file itself
+ *   node scripts/response-times/update.js --new        likewise: give it a row for each only an entry has
  *
  * A record starts a log line or stands directly behind what the server itself writes there (BEFORE); the line may be
  * plain text or one JSON object per line with the text in `line`, as a log store exports it:
@@ -33,6 +39,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { TIMES, readList, write } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, ignoreState, refusalOf } = require('../test-runs/list');
 const { listEndpoints } = require('./routes');
 
@@ -103,9 +110,9 @@ function textOf(line) {
 
 // A day that does not exist (30 February) is moved by Date instead of refused; a time in the future could never be
 // replaced by a later record.
-function isPastTime(time) {
+function isPastTime(time, now = Date.now()) {
   const date = new Date(time);
-  return !Number.isNaN(date.getTime()) && date.toISOString() === time && date.getTime() <= Date.now();
+  return !Number.isNaN(date.getTime()) && date.toISOString() === time && date.getTime() <= now;
 }
 
 function parseRecords(text) {
@@ -124,14 +131,14 @@ function parseRecords(text) {
   return records;
 }
 
-function renew(rows, endpoints, records) {
+function renew(rows, endpoints, records, now = Date.now()) {
   const next = new Map([...endpoints].sort(byPath).map((e) => [e, rows.get(e) ?? NEVER]));
   const skipped = { incomplete: 0, slow: 0, time: 0, unknown: 0 };
 
   for (const record of records) {
     const row = next.get(record.endpoint);
     const isComplete = record.status >= 200 && record.status < 400 && !record.end;
-    const isPast = isPastTime(record.measuredAt);
+    const isPast = isPastTime(record.measuredAt, now);
     if (row && isComplete && isPast) {
       // Of two records of one millisecond the slower one counts, whatever the order of the lines.
       const isSameTime = record.measuredAt === row.measuredAt;
@@ -174,21 +181,32 @@ function setIgnored(rows, args, endpoints, now) {
 }
 
 function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = console.log, now = Date.now() } = {}) {
-  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : `${HEADER}\n`;
+  if (args.length === 1 && args[0] === '--show') {
+    log(readList(TIMES, file).trimEnd());
+    return 0;
+  }
+  if (args.length === 1 && args[0] === '--new') {
+    // Not at the top: the release gate has this file without fold.js.
+    require('../test-runs/fold').giveLines(TIMES, file);
+    return 0;
+  }
   const isCheck = args.includes('--check');
+  const isIntoFile = args.includes('--into-file');
   const isSetting = ['--ignore', '--unignore'].includes(args[0]);
-  const sources = isSetting ? [] : args.filter((arg) => arg !== '--check');
+  const sources = isSetting ? [] : args.filter((arg) => !['--check', '--into-file'].includes(arg));
   const option = sources.find((source) => source.startsWith('-') && source !== '-');
   if (option)
     throw new Error(
-      `unknown option ${option}: update.js [file ...], --check, --ignore <endpoint> <time> or --unignore <endpoint>`,
+      `unknown option ${option}: update.js [--into-file] [file ...], --check, --show, --new, --ignore <endpoint> <time> or --unignore <endpoint>`,
     );
-  if (isCheck && sources.length) throw new Error('--check takes no file');
+  if (isCheck && (sources.length || isIntoFile)) throw new Error('--check takes no file and no other option');
 
   const records = sources.flatMap((source) => parseRecords(fs.readFileSync(source === '-' ? 0 : source, 'utf8')));
-  const rowsBefore = parseCsv(before);
+  // The records may have come in long after the start, while the input was still open: the entry gets the time after them.
+  const read = isSetting ? now : Date.now();
+  const rowsBefore = parseCsv(readList(TIMES, file));
   if (isSetting) setIgnored(rowsBefore, args, endpoints, now);
-  const { rows, skipped } = renew(rowsBefore, endpoints, records);
+  const { rows, skipped } = renew(rowsBefore, endpoints, records, read);
   const after = formatCsv(rows);
   parseCsv(after); // an endpoint whose name the file cannot hold stops the run
   log(summarize(rows, now));
@@ -201,8 +219,8 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
   wrong.forEach((line) => log(line));
 
   if (isCheck) {
-    // Only the order and the names: a row without the last column is current.
-    if ([...rows.keys()].join() === [...rowsBefore.keys()].join()) return wrong.length ? 1 : 0;
+    // Only the names: a row without the last column is current, and an entry gives a new row no place.
+    if ([...rows.keys()].join() === [...rowsBefore.keys()].sort(byPath).join()) return wrong.length ? 1 : 0;
     log('docs/response-times.csv is not current: run node scripts/response-times/update.js');
     return 1;
   }
@@ -214,7 +232,8 @@ function main(args, { file = FILE, endpoints = listEndpoints(ROOT), log = consol
     if (skipped.slow)
       log(`${skipped.slow} of those not taken took longer than ${BOUND_MS} ms, open streams not counted`);
   }
-  fs.writeFileSync(file, after);
+  if (isIntoFile) require('../test-runs/fold').fold(TIMES, file, after);
+  else write(TIMES, file, after, read);
   return wrong.length ? 1 : 0;
 }
 
