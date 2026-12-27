@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { gatesOf, linesOf, testsVerdict, verdictsOf, main } = require('./job-runs');
+const { gatesOf, linesOf, testsVerdict, unattributedOf, verdictsOf, main } = require('./job-runs');
 const { DEFINITION } = require('./list');
 
 const JOB_RUNS = path.join(__dirname, 'job-runs.js');
@@ -143,9 +143,97 @@ test('a failing route gate makes the run fail; a gate that did not run withholds
 
 test('a file Playwright could not load ran and failed, as start.js counts it', (t) => {
   const report = reportOf([spec('buy-payment-chain.spec.ts', passed)], {
-    errors: [{ message: 'SyntaxError' }, { location: { file: '/work/specs/sell-payment-chain.spec.ts', line: 3 } }],
+    errors: [{ message: 'SyntaxError', location: { file: '/work/specs/sell-payment-chain.spec.ts', line: 3 } }],
   });
-  assert.equal(call(checkout(t, report)).out[0], PAYMENT_FAIL);
+  assert.equal(call(checkout(t, report), { '--outcome': 'failure' }).out[0], PAYMENT_FAIL);
+});
+
+const KYC_PASS = 'test-run 2026-12-26T16:00:00Z 125.500 4 pass e2e/kyc';
+const KYC_FAIL = 'test-run 2026-12-26T16:00:00Z 125.500 4 fail e2e/kyc';
+const OUTSIDE = (why) => `The tests of this job failed through ${why}: no run of it gets a green line.`;
+const ERROR_OUTSIDE = OUTSIDE('an error outside its spec files');
+
+test('an error outside every file makes the only run of the job fail, although all its tests passed', (t) => {
+  const report = reportOf([spec('kyc.spec.ts', passed, skipped)], { errors: [{ message: 'worker teardown' }] });
+  assert.deepEqual(
+    call(checkout(t, report, 'pass kyc.spec.ts\n'), { '--files': 'kyc.spec.ts', '--outcome': 'failure' }),
+    {
+      code: 0,
+      out: [ERROR_OUTSIDE, KYC_FAIL, '1 test runs ran completely in this job.'],
+    },
+  );
+});
+
+test('an error outside every file withholds each green line of several runs; a run red by its own file stays fail', (t) => {
+  const report = reportOf(
+    [
+      spec('buy-payment-chain.spec.ts', passed),
+      spec('sell-payment-chain.spec.ts', passed),
+      spec('kyc.spec.ts', failed),
+    ],
+    { errors: [{ message: 'global teardown', location: { file: '/work/global-teardown.ts', line: 9 } }] },
+  );
+  const gates = `${ALL_GATES}pass kyc.spec.ts\n`;
+  const files = 'buy-payment-chain.spec.ts sell-payment-chain.spec.ts kyc.spec.ts';
+  assert.deepEqual(call(checkout(t, report, gates), { '--files': files, '--outcome': 'failure' }).out, [
+    ERROR_OUTSIDE,
+    KYC_FAIL,
+    'the failure outside its files may be its own, so no line: e2e/payment chain',
+    '1 test runs ran completely in this job.',
+  ]);
+});
+
+test('an error in one file concerns only its own run, and the other run of the job stays pass', (t) => {
+  const report = reportOf(
+    [
+      spec('buy-payment-chain.spec.ts', passed),
+      spec('sell-payment-chain.spec.ts', passed),
+      spec('kyc.spec.ts', passed),
+    ],
+    { errors: [{ message: 'afterAll', location: { file: '/work/specs/kyc.spec.ts', line: 40 } }] },
+  );
+  const gates = `${ALL_GATES}pass kyc.spec.ts\n`;
+  const files = 'buy-payment-chain.spec.ts sell-payment-chain.spec.ts kyc.spec.ts';
+  assert.deepEqual(call(checkout(t, report, gates), { '--files': files, '--outcome': 'failure' }).out, [
+    PAYMENT_PASS,
+    KYC_FAIL,
+    '2 test runs ran completely in this job.',
+  ]);
+});
+
+test('a failed test step without a failed file leaves no green line', (t) => {
+  const step = OUTSIDE('a failed test step without a failed file');
+  assert.deepEqual(call(checkout(t), { '--outcome': 'failure' }).out, [
+    step,
+    'did not run completely, so no line: e2e/invoices and sepa (1 of 2 files)',
+    'the failure outside its files may be its own, so no line: e2e/payment chain',
+    '0 test runs ran completely in this job.',
+  ]);
+  const report = reportOf([spec('kyc.spec.ts', passed)]);
+  const root = checkout(t, report, 'pass kyc.spec.ts\n');
+  assert.deepEqual(call(root, { '--files': 'kyc.spec.ts', '--outcome': 'failure' }).out[1], KYC_FAIL);
+  assert.deepEqual(call(root, { '--files': 'kyc.spec.ts' }).out[0], KYC_PASS);
+});
+
+test('a failure lies outside the files when its error has no place in one of them or the stats count more', () => {
+  const files = ['kyc.spec.ts'];
+  const pass = new Map([['kyc.spec.ts', 'pass']]);
+  const fail = new Map([['kyc.spec.ts', 'fail']]);
+  const judge = (report, verdicts = pass, outcome = 'success') =>
+    unattributedOf(files, { report, dir: 'specs', verdicts, outcome });
+  assert.equal(judge({}), null);
+  assert.equal(judge(reportOf([spec('kyc.spec.ts', passed)], { stats: { unexpected: 0 } })), null);
+  assert.equal(judge({ errors: [{ location: { line: 1 } }] }), 'an error outside its spec files');
+  assert.equal(
+    judge({ errors: [{ location: { file: '/work/specs/other.spec.ts' } }] }),
+    'an error outside its spec files',
+  );
+  assert.equal(judge({ errors: [{ location: { file: '/work/e2e/kyc.spec.ts' } }] }), 'an error outside its spec files');
+  assert.equal(judge({ errors: [{ location: { file: '/work/specs/kyc.spec.ts' } }] }, fail, 'failure'), null);
+  const counted = reportOf([spec('kyc.spec.ts', failed)], { stats: { unexpected: 2 } });
+  assert.equal(judge(counted, fail, 'failure'), 'a failed test outside its spec files');
+  assert.equal(judge({ ...counted, stats: { unexpected: 1 } }, fail, 'failure'), null);
+  assert.equal(judge({}, pass, 'failure'), 'a failed test step without a failed file');
 });
 
 test('only the runs of the group of the job count, and a run without files never does', () => {
@@ -158,12 +246,18 @@ test('only the runs of the group of the job count, and a run without files never
   assert.deepEqual(linesOf(RUNS, { ...job, group: 'visual', verdicts }), {
     lines: ['test-run 2026-12-26T16:00:00Z 1.000 2 pass visual/kyc'],
     partly: ['visual/buy and sell (1 of 2 files)'],
+    withheld: [],
   });
   assert.deepEqual(linesOf(RUNS, { ...job, group: 'e2e', verdicts }), {
     lines: [],
     partly: ['e2e/payment chain (1 of 2 files)'],
+    withheld: [],
   });
-  assert.deepEqual(linesOf(RUNS, { ...job, group: 'e2e', verdicts: new Map() }), { lines: [], partly: [] });
+  assert.deepEqual(linesOf(RUNS, { ...job, group: 'e2e', verdicts: new Map() }), {
+    lines: [],
+    partly: [],
+    withheld: [],
+  });
 });
 
 test('the verdict of a file comes from its own tests, and of the visual group without a route gate', () => {

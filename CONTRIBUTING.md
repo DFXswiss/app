@@ -4624,7 +4624,15 @@ full-stack file its route gate must also have run. A run's line is fail when a
 test of its own files or (full-stack) the route gate of one of them failed,
 else pass, as `start.js` decides it; a red run turns no other run's line red. A
 run of which a file did not run completely gets no line, and neither does any
-run of a job whose tests were cancelled or did not start. A shard prints none: Playwright cuts the suite
+run of a job whose tests were cancelled or did not start. A failure that lies
+in none of the job's files leaves no green line, as `start.js` judges a run by
+the exit code of its command: an error of the report outside a test without the
+place of one of the files (a global setup or teardown, a worker teardown), more
+failed tests in the report's stats than its files hold, or a failed test step
+although no file failed. Then the only run of the job is fail; of several runs,
+every one that would be pass gets no line (the log names it), and a red one
+stays fail. A failure in one file still concerns only the run of that file. A
+shard prints none: Playwright cuts the suite
 by tests, so no shard knows that it ran every file of a run. The seconds of a
 line are the time of the job's tests: for the full-stack E2E from the moment the
 stack is up, so loading the images and bringing the stack up count for no run,

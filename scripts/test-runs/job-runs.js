@@ -28,7 +28,13 @@
  * ran completely, as start.js decides it for a run it starts itself: fail when a test of its own files failed or (e2e)
  * the route gate of one of its files failed, else pass. A red run turns no other run's line red. A run of which a
  * file did not run completely, and every run of a step that was cancelled, skipped or did not start, or without a
- * readable report, gets no line. It ends with 0, and with 2 for a wrong call.
+ * readable report, gets no line.
+ *
+ * A failure that lies in none of the requested files leaves no green line, as start.js judges a run by the exit code of
+ * its command: an error of the report outside a test without the place of one of them (a global setup or teardown, a
+ * worker teardown), more failed tests in the report's stats than its files hold, or a failed test step although no file
+ * failed. Then the only run of the job is fail; of several runs, every one that would be pass gets no line (it is named
+ * in the log), and a red one stays fail. It ends with 0, and with 2 for a wrong call.
  */
 
 const fs = require('node:fs');
@@ -66,32 +72,58 @@ function testsVerdict(tests) {
   return tests.some((one) => one.status === 'unexpected') ? 'fail' : 'pass';
 }
 
+// The requested file an error of the report's `errors` lies in, or null when it lies in none (no place, or another file).
+const fileOf = (error, files, dir) => files.find((file) => error.location?.file?.endsWith(`/${dir}/${file}`)) ?? null;
+
 // pass, fail or null of every requested file, from the report and (e2e) the results of the route gate.
 function verdictsOf(files, { report, dir, gates }) {
   const byFile = testsByFile(report);
-  const unloaded = (report.errors ?? []).map((error) => error.location?.file).filter(Boolean);
+  const unloaded = (report.errors ?? []).map((error) => fileOf(error, files, dir));
   const verdicts = new Map();
   for (const file of files) {
-    const isUnloaded = unloaded.some((place) => place.endsWith(`/${dir}/${file}`));
-    const tests = isUnloaded ? 'fail' : testsVerdict(byFile.get(file) ?? []);
+    const tests = unloaded.includes(file) ? 'fail' : testsVerdict(byFile.get(file) ?? []);
     const gate = gates ? (gates.get(file) ?? null) : 'pass';
     verdicts.set(file, tests && gate && (tests === 'fail' || gate === 'fail' ? 'fail' : 'pass'));
   }
   return verdicts;
 }
 
-// The lines of the runs of `group` whose files all ran completely, and the names of the others it was asked to run.
-function linesOf(runs, { group, verdicts, start, seconds, cores }) {
+// Why the job failed outside every requested file, or null: an error of the report outside a test that lies in none of
+// them (a global setup or teardown, a worker teardown), more failed tests in the report's stats than its files hold, or
+// a failed test step without a failure of any of its files.
+function unattributedOf(files, { report, dir, verdicts, outcome }) {
+  if ((report.errors ?? []).some((error) => !fileOf(error, files, dir))) return 'an error outside its spec files';
+  const tests = [...testsByFile(report).values()].flat();
+  if ((report.stats?.unexpected ?? 0) > tests.filter((one) => one.status === 'unexpected').length) {
+    return 'a failed test outside its spec files';
+  }
+  if (outcome === 'failure' && ![...verdicts.values()].includes('fail'))
+    return 'a failed test step without a failed file';
+  return null;
+}
+
+// The lines of the runs of `group` whose files all ran completely, the names of the others it was asked to run, and the
+// names of the runs whose green line a failure outside their files (isUnsure) withholds.
+function linesOf(runs, { group, verdicts, isUnsure = false, start, seconds, cores }) {
   const lines = [];
   const partly = [];
-  for (const run of runs) {
-    if (groupOf(run) !== group || !run.files?.length || !run.files.some((file) => verdicts.has(file))) continue;
+  const withheld = [];
+  const inJob = runs.filter(
+    (run) => groupOf(run) === group && run.files?.length && run.files.some((file) => verdicts.has(file)),
+  );
+  for (const run of inJob) {
     const results = run.files.map((file) => verdicts.get(file) ?? null);
     const count = results.filter(Boolean).length;
-    if (count === run.files.length) lines.push(lineOf(run, start, seconds, cores, !results.includes('fail')));
-    else partly.push(`${run.name} (${count} of ${run.files.length} files)`);
+    if (count !== run.files.length) {
+      partly.push(`${run.name} (${count} of ${run.files.length} files)`);
+      continue;
+    }
+    // A failure outside every file is that of the only run of the job; of several runs it may be any one's.
+    const isPassed = !results.includes('fail') && !(isUnsure && inJob.length === 1);
+    if (isPassed && isUnsure) withheld.push(run.name);
+    else lines.push(lineOf(run, start, seconds, cores, isPassed));
   }
-  return { lines, partly };
+  return { lines, partly, withheld };
 }
 
 // The results of the route gate of a job, by file; a line of another form counts as no result.
@@ -153,19 +185,26 @@ function main(args, { root = ROOT, log = console.log } = {}) {
     ? gatesOf(fs.existsSync(values['--gates']) ? fs.readFileSync(values['--gates'], 'utf8') : '')
     : null;
   const { runs } = JSON.parse(fs.readFileSync(path.join(root, DEFINITION), 'utf8'));
-  const { lines, partly } = linesOf(runs, {
+  const files = text.split(' ').filter(Boolean);
+  const { dir } = GROUPS[group];
+  const verdicts = verdictsOf(files, { report, dir, gates });
+  const unattributed = unattributedOf(files, { report, dir, verdicts, outcome });
+  if (unattributed) log(`The tests of this job failed through ${unattributed}: no run of it gets a green line.`);
+  const { lines, partly, withheld } = linesOf(runs, {
     group,
-    verdicts: verdictsOf(text.split(' ').filter(Boolean), { report, dir: GROUPS[group].dir, gates }),
+    verdicts,
+    isUnsure: Boolean(unattributed),
     start: new Date(start * 1000),
     seconds: end - start,
     cores: values['--cores'],
   });
   for (const line of lines) log(line);
   for (const name of partly) log(`did not run completely, so no line: ${name}`);
+  for (const name of withheld) log(`the failure outside its files may be its own, so no line: ${name}`);
   log(`${lines.length} test runs ran completely in this job.`);
   return 0;
 }
 
-module.exports = { gatesOf, linesOf, testsVerdict, verdictsOf, main };
+module.exports = { gatesOf, linesOf, testsVerdict, unattributedOf, verdictsOf, main };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

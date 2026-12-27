@@ -383,7 +383,7 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
   return isMissing ? 2 : 0;
 }
 
-module.exports = { RAN, lineOf, main };
+module.exports = { lineOf, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => {
