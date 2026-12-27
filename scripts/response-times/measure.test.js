@@ -201,6 +201,22 @@ describe('the stack', () => {
     assert.ok(!fs.existsSync(directory));
   });
 
+  test('that PAGE_STACK_BUILD names is taken as it is and stays', async (t) => {
+    const { stack, calls } = standIn(t, {});
+    const built = fs.mkdtempSync(path.join(os.tmpdir(), 'page-stack-built-'));
+    t.after(() => {
+      delete process.env.PAGE_STACK_BUILD;
+      fs.rmSync(built, { recursive: true, force: true });
+    });
+    process.env.PAGE_STACK_BUILD = built;
+    const { run: runPage, remove } = await prepareStack(stack);
+    await runPage('/a');
+    remove();
+
+    assert.deepEqual(calls(), [`1 run ${built} ${runArguments('/a').join(' ')}`]);
+    assert.ok(fs.existsSync(built));
+  });
+
   test('prepares the staff accounts only for a page staff open', async (t) => {
     const { stack } = standIn(t, {});
     fs.appendFileSync(stack, 'echo "staff: ${E2E_NO_STAFF:-yes}"\n');
