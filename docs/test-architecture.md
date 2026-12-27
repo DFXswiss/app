@@ -878,7 +878,12 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   run proves how the dialogs render the refusal, not that the API refuses the stop or the resume.
   `e2e/compliance-stop-resume-dialog.spec.ts` answers both calls the same way on a synthetic dossier and withdraws
   `canPerformTransactionActions` in the reloaded one; a green run proves how the dialogs name the refusal and the
-  withdrawn permission, not that the API withdraws that permission.
+  withdrawn permission, not that the API withdraws that permission. No full-stack case covers that combination:
+  the API derives `canPerformTransactionActions` from the role in the token of the session, and a running session
+  keeps that role. A role changed in the database does not reach it, the API refuses to renew its YubiKey proof
+  for another role (`HardwareKeySessionMismatch`), and a new sign-in leaves the screen with its open dialog. Only
+  a replaced session would bring both together, and that is no proof. The full-stack cases prove the two halves:
+  the API's refusal inside the dialog, and that Support is offered no route change.
 - **The full-stack route change, resume and chargeback specs SQL-seed a pending buy and batch it by SQL.**
   `e2e-stack/specs/compliance-cases.spec.ts` (the `/compliance/user/:id` route change cases, the
   stop-and-resume case and the transactions-tab chargeback case) writes, through `createTransaction` with
@@ -889,13 +894,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   stop-refusal case sets it to `Stopped` by SQL while the Stop dialog is open (another clerk's stop), and the
   payout-batch case inserts a `buy_crypto_batch` row and links the buy to it with status `PendingLiquidity` by
   SQL before the screen opens. The tab-switch case holds the browser's `PUT /v1/buyCrypto/:id` until the
-  screen has been checked and then lets it reach the API; the API itself is not slow there. The
-  withdrawn-permission case sets the buy to `Stopped` by SQL and loads the dossier after the refused stop or
-  resume with the session of a Support member, so the API itself answers `canPerformTransactionActions`
-  `false`; it does not prove how a running session loses its role. A green run does **not** prove that the
-  bank-tx cron creates such a buy, that the AML pipeline passes or holds it, that the payout pipeline batches
-  it, that the customer mail is sent again after a route change, or any payout or refund transfer, because
-  those processes are off during the run.
+  screen has been checked and then lets it reach the API; the API itself is not slow there. A green run does
+  **not** prove that the bank-tx cron creates such a buy, that the AML pipeline passes or holds it, that the
+  payout pipeline batches it, that the customer mail is sent again after a route change, or any payout or
+  refund transfer, because those processes are off during the run.
 - **The full-stack AML note specs SQL-seed the purchase.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`resets a failed BuyCrypto AML check with a note via UI and logs it`,
