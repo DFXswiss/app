@@ -12,9 +12,9 @@ e2e/harness,2026-12-26T11:43:46Z,592.405,16,fail,2027-01-24T00:00:00Z
 e2e/invoices and sepa,2026-12-26T21:54:05Z,29.858,4,pass,
 e2e/kyc,2026-12-27T06:31:49Z,690.331,8,pass,2027-01-03T00:00:00Z
 e2e/lightning,2026-12-24T21:24:13Z,1513.635,16,pass,
-e2e/navigation,2026-12-27T11:19:53Z,1624.007,4,pass,2027-01-03T00:00:00Z
-e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass,2027-01-03T00:00:00Z
-e2e/partner dashboard,0,0,0,,2027-01-03T00:00:00Z
+e2e/navigation,2026-12-27T14:44:06Z,160.215,8,pass,
+e2e/partner,2026-12-27T14:46:47Z,109.217,8,pass,
+e2e/partner dashboard,2026-12-27T14:48:37Z,73.861,8,pass,
 e2e/passkey cancel,2026-12-25T22:05:15Z,1784.608,16,pass,
 e2e/passkey confirmation,2026-12-27T04:49:57Z,311.690,16,pass,
 e2e/passkey contacts and invitation,2026-12-27T02:06:53Z,300.958,4,pass,
@@ -40,7 +40,7 @@ e2e/sell and swap,2026-12-27T05:22:46Z,319.452,16,pass,
 e2e/sell from a wallet,2026-12-27T05:28:06Z,57.197,16,pass,
 e2e/sign-in,2026-12-27T11:19:53Z,1624.007,4,pass,
 e2e/sign-in with a wallet,2026-12-27T11:19:53Z,1624.007,4,pass,
-e2e/stack setup,2026-12-27T12:27:10Z,308.696,4,fail,2027-01-03T00:00:00Z
+e2e/stack setup,2026-12-27T14:15:13Z,1766.668,8,pass,
 e2e/staff hardware key,2026-12-27T11:19:53Z,1624.007,4,pass,
 e2e/support,2026-12-27T06:37:25Z,192.238,16,pass,
 e2e/transactions,2026-12-26T21:44:59Z,60.520,4,pass,
@@ -58,9 +58,9 @@ jest/components,2026-12-26T21:29:42Z,5.257,4,pass,
 jest/errors,2026-12-25T11:29:26Z,3.335,1,pass,
 jest/financial dashboard,2026-12-26T19:05:36Z,6.550,2,pass,
 jest/kyc,2026-12-27T10:19:10Z,6.647,8,pass,
-jest/navigation and layout,2026-12-27T06:36:48Z,5.652,2,pass,
+jest/navigation and layout,2026-12-27T13:47:32Z,8.988,2,pass,
 jest/partner,2026-12-27T06:37:13Z,3.504,2,pass,
-jest/partner dashboard,2026-12-27T06:37:35Z,3.771,2,pass,
+jest/partner dashboard,2026-12-27T13:48:17Z,6.736,2,pass,
 jest/passkey business,2026-12-26T13:17:13Z,9.309,2,pass,
 jest/passkey desk,2026-12-27T04:18:21Z,34.024,4,pass,
 jest/passkey fees,2026-12-27T03:49:58Z,27.177,4,pass,
@@ -94,7 +94,7 @@ visual/buy and sell,2026-12-27T03:52:47Z,148.588,8,pass,
 visual/compliance,2026-12-27T09:31:13Z,106.847,8,pass,
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
 visual/kyc,2026-12-27T10:26:02Z,152.300,8,pass,
-visual/layout,2026-12-27T12:34:59Z,149.541,4,fail,2027-01-03T00:00:00Z
+visual/layout,2026-12-27T14:54:05Z,179.351,8,pass,
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/partner dashboard,2026-12-27T06:42:33Z,162.485,4,pass,
 visual/passkey settings,2026-12-26T22:33:24Z,283.318,8,pass,
