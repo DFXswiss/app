@@ -267,6 +267,8 @@
     "These wallet addresses will be added to an existing account:": "Questi indirizzi wallet verranno aggiunti a un account esistente:",
     "Another account will be added to the account {{mail}}.": "Un altro account verrà aggiunto all'account {{mail}}.",
     "Another account will be added to an existing account.": "Un altro account verrà aggiunto a un account esistente.",
+    "One of the two accounts has a login key. Whoever holds this key can log in to the account {{mail}} after the merge.": "A uno dei due account appartiene una chiave di accesso. Chi possiede questa chiave può accedere all'account {{mail}} dopo l'unione.",
+    "One of the two accounts has a login key. Whoever holds this key can log in to the account after the merge.": "A uno dei due account appartiene una chiave di accesso. Chi possiede questa chiave può accedere all'account dopo l'unione.",
     "Both accounts use the same email address.": "Entrambi gli account usano lo stesso indirizzo e-mail.",
     "Both accounts use the same IBAN.": "Entrambi gli account usano lo stesso IBAN.",
     "Both accounts were verified with the same identity document.": "Entrambi gli account sono stati verificati con lo stesso documento d'identità.",
