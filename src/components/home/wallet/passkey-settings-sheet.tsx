@@ -5,6 +5,7 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { GlassChoiceContext } from './passkey-glass/choice';
+import { useShownChoice } from './passkey-glass/shown-choice';
 import { passkeySupportUrl } from './passkey-help-links';
 import {
   MODE_LABELS,
@@ -303,6 +304,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
   const { navigate } = useNavigation();
   const glass = useContext(GlassChoiceContext);
+  const [shownCurrency, chooseCurrency] = useShownChoice(props.currency, props.onCurrencyChange);
   const t = (key: string) => translate('screens/home', key);
   const choices = 'flex flex-wrap px-4 pb-3';
   const choice = (selected: boolean) =>
@@ -390,9 +392,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           {WALLET_CURRENCIES.map((symbol) => (
             <button
               key={symbol}
-              aria-pressed={props.currency === symbol}
-              className={choice(props.currency === symbol)}
-              onClick={() => props.onCurrencyChange(symbol)}
+              aria-pressed={shownCurrency === symbol}
+              className={choice(shownCurrency === symbol)}
+              onClick={() => chooseCurrency(symbol)}
             >
               {symbol}
             </button>
