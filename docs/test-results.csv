@@ -91,7 +91,7 @@ tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass,
 tooling/release gate,2026-12-26T12:54:21Z,34.722,2,pass,
 visual/account,2026-12-27T09:44:20Z,132.783,8,pass,
 visual/buy and sell,2026-12-27T03:52:47Z,148.588,8,pass,
-visual/compliance,2026-12-27T09:31:13Z,106.847,8,pass,
+visual/compliance,2026-12-27T13:56:42Z,132.424,8,pass,
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
 visual/kyc,2026-12-27T10:26:02Z,152.300,8,pass,
 visual/layout,2026-12-27T12:34:59Z,149.541,4,fail,2027-01-03T00:00:00Z
