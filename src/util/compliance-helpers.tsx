@@ -322,8 +322,8 @@ export interface KycLogResult {
 }
 
 // What the app's own KYC log entry says of a manual AML decision: the transaction it was made on, as a customer can have
-// several, then what it set, and for a reset also what it removed. Where the API stores the note (canSendAmlNote), its
-// entry names the same.
+// several, then what it set, and for a reset also what it removed. Where the API stores the note (canSendAmlNote), it
+// writes an entry of its own instead.
 export function amlDecisionLogResults(
   tx: { table: 'buyCrypto' | 'buyFiat'; id: number; transactionId?: number; amlCheck?: string; amlReason?: string },
   decision: { amlCheck: string; amlReason?: string; priceDefinitionAllowedDate?: string },

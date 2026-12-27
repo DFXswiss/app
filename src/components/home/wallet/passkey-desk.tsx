@@ -100,6 +100,7 @@ import { sendReview } from './passkey-send-review';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
+import { markWalletClosed } from './passkey-lock';
 import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
 import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
@@ -150,8 +151,14 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
+import { businessPending, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
+import {
+  fiatAfterLinkSnapshot,
+  linkAfterDfxLogin,
+  subscribeFiatAfterLink,
+  takeFiatAfterLink,
+} from './passkey-login-link';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
@@ -545,49 +552,6 @@ function failureRecord(errorCode: string): DiagnosticPayload {
 // Back from the support list opens the settings again. It lives outside the desk: the DFX sign-in of the support page
 // remounts the desk.
 let supportFromSettings: string | undefined;
-
-// The wallet session (its wallet-api token) whose DFX link answered active at a DFX login of the desk, until a desk of
-// that session has seen its cash balances once more (#2149). It lives outside the desk: the DFX sign-in remounts the
-// desk, whose new first load reads the balances before the link is stored, and the link answers to the desk that
-// started the sign-in, which is gone by then.
-let fiatAfterLink: string | undefined;
-let fiatAfterLinkVersion = 0;
-const fiatAfterLinkListeners = new Set<() => void>();
-
-function markFiatAfterLink(walletSession: string): void {
-  fiatAfterLink = walletSession;
-  fiatAfterLinkVersion += 1;
-  fiatAfterLinkListeners.forEach((listener) => listener());
-}
-
-function subscribeFiatAfterLink(listener: () => void): () => void {
-  fiatAfterLinkListeners.add(listener);
-  return () => fiatAfterLinkListeners.delete(listener);
-}
-
-function fiatAfterLinkSnapshot(): number {
-  return fiatAfterLinkVersion;
-}
-
-// The open session whose balances read wallet-api once more after the link, read when the effect runs: only while they
-// say the account is not linked. The mark ends with that read, with any other answer of the balances, with a config
-// answer that does not offer them (`off`), with another open session and with none (a wallet locked meanwhile, so no read
-// carries the token of a session that ended); while the balances still load (or the section waits for its config
-// answer) it stays for their answer.
-function takeFiatAfterLink(
-  session: OpenPasskey | undefined,
-  shown: ShownFiatBalances,
-  off: boolean,
-): OpenPasskey | undefined {
-  if (fiatAfterLink === undefined) return undefined;
-  if (session === undefined || session.token !== fiatAfterLink || off) {
-    fiatAfterLink = undefined;
-    return undefined;
-  }
-  if (shown === undefined) return undefined;
-  fiatAfterLink = undefined;
-  return typeof shown === 'object' && shown.state === 'notLinked' ? session : undefined;
-}
 
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
@@ -1223,19 +1187,8 @@ export default function PasskeyDesk({
           return;
         }
         if (!isCurrent()) return;
-        // The history grant at this same DFX login, once (only while wallet-api has no link of this wallet): no second
-        // login and no screen of its own. It does not hold up buy or sell; a failure leaves the history without the DFX
-        // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
-        // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
-        const grant = dfxAccount.sessionHistoryGrant();
-        // Once the link answers active, the cash balances that said not linked read wallet-api again (fiatAfterLink).
-        if (grant) {
-          linkDfxAccountAtLogin(businessClient, grant, session.token)
-            .then((state) => {
-              if (state === 'active') markFiatAfterLink(session.token);
-            })
-            .catch(() => undefined);
-        }
+        // The history grant at this same DFX login; it does not hold up buy or sell.
+        linkAfterDfxLogin(dfxAccount, businessClient, session.token);
         if (getDeskSend()?.operation) {
           if (origin === 'page') pageAttempt.current = undefined;
           return;
@@ -1890,6 +1843,7 @@ export default function PasskeyDesk({
     clearChartCache();
     clearPortfolioCache();
     setOpenPasskey(undefined);
+    markWalletClosed();
     dfxAccount.disconnect().catch(() => undefined);
   };
   // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.

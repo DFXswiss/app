@@ -43,7 +43,17 @@
  */
 
 import type { Page } from '@playwright/test';
-import { expect, normPath, test } from './fixtures';
+import {
+  completeMailLogin,
+  expect,
+  gotoWithSession,
+  normPath,
+  requestMailLogin,
+  test,
+  testEmail,
+  trackRow,
+  waitForRow,
+} from './fixtures';
 import { startEmbedder } from './fixtures/embedder';
 import { testSwitch } from './fixtures/feature-switches';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
@@ -158,6 +168,32 @@ async function loginCardShown(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { __loginCardShown?: boolean }).__loginCardShown === true);
 }
 
+/** Notes an open wallet (the Settings button of its home) in every document of this page from now on, also for a moment. */
+async function watchWallet(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const look = () => {
+      const buttons = Array.from(document.querySelectorAll('button'));
+      if (
+        buttons.some((button) => (button.getAttribute('aria-label') ?? button.textContent ?? '').trim() === 'Settings')
+      )
+        (window as unknown as { __walletShown?: boolean }).__walletShown = true;
+    };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true });
+  });
+}
+
+interface DfxSession {
+  account: number;
+  address?: string;
+}
+
+/** The DFX session this browser holds: the claims of its stored token. */
+async function dfxSession(page: Page): Promise<DfxSession> {
+  const token = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+  expect(token, 'a DFX session is stored').toBeTruthy();
+  return JSON.parse(Buffer.from((token as string).split('.')[1], 'base64url').toString()) as DfxSession;
+}
+
 /** The choice between an existing and a new wallet, where a prompt that opened by itself ends: no login card, no error. */
 async function expectChoice(page: Page): Promise<void> {
   await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30000 });
@@ -168,10 +204,28 @@ async function expectChoice(page: Page): Promise<void> {
   await expect(page.getByText(GENERIC_ERROR)).toHaveCount(0);
 }
 
-/** /login/passkey signed in to the DFX account and went on where every login leads, without showing the wallet. */
-async function expectSignedInToDfx(page: Page): Promise<void> {
+/**
+ * /login/passkey signed in to the DFX account and went on where every login leads, without showing the wallet (also not
+ * for a moment, where the case called watchWallet): the stored session is the one of the wallet's login address, whose
+ * account the real DFX API holds.
+ */
+async function expectSignedInToDfx(page: Page): Promise<DfxSession> {
   await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 60000 }).toBe('/buy');
   await expect(page.getByTestId('passkey-flow')).toHaveCount(0);
+  const session = await dfxSession(page);
+  expect(session.address, 'the login address of the regtest wallet').toMatch(/^bcrt1q/);
+  const user = await waitForRow<{ userDataId: number }>(
+    `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+    [session.address],
+    20000,
+  );
+  trackRow('user_data', user.userDataId);
+  expect(session.account, 'the account of that address').toBe(user.userDataId);
+  const walletShown = await page.evaluate(
+    () => (window as unknown as { __walletShown?: boolean }).__walletShown === true,
+  );
+  expect(walletShown, 'the wallet never showed').toBe(false);
+  return session;
 }
 
 /** Opens /login and clicks its passkey tile, which opens /login/passkey. */
@@ -197,6 +251,7 @@ async function signedOutCustomer(
   await createWalletHere(page, device);
   await signOutWallet(page);
   await watchLoginCard(page);
+  await watchWallet(page);
   return { device, signIns: countPasskeySignIns(page) };
 }
 
@@ -289,6 +344,11 @@ test.describe('Passkey wallet entry points', () => {
         const { signIns } = await signedOutCustomer(page, position);
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet${entryQuery(position)}`);
         await expectDesk(page);
+        // Positive control of watchWallet, whose absence the cases of /login/passkey check.
+        expect(
+          await page.evaluate(() => (window as unknown as { __walletShown?: boolean }).__walletShown === true),
+          'the open wallet is noticed',
+        ).toBe(true);
         expect(signIns(), 'one passkey sign-in, started by the opening').toBe(1);
         expect(await loginCardShown(page), 'the login card never showed').toBe(false);
       });
@@ -694,6 +754,33 @@ test.describe('Passkey wallet entry points', () => {
     await submitPassword(page, PASSWORD);
     await expectSignedInToDfx(page);
     expect(signIns(), 'the second passkey sign-in, started by the second click on the tile').toBe(2);
+  });
+
+  // PW-LG-010: a mail account is signed in to DFX in this browser. The page asks before it replaces that session;
+  // Cancel keeps it, Continue opens the session of the wallet's own account.
+  test('/login/passkey asks before it replaces the DFX session of a mail account', async ({ page }) => {
+    test.setTimeout(240000);
+    const { signIns } = await signedOutCustomer(page, POSITIONS[0]);
+    const email = testEmail('login-passkey-over-session');
+    await requestMailLogin(email);
+    const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
+    await ensurePasskeyPage();
+
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/login/passkey?lang=en`, mailSession);
+    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    await expect(replace).toBeVisible({ timeout: 60000 });
+    await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(replace).toHaveCount(0);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/login/passkey');
+    expect((await dfxSession(page)).account, 'Cancel keeps the mail account').toBe(mailAccount.id);
+
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await replace.getByRole('button', { name: 'Continue', exact: true }).click();
+    const session = await expectSignedInToDfx(page);
+    expect(session.account, 'another account than the mail account').not.toBe(mailAccount.id);
+    expect(signIns(), 'one passkey sign-in for both').toBe(1);
   });
 
   test('with the switch off a normal visitor sees no entry point', async ({ page }) => {

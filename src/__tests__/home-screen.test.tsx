@@ -73,6 +73,8 @@ const mockState: {
   layouts: LayoutConfig[];
   // Set: the connector shows a real sign-in step (PasskeyFlowFrame) with this way back (null: a step without one).
   flowStep?: { label: string; onClick: () => void } | null;
+  // How the newest connector reads where /login/passkey leads.
+  loginReturn?: () => string;
 } = {
   isLoggedIn: false,
   session: undefined,
@@ -141,7 +143,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
-    loginReturn?: string;
+    loginReturn?: () => string;
   }) => {
     const mounted = jest.requireActual<typeof import('react')>('react').useRef(false);
     if (!mounted.current) {
@@ -153,6 +155,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     if (mockState.suspend) {
       throw new Promise(() => undefined);
     }
+    mockState.loginReturn = props.loginReturn;
     const chain = props.blockchain === undefined ? 'undefined' : props.blockchain;
     if (mockState.flowStep !== undefined) {
       const { PasskeyFlowFrame } = jest.requireActual<typeof import('../components/home/wallet/passkey-login-frame')>(
@@ -170,7 +173,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
         <span>{`chain:${chain}`}</span>
         <span>{`connect:${props.isConnect ? 'yes' : 'no'}`}</span>
         <span>{`auto:${props.loginReturn ? 'yes' : 'no'}`}</span>
-        <span>{`return:${props.loginReturn ?? ''}`}</span>
+        <span>{`return:${props.loginReturn?.() ?? ''}`}</span>
         <button type="button" onClick={props.onLogin}>
           complete-login
         </button>
@@ -863,6 +866,29 @@ describe('HomeScreen', () => {
       mockState.isSessionInitialized = true;
       setup('/login/passkey', true);
       expect(screen.getByText('return:/buy')).toBeInTheDocument();
+    });
+
+    // The connector reads the target after its sign-in, which may outlive the 30 minutes.
+    it('leads /login/passkey to /buy when the target expires after the page rendered', () => {
+      const start = Date.now();
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE, start);
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      expect(mockState.loginReturn?.()).toBe(PAGE);
+
+      const now = jest.spyOn(Date, 'now').mockReturnValue(start + LOGIN_RETURN_TTL_MS + 1);
+      expect(mockState.loginReturn?.()).toBe('/buy');
+      now.mockRestore();
+    });
+
+    it('leads /login/passkey to a page outside LOGIN_RETURN_PATHS that asked for the sign-in', () => {
+      mockState.appParams = {};
+      mockState.redirectPath = '/settings';
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      expect(screen.getByText('return:/settings')).toBeInTheDocument();
     });
 
     it('keeps other wallet sign-ins without the passkey prompt', () => {

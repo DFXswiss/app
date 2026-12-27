@@ -1,5 +1,10 @@
 import { CustodyAccessLevel, CustodyAccount } from '@dfx.swiss/react';
 
+/** Stable identity for an account, including the legacy Safe, which has no id. */
+export function accountKey(account: CustodyAccount): string {
+  return account.isLegacy ? 'legacy' : String(account.id);
+}
+
 /**
  * Whether the caller owns this Safe rather than merely being granted access to someone else's.
  *

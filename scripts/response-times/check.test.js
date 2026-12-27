@@ -193,6 +193,61 @@ describe('an ignored page', () => {
   });
 });
 
+describe('a pull request', () => {
+  // Judges a pull request that changes the file from `before` to `after`, and the router with it when `router` is given.
+  function judgeChange(before, after, router = ROUTER) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-change-'));
+    const git = (...args) =>
+      spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root });
+    const commit = (text, routes) => {
+      fs.writeFileSync(path.join(root, 'src', 'App.tsx'), routes);
+      fs.writeFileSync(path.join(root, 'docs', 'response-times.csv'), text);
+      git('add', '-A');
+      git('commit', '-q', '--allow-empty', '-m', 'x');
+      return String(git('rev-parse', 'HEAD').stdout).trim();
+    };
+    try {
+      for (const folder of ['src', 'docs']) fs.mkdirSync(path.join(root, folder));
+      git('init', '-q');
+      const base = commit(before, ROUTER);
+      commit(after, router);
+      const output = [];
+      const code = main(['--root', root, '--base-ref', base], { log: (line) => output.push(line), now: NOW });
+      return { code, output };
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+  const old = `/b/{id},45.0,${hoursAgo(80)}`;
+
+  test('is not held by a row it did not make old, and the verdict stays that of the release gate', () => {
+    const { code, output } = judgeChange(csv(A, old), csv(A, old));
+
+    assert.equal(code, 0);
+    assert.equal(output[0], '2 pages: 1 older than 72 h; 0 over 100 ms, 0 ignored');
+    assert.equal(output.at(-1), 'Nothing of this comes from this change: it holds develop, not it.');
+  });
+
+  test('is held by a row it removed or broke and by a new page that was never measured', () => {
+    const router = ROUTER.replace('];', ", { path: '/c', element: <C /> }];");
+
+    assert.equal(judgeChange(csv(A, old), csv(A)).code, 1);
+    assert.equal(judgeChange(csv(A, old), csv(A, `${old},soon`)).code, 1);
+    const { code, output } = judgeChange(csv(A, old), csv(A, old, '/c,0,0'), router);
+    assert.equal(code, 1);
+    assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /c: unmeasured']);
+  });
+
+  test('is held by a new page without a row, not by one that had none before', () => {
+    const router = ROUTER.replace('];', ", { path: '/c', element: <C /> }];");
+    const { code, output } = judgeChange(csv(A, old), csv(A, old), router);
+
+    assert.equal(code, 1);
+    assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /c: missing']);
+    assert.equal(judgeChange(csv(A), csv(A)).code, 0);
+  });
+});
+
 describe('an entry beside the file', () => {
   const name = `${hoursAgo(1).slice(0, 19).replace(/[-:]/g, '')}Z-0a1b2c3d.csv`;
   const text = csv(A, `/b/{id},45.0,${hoursAgo(80)}`);

@@ -2,11 +2,12 @@
  * RealUnit area screens.
  *
  * Every RealUnit route opens through RealunitAccessGate on the capabilities the API returns in GET /v2/user
- * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote and the manual
- * prize of a relation follow canConfirmRealUnitPayment and canGrantRealUnitManualPrize. The app holds no role list or
- * switch for them. Every case here runs against the real answers of the e2e API; its service switch
- * realUnitStaffRoleAccess is a deploy-time setting and stays on, so the RealUnit role with that switch off is covered
- * by the API's own tests, and the denial in this app by the plain User, Support and Marketing cases below.
+ * (realUnitStaffDashboard, realUnitQuotes for the quotes screens); the payment confirmation of a quote, the manual
+ * prize of a relation and the transfer cost limits of the treasury follow canConfirmRealUnitPayment,
+ * canGrantRealUnitManualPrize and canManageRealUnitTransferCostLimits. The app holds no role list or switch for them.
+ * Every case here runs against the real answers of the e2e API; its service switch realUnitStaffRoleAccess is a
+ * deploy-time setting and stays on, so the RealUnit role with that switch off is covered by the API's own tests, and the
+ * denial in this app by the plain User, Support and Marketing cases below.
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off and the service switches
  * `realUnitStaffDashboard` and `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979): DFXswiss/backend mounts
@@ -179,15 +180,20 @@ async function clearedRealUnitJwt(): Promise<string> {
 const TRANSFER_COST_LIMIT = 'realunit/admin/transfer-cost-limit';
 
 /**
- * Whether the API serves the transfer cost limits: it mounts their routes only with its switch realUnit on and answers
- * 404 otherwise. Records the position on the case.
+ * Whether the API offers the session the transfer cost limits: canManageRealUnitTransferCostLimits of GET /v2/user, true
+ * only with its switch realUnit on; an API without the field offers none. Records the answer on the case.
  */
 async function followTransferCostLimits(jwt: string): Promise<boolean> {
-  let status: number | undefined;
-  await apiGet(TRANSFER_COST_LIMIT, { jwt, expectOk: false, onStatus: (s) => (status = s) });
-  expect([200, 404], 'GET admin/transfer-cost-limit is served or not mounted').toContain(status);
-  test.info().annotations.push({ type: 'switch', description: `dfx-api:realUnit=${status === 200 ? 'on' : 'off'}` });
-  return status === 200;
+  const user = await apiGet<{ capabilities?: { canManageRealUnitTransferCostLimits?: boolean } }>('user', {
+    jwt,
+    version: 'v2',
+  });
+  const isOffered = user.capabilities?.canManageRealUnitTransferCostLimits === true;
+  test.info().annotations.push({
+    type: 'switch',
+    description: `dfx-api:canManageRealUnitTransferCostLimits=${isOffered}`,
+  });
+  return isOffered;
 }
 
 /** Opens the navigation menu of the current page and returns it once an entry shows. */
@@ -647,39 +653,50 @@ test.describe('RealUnit area', () => {
   });
 
   // The transfer cost limits come from RealUnitTransferCostLimitController, which the API mounts only with realUnit on.
-  // The panel follows the answer of the real API: with 404 both limits are not available, without a form; with 200 the
-  // form shows. Neither shows an error hint. It does not prove saving the limits (the next case).
-  test('/realunit/treasury: the panel of the transfer cost limits follows whether the API serves them', async ({
+  // The panel follows what the real API offers in GET /v2/user: not offered, both limits are not available, without a
+  // form and without a request for them; offered, the form shows with the limits the API answers. Neither shows an error
+  // hint. It does not prove saving the limits (the next case).
+  test('/realunit/treasury: the panel of the transfer cost limits follows whether the API offers them', async ({
     page,
   }) => {
     const { jwt } = await loginAs('Compliance');
     const isServed = await followTransferCostLimits(jwt);
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
-    const answered = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`,
-    );
+    // Requests as they go out, so one that is still pending or was aborted counts as well.
+    const requests: string[] = [];
+    const answers: number[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`) requests.push(request.method());
+    });
+    page.on('response', (response) => {
+      if (new URL(response.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`) answers.push(response.status());
+    });
 
     await openScreen(page, '/realunit/treasury', jwt);
 
-    expect((await answered).status(), 'the page gets the same answer').toBe(isServed ? 200 : 404);
     const panel = page.getByTestId('transfer-cost-limit-panel');
     await expect(panel.getByRole('heading', { name: 'Max ETH per transfer' })).toBeVisible();
     await expect(panel.getByRole('heading', { name: 'Max CHF per customer per month' })).toBeVisible();
     await expect(panel.getByText('Not available')).toHaveCount(isServed ? 0 : 2);
     await expect(panel.getByRole('textbox')).toHaveCount(isServed ? 2 : 0);
     await expect(panel.getByRole('button', { name: 'Save' })).toHaveCount(isServed ? 1 : 0);
+    // An offered form opens its fields once the limits are answered; the distinct values count, a read may repeat.
+    if (isServed) await expect(panel.getByRole('textbox').first()).toBeEnabled();
     await expect(panel.getByText(ERROR_HINT)).toHaveCount(0);
+    expect([...new Set(requests)], 'the page asks for the limits only when they are offered').toEqual(
+      isServed ? ['GET'] : [],
+    );
+    expect([...new Set(answers)], 'every read of the offered limits answered 200').toEqual(isServed ? [200] : []);
 
     assertNoErrors(pageErrors, consoleErrors);
   });
 
   // Staff save both limits, typed with thousands separators, and read them back after a reload; the API holds the same
-  // values. Skipped while the API does not serve the limits. Every save adds a row and the newest one counts
+  // values. Skipped while the API does not offer the limits. Every save adds a row and the newest one counts
   // (realunit-transfer-cost-limit.service.ts of DFXswiss/backend), so removing the new rows restores the limits.
   test('/realunit/treasury: saved transfer cost limits are still there after a reload', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
-    test.skip(!(await followTransferCostLimits(jwt)), 'the API does not serve the transfer cost limits');
+    test.skip(!(await followTransferCostLimits(jwt)), 'the API does not offer the transfer cost limits');
     const newest = await queryOne<{ id: number }>('SELECT max(id) AS id FROM real_unit_transfer_cost_limit');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 

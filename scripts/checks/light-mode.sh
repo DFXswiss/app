@@ -3,7 +3,7 @@
 # - full=true: only the full run started by hand (a dispatch without base, run name `PR CI full`): the whole Jest
 #   suite, both builds and the long CI tooling tests. Nothing starts it automatically.
 # - full=false, evidence=false: the light checks the Hub dispatches after Review 1 (a dispatch with base): lint, the
-#   type check and Jest in its scope.
+#   type check and Jest in its scope. A push of develop is light as well.
 # - a push of main tests and builds nothing again: evidence=true when scripts/checks/release-evidence.sh proves the
 #   tree tested (release gate passed, or a successful `PR CI full` run on it); otherwise evidence=missing, and the job
 #   Build and test fails with the command of the full run by hand (fail closed, no automatic heavy work).
@@ -24,6 +24,7 @@ case "${EVENT_NAME:-}" in
     decide true false 'Full run: a dispatch without base, started by hand.'
     ;;
   push)
+    [ "${REF:-}" = refs/heads/develop ] && decide false false 'Light checks of a push of develop.'
     [ "${REF:-}" = refs/heads/main ] || decide false missing "No evidence: a push of ${REF:-an unknown ref}."
     answer=$(GITHUB_OUTPUT=/dev/stdout bash "$(dirname "$0")/release-evidence.sh")
     echo "$answer"
