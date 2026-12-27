@@ -3785,8 +3785,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   unsigned JWTs (a pending account token and a proven Admin token), fulfils `auth/hardwareKey/*`, `hardwareKey`,
   `/v2/user` and the boot lists with fixtures, and answers `http://127.0.0.1:48217` (status, sign, attestation) or
   refuses the connection. A green run proves that each state of the gate and the admin lists and dialogs render
-  those fixtures, the renewal over `/sitemap` both on its waiting screen and on the touch screen of a pending prompt
-  (the browser's `navigator.credentials` is stubbed). It does not prove that the API returns those states or error codes, that a helper signs, that
+  those fixtures. It does not prove that the API returns those states or error codes, that a helper signs, that
   Chrome lets the page reach the loopback helper, or that a signature or attestation is valid.
 - **The hardware-key unit tests replace the SDK, the API client and the helper.**
   `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
