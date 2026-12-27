@@ -897,7 +897,7 @@ describe('TransactionsTable stop and resume', () => {
     },
   );
 
-  // The page behind an open dialog stays reachable with the keyboard, so another row can be opened meanwhile.
+  // A safeguard: a locked dialog covers the rows, but a click sent by script still reaches them, as here.
   it.each(
     stopAndResume.flatMap((row) => [
       { ...row, outcome: 'succeeds', settle: (d: ReturnType<typeof deferred<void>>) => d.resolve() },
