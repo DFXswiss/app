@@ -78,7 +78,9 @@ const NOT_COPIED =
 // What the workflows that run only on GitHub print about their machine.
 const CORES = /\bcpu cores: ([1-9]\d*)$/m;
 // The run name of a partial run, which ran only some spec files (full-stack-e2e.yml with the input specs:
-// `Full-stack E2E (partial: <files>; branch …)`): it is never the result of a run of the list.
+// `Full-stack E2E (partial: <files>; branch …)`, visual.yml with it: `Visual regression (partial: <files>)`): it is never
+// the result of a run of the list. Its job prints the lines of the runs it ran completely (job-runs.js), which --record
+// enters.
 const PARTIAL = /^[^(]*\(partial: /;
 // How many of the newest runs on the branch are read to find the newest one that is no partial run.
 const RUNS_READ = 20;
@@ -381,7 +383,7 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
   return isMissing ? 2 : 0;
 }
 
-module.exports = { main };
+module.exports = { lineOf, main };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((code) => {
