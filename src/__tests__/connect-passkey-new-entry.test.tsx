@@ -20,10 +20,12 @@ jest.mock('../contexts/settings.context', () => ({
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 let mockPathname = '/wallet/new';
+// The history entry of the page: undefined (no entry is remembered) but in the case of a second mount on one entry.
+let mockKey: string | undefined;
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => ({}),
-  useLocation: () => ({ pathname: mockPathname, search: '', state: null }),
+  useLocation: () => ({ pathname: mockPathname, search: '', state: null, key: mockKey }),
 }));
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -126,7 +128,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, useState, type JSX } from 'react';
 import ConnectPasskey, { RESTORE_CLAIM_TRIES, RESTORE_CLAIM_WAIT_MS } from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
@@ -160,6 +162,7 @@ function renderPasskey(invite?: string) {
       scrollRef={createRef<HTMLDivElement>()}
       invitation={invite !== undefined}
       invite={invite}
+      invited={invite !== undefined}
       wallet={'Passkey' as never}
       isConnect={false}
       onLogin={jest.fn()}
@@ -204,6 +207,7 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPathname = '/wallet/new';
+    mockKey = undefined;
     mockUnreachable = false;
     mockImportPaying = false;
     mockDisconnectFails = false;
@@ -321,6 +325,41 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
       fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' }));
       expect(mockNavigate).toHaveBeenCalledWith('/wallet');
       expectNoCeremony();
+    });
+
+    // Cancel puts a new screen in the place of this one in one commit (a new key, home.screen.tsx). The entry of /wallet
+    // it stands on was reached from /wallet/new, so it is no opening of its own: no prompt opens by itself.
+    it('opens no prompt by itself after Cancel of the login the visitor started from /wallet/new', async () => {
+      mockCheckPasskeyPlatform.mockResolvedValue(READY);
+      mockLogin.mockReturnValue(new Promise(() => undefined));
+      mockKey = 'new-entry';
+      function StartsOver(): JSX.Element {
+        const [run, setRun] = useState(0);
+        return (
+          <ConnectPasskey
+            key={run}
+            rootRef={createRef<HTMLDivElement>()}
+            wallet={'Passkey' as never}
+            isConnect={false}
+            onLogin={jest.fn()}
+            onCancel={() => setRun((current) => current + 1)}
+            onSwitch={jest.fn()}
+          />
+        );
+      }
+      const view = render(<StartsOver />);
+      await act(async () => undefined);
+      await click('Log in with existing wallet');
+      mockPathname = '/wallet';
+      mockKey = 'login-of-existing';
+      view.rerender(<StartsOver />);
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+
+      await click('Cancel');
+      await act(async () => undefined);
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
     });
 
     it('creates the wallet only from Create wallet and hands it to /wallet once it opened', async () => {
@@ -531,7 +570,7 @@ describe('ConnectPasskey on /wallet/new (switch walletNewEntry)', () => {
     expect(screen.queryByRole('heading', { name: WELCOME })).not.toBeInTheDocument();
   });
 
-  it('keeps /wallet as it is: the login card, no welcome step and no switch', async () => {
+  it('keeps /wallet with an invitation as it is: the login card, no prompt, no welcome step and no switch', async () => {
     mockPathname = '/wallet';
     await renderReady(READY, INVITE);
     expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
