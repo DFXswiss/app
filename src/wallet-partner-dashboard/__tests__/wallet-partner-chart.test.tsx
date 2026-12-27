@@ -197,6 +197,18 @@ describe('WalletPartnerChart', () => {
     expect(screen.getByRole('heading', { name: 'Volume history' })).toBeInTheDocument();
   });
 
+  it('draws the chart through LazyChart: marked while drawing, at the full plot height and without animation', () => {
+    render(<WalletPartnerChart {...baseProps} />);
+    const wrapper = screen.getByTestId('apex-chart').parentElement;
+    expect(wrapper).toHaveAttribute('data-drawing', '');
+    expect(wrapper).toHaveStyle({ height: '100%' });
+    const chart = mockChartProps.at(-1)?.options.chart;
+    expect(chart?.animations?.enabled).toBe(false);
+    expect(chart?.events?.mounted).toEqual(expect.any(Function));
+    act(() => chart?.events?.mounted?.(undefined, undefined));
+    expect(screen.getByTestId('apex-chart').parentElement).not.toHaveAttribute('data-drawing');
+  });
+
   it('remounts the chart after the document fonts finish loading', async () => {
     const originalFonts = Object.getOwnPropertyDescriptor(document, 'fonts');
     let resolveFonts: () => void = () => undefined;
