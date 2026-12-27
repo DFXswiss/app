@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { ConfirmDialog } from 'src/components/confirm-dialog';
 import type { BuyCryptoRouteChangeRefusal, BuyRouteInfo } from 'src/hooks/compliance.hook';
 import { formatBuyRouteOption, getRouteChangeRefusalText } from 'src/util/buy-crypto-route-change.util';

@@ -1227,6 +1227,30 @@ rolled out. Until the tool exists, it is rolled out only by hand, after the two 
 
 ## Pull requests
 
+### Pull request text
+
+Every pull request text starts with a short summary in English and the same summary in German, at most four sentences
+per language. Both blocks are required, also in a draft and in a pull request that changes only Markdown. The sections
+`## Production impact` and `## Depends on / conflicts with` follow where they apply, then the full explanation in
+`<details>`.
+
+- `EN:` comes first, then a blank line, then `DE:`. Each label starts its line, once, in bold or plain, with its text
+  behind it or on the next line.
+- The `DE:` block says the same as the `EN:` block in natural German with correct umlauts, not word for word.
+- A pull request without both blocks is not ready. The task that owns the pull request adds a missing block on the spot;
+  it is no review finding, and it alone holds no merge.
+
+The same rule in the two lines the pull request text checks read:
+
+Visible summary: at most four sentences of English, then at most four sentences of German, labeled `EN:` / `DE:` on their own lines.
+Required summary: both `EN:` and `DE:`, in every pull request, also a Markdown-only one and a draft.
+
+```
+**EN:** <what the change does, in plain sentences>
+
+**DE:** <the same in German>
+```
+
 ### No app pull request waits for the backend
 
 Binding, without exception: the app follows the API, and the API signals which features are available. A feature may be missing in the
@@ -1876,7 +1900,7 @@ Everything in this repository is written in English: documentation, rule texts, 
 comments, commit messages, pull request titles and texts. A rule is stated as a rule, in the present tense, with what
 applies and to whom. It never quotes a person, names no speaker and carries no verbatim sentence; the reason and the
 date of a decision belong in the pull request that brings it, not in the rule text. The only exceptions are the
-user-facing texts of the app and their translations (the catalogs
+required `DE:` block of a pull request text ([Pull request text](#pull-request-text)); the user-facing texts of the app and their translations (the catalogs
 in `src/translations/languages/` and the German labels of the staff and compliance screens, which a document names
 literally where it refers to them); and the German texts of the handbook site, its titles and descriptions in
 `scripts/handbook/metadata.json`, which are German by purpose.
