@@ -32,6 +32,8 @@ export interface StaffSessionCapabilities {
 }
 
 export interface StaffAccountPermissions {
+  // Whether the session may stop, resume, refund, recall or reroute a transaction of the account
+  canPerformTransactionActions: boolean;
   canManageAccountAccess: boolean;
   // Whether a provisional approval or VIP granted now takes effect (onboarding incomplete)
   accountAccessApplies: boolean;
@@ -83,6 +85,7 @@ export function staffSessionCapabilities(user: object | undefined): StaffSession
 export function staffAccountPermissions(permissions: object | undefined): StaffAccountPermissions {
   const fields = permissions as Fields<StaffAccountPermissions> | undefined;
   return {
+    canPerformTransactionActions: fields?.canPerformTransactionActions === true,
     canManageAccountAccess: fields?.canManageAccountAccess === true,
     accountAccessApplies: fields?.accountAccessApplies === true,
     canMergeAccounts: fields?.canMergeAccounts === true,

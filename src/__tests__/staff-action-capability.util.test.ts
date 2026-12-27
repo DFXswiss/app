@@ -16,6 +16,7 @@ const NO_SESSION_CAPABILITIES = {
 };
 
 const NO_ACCOUNT_PERMISSIONS = {
+  canPerformTransactionActions: false,
   canManageAccountAccess: false,
   accountAccessApplies: false,
   canMergeAccounts: false,
@@ -90,6 +91,7 @@ describe('staffAccountPermissions', () => {
     expect(
       staffAccountPermissions({
         viewKycFiles: true,
+        canPerformTransactionActions: true,
         canManageAccountAccess: true,
         accountAccessApplies: true,
         canMergeAccounts: true,
@@ -101,6 +103,7 @@ describe('staffAccountPermissions', () => {
         canShowResetRecommendation: true,
       }),
     ).toEqual({
+      canPerformTransactionActions: true,
       canManageAccountAccess: true,
       accountAccessApplies: true,
       canMergeAccounts: true,
@@ -123,6 +126,7 @@ describe('staffAccountPermissions', () => {
   it('drops unknown fields and reads non-lists and non-booleans as nothing', () => {
     expect(
       staffAccountPermissions({
+        canPerformTransactionActions: 'true',
         canMergeAccounts: 'yes',
         editableUserDataFields: ['mail', 'birthday', 'mail'],
         editableOrganizationFields: 'name',
