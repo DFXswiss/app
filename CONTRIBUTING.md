@@ -1298,7 +1298,7 @@ How the workflows of this repository keep it:
 2. Draft or not, no CI until the Review 1 record for the head; then only the light checks start automatically. The label
    `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
-   agent for the work of its authorized task. No suite is deleted.
+   agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
 4. A newer commit cancels everything of the older one at once. The limits of this (skip instructions in a commit
    message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request
    that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
@@ -4477,7 +4477,7 @@ want to test (GitHub: Actions -> the workflow -> Run workflow, or
 `gh workflow run`).
 
 A person may start a heavy suite by hand. An agent starts one only as the
-[A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks) says. This includes `visual.yml` and
+[A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. This includes `visual.yml` and
 `visual-update.yml`. The Review 1, draft, release, deployment, merge, secrets
 and feature switch rules still apply.
 
