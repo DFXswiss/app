@@ -30,6 +30,8 @@ const mockLogout = jest.fn();
 const mockAuthenticate = jest.fn();
 const mockAuthenticateWithChallenge = jest.fn();
 const mockCall = jest.fn();
+// getInviteConfig of the package sends this request
+const mockGetInviteConfig = () => mockCall({ url: 'auth/invite/config', method: 'GET', token: false });
 const mockSign = jest.fn();
 
 jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
@@ -50,6 +52,7 @@ jest.mock('@dfx.swiss/react', () => ({
   useApiSession: () => ({ updateSession: jest.fn() }),
   useUserContext: () => ({ reloadUser: jest.fn(), addSpecialCode: jest.fn() }),
   useApi: () => ({ call: mockCall }),
+  useAuth: () => ({ getInviteConfig: mockGetInviteConfig }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
