@@ -12,9 +12,9 @@ e2e/harness,2026-12-26T11:43:46Z,592.405,16,fail,2027-01-24T00:00:00Z
 e2e/invoices and sepa,2026-12-27T14:28:13Z,62.101,8,pass,
 e2e/kyc,2026-12-27T06:31:49Z,690.331,8,pass,2027-01-03T00:00:00Z
 e2e/lightning,2026-12-27T12:48:30Z,614.705,8,pass,
-e2e/navigation,2026-12-27T11:19:53Z,1624.007,4,pass,2027-01-03T00:00:00Z
-e2e/partner,2026-12-24T16:52:47Z,26.729,4,pass,2027-01-03T00:00:00Z
-e2e/partner dashboard,2026-12-27T14:06:01Z,41.657,16,pass,
+e2e/navigation,2026-12-27T14:44:06Z,160.215,8,pass,
+e2e/partner,2026-12-27T14:46:47Z,109.217,8,pass,
+e2e/partner dashboard,2026-12-27T14:48:37Z,73.861,8,pass,
 e2e/passkey cancel,2026-12-27T13:09:43Z,1094.808,8,pass,
 e2e/passkey confirmation,2026-12-27T04:49:57Z,311.690,16,pass,
 e2e/passkey contacts and invitation,2026-12-27T02:06:53Z,300.958,4,pass,
@@ -58,7 +58,7 @@ jest/components,2026-12-27T13:23:41Z,9.712,2,pass,
 jest/errors,2026-12-25T11:29:26Z,3.335,1,pass,
 jest/financial dashboard,2026-12-27T14:29:38Z,2.625,16,pass,
 jest/kyc,2026-12-27T10:19:10Z,6.647,8,pass,
-jest/navigation and layout,2026-12-27T06:36:48Z,5.652,2,pass,
+jest/navigation and layout,2026-12-27T13:47:32Z,8.988,2,pass,
 jest/partner,2026-12-27T06:37:13Z,3.504,2,pass,
 jest/partner dashboard,2026-12-27T14:30:05Z,2.993,16,pass,
 jest/passkey business,2026-12-26T13:17:13Z,9.309,2,pass,
@@ -94,7 +94,7 @@ visual/buy and sell,2026-12-27T10:52:24Z,121.761,8,pass,
 visual/compliance,2026-12-27T14:00:22Z,132.389,8,pass,
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
 visual/kyc,2026-12-27T14:02:35Z,143.432,8,pass,
-visual/layout,2026-12-27T12:34:59Z,149.541,4,fail,2027-01-03T00:00:00Z
+visual/layout,2026-12-27T14:54:05Z,179.351,8,pass,
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/partner dashboard,2026-12-27T14:09:27Z,138.802,16,pass,
 visual/passkey settings,2026-12-27T09:42:02Z,280.093,8,pass,
