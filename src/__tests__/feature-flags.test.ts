@@ -12,6 +12,7 @@ import {
   featureEnvironment,
   FeatureFlags,
   type FeatureFlagSet,
+  walletBuyFlowOn,
 } from 'src/config/feature-flags';
 
 // A complete switch set built from FEATURE_FLAG_NAMES, each value chosen by its position.
@@ -561,6 +562,65 @@ describe('FeatureFlags', () => {
     loaded.FeatureFlags.serviceNotice = !loaded.FeatureFlags.serviceNotice;
 
     expect(loaded.FEATURE_CONFIG.prd).toEqual(readConfigFile('prd'));
+  });
+});
+
+// /wallet/buy is the wallet's own bank purchase only with both switches; the runtime override takes it away for the
+// tests, never adds it, and no shipped build reads it. Every case sets the switches it needs itself.
+describe('walletBuyFlowOn', () => {
+  const configured = { pages: FeatureFlags.walletTradePages, flow: FeatureFlags.walletBuyFlow };
+
+  function setSwitches(pages: boolean, flow: boolean): void {
+    FeatureFlags.walletTradePages = pages;
+    FeatureFlags.walletBuyFlow = flow;
+  }
+
+  afterEach(() => {
+    setSwitches(configured.pages, configured.flow);
+    delete window.__dfxWalletBuyFlowOff;
+  });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+    [false, false, false],
+  ])('with walletTradePages %p and walletBuyFlow %p is %p in every build', (pages, flow, on) => {
+    setSwitches(pages, flow);
+
+    expect(walletBuyFlowOn('production', 'prd')).toBe(on);
+    expect(walletBuyFlowOn('production', 'test')).toBe(on);
+    expect(walletBuyFlowOn('development', 'loc')).toBe(on);
+    expect(walletBuyFlowOn()).toBe(on);
+  });
+
+  it('reads the override only in a development build or a build of the test switch set', () => {
+    setSwitches(true, true);
+    window.__dfxWalletBuyFlowOff = true;
+
+    expect(walletBuyFlowOn('development', 'loc')).toBe(false);
+    expect(walletBuyFlowOn('test', 'loc')).toBe(false);
+    expect(walletBuyFlowOn('production', 'test')).toBe(false);
+    expect(walletBuyFlowOn()).toBe(false);
+    // A shipped build ignores it.
+    expect(walletBuyFlowOn('production', 'prd')).toBe(true);
+    expect(walletBuyFlowOn('production', 'stg')).toBe(true);
+    expect(walletBuyFlowOn('production', 'dev')).toBe(true);
+  });
+
+  it('takes only true as the override', () => {
+    setSwitches(true, true);
+    (window as unknown as { __dfxWalletBuyFlowOff: unknown }).__dfxWalletBuyFlowOff = 'true';
+
+    expect(walletBuyFlowOn('development', 'loc')).toBe(true);
+  });
+
+  it('never switches the flow on: the override cannot turn a switch that is off on', () => {
+    window.__dfxWalletBuyFlowOff = false;
+    setSwitches(true, false);
+    expect(walletBuyFlowOn('development', 'test')).toBe(false);
+    setSwitches(false, true);
+    expect(walletBuyFlowOn('development', 'test')).toBe(false);
   });
 });
 

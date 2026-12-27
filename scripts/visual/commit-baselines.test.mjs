@@ -56,6 +56,11 @@ function shards(files = [[A], [B], [], []], { sha = SHA, branch = 'feature', byt
   return root;
 }
 
+// What actions/download-artifact leaves for a single artifact: its files directly in the artifacts directory.
+function flatShard(names, options) {
+  return path.join(shards([names], options), 'visual-baselines-1');
+}
+
 test('specOf names the spec of a baseline', () => {
   assert.equal(specOf(A), 'a.spec.ts');
   assert.equal(specOf('loose.png'), undefined);
@@ -148,6 +153,37 @@ test('readShards refuses incomplete, inconsistent and foreign uploads', () => {
     1,
   );
   assert.throws(() => readShards(shards([[], [], [], []])), /rendered no screenshot/);
+});
+
+test('readShards reads the single expected shard from its directory or directly from the artifacts directory', () => {
+  for (const root of [shards([[A, B]]), flatShard([A, B])]) {
+    const { sha, branch, rendered } = readShards(root, 1);
+    assert.equal(sha, SHA);
+    assert.equal(branch, 'feature');
+    assert.deepEqual(
+      [...rendered],
+      [
+        [A, PNG(A)],
+        [B, PNG(B)],
+      ],
+    );
+  }
+});
+
+test('readShards checks a flat upload like any other and reads it only as the single expected shard', () => {
+  assert.throws(() => readShards(flatShard([A])), /expected 4 shards, got 0/);
+  assert.throws(() => readShards(flatShard([A]), 2), /expected 2 shards, got 0/);
+  // One shard expected and nothing there, or not all text files of a shard.
+  assert.throws(() => readShards(tmp(), 1), /expected 1 shards, got 0/);
+  for (const name of ['sha.txt', 'branch.txt', 'written.txt']) {
+    const root = flatShard([A]);
+    fs.rmSync(path.join(root, name));
+    assert.throws(() => readShards(root, 1), /expected 1 shards, got 0/);
+  }
+  assert.throws(() => readShards(flatShard(['../evil.png']), 1), /refused file name/);
+  assert.throws(() => readShards(flatShard([A], { bytes: { [A]: Buffer.from('nope') } }), 1), /not a PNG/);
+  assert.throws(() => readShards(flatShard([A]), 1, 8), /too large/);
+  assert.throws(() => readShards(flatShard([]), 1), /rendered no screenshot/);
 });
 
 test('planChanges adds new and changed files and removes orphans and the macOS baselines of rendered specs', () => {
@@ -345,6 +381,43 @@ test('main commits a partial run: only the named specs, from the checked list of
   await assert.rejects(
     main({ ...fail, env: { ...env, PARTIAL: 'false', SPECS: 'a.spec.ts' }, artifactsDir: shards([[A]]) }),
     /spec files named in a full run/,
+  );
+});
+
+test('main commits a partial run with one part, whose upload lies directly in the artifacts directory', async () => {
+  const env = { REPOSITORY: 'o/r', RUN_URL: 'run', GH_TOKEN: 't', ...TARGET };
+  const partial = { ...env, SHARDS: '1', PARTIAL: 'true', SPECS: 'a.spec.ts' };
+  const lines = [];
+  const { impl, calls } = fakeFetch([committed('c1')]);
+  const urls = await main({
+    env: partial,
+    artifactsDir: flatShard([A]),
+    checkoutDir: tmp(),
+    fetchImpl: impl,
+    log: (line) => lines.push(line),
+  });
+  assert.deepEqual(urls, ['u/c1']);
+  assert.deepEqual(lines, ['partial run of a.spec.ts: rendered 1, changed or new 1, removed 0', 'committed u/c1']);
+  assert.deepEqual(calls[0].body.variables.input.fileChanges.additions, [
+    { path: `${BASELINE_DIR}/${A}`, contents: PNG(A).toString('base64') },
+  ]);
+
+  // The upload must still name the resolved commit and branch, and hold only files of the named specs.
+  const fail = {
+    env: partial,
+    checkoutDir: tmp(),
+    fetchImpl: () => assert.fail('nothing may be committed'),
+    log: () => undefined,
+  };
+  await assert.rejects(
+    main({ ...fail, artifactsDir: flatShard([A], { sha: 'b'.repeat(40) }) }),
+    /the shards rendered feature@b{40}, not feature@a{40}/,
+  );
+  await assert.rejects(main({ ...fail, artifactsDir: flatShard([A], { branch: 'other' }) }), /rendered other@/);
+  await assert.rejects(main({ ...fail, artifactsDir: flatShard([A, B]) }), /which belongs to no named spec/);
+  await assert.rejects(
+    main({ ...fail, env: { ...partial, SHARDS: '2' }, artifactsDir: flatShard([A]) }),
+    /expected 2 shards, got 0/,
   );
 });
 

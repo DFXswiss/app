@@ -1093,7 +1093,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   case registers a wallet with a virtual passkey, lets its tile sign in to the
   API with the wallet's address, and makes that account ready for trading by SQL (KYC level, limit, trade approval,
   mail, personal data) and with a bank account; the sale also pays the wallet on regtest and inserts a `deposit` row.
-  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. Three cases are written for
+  They follow the app switch `walletTradePages` and end after the hand-off to `/buy` while it is off. A third case
+  (PW-TR-022) runs `/wallet/buy` with the app switch `walletBuyFlow` off, which no build of the harness has: it sets
+  `window.__dfxWalletBuyFlowOff` before the app starts (`walletBuyFlowOn` of `src/config/feature-flags.ts` reads it
+  only in a development build and a build of the test switch set), and the page then holds the app's buy form in the
+  wallet's page, gets a quote of the real API for the wallet's own account and places its order. Three cases are written for
   the order forms of the Safe (deposit, withdrawal, swap) and do **not** run in this harness either. The Safe sends an
   order with the token of its custody user (`POST /v1/custody/order`, a route of the role Custody), so they need an
   API with the feature flag `custody` on (which mounts the custody routes), with the feature flag `custodyWalletLogin`
@@ -3354,7 +3358,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   does not prove a quote, a fee, a QR bill or bank details of the real API, nor that the confirmation sets the order to
   waiting for the payment; a `401` of the fixture shows only that the app locks the wallet. The real tests are the buy
   cases of `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-password-wallet.spec.ts` below; no
-  real bank transfer is part of either.
+  real bank transfer is part of either. One more case shows the page with the switch `walletBuyFlow` off
+  (`wallet-buy-app-form-390`): it sets `window.__dfxWalletBuyFlowOff`, the runtime switch-off that only a development
+  build and a build of the test switch set read (`walletBuyFlowOn` of `src/config/feature-flags.ts`), and opens
+  `/wallet/buy` with the same fixtures (the scenario of an offer, an account of KYC level 30). The page then holds the
+  app's buy form in the wallet's page, with the amount it starts with and the payment details of the fixture's quote;
+  the case also checks that the wallet's two steps and their fitted page are absent and that the style sheet of
+  `wallet-trade-kit` is not in the document. It has one screenshot at 390×844 and no size check, because the app's form
+  scrolls like every other wallet page. The gate builds with the switch on, so the shot does not prove a build whose
+  switch set has it off; the real case is PW-TR-022 of `e2e-stack/specs/passkey-wallet.spec.ts`, which uses the same
+  override on the harness build.
 - **The full-stack wallet buy plants the starting state of a purchase.** The buy cases of
   `e2e-stack/specs/passkey-wallet.spec.ts` (a PRF session) and `e2e-stack/specs/passkey-password-wallet.spec.ts` (a
   password session) share `e2e-stack/specs/fixtures/wallet-buy.ts`. The account the wallet's sign-in opened starts

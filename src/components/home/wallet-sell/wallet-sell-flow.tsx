@@ -29,6 +29,10 @@ import { useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.ho
 import { quotableAmount, sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
 import './wallet-sell.css';
 
+// The frame of the page's sign-in states comes with the flow's code, as the purchase's: one request for both
+// (walletTradeFrame and walletSellFlowCode of wallet-trade.tsx), and none while the flow is off.
+export { TradeSignInFrame } from '../wallet-trade-kit/sign-in-frame';
+
 // Up to this many currencies the sale offers them as a segment under the proceeds; more open as a menu at the unit.
 const SEGMENT_CURRENCIES = 3;
 
