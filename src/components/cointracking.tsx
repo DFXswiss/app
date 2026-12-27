@@ -63,8 +63,13 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
   const accountScope = `account:${user?.accountId ?? ''}`;
   const accountScopeRef = useRef(accountScope);
   accountScopeRef.current = accountScope;
-  const [generated, setGenerated] = useState<{ scope: string; key: string; secret: string }>();
+  // `listsAfter` is the newest list request when the key arrived: only a list of a later request surely knows the key,
+  // so only such a list without it tells that the key was deleted elsewhere.
+  const [generated, setGenerated] = useState<{ scope: string; key: string; secret: string; listsAfter: number }>();
   const generatedKey = generated?.scope === accountScope ? generated : undefined;
+  // The generated key the user context has reported as its key (keyCT): once seen there, a keyCT without it or with
+  // another key confirms that it was deleted or replaced.
+  const keyCTSeen = useRef<string | undefined>(undefined);
   // The DFX API's switch historyApiKeyList, which the app follows through the capability canManageHistoryApiKeys of the
   // user: every history key of the account with a delete per key, instead of the one key of keyCT. Off while the API
   // has not said it is on (no user yet, a failed load, an older API).
@@ -169,7 +174,11 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
     generateKeyCT(filterCT)
       .then((keys) => {
         if (scope !== accountScopeRef.current) return;
-        setGenerated(keys?.key && keys.secret ? { scope, key: keys.key, secret: keys.secret } : undefined);
+        setGenerated(
+          keys?.key && keys.secret
+            ? { scope, key: keys.key, secret: keys.secret, listsAfter: keysRequest.current }
+            : undefined,
+        );
       })
       .catch((error: ApiError) => scope === accountScopeRef.current && setError(error.message ?? 'Unknown error'))
       .finally(() => setIsKeyLoading(false));
@@ -204,6 +213,21 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
     setGenerated((current) => (current?.scope === accountScope ? current : undefined));
   }, [accountScope]);
 
+  // The user context confirms that the generated key was deleted or replaced (for example through the one-key view, or
+  // elsewhere): its keyCT showed the key and now shows none or another one. The key and its secret are dropped.
+  useEffect(() => {
+    if (!generatedKey) {
+      keyCTSeen.current = undefined;
+      return;
+    }
+    if (keyCT === generatedKey.key) {
+      keyCTSeen.current = generatedKey.key;
+    } else if (keyCTSeen.current === generatedKey.key) {
+      keyCTSeen.current = undefined;
+      setGenerated(undefined);
+    }
+  }, [keyCT, generatedKey?.key]);
+
   useEffect(() => {
     if (!keyListScope) return;
 
@@ -212,8 +236,19 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
     getKeysCT()
       .then((list) => {
         if (request !== keysRequest.current) return;
-        setKeyRows({ scope, keys: list ?? [] });
+        const rows = list ?? [];
+        setKeyRows({ scope, keys: rows });
         setKeyRowsError(undefined);
+        // A list of this account requested after the key was generated, without that key: the key was deleted
+        // elsewhere, and it and its secret are dropped.
+        setGenerated((current) =>
+          current &&
+          current.scope === scope &&
+          request > current.listsAfter &&
+          !rows.some((k) => k.type === ApiKeyType.ACCOUNT && k.key === current.key)
+            ? undefined
+            : current,
+        );
       })
       .catch(
         (error: ApiError) =>
@@ -284,10 +319,13 @@ export default function CoinTracking({ rootRef }: { rootRef: React.RefObject<HTM
     </StyledVerticalStack>
   );
 
-  // A key generated on this screen shows with its one-time secret on its own until its row is in the list, also while
-  // the list loads again or its reload failed.
+  // A key generated on this screen shows with its one-time secret on its own whenever its row does not render: while
+  // the list loads, when a reload failed (the error replaces the list, also a list of before that held the row) and
+  // while the list has no row of it.
+  const generatedRowRenders =
+    !keysError && !!keys?.some((k) => k.type === ApiKeyType.ACCOUNT && k.key === generatedKey?.key);
   const newKey =
-    generatedKey && !keys?.some((k) => k.type === ApiKeyType.ACCOUNT && k.key === generatedKey.key) ? (
+    generatedKey && !generatedRowRenders ? (
       <StyledVerticalStack gap={2} full>
         <p className="font-semibold">{translate('screens/payment', 'API key of your account')}</p>
         <StyledDataTable alignContent={AlignContent.RIGHT} minWidth={false}>

@@ -1655,7 +1655,7 @@ export const FeatureTree: Page[] = [
         // the tree: it exists on the DEV, STG and localhost hosts, and elsewhere only with ?feature=Agent. The login
         // card shows it only where home.screen.tsx allows the agent login as well.
         id: 'login-with-agent',
-        title: 'AI agent',
+        title: 'Key pair (suitable for AI agents)',
         img: '/images/wallets/ai-agent.svg',
         feature: 'agent',
         openOnTestNetwork: true,
