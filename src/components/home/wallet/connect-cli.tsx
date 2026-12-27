@@ -10,7 +10,7 @@ import {
   StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { UseFormReturn, useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { WalletBlockchains, WalletType, useWalletContext } from '../../../contexts/wallet.context';
@@ -190,7 +190,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
   const [isLoading, setIsLoading] = useState(false);
   // raised to load a new sign info for the same address: at the challenge's expiry and after a failed sign-in
   const [refresh, setRefresh] = useState(0);
-  const signMessageRef = useRef<string>();
+  const signMessageRef = useRef<string | undefined>(undefined);
 
   const requiresKey = [Blockchain.CARDANO, Blockchain.INTERNET_COMPUTER].includes(blockchain);
   const hasKey = !requiresKey || key;

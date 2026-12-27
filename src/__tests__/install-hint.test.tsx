@@ -1,3 +1,5 @@
+import type { JSX } from 'react';
+
 let mockIsMobile = false;
 
 jest.mock('@dfx.swiss/react-components', () => {

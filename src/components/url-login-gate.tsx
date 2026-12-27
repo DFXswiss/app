@@ -1,5 +1,5 @@
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { PropsWithChildren, useState } from 'react';
+import { PropsWithChildren, useState, type JSX } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   getPendingUrlLogin,

@@ -1,5 +1,6 @@
 // Component-level: the CLI wallet uses the real ConnectBase with replaced contexts and controls.
 
+import type { JSX } from 'react';
 import { Control, FieldValues } from 'react-hook-form';
 
 const mockLogin = jest.fn();
