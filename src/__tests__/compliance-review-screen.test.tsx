@@ -2110,6 +2110,40 @@ describe('tax residence tab (shown only for a user who has the step)', () => {
       expect(screen.queryByText(/^error:/)).not.toBeInTheDocument();
     });
 
+    // Dot, colour and panel of the open tab speak about the step of the link, not about the step findLatestStep picks
+    it('gives the dot and the colour of the tab the older completed attempt of the link beside a newer one in review', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '21';
+      await renderLoaded(mockData({ kycSteps: [older('Completed'), newer()] }));
+
+      const button = tab('Steuerlicher Wohnsitz');
+      expect(button.querySelector('span')).toHaveClass('bg-dfxGreen-100');
+      expect(button.querySelector('span')).not.toHaveClass('bg-dfxYellow-500');
+      // the open tab carries the active colour, never the colour of another attempt
+      expect(button).toHaveClass('bg-white');
+      expect(button).not.toHaveClass('bg-dfxGray-300');
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'Completed' }));
+    });
+
+    it('gives the dot of the tab the step of the link, not the newer completed attempt', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '21';
+      await renderLoaded(mockData({ kycSteps: [older('Failed'), newer('Completed')] }));
+
+      expect(tab('Steuerlicher Wohnsitz').querySelector('span')).toHaveClass('bg-dfxRed-100');
+      expect(mockReviewProps?.step).toEqual(expect.objectContaining({ id: 21, status: 'Failed' }));
+    });
+
+    it('keeps the dot of the tab on its newest attempt when the link names a step the account does not have', async () => {
+      mockTabParam = 'taxResidence';
+      mockStepParam = '99';
+      await renderLoaded(mockData({ kycSteps: [older('Failed'), newer('Completed')] }));
+
+      expect(tab('Steuerlicher Wohnsitz').querySelector('span')).toHaveClass('bg-dfxGreen-100');
+      expect(screen.getByRole('alert')).toHaveTextContent('Der Step 99 ist kein TaxResidence-Step dieses Kontos.');
+      expect(mockReviewProps).toBeUndefined();
+    });
+
     it('still opens the older attempt in review after the newer one was decided', async () => {
       mockTabParam = 'taxResidence';
       mockStepParam = '21';
@@ -2940,6 +2974,29 @@ describe('tab badges, colors and panels', () => {
       false,
     ],
     ['an open change', [mockStep('AddressChange', 'Pending')], 'bg-dfxGray-300', true],
+    // The tab speaks about the change step the Stammdaten panel shows (findLatestStep), not about older attempts
+    [
+      'an old failed change beside a newer completed one',
+      [mockStep('NameChange', 'Failed', 1), mockStep('NameChange', 'Completed', 2)],
+      'bg-dfxGreen-100/20',
+      false,
+    ],
+    [
+      'an open review beside an older failed change',
+      [mockStep('NameChange', 'Failed', 1), mockStep('NameChange', 'ManualReview', 2)],
+      'bg-dfxGray-300',
+      true,
+    ],
+    [
+      'a newer failed address change beside a completed name change',
+      [
+        mockStep('NameChange', 'Completed', 1),
+        mockStep('AddressChange', 'Completed', 2),
+        mockStep('AddressChange', 'Failed', 3),
+      ],
+      'bg-dfxRed-100/20',
+      false,
+    ],
   ])('renders Stammdaten for %s', async (_name, kycSteps, color, hasBadge) => {
     await renderLoaded(mockData({ kycSteps }));
     const button = tab('Stammdaten');
@@ -2961,7 +3018,7 @@ describe('tab badges, colors and panels', () => {
     else expect(badge).toBeNull();
   });
 
-  it('uses the higher sequence number for a duplicated step name', async () => {
+  it('uses the newer step for a duplicated step name', async () => {
     await renderLoaded(
       mockData({
         kycSteps: [mockStep('Recommendation', 'Failed', 1), mockStep('Recommendation', 'Completed', 2)],
@@ -2969,6 +3026,63 @@ describe('tab badges, colors and panels', () => {
     );
     expect(tab('Recommendation')).toHaveClass('bg-dfxGreen-100/20');
     expect(tab('Recommendation').querySelector('span')).toHaveClass('bg-dfxGreen-100');
+  });
+
+  // The API counts the sequence number per name and type: a new video ident starts at 0 beside an auto ident at 1
+  it('shows the Ident tab open for a new video ident in ManualReview beside a completed auto ident', async () => {
+    await renderLoaded(
+      mockData({
+        kycSteps: [
+          { ...mockStep('Ident', 'Completed', 1), id: 10, type: 'SumsubAuto' },
+          { ...mockStep('Ident', 'ManualReview', 0), id: 20, type: 'SumsubVideo' },
+        ],
+      }),
+    );
+    expect(tab('Ident')).toHaveClass('bg-dfxGray-300');
+    expect(tab('Ident')).not.toHaveClass('bg-dfxGreen-100/20');
+    expect(tab('Ident').querySelector('span')).toHaveClass('bg-dfxYellow-500');
+  });
+
+  it('gives the tab and the panel the open review, not a newer completed step', async () => {
+    mockTabParam = 'recommendation';
+    await renderLoaded(
+      mockData({
+        kycSteps: [
+          { ...mockStep('Recommendation', 'ManualReview', 0), id: 1 },
+          { ...mockStep('Recommendation', 'Completed', 1), id: 2 },
+        ],
+      }),
+    );
+    expect(tab('Recommendation').querySelector('span')).toHaveClass('bg-dfxYellow-500');
+    expect(mockReviewProps?.step?.id).toBe(1);
+  });
+
+  it('gives the tab and the panel the account own step, not an inherited completed step with a higher id', async () => {
+    mockTabParam = 'recommendation';
+    await renderLoaded(
+      mockData({
+        kycSteps: [
+          { ...mockStep('Recommendation', 'Completed', -101), id: 9 },
+          { ...mockStep('Recommendation', 'Failed', 0), id: 4 },
+        ],
+      }),
+    );
+    expect(tab('Recommendation').querySelector('span')).toHaveClass('bg-dfxRed-100');
+    expect(mockReviewProps?.step?.id).toBe(4);
+  });
+
+  it('gives the tab and the panel an inherited open review before an own completed step', async () => {
+    mockTabParam = 'recommendation';
+    await renderLoaded(
+      mockData({
+        kycSteps: [
+          { ...mockStep('Recommendation', 'Completed', 0), id: 8 },
+          { ...mockStep('Recommendation', 'ManualReview', -101), id: 2 },
+        ],
+      }),
+    );
+    expect(tab('Recommendation').querySelector('span')).toHaveClass('bg-dfxYellow-500');
+    expect(mockReviewProps?.step?.id).toBe(2);
   });
 
   it('hides organization tabs for Personal and shows them with the group separator for Organization', async () => {
