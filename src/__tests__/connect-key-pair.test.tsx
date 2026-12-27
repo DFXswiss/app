@@ -2,12 +2,18 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { agentLoginAllowed } from '../components/home/agent-environment';
 import ConnectKeyPair from '../components/home/connect-key-pair';
 
-const mockCall = jest.fn();
+const mockConfig = jest.fn();
+const mockChallenge = jest.fn();
+const mockSignIn = jest.fn();
 const mockLogout = jest.fn();
 const mockSetSession = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
-  useApi: () => ({ call: mockCall }),
+  useAuth: () => ({
+    getInviteConfig: mockConfig,
+    requestKeyPairChallenge: mockChallenge,
+    signInWithKeyPair: mockSignIn,
+  }),
   useSessionContext: () => ({ logout: mockLogout }),
 }));
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -24,17 +30,12 @@ const KEY = 'A'.repeat(43);
 const OTHER_KEY = `B${'A'.repeat(42)}`;
 const SIGNATURE = 'A'.repeat(86);
 
-type Request = { url: string; method: string; data?: Record<string, string>; token?: boolean };
-type Answer = (request: Request) => Promise<unknown>;
-
-let config: Answer;
-let challenge: Answer;
-let signIn: Answer;
 let issued: number;
 
-function requests(url: string): Request[] {
-  return mockCall.mock.calls.map(([request]) => request as Request).filter((request) => request.url === url);
-}
+const issueChallenge = async () => {
+  issued += 1;
+  return { challenge: `c${issued}`, message: `line one\nchallenge: ${issued}`, expiry: '2027-01-01T00:05:00.000Z' };
+};
 
 function message(): string {
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Challenge' }).value;
@@ -65,22 +66,9 @@ async function openWithChallenge() {
 beforeEach(() => {
   jest.clearAllMocks();
   issued = 0;
-  config = async () => ({ invitation: true, pendingInvite: true, keyPairLogin: true });
-  challenge = async () => {
-    issued += 1;
-    return { challenge: `c${issued}`, message: `line one\nchallenge: ${issued}`, expiry: '2027-01-01T00:05:00.000Z' };
-  };
-  signIn = async () => ({ accessToken: 'test-token' });
-  mockCall.mockImplementation((request: Request) => {
-    switch (request.url) {
-      case 'auth/invite/config':
-        return config(request);
-      case 'auth/keyPair/challenge':
-        return challenge(request);
-      default:
-        return signIn(request);
-    }
-  });
+  mockConfig.mockResolvedValue({ invitation: true, pendingInvite: true, keyPairLogin: true });
+  mockChallenge.mockImplementation(issueChallenge);
+  mockSignIn.mockResolvedValue({ accessToken: 'test-token' });
   mockLogout.mockResolvedValue(undefined);
   mockSetSession.mockResolvedValue(undefined);
 });
@@ -115,36 +103,36 @@ describe('ConnectKeyPair', () => {
     ['answers false', async () => ({ keyPairLogin: false })],
     ['answers nothing', async () => undefined],
     ['fails', () => Promise.reject(new Error('offline'))],
-  ])('says only that the method is not available when the API %s', async (_label, answer: Answer) => {
-    config = answer;
+  ])('says only that the method is not available when the API %s', async (_label, answer: () => Promise<unknown>) => {
+    mockConfig.mockImplementation(answer);
     const { container } = render(<ConnectKeyPair onLogin={jest.fn()} />);
     expect(screen.getByText('loading')).toBeInTheDocument();
     expect(await screen.findByRole('status')).toHaveTextContent('This login method is not available.');
     expect(container.textContent).toBe('This login method is not available.');
-    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockConfig).toHaveBeenCalledTimes(1);
+    expect(mockChallenge).not.toHaveBeenCalled();
   });
 
-  it('asks for a challenge once the public key is complete, without the session', async () => {
+  it('asks for a challenge once the public key is complete', async () => {
     await open();
     fill('Public key (Ed25519, base64url)', KEY.slice(1));
     fill('Public key (Ed25519, base64url)', `${KEY.slice(1)}B`);
-    expect(requests('auth/keyPair/challenge')).toEqual([]);
+    expect(mockChallenge).not.toHaveBeenCalled();
     fill('Public key (Ed25519, base64url)', KEY);
     await waitFor(() => expect(message()).toBe('line one\nchallenge: 1'));
-    expect(requests('auth/keyPair/challenge')).toEqual([
-      { url: 'auth/keyPair/challenge', method: 'POST', data: { publicKey: KEY }, token: false },
-    ]);
-    expect(mockCall.mock.calls.every(([request]) => (request as Request).token === false)).toBe(true);
+    expect(mockChallenge.mock.calls).toEqual([[KEY]]);
   });
 
   it('shows only the challenge of the key in the field', async () => {
     const answers: ((value: unknown) => void)[] = [];
     const failures: ((error: unknown) => void)[] = [];
-    challenge = () =>
-      new Promise((resolve, reject) => {
-        answers.push(resolve);
-        failures.push(reject);
-      });
+    mockChallenge.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push(resolve);
+          failures.push(reject);
+        }),
+    );
     await open();
     fill('Public key (Ed25519, base64url)', KEY);
     fill('Public key (Ed25519, base64url)', OTHER_KEY);
@@ -165,14 +153,7 @@ describe('ConnectKeyPair', () => {
     fireEvent.submit(screen.getByRole('form'));
     expect(screen.getByRole('button', { name: 'Login' })).toBeDisabled();
     await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
-    expect(requests('auth/keyPair')).toEqual([
-      {
-        url: 'auth/keyPair',
-        method: 'POST',
-        data: { publicKey: KEY, challenge: 'c1', signature: SIGNATURE },
-        token: false,
-      },
-    ]);
+    expect(mockSignIn.mock.calls).toEqual([[KEY, 'c1', SIGNATURE]]);
     expect(mockSetSession.mock.calls).toEqual([['test-token']]);
     expect(mockLogout.mock.invocationCallOrder[0]).toBeLessThan(mockSetSession.mock.invocationCallOrder[0]);
   });
@@ -184,7 +165,7 @@ describe('ConnectKeyPair', () => {
     [403, 'This login is not allowed. Please contact our support.'],
     [500, 'Something went wrong. Please try again.'],
   ])('shows a refusal with %s and brings a new challenge', async (statusCode, text) => {
-    signIn = () => Promise.reject({ statusCode });
+    mockSignIn.mockRejectedValue({ statusCode });
     const { onLogin } = await openWithChallenge();
     fill('Signature (base64url)', SIGNATURE);
     clickLogin();
@@ -198,21 +179,19 @@ describe('ConnectKeyPair', () => {
   });
 
   it('asks again for a challenge whose request failed', async () => {
-    const answer = challenge;
-    challenge = () => Promise.reject({ statusCode: 429 });
+    mockChallenge.mockRejectedValueOnce({ statusCode: 429 });
     await open();
     fill('Public key (Ed25519, base64url)', KEY);
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts.');
-    challenge = answer;
     clickLogin();
     await waitFor(() => expect(message()).toBe('line one\nchallenge: 1'));
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(requests('auth/keyPair')).toEqual([]);
+    expect(mockSignIn).not.toHaveBeenCalled();
   });
 
   it('changes nothing after the page was left', async () => {
     let answer: (value: unknown) => void = () => undefined;
-    signIn = () => new Promise((resolve) => (answer = resolve));
+    mockSignIn.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const first = await openWithChallenge();
     fill('Signature (base64url)', SIGNATURE);
     clickLogin();
@@ -222,17 +201,17 @@ describe('ConnectKeyPair', () => {
     expect(first.onLogin).not.toHaveBeenCalled();
 
     let fail: (error: unknown) => void = () => undefined;
-    signIn = () => new Promise((_resolve, reject) => (fail = reject));
+    mockSignIn.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
     issued = 0;
     const second = await openWithChallenge();
     fill('Signature (base64url)', SIGNATURE);
     clickLogin();
     second.unmount();
-    const before = mockCall.mock.calls.length;
+    const before = mockChallenge.mock.calls.length;
     await act(async () => fail({ statusCode: 401 }));
-    expect(mockCall).toHaveBeenCalledTimes(before);
+    expect(mockChallenge).toHaveBeenCalledTimes(before);
 
-    config = () => new Promise((resolve) => (answer = resolve));
+    mockConfig.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const third = render(<ConnectKeyPair onLogin={jest.fn()} />);
     third.unmount();
     await act(async () => answer({ keyPairLogin: true }));

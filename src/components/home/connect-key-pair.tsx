@@ -1,9 +1,8 @@
-import { ApiError, useSessionContext } from '@dfx.swiss/react';
+import { ApiError, type KeyPairChallenge, useAuth, useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState, type FormEvent, type JSX } from 'react';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { useWalletContext } from '../../contexts/wallet.context';
-import { type KeyPairChallenge, useKeyPairLoginApi } from '../../hooks/key-pair-login.hook';
 
 // Base64url without padding of the 32 bytes of the public key and of the 64 bytes of the signature, as the DFX API
 // takes them.
@@ -33,7 +32,7 @@ function errorText(error: ApiError): string {
 export default function ConnectKeyPair({ onLogin }: { onLogin: () => void }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (text: string) => translate('screens/home', text);
-  const { isKeyPairLoginOffered, requestKeyPairChallenge, signInWithKeyPair } = useKeyPairLoginApi();
+  const { getInviteConfig, requestKeyPairChallenge, signInWithKeyPair } = useAuth();
   const { setSession } = useWalletContext();
   const { logout } = useSessionContext();
 
@@ -49,7 +48,9 @@ export default function ConnectKeyPair({ onLogin }: { onLogin: () => void }): JS
 
   useEffect(() => {
     isMounted.current = true;
-    isKeyPairLoginOffered()
+    // an API that does not have the login yet answers without the field, which counts as not offered
+    getInviteConfig()
+      .then((config) => config?.keyPairLogin === true)
       .catch(() => false)
       .then((offered) => isMounted.current && setIsOffered(offered));
     return () => {
@@ -79,7 +80,7 @@ export default function ConnectKeyPair({ onLogin }: { onLogin: () => void }): JS
 
     setIsSigningIn(true);
     try {
-      const accessToken = await signInWithKeyPair(publicKey, challenge.challenge, signature);
+      const { accessToken } = await signInWithKeyPair(publicKey, challenge.challenge, signature);
       if (!isMounted.current) return;
       await logout();
       await setSession(accessToken);

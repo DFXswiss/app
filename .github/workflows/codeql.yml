@@ -1,7 +1,8 @@
 name: "CodeQL Advanced"
 
-# On request only (owner decision of 2026-12-09): no pull_request, push or
-# schedule trigger. Start it by hand on the branch to analyse:
+# On request only, as the A38 method says for a heavy suite
+# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks):
+# no pull_request, push or schedule trigger. Start it by hand on the branch to analyse:
 # `gh workflow run codeql.yml --repo DFXswiss/app --ref <branch>` (CONTRIBUTING.md,
 # "Tests on demand"). It is no required check of a pull request.
 on:
