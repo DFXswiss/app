@@ -17,6 +17,9 @@ import { CHF_WITHOUT_PERSONAL_IBAN, openWalletBuy, type BuyScenario } from './he
  * that only fit dense (the count is in the pull request that added this spec). With WALLET_BUY_TOP_OFF=1 the space above
 the title bar is taken away, and the check that the title bar keeps its margin must fail. A run without either variable
 is the gate.
+ *
+ * The last group shows the page with the switch off (`window.__dfxWalletBuyFlowOff`): the app's buy form in the wallet's
+ * page, with the same fixtures.
  */
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
@@ -1163,5 +1166,53 @@ test.describe('wallet buy flow: where even the compact step does not fit, the co
     }
     // At least one of these states really needs the scrolling content area, so the case proves it, not only fits.
     expect(scrolled.length, `states that scrolled: ${scrolled.join(', ')}`).toBeGreaterThan(0);
+  });
+});
+
+// The switch walletBuyFlow (src/config/features/) off: /wallet/buy holds the app's buy form in the wallet's page
+// (WalletTrade of wallet-trade.tsx with the buy screen in wallet mode), not the wallet's two steps. The gate builds with
+// the switch on, so the case switches it off with `window.__dfxWalletBuyFlowOff`, the runtime switch-off that only a
+// development build and a build of the test switch set read (walletBuyFlowOn of src/config/feature-flags.ts). The page
+// then is no fitted page: it scrolls like every other wallet page, and nothing of the flow's own code or style sheet
+// (wallet-trade-kit) is loaded. The DFX API is answered by the same fixtures as the flow (scenario `ok`).
+test.describe('wallet buy page with walletBuyFlow off', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  test.describe.configure({ timeout: 120_000 });
+
+  test("the page holds the app's buy form in the wallet's page", async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletBuyFlowOff?: boolean }).__dfxWalletBuyFlowOff = true;
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    // An account without the capability for a personal IBAN (KYC level 30), as wallet-trade-unavailable.spec.ts has
+    // it: the form shows the quote's payment details at once.
+    const unexpected = await openWalletBuy(page, 'ok', { form: false, kycLevel: 30 });
+    const buy = page.getByRole('region', { name: 'Buy' });
+    // The app's form: its amount field with the amount it starts with, and the payment details of the quote.
+    await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });
+    await expect(buy.getByRole('spinbutton').first()).toHaveValue('300');
+    await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 30_000 });
+    await expect(buy.getByRole('button', { name: 'Click here once you have issued the transfer' })).toBeEnabled({
+      timeout: 30_000,
+    });
+    await shot(page, 'wallet-buy-app-form-390.png');
+
+    // Not the wallet's two steps, and not their fitted page.
+    await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
+    await expect(page.locator('.wtk-fit')).toHaveCount(0);
+    await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
+    // The style sheet of wallet-trade-kit is not in the document: `--wtk-gap` is a property only it declares.
+    const kitStyles = await page.evaluate(() =>
+      Array.from(document.styleSheets).some((sheet) => {
+        try {
+          return Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('--wtk-gap'));
+        } catch {
+          return false;
+        }
+      }),
+    );
+    expect(kitStyles, 'the style sheet of wallet-trade-kit is loaded with walletBuyFlow off').toBe(false);
+    expect(unexpected).toEqual([]);
   });
 });

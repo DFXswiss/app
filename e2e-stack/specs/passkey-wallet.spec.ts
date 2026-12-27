@@ -2950,7 +2950,102 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(await shownAddresses(page)).toEqual([]);
   }
 
-  // PW-TR-006, the password twin of the case above: a password account (a passkey without PRF) on the loc build against
+  // PW-TR-022: the switch walletBuyFlow (src/config/features/) off. Every build of the harness has the test switch set,
+  // where it is on, so the case switches it off itself with the runtime override `window.__dfxWalletBuyFlowOff`,
+  // which only a development build and a build of the test switch set read (walletBuyFlowOn of
+  // src/config/feature-flags.ts), as wallet-entry-points.spec.ts does for walletEntryPoints. /wallet/buy then holds the
+  // app's buy form in the wallet's page: its amount field, a quote of the real API for the wallet's own account with its
+  // payment details, and the order that quote's confirmation places; never the wallet's two steps or their fitted page.
+  // It needs the wallet's own page (walletTradePages), followed and recorded like the tiles case.
+  test("with walletBuyFlow off /wallet/buy holds the app's buy form in the wallet's page: a quote of the real API and its order", async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    await setWalletApiReachable(true);
+    test.skip(
+      !switchOn('walletTradePages'),
+      'walletTradePages is off in the test switch set: the tile hands off to /buy',
+    );
+    // For every document of this page, so the reload of makeTradeReady keeps the position.
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletBuyFlowOff?: boolean }).__dfxWalletBuyFlowOff = true;
+    });
+    test.info().annotations.push({ type: 'switch', description: 'walletBuyFlow=off (runtime override)' });
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E buy app form wallet');
+    const address = await openReceiveAddress(page);
+
+    // The tile opens the wallet's own page with the app's form, and the visit signs the wallet's address in to DFX.
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await expectBuyOpen(page, true);
+    const buy = walletPage(page, 'Buy');
+    await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+    const noOwnSteps = async () => {
+      await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
+      await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
+      await expect(page.locator('.wtk-fit')).toHaveCount(0);
+      await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
+    };
+    await noOwnSteps();
+    await buy.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+
+    // With a tradable account the form gets a real quote for the amount it starts with, on the wallet's own account.
+    await makeTradeReady(page, address);
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    const buyQuotes = recordQuotes<{ amount?: number; estimatedAmount?: number; iban?: string; isValid?: boolean }>(
+      page,
+      '/v1/buy/paymentInfos',
+    );
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    await expectBuyOpen(page, true);
+    await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
+    await noOwnSteps();
+    // The amount field of the app's form, with the amount the form starts with.
+    const amount = buy.getByRole('spinbutton').first();
+    await expect(amount).toBeVisible();
+    const spent = Number(await amount.inputValue());
+    expect(spent, 'the form starts with an amount').toBeGreaterThan(0);
+    await expect
+      .poll(
+        () =>
+          buyQuotes.some(
+            (quote) =>
+              quote.isValid === true &&
+              Number(quote.amount) === spent &&
+              Number(quote.estimatedAmount) > 0 &&
+              Boolean(quote.iban),
+          ),
+        { message: `a valid quote of the real API for ${spent} with bank details`, timeout: 30_000 },
+      )
+      .toBe(true);
+    expect(await shownAddresses(page)).toEqual([]);
+    await expect(buy.getByTestId('receiving-address')).toHaveCount(0);
+
+    // The confirmation of the app's form places the order on the wallet's own account and chain, and Finish returns
+    // into the wallet.
+    const confirmed = page.waitForResponse(
+      (response) =>
+        /\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(new URL(response.url()).pathname) &&
+        response.request().method() === 'PUT',
+      { timeout: 30_000 },
+    );
+    await buy.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+    expect((await confirmed).ok()).toBe(true);
+    const order = await waitForRow<{ asset: string }>(
+      `SELECT a."uniqueName" AS asset FROM buy b JOIN asset a ON a.id = b."assetId"
+       JOIN "user" u ON u.id = b."userId" WHERE u.address = $1 ORDER BY b.id DESC LIMIT 1`,
+      [address],
+      20000,
+    );
+    expect(order.asset).toBe('BitcoinRegtest/BTC');
+    await buy.getByRole('button', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    await expectDesk(page);
+  });
+
+  // PW-TR-006, the password twin of the tiles case (PW-TR-001) above: a password account (a passkey without PRF) on the loc build against
   // the wallet-api of the loc build, whose DFX login the harness's `api` accepts (the `loc` login text). It follows the
   // password wallet on both sides of that build (passwordWalletOn with the loc wallet-api) and the app switch
   // walletTradePages: while that one is off, the tile hands off to the app's earlier /buy (expectBuyOpen) and the case
