@@ -89,6 +89,126 @@
       "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/merge",
       "why": "the read-only preview of an account merge link; an unknown code answers 404 and changes nothing"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/*",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts): what the open wallet reads of its own account at wallet-api (config, settings, assets, addresses, history, portfolio, its event stream and sign requests)"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/authenticate/begin",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the passkey prompt of Log in, which finds no wallet on the fresh device; stores a challenge only"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/register/begin",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the challenge for registering the fresh wallet with its passkey"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/register/finish",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): registering the fresh wallet with its passkey; stores that wallet and nothing of anyone else"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/session/activity",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet keeps its own session alive"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/session/reload-secret",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet stores the secret that opens it again after a reload"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/bitcoin/Bitcoin/account",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet names its Bitcoin account to wallet-api, which answers its balance; no transaction is prepared or sent"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/spark/identity-challenge",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet proves its Spark identity to open its Spark session"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/spark/sign-requests/*",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet answers the sign requests of its own Spark session; it holds nothing, so nothing is paid"
+    },
+    {
+      "method": "PUT",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/addresses",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet stores its own addresses at wallet-api"
+    },
+    {
+      "method": "PUT",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/spark/session",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet opens its own Spark session at wallet-api"
+    },
+    {
+      "method": "PUT",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/dfx-link",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet stores the link to its own DFX account after \"To bank\" signed it in"
+    },
+    {
+      "method": "DELETE",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/spark/session",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet ends its own Spark session at wallet-api when the page leaves it"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth/signMessage",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts): the message the wallet signs to sign in at DFX with its address"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the DFX sign-in of the fresh wallet's address, which creates its DFX account; no mail, no KYC, no payment"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v2/user",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts): the fresh wallet's own DFX account (KYC level, trading limit)"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/bankAccount",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts): the bank accounts of the fresh wallet's own DFX account, an empty list"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/sell/address-check",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts): whether the sale shows its notice for the wallet's address; a read"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/historyGrant",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the open wallet asks DFX for a grant to read its own transaction history"
+    },
+    {
+      "method": "DELETE",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/historyGrant/*",
+      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the open wallet gives its own history grant back"
     }
   ],
   "stg": [

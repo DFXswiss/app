@@ -89,8 +89,8 @@ for (const { path } of lazyScreenLoads) {
   const stubs = Object.fromEntries(
     ['default', ...names].map((name) => [
       name,
-      path === 'screens/partner-dashboard.screen' && name === 'default'
-        ? () => <div data-testid="partner-dashboard-screen" />
+      path === 'screens/wallet-partner-dashboard.screen' && name === 'default'
+        ? () => <div data-testid="wallet-partner-dashboard-screen" />
         : () => null,
     ]),
   );
@@ -622,7 +622,7 @@ describe('App routes', () => {
 
       expect(route.loader).toBeUndefined();
       const { unmount } = render(<>{route.element}</>);
-      expect(await screen.findByTestId('partner-dashboard-screen')).toBeInTheDocument();
+      expect(await screen.findByTestId('wallet-partner-dashboard-screen')).toBeInTheDocument();
       unmount();
     });
   });

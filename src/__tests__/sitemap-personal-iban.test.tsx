@@ -67,6 +67,20 @@ describe('Sitemap personal-iban navigation', () => {
     });
   });
 
+  it.each([true, false])('lists the key pair login only while its switch is on (%s)', (on) => {
+    const original = FeatureFlags.agentWalletLogin;
+    FeatureFlags.agentWalletLogin = on;
+    render(
+      <MemoryRouter>
+        <SitemapScreen />
+      </MemoryRouter>,
+    );
+    FeatureFlags.agentWalletLogin = original;
+
+    expect(screen.queryAllByRole('link', { name: 'Login (Key pair) (/login/key-pair)' })).toHaveLength(on ? 1 : 0);
+    expect(screen.getByRole('link', { name: 'Login (Wallet) (/login/wallet)' })).toBeInTheDocument();
+  });
+
   // the hardware-key pages have no switch of this app: the API serves their routes in both positions of its switch
   // hardwareKeyLogin
   describe('hardware-key pages', () => {
@@ -92,7 +106,7 @@ describe('Sitemap personal-iban navigation', () => {
   });
 
   // the WalletPartner statistics follow the signal of a company sign-in, which a staff session never has, so no link
-  // of this app leads there (src/util/partner-capability.util.ts)
+  // of this app leads there (src/util/payment-summary-capability.util.ts)
   it('lists no link to the WalletPartner statistics', () => {
     render(
       <MemoryRouter>
