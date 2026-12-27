@@ -193,18 +193,28 @@ jest.mock('../components/home/wallet-support', () => ({
   ...jest.requireActual('../components/home/wallet-support'),
   preloadWalletSupport: () => mockPreloadWalletSupport(),
 }));
+// The request of the KYC flow's code (wallet-kyc.tsx and wallet-kyc-code.test.ts test it); here only how the wallet
+// gets it.
+const mockPreloadWalletKyc = jest.fn();
+jest.mock('../components/home/wallet-kyc', () => ({
+  ...jest.requireActual('../components/home/wallet-kyc'),
+  preloadWalletKyc: () => mockPreloadWalletKyc(),
+}));
 
 import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import {
   ConnectWrapper,
+  walletKyc,
+  walletKycCode,
   walletReferral,
   walletSupport,
   walletSupportCode,
   walletTrade,
 } from '../components/home/connect-wrapper';
+import { WalletKyc } from '../components/home/wallet-kyc';
 import { WalletSupport } from '../components/home/wallet-support';
-import { WalletTrade } from '../components/home/wallet-trade';
+import { WalletTrade, walletTradeFits, walletTradeFrame } from '../components/home/wallet-trade';
 import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
@@ -443,12 +453,15 @@ require(path);`,
     renderConnect(WalletType.PASSKEY);
 
     expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
-    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ trade: walletTrade }));
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ trade: walletTrade, tradeFrame: walletTradeFrame, fitsTrade: walletTradeFits }),
+    );
     const onDone = jest.fn();
     const onBusy = jest.fn();
-    const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy });
+    const onHolding = jest.fn();
+    const form = walletTrade('sell', { blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
     expect(form.type).toBe(WalletTrade);
-    expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy });
+    expect(form.props).toEqual({ kind: 'sell', blockchain: 'BitcoinRegtest', onDone, onBusy, onHolding });
   });
 
   it('hands the support pages to the passkey connector for /wallet/support and below', async () => {
@@ -497,6 +510,41 @@ require(path);`,
     expect(screen.getByTestId('wallet-referral-loading')).toBeInTheDocument();
     expect(await screen.findByTestId('wallet-referral-page')).toBeInTheDocument();
     expect(screen.queryByTestId('wallet-referral-loading')).not.toBeInTheDocument();
+  });
+
+  it('hands the KYC flow to the passkey connector for the wallet page /wallet/kyc', async () => {
+    renderConnect(WalletType.PASSKEY);
+
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ kyc: walletKyc }));
+    const onDone = jest.fn();
+    const flow = walletKyc({ returnTo: 'buy', onDone });
+    expect(flow.type).toBe(WalletKyc);
+    expect(flow.props).toEqual({ returnTo: 'buy', onDone });
+  });
+
+  // The wallet requests the code of the KYC flow on the arrival of its page, beside its DFX sign-in
+  // (docs/100-ms-rule.md); a failed chunk request is handled, so no unhandled rejection reaches installChunkErrorHandling.
+  it('hands the request of the KYC code to the passkey connector, which handles a failed chunk request', async () => {
+    renderConnect(WalletType.PASSKEY);
+    expect(await screen.findByTestId('connect-passkey')).toBeInTheDocument();
+    expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ kycCode: walletKycCode }));
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      let failed: () => void = () => undefined;
+      const request = new Promise<void>((_resolve, reject) => {
+        failed = () => reject(Object.assign(new Error('Loading chunk 43 failed.'), { name: 'ChunkLoadError' }));
+      });
+      mockPreloadWalletKyc.mockReturnValueOnce(request);
+      expect(walletKycCode()).toBeUndefined();
+      expect(mockPreloadWalletKyc).toHaveBeenCalledTimes(1);
+      failed();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   it('hands the invite to the passkey connector for a link to another browser', async () => {

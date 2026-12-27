@@ -1,8 +1,12 @@
 import {
   ApiError,
   Blockchain,
+  hasPaymentQuote,
   PaymentLinkMerchantInfo,
   PaymentLinkPaymentStatus,
+  PaymentLinkPayRequest,
+  PaymentLinkPayResponse,
+  PaymentStandard,
   PaymentStandardType,
   usePaymentRoutes,
 } from '@dfx.swiss/react';
@@ -23,11 +27,8 @@ import { CloseType, useAppHandlingContext } from 'src/contexts/app-handling.cont
 import {
   ExtendedPaymentLinkStatus,
   NoPaymentLinkPaymentStatus,
-  PaymentLinkPayRequest,
-  PaymentLinkPayTerminal,
   PaymentLinkWalletPayment,
   PaymentLinkWalletPaymentState,
-  PaymentStandard,
 } from 'src/dto/payment-link.dto';
 import { usePolling } from 'src/hooks/polling';
 import { useSessionStore } from 'src/hooks/session-store.hook';
@@ -42,12 +43,6 @@ import { useAppParams } from '../hooks/app-params.hook';
 import { Timer, useCountdown } from '../hooks/countdown.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useMetaMask, WalletType } from '../hooks/wallets/metamask.hook';
-
-// The body of `PUT /paymentLink/assign` as the backend requires it (SEC-068): the published
-// `AssignPaymentLink` type of @dfx.swiss/react does not carry `uniqueId` yet, so it is added here.
-type AssignPaymentLinkBody = Parameters<ReturnType<typeof usePaymentRoutes>['assignPaymentLink']>[0] & {
-  uniqueId: string;
-};
 
 // the in-app wallet's state of one payment: the API's answer for the wallet, the error of the last wallet check and the
 // error of the last payment attempt
@@ -95,24 +90,12 @@ const ENDED_PAYMENT_STATUSES: ExtendedPaymentLinkStatus[] = [
   PaymentLinkPaymentStatus.EXPIRED,
 ];
 
-async function fetchPaymentStandards(): Promise<PaymentStandard[]> {
-  const apiUrl = url({
-    base: Api.url,
-    path: `/${Api.version}/paymentLink/standard`,
-  });
-
-  const response = await fetch(apiUrl);
-  if (!response.ok) throw new Error(`Failed to fetch payment standards: HTTP ${response.status}`);
-
-  return response.json();
-}
-
 interface PaymentLinkInterface {
   error: string | undefined;
   lightningAddress: string | undefined;
   merchant: string | undefined;
   merchantInfo: PaymentLinkMerchantInfo | undefined;
-  payRequest: PaymentLinkPayRequest | PaymentLinkPayTerminal | undefined;
+  payRequest: PaymentLinkPayResponse | undefined;
   isMerchantMode: boolean;
   showAssets: boolean;
   showMap: boolean;
@@ -128,12 +111,12 @@ interface PaymentLinkInterface {
   metaMaskError: string | undefined;
   isMetaMaskPaying: boolean;
   isMetaMaskReportHeld: boolean;
-  paymentHasQuote: (request?: PaymentLinkPayTerminal | PaymentLinkPayRequest) => request is PaymentLinkPayRequest;
+  paymentHasQuote: (request?: PaymentLinkPayResponse) => request is PaymentLinkPayRequest;
   setPaymentIdentifier: (id: string | undefined) => void;
   setSessionApiUrl: (url?: string) => void;
   fetchPayRequest: (url: string) => Promise<void>;
   fetchPaymentIdentifier: (
-    payRequest: PaymentLinkPayTerminal | PaymentLinkPayRequest,
+    payRequest: PaymentLinkPayResponse,
     selectedPaymentMethod?: Blockchain,
     selectedAsset?: string,
   ) => Promise<void>;
@@ -154,7 +137,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   const { closeServices } = useAppHandlingContext();
   const { paymentLinkApiUrlStore, paymentLinkReportStore } = useSessionStore();
   const { redirectUri } = useAppParams();
-  const { assignPaymentLink, getPaymentMerchantInfo } = usePaymentRoutes();
+  const { assignPaymentLink, getPaymentMerchantInfo, getPaymentStandards } = usePaymentRoutes();
 
   const { isInstalled, getWalletType, onWalletChange, requestAccount, requestChainId, sendTransaction } = useMetaMask();
 
@@ -178,7 +161,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   );
   const [apiPaymentStandards, setApiPaymentStandards] = useState<Record<string, PaymentStandard>>({});
   const [paymentStandards, setPaymentStandards] = useState<PaymentStandard[]>();
-  const [payRequest, setPayRequest] = useState<PaymentLinkPayTerminal | PaymentLinkPayRequest>();
+  const [payRequest, setPayRequest] = useState<PaymentLinkPayResponse>();
   const [paymentStatus, setPaymentStatus] = useState<ExtendedPaymentLinkStatus>(PaymentLinkPaymentStatus.PENDING);
 
   const [paymentIdentifier, setPaymentIdentifier] = useState<string>();
@@ -243,7 +226,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     // the address page offers no payment standard
     if (lightningAddress) return;
 
-    fetchPaymentStandards()
+    getPaymentStandards()
       .then((standards) => {
         const standardsMap = Object.fromEntries(standards.map((standard) => [standard.id, standard]));
         setApiPaymentStandards(standardsMap);
@@ -271,8 +254,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     setError(InvalidPaymentLink);
   };
 
-  const hasDfxCallback = (request: PaymentLinkPayTerminal | PaymentLinkPayRequest) =>
-    !hasQuote(request) || isDfxPaymentUrl(request.callback);
+  const hasDfxCallback = (request: PaymentLinkPayResponse) => !hasQuote(request) || isDfxPaymentUrl(request.callback);
 
   const isPaymentInvoiceRequest = (params: URLSearchParams) => {
     const routeId = params.get('routeId') || params.get('route') || params.get('r');
@@ -378,7 +360,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     try {
       const urlObj = new URL(url);
       urlObj.searchParams.set('timeout', '0');
-      const payRequest = await fetchJson<PaymentLinkPayRequest>(urlObj);
+      const payRequest = await fetchJson<PaymentLinkPayResponse>(urlObj);
       if (!hasDfxCallback(payRequest)) return rejectPaymentLink();
 
       if (hasApiErrorCode(payRequest, ApiErrorCode.PAYMENT_LINK_NOT_ASSIGNED)) {
@@ -387,12 +369,11 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
         return;
       }
 
-      const status = getStatusFromPayRequest(payRequest);
-
       setPayRequest(payRequest);
-      setPaymentStatus(status);
+      setPaymentStatus(getStatusFromPayRequest(payRequest));
 
-      if (status === PaymentLinkPaymentStatus.PENDING) {
+      // a request with a quote has a pending payment
+      if (hasQuote(payRequest)) {
         return waitPayment(payRequest);
       }
 
@@ -419,7 +400,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     }
   }
 
-  function setPaymentStandardSelection(data: PaymentLinkPayRequest | PaymentLinkPayTerminal) {
+  function setPaymentStandardSelection(data: PaymentLinkPayResponse) {
     if (!hasQuote(data) || paymentStandards) return;
 
     const possibleStandards: PaymentStandard[] = data.possibleStandards.flatMap((type: PaymentStandardType) => {
@@ -460,20 +441,22 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
       if (response.status === PaymentLinkPaymentStatus.COMPLETED && redirectUri) {
         setPaymentStatus(PaymentLinkPaymentStatus.COMPLETED);
         closeServices({ type: CloseType.PAYMENT }, false);
-      } else if (response.status) {
-        setPaymentStatus(response.status);
-        setTimeout(() => fetchPayRequest(sessionApiUrl.current), 3 * 1000);
-      } else {
-        fetchPayRequest(sessionApiUrl.current);
+        return;
       }
+
+      // The API holds the wait for a limited time only and then answers with the state on hand, so `Pending` means "ask
+      // again": the reload brings a fresh quote and starts the next wait. An error answer has no status and waits as
+      // long, so one that comes back at once does not turn the reload and the wait into a tight loop.
+      if (response.status) setPaymentStatus(response.status);
+      setTimeout(() => fetchPayRequest(sessionApiUrl.current), 3 * 1000);
     });
   }
 
-  function hasQuote(request?: PaymentLinkPayTerminal | PaymentLinkPayRequest): request is PaymentLinkPayRequest {
-    return !!request && 'quote' in request;
+  function hasQuote(request?: PaymentLinkPayResponse): request is PaymentLinkPayRequest {
+    return !!request && hasPaymentQuote(request);
   }
 
-  const getStatusFromPayRequest = (payRequest: PaymentLinkPayRequest | PaymentLinkPayTerminal) => {
+  const getStatusFromPayRequest = (payRequest: PaymentLinkPayResponse) => {
     if (hasQuote(payRequest)) {
       return PaymentLinkPaymentStatus.PENDING;
     } else if (payRequest.message?.toLowerCase().includes('payment complete')) {
@@ -509,7 +492,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
   }
 
   async function fetchPaymentIdentifier(
-    payRequest: PaymentLinkPayTerminal | PaymentLinkPayRequest,
+    payRequest: PaymentLinkPayResponse,
     selectedPaymentMethod?: Blockchain,
     selectedAsset?: string,
   ): Promise<void> {
@@ -707,8 +690,7 @@ export function PaymentLinkProvider(props: PropsWithChildren): JSX.Element {
     externalId: string | null | undefined,
     publicName: string,
   ): Promise<void> {
-    const body: AssignPaymentLinkBody = { uniqueId, publicName };
-    await assignPaymentLink(body, undefined, externalId ?? undefined);
+    await assignPaymentLink({ uniqueId, publicName }, undefined, externalId ?? undefined);
     await fetchPayRequest(sessionApiUrl.current);
   }
 
