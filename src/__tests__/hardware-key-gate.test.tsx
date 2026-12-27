@@ -5,6 +5,10 @@
 // focused): the page of these tests starts in the background, so the waiting screen of the step 'confirm' shows and a
 // test brings the page to the front (bringToFront) to start the prompt; the start at once of a page in front, the wait
 // itself and the guards against a second prompt have their own tests ('the automatic YubiKey prompt').
+// The buttons other-tab-token, other-tab-pending and other-tab-logout of the harness set the token of this small auth
+// state, and the tests name that "another tab". The app today passes no token from one running tab to another: the
+// SDK's auth context reads the stored token only while its tab has none. So these tests prove how the gate reacts to a
+// new token in its auth state, not that a token of a real second tab reaches it.
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createContext, PropsWithChildren, StrictMode, useState, type JSX } from 'react';
@@ -2714,6 +2718,67 @@ describe('HardwareKeyGate', () => {
       );
       await waitFor(() => expect(mockSetToken).toHaveBeenCalledTimes(1));
       expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('staff tool 1')).toBeVisible();
+    });
+
+    // The helper of a renewal is outdated and cannot register the account's own Pending YubiKey: the attempt falls back
+    // to WebAuthn and waits on 'confirm' for the page to come in front. The fall-back signs and registers nothing
+    // through the helper any more, so a new proven token ends that renewal like any waiting one.
+    it('ends a renewal that waits on confirm after an outdated helper when another tab brings a new proven token', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(bothPaths);
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyPending'));
+      renderGate(provenToken(11 * 60));
+      fireEvent.click(await tool());
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-helper-outdated')).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'none' });
+
+      fireEvent.click(screen.getByTestId('other-tab-token'));
+
+      await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+      expect(screen.getByText('staff tool 1')).toBeVisible();
+      // coming to the front later starts nothing
+      await bringToFront();
+      expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('hardware-key-gate-confirm')).not.toBeInTheDocument();
+      expect(mockSetToken).not.toHaveBeenCalled();
+    });
+
+    // The same fall-back while the API's approval switch is on and the account has no WebAuthn path in its status: the
+    // fall-back loads the login options to tell whether a WebAuthn credential waits. A new proven token while they load
+    // ends the renewal, and the late options start no prompt.
+    it('ends a renewal that loads its login options after an outdated helper when another tab brings a new proven token', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true }));
+      mockApi.verifyLogin.mockRejectedValueOnce(apiError(403, 'HardwareKeyPending'));
+      const options = deferred<{ challenge: string; rpId: string }>();
+      mockApi.createWebAuthnLoginOptions.mockReturnValueOnce(options.promise);
+      renderGate(provenToken(11 * 60));
+      fireEvent.click(await tool());
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      await waitFor(() => expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1));
+      expect(mockApi.createEnrollmentChallenge).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'none' });
+
+      fireEvent.click(screen.getByTestId('other-tab-token'));
+
+      await waitFor(() => expect(screen.getByTestId('hardware-key-gate-content')).toHaveStyle({ display: 'contents' }));
+      expect(screen.getByText('staff tool 1')).toBeVisible();
+      await act(async () => options.resolve({ challenge: 'wl1', rpId: 'app.dfx.swiss' }));
+      await bringToFront();
+      expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('hardware-key-gate-confirm')).not.toBeInTheDocument();
+      expect(mockSetToken).not.toHaveBeenCalled();
       expect(screen.getByText('staff tool 1')).toBeVisible();
     });
 

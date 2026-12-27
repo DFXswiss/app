@@ -40,15 +40,15 @@ jest.mock('src/hooks/app-params.hook', () => ({
 jest.mock('src/hooks/blockchain.hook', () => ({ useBlockchain: () => ({ toString: (b: string) => `chain ${b}` }) }));
 jest.mock('src/hooks/tx-helper.hook', () => ({ useTxHelper: () => ({ getBalances: mockGetBalances }) }));
 
+import { CustodyOrder } from '@dfx.swiss/react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { OrderPaymentInfo } from 'src/dto/order.dto';
 import { OrderFormData, OrderType, Side, useOrder } from 'src/hooks/order.hook';
 
 const btc = { id: 1, name: 'BTC', blockchain: 'Bitcoin' };
 const eth = { id: 2, name: 'ETH', blockchain: 'Ethereum' };
 const chf = { id: 3, name: 'CHF' };
 
-function info(values: Record<string, unknown> = {}): OrderPaymentInfo {
+function info(values: Record<string, unknown> = {}): CustodyOrder {
   return {
     paymentInfo: {
       amount: 100,
@@ -59,7 +59,7 @@ function info(values: Record<string, unknown> = {}): OrderPaymentInfo {
       targetAsset: 'BTC',
       ...values,
     },
-  } as unknown as OrderPaymentInfo;
+  } as unknown as CustodyOrder;
 }
 
 const form = (values: Partial<OrderFormData> = {}): OrderFormData =>
@@ -302,8 +302,8 @@ describe('useOrder', () => {
 
     it('ignores the answer of a fetch that was cancelled', async () => {
       const { view, setValue } = setup();
-      let resolve: (value: OrderPaymentInfo) => void = () => undefined;
-      const fetch = jest.fn().mockReturnValue(new Promise<OrderPaymentInfo>((r) => (resolve = r)));
+      let resolve: (value: CustodyOrder) => void = () => undefined;
+      const fetch = jest.fn().mockReturnValue(new Promise<CustodyOrder>((r) => (resolve = r)));
 
       let cancel: (() => void) | void = undefined;
       act(() => {
@@ -321,7 +321,7 @@ describe('useOrder', () => {
     it('ignores the rejection of a fetch that was cancelled', async () => {
       const { view, setValue } = setup();
       let reject: (error: unknown) => void = () => undefined;
-      const fetch = jest.fn().mockReturnValue(new Promise<OrderPaymentInfo>((_, r) => (reject = r)));
+      const fetch = jest.fn().mockReturnValue(new Promise<CustodyOrder>((_, r) => (reject = r)));
 
       let cancel: (() => void) | void = undefined;
       act(() => {

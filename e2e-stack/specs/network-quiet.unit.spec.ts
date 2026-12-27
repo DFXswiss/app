@@ -11,13 +11,7 @@
 
 import { EventEmitter } from 'events';
 import { expect, test, type Request } from '@playwright/test';
-import {
-  LONG_POLLS,
-  QUIET_LIMIT_MS,
-  trackRequests,
-  waitForNetworkQuiet,
-  type QuietPage,
-} from './fixtures/network-quiet';
+import { QUIET_LIMIT_MS, trackRequests, waitForNetworkQuiet, type QuietPage } from './fixtures/network-quiet';
 
 const LIMIT_MS = 1000;
 
@@ -113,7 +107,9 @@ test.describe('waitForNetworkQuiet (fixtures/network-quiet.ts)', () => {
 
   test('the long polls of a pending payment are not waited for', async () => {
     const page = tracked();
-    for (const path of LONG_POLLS) page.emit('request', request('GET', `https://api.example.test/v1${path}42`));
+    // Written out, not taken from LONG_POLLS: a path dropped there turns this test red instead of shrinking it.
+    page.emit('request', request('GET', 'https://api.example.test/v1/lnurlp/wait/42'));
+    page.emit('request', request('GET', 'https://api.example.test/v1/paymentLink/payment/wait?id=42'));
     await waitForNetworkQuiet(page.quiet(), LIMIT_MS);
   });
 
