@@ -193,6 +193,11 @@ const REQUESTS: [string, (a: Api) => Promise<unknown>, { url: string; method: st
     { url: 'buyCrypto/3', method: 'PUT', data: { amlCheck: 'Fail', amlReason: 'NA', note: 'n' } },
   ],
   [
+    'changeBuyCryptoRoute',
+    (a) => a.changeBuyCryptoRoute(3, 9),
+    { url: 'buyCrypto/3', method: 'PUT', data: { buyId: 9 } },
+  ],
+  [
     'updateBuyFiat',
     (a) => a.updateBuyFiat(3, { amlCheck: 'Fail', amlReason: 'NA', note: 'n' }),
     { url: 'buyFiat/3', method: 'PUT', data: { amlCheck: 'Fail', amlReason: 'NA', note: 'n' } },
