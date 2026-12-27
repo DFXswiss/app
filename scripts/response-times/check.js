@@ -26,7 +26,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { TIMES, readList } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, baseOf, ignoreState, isHeldByChange, optionsOf } = require('../test-runs/list');
-const { listEndpoints } = require('./routes');
+const { listEndpoints, pagesOfSource } = require('./routes');
 const { BOUND_MS, HEADER, OLD_HEADER, ROOT, ROW, byPath } = require('./update');
 
 const MAX_AGE_HOURS = 72;
@@ -209,9 +209,13 @@ function main(args, { log = console.log, now = Date.now() } = {}) {
   reportOf(result).forEach((line) => log(line));
   if (result.isPassed) return 0;
   if (!base) return 1;
-  const before = baseOf(root, base, 'docs/response-times.csv', TIMES);
-  const { isListsOnly } = before;
-  return isHeldByChange(result, judge(before.text, endpoints, now), { isListsOnly, log }) ? 1 : 0;
+  const before = baseOf(root, base, {
+    file: 'docs/response-times.csv',
+    form: TIMES,
+    source: 'src/App.tsx',
+    namesIn: pagesOfSource,
+  });
+  return isHeldByChange(result, judge(before.text, before.names, now), { ...before, log }) ? 1 : 0;
 }
 
 module.exports = { MAX_AGE_HOURS, REASONS, judge, main, verdictOf };

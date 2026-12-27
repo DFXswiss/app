@@ -237,6 +237,15 @@ describe('a pull request', () => {
     assert.equal(code, 1);
     assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /c: unmeasured']);
   });
+
+  test('is held by a new page without a row, not by one that had none before', () => {
+    const router = ROUTER.replace('];', ", { path: '/c', element: <C /> }];");
+    const { code, output } = judgeChange(csv(A, old), csv(A, old), router);
+
+    assert.equal(code, 1);
+    assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /c: missing']);
+    assert.equal(judgeChange(csv(A), csv(A)).code, 0);
+  });
 });
 
 describe('an entry beside the file', () => {

@@ -1400,9 +1400,10 @@ How each automatic event of this repository stays within the budget (how to coun
   [docs/ci-runner-budget.md](docs/ci-runner-budget.md#a-push-to-develop-with-an-open-release-pr).
 - **The result of the head of `develop`.** A newer push cancels the PR CI run of the older one, whose checks stay
   `cancelled`; the newer run judges a head that contains the older commit, so only the current head needs a result.
-  When the run of the current head is cancelled, red for a reason outside the code, or red for a row that got too old,
-  re-run it. When the push started no run, dispatch the light checks on `develop`; that run sets the two commit statuses
-  above on the head and runs the whole Jest suite:
+  When the run of the current head is cancelled or red for a reason outside the code, re-run it. A re-run judges the
+  same rows of the two lists again, so one that is red for a row stays red: renew or ignore the row in a pull request,
+  whose merge is a new head with a run of its own. When the push started no run, dispatch the light checks on `develop`;
+  that run sets the two commit statuses above on the head and runs the whole Jest suite:
 
   ```sh
   # The newest run of develop, and its re-run
@@ -1420,7 +1421,9 @@ How each automatic event of this repository stays within the budget (how to coun
   fails it when the merge GitHub would make has another tree than the head.
 - **The full run** of PR CI, started by hand without `base` (run name `PR CI full`), runs every light check, the whole
   Jest suite, both builds, the release gate tests and the PRD deploy test:
-  `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`.
+  `gh workflow run pr.yml --ref <branch> -f head=$(git rev-parse origin/<branch>)`. On `develop` it shares its
+  concurrency group with the runs of the pushes, and the newer of two runs cancels the older: start it on a branch at
+  the same commit instead.
 - **A push to `main`** tests and builds nothing again: its `Build and test` passes only with evidence
   (`scripts/checks/release-evidence.sh`): a release merge whose tree equals its second parent on `staging`, whose
   newest `release gate` status by GitHub Actions is `success` or which has a successful `PR CI full` run, or a

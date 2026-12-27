@@ -164,6 +164,8 @@ function reportOf(result) {
 // The text of a file, null when there is none.
 const readFile = (file, read = () => fs.readFileSync(file, 'utf8')) => (fs.existsSync(file) ? read() : null);
 
+const namesIn = (definition) => JSON.parse(definition).runs.map((run) => run.name);
+
 function main(args, { log = console.log, now = Date.now() } = {}) {
   const options = optionsOf(args, ['--root', '--base-ref']);
   if (!options) {
@@ -180,7 +182,7 @@ function main(args, { log = console.log, now = Date.now() } = {}) {
   }
   let names;
   try {
-    names = JSON.parse(definition).runs.map((run) => run.name);
+    names = namesIn(definition);
     if (!names.length || !names.every((name) => typeof name === 'string')) throw new Error('no names of runs');
   } catch (error) {
     log(`Not judged: ${DEFINITION} cannot be read`);
@@ -201,9 +203,8 @@ function main(args, { log = console.log, now = Date.now() } = {}) {
   reportOf(result).forEach((line) => log(line));
   if (result.isPassed) return 0;
   if (!base) return 1;
-  const before = baseOf(root, base, LIST, TESTS);
-  const { isListsOnly } = before;
-  return isHeldByChange(result, judge(before.text, names, now), { isListsOnly, log }) ? 1 : 0;
+  const before = baseOf(root, base, { file: LIST, form: TESTS, source: DEFINITION, namesIn });
+  return isHeldByChange(result, judge(before.text, before.names, now), { ...before, log }) ? 1 : 0;
 }
 
 module.exports = { MAX_AGE_HOURS, REASONS, main, reasonOf };

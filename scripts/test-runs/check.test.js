@@ -253,7 +253,7 @@ function judgeChange(t, before, after, files = { 'src/a.ts': 'x' }, beside = {})
   };
   const runs = JSON.stringify({ runs: [{ name: 'a' }, { name: 'jest/b c' }] });
   const base = commit({ [LIST]: before, [DEFINITION]: runs, ...beside });
-  commit({ [LIST]: after, ...files });
+  commit({ [LIST]: after, [DEFINITION]: runs, ...files });
   const lines = [];
   const code = main(['--root', root, '--base-ref', base], { now: NOW, log: (line) => lines.push(line) });
   return { code, lines };
@@ -283,6 +283,21 @@ test('a pull request is held only by what it brings itself', (t) => {
   assert.equal(judgeChange(t, `${row(red)}x\n`, `${row(red)}x\n`).code, 0);
   assert.equal(judgeChange(t, row(red), null).code, 1);
   assert.equal(judgeChange(t, null, row(red)).code, 1);
+});
+
+test('a pull request is held by a new run without a row, not by a run that had none before', (t) => {
+  const list = rows(`a,${passed(1)},`, `jest/b c,${passed(1)},`);
+  const runs = JSON.stringify({ runs: [{ name: 'a' }, { name: 'jest/b c' }, { name: 'new' }] });
+  const { code, lines } = judgeChange(t, list, list, { [DEFINITION]: runs });
+  assert.equal(code, 1);
+  assert.deepEqual(lines.slice(-3), ['## Brought by this change', '', '- new: missing']);
+  // Also one whose row an earlier change left behind, and every run when the base has no list of them.
+  const left = `${list}new,${passed(80)},\n`;
+  assert.equal(judgeChange(t, left, left, { [DEFINITION]: runs }).code, 1);
+  assert.equal(judgeChange(t, list, rows(`a,${passed(1)},`), {}, { [DEFINITION]: null }).code, 1);
+
+  const without = rows(`a,${passed(1)},`);
+  assert.equal(judgeChange(t, without, without).code, 0);
 });
 
 test('a pull request is compared with the entries of its base too, and its own entries count', (t) => {

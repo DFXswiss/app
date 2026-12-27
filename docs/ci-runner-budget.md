@@ -75,6 +75,31 @@ deploys.
 A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree
 or a full run did, and otherwise fails with the command that starts one by hand.
 
+### The other events in seconds
+
+These are estimates, not measured sums. Their basis is the durations in the comments of `pr.yml`, the means of the
+[workflow table](ci-workflows.md), and for the type check one run in a test VM with 4 cores (tr-f4124432e48f).
+
+| Event                       | Job                                             | Seconds                                                                       |
+| --------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| Pull request into `develop` | `Lint and Markdown format`                      | about 120                                                                     |
+|                             | `Build and test`                                | up to 106 for the checkout and the packages, 20 for the types, Jest up to 222 |
+|                             | `Announce the light checks`                     | about 10, assumed: one call per status                                        |
+|                             | `Report the light checks`                       | about 10, assumed: one call per status                                        |
+|                             | Code Quality (GitHub-managed)                   | 122                                                                           |
+|                             | **Sum**                                         | **about 388 without Jest, up to about 610 with the whole suite**              |
+| Push to `staging`           | STG CI/CD (two jobs)                            | 318                                                                           |
+|                             | `Create Release PR`                             | 24                                                                            |
+|                             | `Release source branch`                         | 21                                                                            |
+|                             | `release gate`                                  | 12                                                                            |
+|                             | **Sum**                                         | **about 375**                                                                 |
+| Push to `main`              | `Lint and Markdown format`                      | about 120                                                                     |
+|                             | `Build and test`, which only looks for evidence | about 30, assumed: a checkout of up to 19 and a few calls                     |
+|                             | **Sum**                                         | **about 150**                                                                 |
+
+A pull request that needs the whole Jest suite is about 10 s over the budget of 600 s when every part takes its maximum;
+the two status jobs are 20 s of it. They are kept, because GitHub counts no check run of a dispatch.
+
 The full run `PR CI full` is PR CI started by hand without `base`. It runs every light check, the whole Jest suite, both
 builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no
 automatic budget.
