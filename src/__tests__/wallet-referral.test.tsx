@@ -13,19 +13,16 @@ const mockRejectRecommendation = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('@dfx.swiss/react'),
   useUser: () => ({ getUser: mockGetUser, getRef: mockGetRef }),
-}));
-jest.mock('@dfx.swiss/react-components', () => ({
-  SpinnerSize: { SM: 'SM', LG: 'LG' },
-  StyledLoadingSpinner: ({ size }: { size: string }) => <span data-testid="spinner" data-size={size} />,
-}));
-jest.mock('../hooks/recommendation.hook', () => ({
-  __esModule: true,
-  default: () => ({
+  useRecommendation: () => ({
     getRecommendations: mockGetRecommendations,
     createRecommendation: mockCreateRecommendation,
     confirmRecommendation: mockConfirmRecommendation,
     rejectRecommendation: mockRejectRecommendation,
   }),
+}));
+jest.mock('@dfx.swiss/react-components', () => ({
+  SpinnerSize: { SM: 'SM', LG: 'LG' },
+  StyledLoadingSpinner: ({ size }: { size: string }) => <span data-testid="spinner" data-size={size} />,
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -35,15 +32,15 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../contexts/window.context', () => ({ useWindowContext: () => ({ width: 390 }) }));
 
-import { Utils } from '@dfx.swiss/react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import WalletReferral, { NOT_VERIFIED, RECOMMENDATION_ERRORS } from '../components/home/wallet-referral';
 import {
   Recommendation,
   RecommendationMethod,
   RecommendationStatus,
   RecommendationType,
-} from '../dto/recommendation.dto';
+  Utils,
+} from '@dfx.swiss/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import WalletReferral, { NOT_VERIFIED, RECOMMENDATION_ERRORS } from '../components/home/wallet-referral';
 import { invitationLink, referralLink } from '../util/referral-link';
 import { formatSwissDate } from '../util/utils';
 
@@ -261,7 +258,7 @@ describe('WalletReferral', () => {
         .map((term) => term.textContent),
     ).toEqual(['Email', 'R:Code', 'Link', 'Expiry date']);
     expect(within(details).getByText('erika@example.com')).toHaveAttribute('title', 'erika@example.com');
-    expect(within(details).getByText(formatSwissDate(INVITATIONS[0].expirationDate))).toBeInTheDocument();
+    expect(within(details).getByText(formatSwissDate(INVITATIONS[0].expirationDate as Date))).toBeInTheDocument();
     // The link is shortened once, before its code: the code at its end always shows, the whole link is its title.
     const link = invitationLink('000-000');
     const [codeValue, linkValue] = within(details).getAllByRole('definition').slice(1, 3);
@@ -294,7 +291,7 @@ describe('WalletReferral', () => {
   });
 
   it('leaves out the expiry of an invitation that has none and shows a nameless one without a name', async () => {
-    verified([recommendation({ id: 1, expirationDate: undefined as unknown as Date, code: '000-000' })]);
+    verified([recommendation({ id: 1, expirationDate: undefined, code: '000-000' })]);
     await renderPage();
     const row = screen.getByRole('button', { name: /R:Created/ });
     expect(row.textContent).toBe('R:Created');
@@ -315,7 +312,7 @@ describe('WalletReferral', () => {
     const confirmAnswer = deferred<void>();
     mockConfirmRecommendation.mockReturnValueOnce(confirmAnswer.promise);
     await click(within(request).getByRole('button', { name: 'Confirm' }));
-    expect(mockConfirmRecommendation).toHaveBeenCalledWith(REQUEST);
+    expect(mockConfirmRecommendation).toHaveBeenCalledWith(REQUEST.id);
     const [confirm, reject] = within(request).getAllByRole('button');
     expect(confirm).toBeDisabled();
     expect(reject).toBeDisabled();
@@ -332,7 +329,7 @@ describe('WalletReferral', () => {
     mockRejectRecommendation.mockReturnValueOnce(rejectAnswer.promise);
     const again = screen.getByRole('region', { name: 'Mira Beispiel' });
     await click(within(again).getByRole('button', { name: 'Reject' }));
-    expect(mockRejectRecommendation).toHaveBeenCalledWith(REQUEST);
+    expect(mockRejectRecommendation).toHaveBeenCalledWith(REQUEST.id);
     const [confirmNow, rejectNow] = within(again).getAllByRole('button');
     expect(rejectNow).toHaveAttribute('aria-busy', 'true');
     expect(rejectNow).toBeDisabled();

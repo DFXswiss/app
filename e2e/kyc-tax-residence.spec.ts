@@ -1121,13 +1121,14 @@ async function installSafeApi(page: Page): Promise<void> {
     '/v1/country': [COUNTRY_CH],
     '/v1/setting/infoBanner': null,
     '/v1/custody/account': [{ id: null, title: 'My Safe', isLegacy: true, accessLevel: 'Write' }],
-    '/v1/custody': {
+    // the legacy Safe has no id: the page reads it as the account `legacy`, and orders on /v1/custody/order
+    '/v1/custody/account/legacy/balance': {
       totalValue: SAFE_VALUE,
       balances: [{ asset: { name: 'ZCHF', description: 'Frankencoin' }, balance: 500, value: SAFE_VALUE }],
     },
-    '/v1/custody/history': { totalValue: [] },
+    '/v1/custody/account/legacy/history': { totalValue: [] },
     // the order history of the activity list (CustodyOrderHistory): the received 500 ZCHF of the balance
-    '/v1/custody/order': [
+    '/v1/custody/account/legacy/order': [
       {
         type: 'Receive',
         status: 'Completed',

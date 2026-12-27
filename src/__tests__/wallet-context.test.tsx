@@ -45,7 +45,6 @@ jest.mock('@dfx.swiss/react', () => ({
     ZANO: 'Zano',
     INTERNET_COMPUTER: 'InternetComputer',
     CARDANO: 'Cardano',
-    ARWEAVE: 'Arweave',
     SOLANA: 'Solana',
     TRON: 'Tron',
   },

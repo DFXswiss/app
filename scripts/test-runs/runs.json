@@ -194,6 +194,7 @@
         "bank-data-panel",
         "bank-tx",
         "call-queue",
+        "change-route-dialog",
         "chargeback",
         "compliance",
         "pending-review-navigation",
@@ -241,8 +242,10 @@
         "react19-callback-ref",
         "resize-observer",
         "retried-load",
+        "safe-components",
         "safe-file-preview",
         "safe.hook",
+        "safe.screen",
         "sdk-api",
         "semicolon-csv",
         "single-flight",
@@ -393,7 +396,8 @@
         "passkey-pull-refresh",
         "passkey-tx-detail",
         "passkey-wallet",
-        "wallet-buy"
+        "wallet-buy",
+        "wallet-sell"
       ]
     },
     {
@@ -456,6 +460,7 @@
         "chat-screen",
         "message-composer",
         "note-",
+        "reply-suggestion",
         "support",
         "template-",
         "ticket-note",
@@ -493,6 +498,7 @@
       "name": "jest/wallet connections",
       "tests": [
         "agent-wallet",
+        "blockchain",
         "connect-",
         "evm",
         "hardware-",
@@ -877,7 +883,8 @@
         "passkey-pull-refresh.spec.ts",
         "passkey-wallet.spec.ts",
         "wallet-buy-flow.spec.ts",
-        "wallet-cancel.spec.ts"
+        "wallet-cancel.spec.ts",
+        "wallet-sell-flow.spec.ts"
       ]
     },
     {
@@ -923,7 +930,12 @@
     {
       "name": "visual/support",
       "topics": ["support"],
-      "files": ["support-debug.spec.ts", "support-issue-ticket-closed.spec.ts", "support-message-origin.spec.ts"]
+      "files": [
+        "support-dashboard-issue.spec.ts",
+        "support-debug.spec.ts",
+        "support-issue-ticket-closed.spec.ts",
+        "support-message-origin.spec.ts"
+      ]
     },
     { "name": "visual/wallet support", "topics": ["wallet support"], "files": ["passkey-wallet-support.spec.ts"] }
   ]

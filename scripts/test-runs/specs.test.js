@@ -174,17 +174,82 @@ test('an input without a name is refused', (t) => {
 
 test('refuses an unknown call', (t) => {
   const root = checkout(t, ['buy.spec.ts']);
-  const usage = { code: 2, out: [], err: ['usage: specs.js --root <app checkout> <names>'] };
+  const usage = { code: 2, out: [], err: ['usage: specs.js [--visual] --root <app checkout> <names>'] };
   for (const args of [
     [],
     ['--root', root],
     ['--root', root, 'buy.spec.ts', 'more'],
+    ['--visual', '--root', root],
+    ['--visual', '--root', root, 'buy.spec.ts', 'more'],
+    ['--visual', '--dir', root, 'buy.spec.ts'],
     ['--dir', root, 'buy.spec.ts'],
     ['--root', path.join(root, 'gone'), 'buy.spec.ts'],
     ['--root', path.join(root, 'e2e-stack/outside.spec.ts'), 'buy.spec.ts'],
   ]) {
     assert.deepEqual(call(...args), usage, args.join(' '));
   }
+});
+
+// An app checkout with these files directly in e2e/ and the list of the specs that need a live backend.
+const GATE_SOURCE =
+  "import { test } from './visual/fixtures';\ntest('x', async ({ page }) => expect(page).toHaveScreenshot('x.png'));\n";
+function visualCheckout(t, files, live = [{ file: 'live.spec.ts', reason: 'needs the API' }]) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-visual-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  fs.mkdirSync(path.join(root, 'e2e/visual'), { recursive: true });
+  for (const [file, source] of Object.entries(files)) fs.writeFileSync(path.join(root, 'e2e', file), source);
+  if (live) fs.writeFileSync(path.join(root, 'e2e/visual/live-backend-specs.json'), JSON.stringify(live));
+  return root;
+}
+const VISUAL_NAME = `is no spec file name (a bare name of letters, digits, '.', '_' and '-', ending in .spec.ts)`;
+
+test('--visual takes the gate specs of e2e/ and gives the same output lines', (t) => {
+  const root = visualCheckout(t, { 'kyc.spec.ts': GATE_SOURCE, 'buy.spec.ts': GATE_SOURCE });
+  assert.deepEqual(parseSpecs('kyc.spec.ts, buy.spec.ts kyc.spec.ts', root, 'visual'), {
+    names: ['kyc.spec.ts', 'buy.spec.ts'],
+  });
+  assert.deepEqual(call('--visual', '--root', root, 'buy.spec.ts'), {
+    code: 0,
+    out: ['specs=["buy.spec.ts"]', 'files=buy.spec.ts'],
+    err: [],
+  });
+});
+
+test('--visual refuses a path, a missing file, a symlink and a spec outside the gate', (t) => {
+  const root = visualCheckout(t, {
+    'kyc.spec.ts': GATE_SOURCE,
+    'live.spec.ts': GATE_SOURCE,
+    'plain.spec.ts': "test('x', async () => {});\n",
+  });
+  fs.writeFileSync(path.join(root, 'e2e/visual/inner.spec.ts'), GATE_SOURCE);
+  fs.symlinkSync(path.join(root, 'e2e/kyc.spec.ts'), path.join(root, 'e2e/link.spec.ts'));
+  for (const name of [
+    'shared/kyc.spec.ts',
+    'visual/inner.spec.ts',
+    '../kyc.spec.ts',
+    'e2e/kyc.spec.ts',
+    '$(id).spec.ts',
+  ]) {
+    assert.deepEqual(parseSpecs(name, root, 'visual').errors, [`${JSON.stringify(name)} ${VISUAL_NAME}`], name);
+  }
+  assert.deepEqual(parseSpecs('gone.spec.ts link.spec.ts live.spec.ts plain.spec.ts kyc.spec.ts', root, 'visual'), {
+    errors: [
+      '"gone.spec.ts" is no file in e2e/ of this app commit',
+      '"link.spec.ts" is no file in e2e/ of this app commit',
+      '"live.spec.ts" is no spec of the visual gate (a spec of e2e/ that takes a screenshot, scripts/visual/gate.cjs)',
+      '"plain.spec.ts" is no spec of the visual gate (a spec of e2e/ that takes a screenshot, scripts/visual/gate.cjs)',
+    ],
+  });
+  assert.deepEqual(parseSpecs(' ', root, 'visual'), {
+    errors: ['no spec file named: give file names of e2e/, or leave specs empty'],
+  });
+});
+
+test('--visual refuses every name when the gate of the checkout cannot be read', (t) => {
+  const root = visualCheckout(t, { 'kyc.spec.ts': GATE_SOURCE }, null);
+  const { errors } = parseSpecs('kyc.spec.ts', root, 'visual');
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /^"kyc\.spec\.ts": the visual gate of this commit cannot be read: ".*ENOENT/);
 });
 
 test('started as a program it prints the output lines and ends with the code of the call', (t) => {

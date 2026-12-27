@@ -42,15 +42,20 @@
 # the `partial` parts (three specs each, one after another) check every name once more before it becomes
 # a Playwright argument, and delete, render and upload only the baselines of their specs; `commit` gets
 # the list from `resolve`, never from an upload, and refuses a file of a spec that was not named and a
-# named spec that rendered nothing. More than 15 specs, or a change outside the screens of the named
-# specs, take the full run (no `specs`).
+# named spec that rendered nothing. That protects a whole spec only: within a named spec that rendered at
+# least one screenshot, the baseline of a test that was skipped or failed to capture is removed like one no
+# test takes any more (as in the full run), so look at the partial run's commit as at a full run's. Each
+# name becomes the Playwright argument `/e2e/<name>$` with its dots escaped (Playwright reads a file
+# argument as a regular expression), so it selects exactly that file. More than 15 specs, or a change
+# outside the screens of the named specs, take the full run (no `specs`).
 #
 # A failed run is continued with "Re-run failed jobs" (`gh run rerun <run id> --failed`): the shards do not
 # stop each other (fail-fast: false), every green shard keeps its artifact (the artifacts of a run
 # survive a re-run of its failed jobs), a re-run shard replaces an artifact of its own earlier attempt
 # (overwrite), and `commit` then finds every shard. A push of the branch cancels the run instead
 # (heavy-cancel-visual-update.yml), and its re-run could not commit: the branch no longer is at the
-# rendered commit.
+# rendered commit. The uploads are kept for seven days (retention-days: 7); after that a re-run of the
+# failed jobs finds no artifacts of the green shards, and a fresh run is needed.
 #
 # Every job has a limit below 9 minutes: `resolve` (2), each shard of `render` and each part of `partial`
 # (7) and `commit` (2). They run one after another; `commit` follows all of them.
@@ -154,7 +159,9 @@ jobs:
   # job reads SHARDS below). Twelve shards no longer fit: with the wallet 1.x packages, render shard 4/12
   # ran out of its 7 minutes three times in a row. The full run only (no input `specs`). A failed shard
   # stops none of the others (fail-fast: false), so one attempt shows every failing shard and keeps the
-  # artifact of every green one for "Re-run failed jobs".
+  # artifact of every green one for "Re-run failed jobs". The price: a run that fails in every shard (for
+  # example a broken install) still runs all remaining shards, up to about 17 times 7 runner minutes;
+  # cancel it by hand (`gh run cancel <run id>`).
   render:
     name: Render shard ${{ matrix.shard }}/18
     if: inputs.specs == ''
@@ -261,6 +268,11 @@ jobs:
       # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
       options: --ipc=host
+    # In a container a `run` step defaults to sh; the steps below need bash (arrays, `read -a`, here-strings,
+    # `[[ =~ ]]`, pipefail). The image has bash; GitHub runs it as `bash --noprofile --norc -eo pipefail {0}`.
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -296,7 +308,9 @@ jobs:
 
       # Only the names of `resolve` (this part's matrix entry), each checked once more with the pattern of
       # scripts/visual/update-specs.mjs (a bare name, a regular file directly in e2e/, no symlink) before it
-      # becomes one argument e2e/<name>. Only the baselines of these specs are deleted and rendered anew.
+      # becomes one argument /e2e/<name>$. Playwright reads that argument as a regular expression of the
+      # test file's path, so the dots are escaped and the end is anchored: it selects exactly that file. Only
+      # the baselines of these specs are deleted and rendered anew.
       - name: Render every screenshot of the named specs
         env:
           CI: 'true'
@@ -315,7 +329,7 @@ jobs:
               echo '::error::Refused spec file name from Resolve the branch.'
               exit 1
             fi
-            args+=("e2e/${name}")
+            args+=("/e2e/${name//./\\.}\$")
             find e2e/screenshots/baseline -maxdepth 1 -name "${name}-*-chromium-linux.png" -exec cp {} /tmp/visual-committed/ \;
             find e2e/screenshots/baseline -maxdepth 1 -name "${name}-*-chromium-linux.png" -delete
           done

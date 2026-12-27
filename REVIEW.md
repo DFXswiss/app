@@ -55,9 +55,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)
 
 ## Switching a feature on or off is a one-line change
 
-See [CONTRIBUTING.md](CONTRIBUTING.md#switching-a-feature-on-or-off-is-a-one-line-change). The configuration files are
-`src/config/features/<env>.json`.
-
-- An activation or deactivation pull request that changes more than the switch line of each environment it switches is
-  a defect.
-- A test that pins the shipped value of a real switch is a defect.
+See rule 6 of the [A38 quality rules](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#pull-request-quality-rules)
+and [CONTRIBUTING.md](CONTRIBUTING.md#switching-a-feature-on-or-off-is-a-one-line-change). Tests of this repository quote
+this sentence: A test that pins the shipped value of a real switch is a defect.

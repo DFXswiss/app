@@ -115,7 +115,7 @@ const NETWORK_MODULES: RegExp[] = [
  * Value imports the wallet code may use, by module. Type-only imports are free. Modules of this app are named by their
  * path below `src/` without extension; a module of the wallet folder itself is free when it is a wallet file. Every
  * other import of `@dfx.swiss/core`, `@dfx.swiss/react` or of this app outside the wallet folder fails: the app's
- * contexts and hooks wrap the DFX API (for example `hooks/blockchain-balance.hook` loads balances through `useApi`).
+ * contexts and hooks wrap the DFX API (for example `hooks/blockchain-balance.hook` loads balances through `useBlockchain`).
  */
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.

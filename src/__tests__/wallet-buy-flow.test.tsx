@@ -960,6 +960,40 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('qr-code').getAttribute('data-value')).toContain('LI0000000000000000000');
   });
 
+  // The bank row belongs to the held transfer: a live answer that no longer shows the quote's bank does not take it
+  // away from the details the customer may have paid to.
+  it('keeps the bank row of the held transfer when the live answer no longer shows its bank', () => {
+    const { update } = show(quote(withCollection()));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    update(quote(withCollection({ showBank: false })));
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('LI00 0000');
+    expect(screen.getByTestId('wallet-buy-remittance')).toHaveTextContent('8A6F-2C1D-94B7');
+  });
+
+  // The same quote opened again after Back keeps the bank row it showed, whatever the live answer says meanwhile; another
+  // quote takes the bank row of the live answer.
+  it('keeps the bank row of the same quote over Back and Continue, and reads it anew for another quote', () => {
+    const { update } = show(quote(withCollection()));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+    const back = () => act(() => (mockSetBack.mock.calls[mockSetBack.mock.calls.length - 1][0] as () => void)());
+    back();
+    update(quote(withCollection({ showBank: false })));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4711');
+    expect(screen.getByTestId('wallet-buy-bank')).toHaveTextContent('Bank Frick');
+
+    back();
+    const other = withCollection({ showBank: false });
+    const state = other.state as { buy: Record<string, unknown> };
+    update(quote({ ...other, state: { ...state, buy: { ...state.buy, id: 4712 }, key: 'other' } }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4712');
+    expect(screen.queryByTestId('wallet-buy-bank')).not.toBeInTheDocument();
+  });
+
   // The bank of the collection account shows also next to a quote whose own bank does not (no verified Bank Frick
   // answer); "I have transferred" confirms the same quote.
   it('shows the bank of the collection account and confirms the same quote from it', async () => {
