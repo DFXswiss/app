@@ -117,12 +117,18 @@ describe('loginRedirectParams', () => {
 });
 
 describe('loginTarget', () => {
-  it.each(['/login', '/login/mail', '/login/wallet', '/login/key-pair', '/LOGIN', '/login/', '/Login/Wallet/'])(
-    'defaults %s to /buy',
-    (pathname) => {
-      expect(loginTarget(undefined, pathname)).toBe('/buy');
-    },
-  );
+  it.each([
+    '/login',
+    '/login/mail',
+    '/login/wallet',
+    '/login/passkey',
+    '/login/key-pair',
+    '/LOGIN',
+    '/login/',
+    '/Login/Wallet/',
+  ])('defaults %s to /buy', (pathname) => {
+    expect(loginTarget(undefined, pathname)).toBe('/buy');
+  });
 
   it('has no default on / or /connect', () => {
     expect(loginTarget(undefined, '/')).toBeUndefined();

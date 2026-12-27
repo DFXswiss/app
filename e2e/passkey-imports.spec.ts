@@ -1,5 +1,6 @@
 import * as bitcoin from 'bitcoinjs-lib';
 import { expect, test, type Page, type Route } from './visual/fixtures';
+import { waitForGlassRest } from './helpers/passkey-spec';
 import {
   DESK_RECEIVED,
   DESK_SESSION,
@@ -308,6 +309,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
 }
 
 async function shot(page: Page, name: string): Promise<void> {
+  await waitForGlassRest(page);
   await expect(page).toHaveScreenshot(name, { fullPage: true });
 }
 
@@ -440,7 +442,9 @@ test.describe('imported wallets (M-03 part B)', () => {
   test('suggests recovery words for the word being typed', async ({ page }) => {
     await openImports(page);
     await fillWords(page, 'abandon abandon ab');
-    await expect(page.getByRole('group', { name: 'Suggestions' })).toBeVisible();
+    const suggestions = page.getByRole('group', { name: 'Suggestions' });
+    await expect(suggestions).toBeVisible();
+    await expect(suggestions.getByRole('button').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await shot(page, 'passkey-imports-add-suggestions.png');
   });
 

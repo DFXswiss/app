@@ -30,6 +30,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
@@ -332,6 +333,23 @@ describe('PasskeyTxDetail', () => {
     );
   });
 
+  it('shows a named glass back circle on the Bitcoin detail page', async () => {
+    open();
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeyTxDetail id="in1" onBack={onBack} onUnknown={onUnknown} />
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+    const back = screen.getByRole('button', { name: 'Back' });
+    expect(back).toHaveAttribute('data-glass', 'back');
+    expect(back).toHaveClass('h-11', 'w-11');
+    expect(back.textContent).toBe('');
+    expect(back.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
   it('says clearly when the txid is not in the history and leads back to the wallet', async () => {
     open();
     await renderDetail('unknown');
@@ -342,7 +360,10 @@ describe('PasskeyTxDetail', () => {
     expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to wallet' }));
     expect(onBack).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: /Back$/ }));
+    const back = screen.getByRole('button', { name: /Back$/ });
+    expect(back).not.toHaveAttribute('data-glass');
+    expect(back).toHaveTextContent(/←\s*Back$/);
+    fireEvent.click(back);
     expect(onBack).toHaveBeenCalledTimes(2);
   });
 

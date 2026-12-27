@@ -1,7 +1,9 @@
 # PR CI: the light checks of this repository - lint, format, type and catalog checks, Jest unit
 # tests (no service, database or browser) and the two builds.
 #
-# CI start rule (CONTRIBUTING.md, "CI start rule"): no CI before Review 1.
+# The CI start rule is in the A38 method
+# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks). How this
+# workflow keeps it (CONTRIBUTING.md, "CI start rule"):
 # - An ordinary pull request starts nothing here: there is no pull_request trigger for it. Its
 #   light checks start only when the Hub of agent.dfx.swiss stored the Review 1 record of
 #   its current head and dispatches this workflow on the head branch with the inputs pr, head and base;

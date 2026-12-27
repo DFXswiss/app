@@ -212,16 +212,15 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
 
-  it('shows the passkey login tile on /login on PRD without the flag, and it opens /wallet', () => {
+  it('shows the passkey login tile on /login on PRD without the flag, and it opens /login/passkey', () => {
     renderAt(PRD_HOST, '/login', '?lang=en');
     const tile = document.querySelector('img[src="/images/login-passkey.jpg"]');
     expect(tile).not.toBeNull();
 
     fireEvent.click(tile as Element);
 
-    // Without a fresh sign-in target the tile leaves /login for /wallet, which opens the passkey prompt itself
-    // (connect-passkey.test.tsx); with a fresh target it signs in on /login.
-    expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet\?lang=en$/);
+    // The page opens the passkey prompt itself and signs in to DFX (connect-passkey.test.tsx); it never opens /wallet.
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/login\/passkey\?lang=en$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
 

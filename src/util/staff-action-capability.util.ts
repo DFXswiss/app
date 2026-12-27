@@ -22,7 +22,6 @@ export interface StaffSessionCapabilities {
   // itself; without it the app sends no note and writes the log entry, so the note is never lost
   canSendAmlNote: boolean;
   canTransferMessageFileToKycFile: boolean;
-  canAssignBankTxToBuy: boolean;
   canAssignBankTx: boolean;
   // The reply suggestions of a support issue: GET support/issue/:id/suggestion and its accept and reject
   canHandleReplySuggestions: boolean;
@@ -76,7 +75,6 @@ export function staffSessionCapabilities(user: object | undefined): StaffSession
     canManuallySetAmlPass: capabilities?.canManuallySetAmlPass === true,
     canSendAmlNote: capabilities?.canSendAmlNote === true,
     canTransferMessageFileToKycFile: capabilities?.canTransferMessageFileToKycFile === true,
-    canAssignBankTxToBuy: capabilities?.canAssignBankTxToBuy === true,
     canAssignBankTx: capabilities?.canAssignBankTx === true,
     canHandleReplySuggestions: capabilities?.canHandleReplySuggestions === true,
     supportDepartments: departments(capabilities?.supportDepartments),
