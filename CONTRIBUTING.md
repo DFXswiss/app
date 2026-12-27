@@ -3066,14 +3066,15 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 ### RealUnit staff access comes from the API
 
 Who opens the RealUnit staff dashboard (`/realunit`), which section tabs and menu entry a session sees, where the staff
-sign-in lands and who confirms a payment or awards a manual prize is decided by the API alone. The API returns it in
-the capabilities of every `GET /v2/user` answer (DFXswiss/backend `src/shared/auth/realunit-staff-capabilities.ts`,
-computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
-`realUnitStaffRoleAccess` and the staff KYC clearance): `realUnitStaffDashboard` and `realUnitQuotes`
-(`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment` and `canGrantRealUnitManualPrize`. This app keeps
-no role list, switch or prerequisite of its own for it.
+sign-in lands and who confirms a payment, awards a manual prize or manages the transfer cost limits is decided by the
+API alone. The API returns it in the capabilities of every `GET /v2/user` answer (DFXswiss/backend
+`src/shared/auth/realunit-staff-capabilities.ts`, computed with the same predicates as the guards of its routes,
+including its switches `realUnitStaffDashboard` and `realUnitStaffRoleAccess` and the staff KYC clearance):
+`realUnitStaffDashboard` and `realUnitQuotes` (`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment`,
+`canGrantRealUnitManualPrize` and `canManageRealUnitTransferCostLimits`. This app keeps no role list, switch or
+prerequisite of its own for it.
 
-- `src/util/realunit-capability.util.ts` reads the four fields; a missing or malformed value (an older API) grants
+- `src/util/realunit-capability.util.ts` reads the five fields; a missing or malformed value (an older API) grants
   nothing. `src/hooks/realunit-access.hook.ts` adds the state of the load: `loading` until the user of this very
   session has answered (`isSettled` of `SessionUserProvider`, so no answer of an earlier session decides), `loggedOut`,
   `ready`; a failed load is `ready` with nothing granted.
@@ -3082,7 +3083,8 @@ no role list, switch or prerequisite of its own for it.
   `/realunit/quotes`): a spinner while loading, the screen once granted, `/staff-kyc-required` when only the staff
   KYC clearance is missing (`missingPrerequisite: StaffKyc`), else the root (`/`) without remembering the page. The
   menu entry shows a granted dashboard and one held back only by that clearance; the tabs, the payment confirmation
-  and the manual prize show only what is granted. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
+  and the manual prize show only what is granted, and the treasury shows the transfer cost limits as "Not available",
+  without a request for them, while they are not. The staff sign-in (`/hardware-key`) keeps the staff areas of the DFX
   roles (`STAFF_HOME`) and lands on `/realunit` only when the proven session's capabilities say so.
 - The API's routes stay the authority: a screen shown by mistake still meets the route's 403. Since the app renders
   what the API grants, a session the API admits on these routes (also SuperAdmin) sees the dashboard.
@@ -3091,8 +3093,8 @@ no role list, switch or prerequisite of its own for it.
   nothing, as for any missing signal.
 - Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
   granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
-  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
-  `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
+  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx`, `realunit-referral-detail.screen.test.tsx`
+  and `transfer-cost-limit-panel.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
   `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
   areas; what that leaves unproven is listed in `docs/test-architecture.md`.
 
