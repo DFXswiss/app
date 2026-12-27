@@ -625,8 +625,10 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       if (!isMounted.current) throw e;
 
       if (e.statusCode === 401 && 'switchToCode' in e && wallet) {
-        // The account was merged into another one: the wallet's DFX session ends, and the wallet signs in again with
-        // its own login address (which now belongs to the merged account) and shows this page for that account.
+        // The account was merged into another one: the wallet's DFX session ends. That DFX logout locks the passkey
+        // wallet as well (lockOpenPasskey of wallet.context.tsx), so the customer opens it again with the passkey (and
+        // the password of a password wallet); then the wallet signs in again with its own login address (which now
+        // belongs to the merged account) and shows this page for that account.
         setIsLoading(true);
         logout();
       } else if (e.statusCode === 401 && 'switchToCode' in e) {

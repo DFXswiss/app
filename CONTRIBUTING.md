@@ -2848,8 +2848,8 @@ the wallet): `/wallet/kyc` (switch `walletKyc`) frames the app's KYC flow in its
 nowhere into the main app. Where the flow on `/kyc` leaves the page, the wallet page stays in place: the sign-in guard
 to `/login`, the KYC code and wallet address of the URL or of sessionStorage with their prompts (another account's link,
 "sign out and connect that wallet"), the partner return `kyc-redirect`, the two-factor page `/2fa` (the same screen in
-place, with the mail code; a hint without a way out for an authenticator app, the factor of staff accounts), the hand-over of a merged account to `?code=` (the wallet's DFX session ends and the wallet signs in again
-with its own address), the limit request `/support/issue` after the last step (none; Continue returns to the wallet
+place, with the mail code; a hint without a way out for an authenticator app, the factor of staff accounts), the hand-over of a merged account to `?code=` (the wallet's DFX session ends; that DFX logout locks the
+passkey wallet, the customer opens it again with the passkey, and the wallet then signs in again with its own address), the limit request `/support/issue` after the last step (none; Continue returns to the wallet
 page instead), and the link of the change notice of the financial data to `/support/issue` (plain text instead). The
 links to other sites stay: the terms and conditions of the financial data, the document templates of the file steps,
 and the identification provider inside the page. The confirmation mail of an account merge returns to the wallet page
