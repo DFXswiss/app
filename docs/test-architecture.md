@@ -1642,13 +1642,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The tile shots replace WebAuthn: an available report resolves `PublicKeyCredential.getClientCapabilities` with `extension:prf`, a missing report removes `PublicKeyCredential` or `credentials.create` and `credentials.get`, and the preparing shot leaves `getClientCapabilities` pending; a green run does not prove real passkey support, behaviour when the browser reports `extension:prf` as `false`, or that the platform check eventually finishes.
 - **`e2e/passkey-login.spec.ts`: dismissed prompt.**
   The first `credentials.get` rejects with `NotAllowedError` and later calls succeed; a green run does not prove a real dismissal.
-- **`e2e/passkey-login.spec.ts`, "/wallet opened directly" and "the Passkey tile of /login", and
-  `e2e/login-wallets.spec.ts`: the prompt `/wallet` opens by itself.**
-  `/wallet`, opened directly or by the Passkey tile of `/login` without a fresh sign-in target (also with an expired
-  one), opens the passkey prompt without a click on Log in (owner decision of 2026-12-26);
-  with a fresh target it signs in on `/login` itself (`e2e/partner-onboarding-fee-login-return.spec.ts`, #2183,
-  #2189). These cases run with the switch as the test switch set of `src/config/features/` holds it; its position off
-  is covered by `src/__tests__/home-screen.test.tsx` and the full-stack case named below. The cases of
+- **`e2e/passkey-login.spec.ts`, "/wallet opened directly" and "/login/passkey", and
+  `e2e/login-wallets.spec.ts`: the prompt a page opens by itself.**
+  `/wallet` opened directly, and `/login/passkey` opened directly or by the Passkey tile of `/login`, open the passkey
+  prompt without a click on Log in (owner decisions of 2026-12-26). `/login/passkey` then signs in to the DFX account
+  and leads to the sign-in target (`e2e/partner-onboarding-fee-login-return.spec.ts`, #2183, #2189) or to `/buy`; it
+  never opens the wallet. Its cases of `e2e/passkey-login.spec.ts` answer the DFX API themselves (`installDfxLogin` of
+  `e2e/helpers/passkey-spec.ts`: a fixed login text, an unsigned JWT), and the failed sign-in is one HTTP 400 for
+  `signMessage`: a green run proves the path of the page, not that the real API accepts the signature or fails
+  that way. The cases of
   `e2e/passkey-login.spec.ts` answer `credentials.get` with the in-page authenticator of the shots (or hold it open, or
   reject the first of each document), count its calls in `sessionStorage` across a reload, and note every login card a `MutationObserver`
   sees added (`watchPasskeyPrompts` of `e2e/helpers/passkey-spec.ts`). A green run of them proves that the opening opens
@@ -1657,21 +1659,17 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   authenticator runs in a page that refuses a prompt before its first click (`answersWithoutClick` of
   `e2e/passkey-desk-authenticator.ts`), so it starts on the choice. The tile case of
   `e2e/login-wallets.spec.ts` holds the prompt open and counts its calls in `window.__passkeyPrompts`, which a reload
-  resets; it has no observer and checks single moments: the query is kept, the preparing view with Cancel shows, the
-  login card, its Log in and the heading of `/login` do not, and one prompt opened. Its neighbour checks that `/wallet`
+  resets; it has no observer and checks single moments: the tile leads to `/login/passkey`, the preparing view with
+  Cancel shows, the login card's Log in does not, and one prompt opened. Its neighbour checks that `/wallet`
   opened directly opens the prompt the same way. A green run of that file proves no more than those moments: not
   that no login card showed in between, and nothing across a reload, Back or Forward. Neither file proves a reload while
   the wallet screen is still loading, nor
   that a real browser keeps the click's user activation until the prompt (the restore of a kept session, the platform
   check, the tab claim and wallet-api's challenge lie between them), real Safari, which may refuse a prompt without a
   fresh activation, Touch ID or Face ID, or a signature wallet-api would accept. The full-stack cases of
-  `e2e-stack/specs/wallet-entry-points.spec.ts` drive the same way in with a virtual authenticator and the real
-  wallet-api, in the position of the test switch set and once with the switch off by
-  `window.__dfxWalletPasskeyTilePromptOff`; they prove no user activation either. That override switches the switch off
-  at runtime, not by a build (`passkey-login-start.ts` reads it only in a development build and a build of the test
-  switch set): a green run does not prove a build whose file holds the switch off; the unit tests of
-  `src/__tests__/home-screen.test.tsx` (the tile sends no request), `src/__tests__/connect-passkey.test.tsx` (the
-  wallet reads none) and `src/__tests__/passkey-login-start.test.ts` (the accessor) cover that position of the file.
+  `e2e-stack/specs/wallet-entry-points.spec.ts` drive both pages with a virtual authenticator, the real wallet-api and
+  the real DFX API; they prove no user activation either. The app switch `walletPasskeyTilePrompt` has no effect any
+  more, so no case sets it.
   Every other full-stack spec refuses a prompt before the first click of the page (`refusePromptBeforeClick` of
   `e2e-stack/specs/passkey-virtual-authenticator.ts`), as some browsers do, and signs in from the choice.
   In the full-stack cases the prompt fails in two ways, both refusals of the virtual authenticator
@@ -1685,9 +1683,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   iOS or iPadOS, where the package passes no abort signal. The case of a Cancel before the prompt (PW-LG-023) holds
   wallet-api's challenge request (`authenticate/begin`) back in the browser (`page.route`) until Cancel is pressed,
   then lets the real answer through unchanged, and counts the prompts as calls of `navigator.credentials.get`. In the
-  unit tests
-  (`src/__tests__/connect-passkey.test.tsx`) the request reaches the screen as a replaced router state, also together
-  with `loginReturn`, which the app never passes on `/wallet`.
+  unit tests of `/wallet` (`src/__tests__/connect-passkey.test.tsx`) the hand-off of `passkey-login-start.ts`, which
+  the app sends no more, reaches the screen as a replaced router state.
 - **`e2e/passkey-login.spec.ts`: unknown credential.**
   The wallet-api `authenticate/finish` route (matched by suffix under `/v1/wallet/**`) returns 400 with `Unknown credential`; a green run does not prove the real wallet-api returns that response.
 - **`e2e/passkey-login.spec.ts`: registration failure.**
