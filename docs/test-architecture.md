@@ -221,6 +221,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`compliance-user-15`) intercepts `GET /v2/kyc/file/:uid?access=View` and answers HTTP 500 with a
   fixed message. A green run proves that the loaded dossier keeps rendering the file error in its
   preview area, not that the API rejects a real KYC-file request or returns that message.
+- **The visuals of the customer's files answer the dossier and every call themselves.**
+  `e2e/compliance-user-files.spec.ts` fulfils the staff session, a synthetic dossier with one KYC file and one
+  transaction, `POST /v1/userData/download` (it never answers, or answers HTTP 404 with a fixed message),
+  `POST /v1/transaction/admin/:id/stop` and, after that stop, the reload of the dossier with HTTP 500. A green run
+  proves how the screen shows a running and a failed download and that a failed reload keeps the open dossier, not
+  that the API builds the archive, refuses it with that message or fails the reload.
 - **The onboarding-fee visuals answer the clerk lookup, the address list and the error themselves.**
   `e2e/compliance.spec.ts` (`compliance-user-16`, `-17` and `-24`) answer `GET /v1/support/issue/clerk`
   with a fixed clerk name and, when the fetched dossier has no users, supply one synthetic address; `-17`
@@ -295,6 +301,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   those transactions. The template cases of that spec hold a request to `POST /v1/support/template/resolve` or
   `POST /v1/support/template/placeholders` until the screen's waiting state is checked and then pass it on unchanged
   to the real API; they answer nothing themselves.
+- **The reply-suggestion tests add the signal the API does not send yet.**
+  `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id … a suggested reply`) submits the
+  suggestion through the real `POST /v1/support/issue/:id/suggestion` and decides it on the screen through the real API,
+  but adds `capabilities.canHandleReplySuggestions` to the real answer of `GET /v2/user`: the API of the stack has the
+  endpoints and not the signal, and without it the screen never asks for a suggestion. A green run proves that the
+  screen shows the stored suggestion, hands an accepted text to the composer and that the API records both decisions,
+  not that the API offers the feature to a Support session.
 - **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
   itself.** `e2e-stack/specs/compliance.spec.ts`
   (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,

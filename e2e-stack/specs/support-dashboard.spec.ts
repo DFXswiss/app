@@ -107,6 +107,24 @@ async function holdNextRequest(page: Page, path: string): Promise<HeldRequest> {
   };
 }
 
+/**
+ * Adds the signal that lets the screen offer suggested replies to the real answer of `GET /v2/user`: the API has the
+ * endpoints but does not send the signal yet (docs/test-architecture.md, "Reality declaration"). Everything else of
+ * that answer, and every other call, stays the API's own.
+ */
+async function offerReplySuggestions(page: Page): Promise<void> {
+  await page.route('**/v2/user', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const user = (await response.json()) as { capabilities?: Record<string, unknown> };
+    return route.fulfill({
+      response,
+      json: { ...user, capabilities: { ...user.capabilities, canHandleReplySuggestions: true } },
+    });
+  });
+}
+
 // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
 function tableHeader(page: Page, label: string): Locator {
   return page.locator('thead').getByText(label, { exact: true });
@@ -950,6 +968,61 @@ test.describe('Support dashboard (staff)', () => {
     await fileInput.setInputFiles(file);
     await expect(chip).toHaveText(fileName);
   });
+
+  for (const { button, state } of [
+    { button: 'Accept', state: 'Accepted' },
+    { button: 'Discard', state: 'Rejected' },
+  ] as const) {
+    test(`/support/dashboard/issue/:id ${button} decides a suggested reply`, async ({ page }) => {
+      const { jwt, userId } = await loginAs('Support');
+      const customer = await createUser({ tag: 'supdash-suggestion', language: 'EN' });
+      const seeded = await createSupportIssue(customer.jwt, {
+        tag: 'supdash-suggestion-seed',
+        type: 'GenericIssue',
+        name: 'Suggested reply seed',
+        message: 'Customer message a suggestion answers',
+      });
+      const issueId = required(seeded.supportIssueId, 'createSupportIssue must return the ticket ID');
+      const text = `E2E suggested reply ${Date.now()}`;
+      const { messageId } = await apiPost<{ messageId: number }>(
+        `support/issue/${issueId}/suggestion`,
+        { text },
+        { jwt },
+      );
+
+      await offerReplySuggestions(page);
+      await openScreen(page, `/support/dashboard/issue/${issueId}`, jwt);
+      await expect(page.getByText('Suggested reply', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(text, { exact: true })).toBeVisible();
+      const composer = page.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)');
+      await expect(composer).toHaveValue('');
+
+      await page.getByRole('button', { name: button, exact: true }).click();
+
+      const decided = await waitForRow<{ handledById: number }>(
+        `SELECT "suggestionHandledById" AS "handledById" FROM support_message WHERE id = $1 AND "suggestionState" = $2`,
+        [messageId, state],
+        15000,
+      );
+      const staff = await queryOne<{ userDataId: number }>(
+        `SELECT "userDataId" AS "userDataId" FROM "user" WHERE id = $1`,
+        [userId],
+      );
+      expect(decided.handledById).toBe(required(staff, 'the staff user must exist').userDataId);
+
+      await expect(page.getByText('Suggested reply', { exact: true })).toHaveCount(0);
+      await expect(composer).toHaveValue(state === 'Accepted' ? text : '');
+
+      // The API offers no decided suggestion again: a new visit shows none.
+      const loaded = page.waitForResponse(
+        (res) => res.request().method() === 'GET' && res.url().endsWith(`/support/issue/${issueId}/suggestion`),
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      expect(((await (await loaded).json()) as { suggestion: unknown }).suggestion).toBeNull();
+      await expect(composer).toBeVisible();
+      await expect(page.getByText('Suggested reply', { exact: true })).toHaveCount(0);
+    });
+  }
 
   test('/support/user/:id loads the customer email for staff', async ({ page }) => {
     const { jwt } = await loginAs('Support');
