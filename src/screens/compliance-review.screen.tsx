@@ -35,12 +35,13 @@ import { saveBufferedFile } from 'src/util/utils';
 // Shown and recorded as the status of a step whose update the API took while the stored status could not be read back.
 const UNCONFIRMED_STATUS = 'Unconfirmed';
 
-// The KYC log entry of a saved AML decision that could not be written, on the account it belongs to.
+// The KYC log entry of a saved AML decision that could not be written, on the account it belongs to. The reason is that of
+// the last try whose answer came before the clerk left the account.
 interface MissingAmlLog {
   userDataId: string;
   entry: string;
   saved: string;
-  reason: string;
+  reason?: string;
 }
 
 // The NameChange and AddressChange steps the Stammdaten panel shows (one per name, findLatestStep), so the dot and
@@ -102,10 +103,12 @@ export default function ComplianceReviewScreen(): JSX.Element {
   // clerk's note, and nothing else does.
   const [missingAmlLogs, setMissingAmlLogs] = useState<MissingAmlLog[]>([]);
   const missingAmlLogsRef = useRef<HTMLDivElement>(null);
-  // The clerk decides at the bottom of the page and the missing entries show at its top: bring them into view.
+  // The clerk decides at the bottom of the page and the missing entries show at its top: bring them into view. Raised for
+  // an entry of the account still open only, so a late answer never moves the page of another one.
+  const [missingAmlLogsShown, setMissingAmlLogsShown] = useState(0);
   useEffect(() => {
     missingAmlLogsRef.current?.scrollIntoView({ block: 'center' });
-  }, [missingAmlLogs.length]);
+  }, [missingAmlLogsShown]);
   const [preview, setPreview] = useState<FilePreviewSource & { name: string; uid?: string }>();
   // Only the clerk's latest file request (view or download) may apply its answer. An account change
   // invalidates every request still in flight.
@@ -563,8 +566,10 @@ export default function ComplianceReviewScreen(): JSX.Element {
         try {
           await createKycLog(+userDataId, entry);
         } catch (e: unknown) {
-          const reason = e instanceof Error ? e.message : 'Unknown error';
+          // the entry is kept in any case, as nothing else holds the note
+          const reason = isSameAccount() ? (e instanceof Error ? e.message : 'Unknown error') : undefined;
           setMissingAmlLogs((logs) => [...logs, { userDataId, entry, saved: messages.saved, reason }]);
+          if (isSameAccount()) setMissingAmlLogsShown((count) => count + 1);
         }
       }
 
@@ -583,12 +588,14 @@ export default function ComplianceReviewScreen(): JSX.Element {
 
   // Writes the entry a saved AML decision is missing, and nothing else: the decision is not sent again.
   async function writeMissingAmlLog(missing: MissingAmlLog): Promise<void> {
-    const { isOnAccount } = actionScope();
+    const { isOnAccount, isSameAccount } = actionScope();
     setIsSaving(true);
     try {
       try {
         await createKycLog(+missing.userDataId, missing.entry);
       } catch (e: unknown) {
+        // the entry stays missing; after a switch it keeps the message it had
+        if (!isSameAccount()) return;
         const reason = e instanceof Error ? e.message : 'Unknown error';
         setMissingAmlLogs((logs) => logs.map((log) => (log === missing ? { ...log, reason } : log)));
         return;
@@ -766,7 +773,9 @@ export default function ComplianceReviewScreen(): JSX.Element {
         <div ref={missingAmlLogsRef} className="flex flex-col gap-4">
           {accountMissingLogs.map((missing, index) => (
             <div key={index} className="bg-white rounded-lg shadow-sm p-4 text-left flex flex-col items-start gap-3">
-              <ErrorHint message={`${missing.saved}, but the note could not be logged: ${missing.reason}`} />
+              <ErrorHint
+                message={`${missing.saved}, but the note could not be logged${missing.reason ? `: ${missing.reason}` : ''}`}
+              />
               <p className="text-sm text-dfxBlue-800 whitespace-pre-wrap break-words">{missing.entry}</p>
               <button
                 type="button"
