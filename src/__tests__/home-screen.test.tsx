@@ -1091,7 +1091,19 @@ describe('HomeScreen', () => {
       redraw();
 
       expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
-      fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' }));
+      const button = within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' });
+      fireEvent.click(button);
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(first).not.toHaveBeenCalled();
+
+      // the same label with a new handler: the same button stays, and only the newest handler runs
+      const third = jest.fn();
+      mockState.flowStep = { label: 'Back', onClick: third };
+      redraw();
+      const same = within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' });
+      expect(same).toBe(button);
+      fireEvent.click(same);
+      expect(third).toHaveBeenCalledTimes(1);
       expect(second).toHaveBeenCalledTimes(1);
       expect(first).not.toHaveBeenCalled();
     });
@@ -1128,7 +1140,7 @@ describe('HomeScreen', () => {
 
     it('adds the robot after Passkey and opens the agent connector without a redirect', () => {
       const { container } = setup('/login', true);
-      const button = screen.getByRole('button', { name: 'AI agent' });
+      const button = screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' });
       expect(container.querySelectorAll('[data-dfx-tile]')[3]).toBe(button);
       expect(button.querySelector('img')).toHaveAttribute('src', '/images/wallets/ai-agent.svg');
       fireEvent.click(button);
@@ -1139,12 +1151,12 @@ describe('HomeScreen', () => {
       fireEvent.click(screen.getByText('switch-wallet'));
       expect(screen.queryByText('agent login')).toBeNull();
       pressBack();
-      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeInTheDocument();
       // Cancel of the agent connector returns to the sign-in choices.
-      fireEvent.click(screen.getByRole('button', { name: 'AI agent' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' }));
       fireEvent.click(screen.getByText('cancel-connect'));
       expect(screen.queryByText('agent login')).toBeNull();
-      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeInTheDocument();
     });
 
     it.each(['off', 'staging', 'embedded', 'redirect', 'blockchain', 'wallets'])(
@@ -1157,7 +1169,7 @@ describe('HomeScreen', () => {
         if (mode === 'blockchain') mockState.appParams.blockchain = 'Bitcoin';
         if (mode === 'wallets') mockState.appParams.wallets = 'Mail,Passkey';
         setup('/login', true);
-        expect(screen.queryByRole('button', { name: 'AI agent' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeNull();
         expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
       },
     );

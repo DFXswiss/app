@@ -237,6 +237,20 @@ describe('passkey-email', () => {
       expect(onRememberChange).toHaveBeenCalledWith(false);
     });
 
+    // Outside a wallet page (/login) the arrow of the app header is the way back: the step draws no second one, and the
+    // passkey stays reachable as its last action, also while a step runs (it gives that step up).
+    it('offers the passkey among its actions instead of at the top left outside a wallet page', () => {
+      const onBack = jest.fn();
+      render(<PasskeyEmailStep {...props({ busy: true, onBack, backAtTopLeft: false })} />);
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      const toPasskey = screen.getAllByRole('button', { name: 'Use a passkey instead' });
+      expect(toPasskey).toHaveLength(1);
+      expect(toPasskey[0]).toBeEnabled();
+      expect(screen.getByTestId('passkey-flow-actions')).toContainElement(toPasskey[0]);
+      press('Use a passkey instead');
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
     it('a key other than Enter does not submit', () => {
       const onLogin = jest.fn();
       render(<PasskeyEmailStep {...props({ onLogin, initialAddress: 'person@example.com' })} />);

@@ -1,3 +1,5 @@
+import type { JSX } from 'react';
+
 let mockIsMobile = false;
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -121,7 +123,6 @@ function expectedHeading(type: WalletType): string | undefined {
     case WalletType.CLI_ICP:
     case WalletType.CLI_ETH:
     case WalletType.CLI_ADA:
-    case WalletType.CLI_AR:
     case WalletType.CLI_SOL:
     case WalletType.CLI_TRX:
     case WalletType.CLI_SPARK:
@@ -282,7 +283,6 @@ describe('InstallHint without an install hint', () => {
     WalletType.CLI_ICP,
     WalletType.CLI_ETH,
     WalletType.CLI_ADA,
-    WalletType.CLI_AR,
     WalletType.CLI_SOL,
     WalletType.CLI_TRX,
     WalletType.CLI_SPARK,

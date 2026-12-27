@@ -24,7 +24,18 @@ alone. In this repository:
   with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
-  those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
+  those. A run made in a test VM, and the job of a partial run on GitHub ([Tests on demand](#tests-on-demand)), prints a
+  line `test-run ...`; `--record <file>` enters it here.
+- The full-stack runs (`e2e/...`) of one call share one stack: it is built and brought up once, each run executes its
+  tests and its route gate against it, and it is torn down once at the end. The row of an `e2e` run holds the time of
+  its tests alone; the build, start, checks, resets of the result volumes and teardown of the stack are the row
+  `e2e/stack setup`, entered with every such call (alone: `node scripts/test-runs/start.js "e2e/stack setup"`). A stack
+  that a run left broken (a container of it not running or unhealthy) is brought down and up again before the next run,
+  as time of the setup. A test VM of 4 cores with 8 GiB cannot build the stack: the build of the frontend image runs out
+  of memory there (tr-2d117dcde31a: JavaScript heap out of memory at about 2 GB; tr-3750fa34ebf9 with a 3 GB build heap:
+  the kernel's out-of-memory killer ends the build), so a call with `e2e` runs needs a larger test VM (16 cores with
+  32 GiB built and ran it, tr-16b986bf0bfd). On a smaller one the call ends with every run as no test ran and a red
+  `e2e/stack setup` line, never with a green row.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
@@ -38,6 +49,9 @@ alone. In this repository:
 - `node scripts/test-runs/list.js --ignore "<run>" <time>` and
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
   `--unignore` with the name ends it. When a row may be ignored says the rule linked above.
+- `.agent/measuring.json` tells the nightly measuring run of agent.dfx.swiss how to renew both lists. It names only the
+  commands above; a change of their output or of what they need changes it and `scripts/measuring-setup.sh` as well.
+  CodeQL and the review bot run on GitHub only, so that run leaves their rows as they are.
 
 ## Complete test coverage is mandatory
 
@@ -336,7 +350,7 @@ In this app the model covers the switches in the files; a feature that depends o
 feature switch exists only once](#a-feature-switch-exists-only-once)).
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-seven runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+eight runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -347,9 +361,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
 switches `walletPasskeyTilePrompt` off under the same condition; `window.__dfxWalletExpertModeOff` (`expertModeOn`
 in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition;
-and `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
+`window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
 takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
-build with the switch off has them; the routes of the support pages follow the switch alone.
+build with the switch off has them; the routes of the support pages follow the switch alone;
+and `window.__dfxWalletSellFlowOff` (`walletSellFlowOn` in `src/components/home/wallet/passkey-sell-switch.ts`)
+switches `walletSellFlow` off under the same condition, so the visual gate and a full-stack case run `/wallet/sell` as a
+build with the switch off has it.
 `window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -574,6 +591,29 @@ build with the switch off has them; the routes of the support pages follow the s
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletSellFlow` (only together with `walletTradePages`): when it is on, `/wallet/sell` shows the wallet's own bank
+  sale (`src/components/home/wallet-sell/`) in two steps and a confirmation: the amount with what the wallet can spend,
+  the payout currency, the payout account, whose menu opens at its row, and the exchange rate, whose details open in
+  place; then the review of the sale with "Sell now", the one action that pays it from the wallet; then the
+  confirmation, whose title is the payment's state at wallet-api. A signed payment whose submit got no answer is kept
+  and shows only its order and "Try again", as on the app's sell form. The page fills the screen without scrolling
+  (`FitScreen` of `src/components/home/wallet-trade-kit/`, checked by `e2e/wallet-sell-flow.spec.ts` on the ten sizes
+  of the wallet buy); where even the compact density step does not fit, the content area scrolls instead of cutting
+  anything off, which the spec checks for every state on the eleven low sizes of the wallet buy. Verification, a
+  limit, missing data and the restrictions of the account show a notice without a button, and none of them opens a
+  page of the app. The notice of the name screening on the review comes from the capability `screeningNoticeRequired`
+  of `GET /v2/user`, never from a KYC level (a missing value: no notice), and the confirmation promises a mail only
+  where that user has an e-mail address. The code of the page loads as soon as `/wallet/sell` is the page
+  (`WalletBuyPreload` of `src/components/home/wallet-trade.tsx`, which loads the code of either page). When it is off, `/wallet/sell` frames the app's
+  sell form as before. Both positions run the same logic (`src/hooks/sell-shared.hook.ts`: the lists, the quote with
+  its exact price, what an answer means, the balance and the payment from the wallet), and neither has a route of its
+  own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
+  accounts, and pay through wallet-api. The one request only the position on sends is the confirmation's read of the
+  payment's state at wallet-api (`loadPasskeyPaymentStatus`, the read of the wallet's transaction page); a payment it
+  names as refused, not sent or cancelled shows that state alone, without the payout. `window.__dfxWalletSellFlowOff` switches it off at runtime,
+  never on (above). `src/__tests__/wallet-trade.test.tsx` and `src/__tests__/wallet-trade-sell-switch.test.ts` test
+  both positions; `e2e/wallet-sell-bank-account-dialog.spec.ts`, `e2e/wallet-trade-unavailable.spec.ts` and the
+  full-stack cases named "switch walletSellFlow off" run the position off with that override.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
@@ -992,6 +1032,11 @@ build with the switch off has them; the routes of the support pages follow the s
   `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
   and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
   both positions of the switch, and `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
+- `sparPlaceDetails` (the owner's order of 2026-12-26): when it is on, the SPAR map on `/pl` asks the OpenCryptoPay
+  place API for `shopType=SPAR` and shows the address and the description of a shop in its popup, and the address in
+  the name of its pin. When it is off, the map asks for `shopName=SPAR` and shows neither. The place API belongs to
+  OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
+  `src/__tests__/spar-place-map.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1078,7 +1123,13 @@ cover API data with and without the feature.
   sends carry the password gate instead (`emailTransactionGate`, see
   [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin)), on the same
   state of the switch; a new rail asks it for its password with the package's `emailPasswordConfirmer` or, for a
-  confirmation that is not a payment, `confirmWithPassword`.
+  confirmation that is not a payment, `confirmWithPassword`. Every such `BitcoinSend` also carries the app's check
+  between that confirmation and the signature (`beforeSign` of DFXswiss/packages#405, `openSessionCheck` of
+  `wallet-client.ts`): it signs only while the session the send was built for is still open in this tab and its key
+  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-expired`,
+  `prepare-changed`). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
+  of `sign-check-refused`, `prepare-expired` and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel
+  payment does).
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
@@ -2755,6 +2806,14 @@ Continue to transfer; it offers no collection IBAN of its own (REVIEW.md, "The a
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
 yet": no sentence under "Continue to transfer", "I have transferred" or "Check again".
+With the switch `walletSellFlow` on, `/wallet/sell` shows the wallet's own bank sale instead
+(`src/components/home/wallet-sell/`, also outside the wallet folder). It keeps none of these exceptions either (owner
+decision of 2026-12-17): verification, a limit, missing data and the restrictions of the account show a notice without
+a button, by the quote's own code and never by a KYC level, and the button of the step stays off; a refused DFX login
+shows "Back to wallet", and the wallet signs in again; "Add bank account" opens a dialog on the page with the IBAN
+form (`AddBankAccount` with `withoutExits`), whose refusals of a multi-account IBAN and of an account without a wallet
+name their cause without the link to the support issue or to `/connect`. A refusal that is no coded reason shows the
+API's message as it came, except where DFX could not be reached, as for the wallet buy.
 The same decision keeps the fees out of the line under the exchange rate (only the opened details list them, with their
 total) and shows the recipient of the transfer in five lines that are copied one by one (recipient, address, postal
 code, city, country; a line without a value is left out).
@@ -3570,18 +3629,30 @@ commit in your pull request:
   `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
   that is no gate spec there; the input reaches no script but through the
   environment. The parts `Render part <n>/<m>` (three specs each, one after
-  another) render only those specs, and the commit job takes the list of names
-  from `Resolve the branch`, never from an upload: it refuses a file of a spec
-  that was not named, and a named spec that rendered nothing, so a skipped test
-  never removes its baselines. A spec that no longer takes screenshots, or a
+  another) render only those specs, each selected exactly (Playwright reads a
+  file argument as a regular expression, so the parts pass `/e2e/<name>$` with
+  escaped dots), and the commit job takes the list of names from
+  `Resolve the branch`, never from an upload: it refuses a file of a spec that
+  was not named, and a named spec that rendered nothing, so a named spec whose
+  tests were all skipped keeps all its baselines. That protects a whole spec
+  only: within a named spec that rendered at least one screenshot, the baseline
+  of a test that was skipped or failed to capture is removed like one no test
+  takes any more, as in the full run. Look at the commit of a partial run as at
+  the commit of a full run. A spec that no longer takes screenshots, or a
   deleted spec, loses its baselines in the full run.
 - A failed run is continued, not started anew: "Re-run failed jobs" on the run
   page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
   shard stops none of the others, every green shard keeps its uploaded
   screenshots for the re-run, a re-run shard replaces the upload of its own
-  earlier attempt, and the commit job then takes all of them. A push of the
-  branch cancels the run; its re-run cannot commit any more (the branch is no
-  longer at the rendered commit), so start a new run then.
+  earlier attempt, and the commit job then takes all of them. The uploads are
+  kept for seven days; after that the re-run finds no screenshots of the green
+  shards, so start a new run then. A push of the branch cancels the run; its
+  re-run cannot commit any more (the branch is no longer at the rendered
+  commit), so start a new run then.
+- Because a failing shard stops none of the others, a full run that fails in
+  every shard (for example a broken install) still runs all remaining shards,
+  up to about 17 times 7 runner minutes. Cancel such a run by hand:
+  `gh run cancel <run id> --repo DFXswiss/app`.
 - A visual regression run (`visual.yml`) on the new head stays the authority:
   the update renders baselines, it tests nothing.
 - GitHub does not run the workflows of the baseline commits by itself: their
@@ -4316,7 +4387,15 @@ content:
   the platform screens (system too old, wrong host, blocked, in-app browser)
   lead "Back to DFX" (see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
-  On `/login` the arrow of the app header is their way back.
+  On `/login` the arrow of the app header is their way back, and no step draws
+  a second one: also the welcome, password and e-mail steps take no `back`
+  there (the e-mail step keeps "Use a passkey instead" among its actions). The
+  unlock step of a session a reload reopened offers "Use another passkey" there
+  (an e-mail account: "Use a passkey instead") as an action below its form: the
+  header's arrow keeps that session, so choosing Passkey again would only show
+  the same step, while the action leaves it in place for the login card, whose
+  pending return opens the passkey prompt. Every other password step ends its
+  session when the arrow removes it, so it offers no such action.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
@@ -4358,13 +4437,30 @@ Enforced by tests:
 - `src/__tests__/home-screen.test.tsx`, "the way back of a sign-in step in the
   auth card": the step's way back is the first element of the card's header,
   before its title, exactly once, with no row of its own below the title, and
-  it follows the step's label and handler.
+  it follows the step's label and handler (a new handler under the same label
+  keeps the same button and only the newest handler runs).
 - `e2e/wallet-entry.spec.ts`, "/wallet sign-in: the way back at the very top
   left of the card" (visual gate): measured in the browser at 390 px and
-  1280 px on the login card, the error card and a blocked platform (also with
-  the German title), nothing of the card lies above the way back or to its
-  left, the title does not touch it, its touch target is 44 px, and its arrow
-  stands at the card's left content edge.
+  1280 px on the login card (also with the longest title, the French one), the
+  error card, a blocked platform (also with the German title), the choice after
+  a dismissed prompt and the welcome step, nothing of the card lies above the
+  way back or to its left, the title does not touch it and its first line
+  (also of a wrapped title) stands beside it on the right, its touch target is
+  44 px, its focus ring - the wallet shell's 3 px ring, which the way back draws
+  inside its touch target (`outline-offset: -3px`, as the rate details and the
+  rows of a support card do), read with the button focused by the keyboard -
+  lies inside the card's border, and its arrow stands at the card's left
+  content edge.
+- `src/__tests__/connect-passkey.test.tsx`, "outside a wallet page", and the
+  unit tests of the welcome, password and e-mail steps: on `/login` the choice,
+  welcome, password and e-mail steps draw no way back of their own, neither in
+  the card's header nor inline; the e-mail step keeps "Use a passkey instead"
+  among its actions.
+- `src/__tests__/connect-passkey.test.tsx`, "ConnectPasskey after a reload":
+  on `/login` the unlock step of a kept wallet offers "Use another passkey"
+  (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen` off and a
+  pending `loginReturn`), and the unlock step of a fresh sign-in and the set
+  step after a registration do not.
 
 ## Colours come from the Tailwind theme
 
@@ -4565,18 +4661,88 @@ The optional input `specs` makes it a partial run: only the named files of
 `e2e-stack/specs/` (bare file names, or `shared/<name>` for a file of
 `e2e-stack/specs/shared/`, separated by spaces or commas) run, on one
 stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
-checks every name with `scripts/test-runs/specs.js` of the resolved app commit
-before any image is built and fails on a name that is not a file there. A
-partial run is never a full run: its run name starts with
-`Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its route gate
-over the whole suite are skipped, its report is the artifact
-`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` enters no
-partial run into `docs/test-results.csv`. Start it from the branch that holds
-the files, with that branch as `app`, for example:
+checks every name with `scripts/test-runs/specs.js` of the workflow's own commit
+(`github.workflow_sha`, the head of the branch given as `--ref`) against the
+spec files of the resolved app commit, before any image is built, and fails on
+a name that is not a file there; an app pull request therefore needs no merge of
+`develop` only for this check. A partial run is never a full run: its run name
+starts with `Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its
+route gate over the whole suite are skipped, its report is the artifact
+`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` never reads a
+partial run as a run of the suite. Start it from the branch that holds the
+files, with that branch as `app`, for example:
 
 ```
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
 ```
+
+**Visual regression** takes the same optional input `specs`: bare names of gate
+specs directly in `e2e/`, separated by spaces or commas. They run in one job
+`Visual partial run`, in the pinned image of the shards, instead of the ten
+shards. The job checks every name with `scripts/test-runs/specs.js --visual` of
+the workflow's own commit before it installs anything and fails on a name that
+is no gate spec of the branch; the names reach the shell only through the
+environment. Its run name starts with `Visual regression (partial: `, and the
+summary job `Visual regression` is skipped. Without the input the workflow runs
+as before. For example:
+
+```
+gh workflow run visual.yml --repo DFXswiss/app --ref <your branch> -f specs='kyc-tax-residence.spec.ts'
+```
+
+The job of a full-stack partial run runs, after the tests, the route gate of
+each named file against the navigations it recorded (`E2E_ROUTES_OF=<file>`, as
+`e2e-stack/scripts/tests.sh` checks it after a run of whole spec files), within
+the time of the tests. The job of a partial run, of either workflow, prints one
+line `test-run <start> <seconds> <cores> <pass|fail> <name>` in its log for
+every run of `scripts/test-runs/runs.json` whose files all ran completely in it
+(`scripts/test-runs/job-runs.js` of the workflow's own commit). It judges each
+file by Playwright's json report of the job: a file ran completely when at
+least one of its tests ended and none was interrupted or never started; a file
+the project configuration leaves out has no tests there and did not run. Of a
+full-stack file its route gate must also have run. A run's line is fail when a
+test of its own files or (full-stack) the route gate of one of them failed,
+else pass, as `start.js` decides it; a red run turns no other run's line red. A
+run of which a file did not run completely gets no line, and neither does any
+run of a job whose tests were cancelled or did not start. A failure that lies
+in none of the job's files leaves no green line, as `start.js` judges a run by
+the exit code of its command: an error of the report outside a test without the
+place of one of the files (a global setup or teardown, a worker teardown), more
+failed tests in the report's stats than its files hold, or a failed test step
+although no file failed. Then the only run of the job is fail; of several runs,
+every one that would be pass gets no line (the log names it), and a red one
+stays fail. A failure in one file still concerns only the run of that file. A
+shard prints none: Playwright cuts the suite
+by tests, so no shard knows that it ran every file of a run. The seconds of a
+line are the time of the job's tests: for the full-stack E2E from the moment the
+stack is up, so loading the images and bringing the stack up count for no run,
+as for the row of an `e2e` run above; for visual regression with the install,
+as `start.js` times it. When one job runs several test runs, each of their
+lines holds the time of all the job's tests.
+
+Heavy test runs of an app pull request may run on these GitHub-hosted runners
+under two conditions: Review 1 of that pull request is finished without a
+defect first (see [CI start rule](#ci-start-rule)), and only the test runs that
+are really needed run, nothing more. To run exactly the runs that
+`node scripts/test-runs/touched.js origin/develop` names as without a newer
+green result:
+
+1. Take the files of each named `e2e/…` or `visual/…` run from `runs.json`
+   (`node scripts/test-runs/list.js --commands` prints them as well).
+2. Start one partial run per workflow on the pull request's branch with exactly
+   these files as `specs` (the commands above; for the full-stack E2E with the
+   branch as `app`), one run at a time.
+3. Once the run ended, save its lines without the job, step and time GitHub
+   puts before every line of a log, enter them and commit
+   `docs/test-results.csv`:
+
+   ```
+   gh run view <run id> --repo DFXswiss/app --log | grep -oE 'test-run [0-9TZ:-]+ [0-9]+\.[0-9]{3} [1-9][0-9]* (pass|fail) .+$' > run.log
+   node scripts/test-runs/start.js --record run.log
+   ```
+
+The other runs `touched.js` names (`jest/…`, `build/…`, `tooling/…`) run with
+`start.js` in a test VM, as before.
 
 - `Resolve heads` fixes one commit per repository at the start, and every later
   job uses exactly those commits. There is no pinned revision and no fallback:

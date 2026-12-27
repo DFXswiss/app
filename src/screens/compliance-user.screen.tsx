@@ -1,4 +1,11 @@
-import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
+import {
+  IconColor,
+  IconSize,
+  IconVariant,
+  SpinnerSize,
+  StyledIconButton,
+  StyledLoadingSpinner,
+} from '@dfx.swiss/react-components';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -65,7 +72,7 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   const { translate } = useSettingsContext();
   const { id: userDataId } = useParams();
-  const { getUserData, getKycFile } = useCompliance();
+  const { getUserData, getKycFile, downloadUserFiles } = useCompliance();
   const navigate = useNavigate();
 
   // Errors are kept with the route id they occurred for, like the dossier below.
@@ -76,6 +83,8 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [shownDossiers, setShownDossiers] = useState(0);
   const [preview, setPreview] = useState<FilePreviewSource & { userDataId?: string; name: string; uid?: string }>();
   const [fileFailure, setFileFailure] = useState<{ userDataId?: string; message: string }>();
+  const [downloadingUserDataId, setDownloadingUserDataId] = useState<string>();
+  const [downloadFailure, setDownloadFailure] = useState<{ userDataId: string; message: string }>();
   const [activeTab, setActiveTab] = useState<TabType>('transactions');
   const [expandedBankTxId, setExpandedBankTxId] = useState<number>();
   const [expandedCryptoInputId, setExpandedCryptoInputId] = useState<number>();
@@ -209,6 +218,16 @@ export default function ComplianceUserScreen(): JSX.Element {
     return load;
   }, [userDataId, getUserData]);
 
+  function downloadFiles(id: string): void {
+    setDownloadingUserDataId(id);
+    setDownloadFailure(undefined);
+    downloadUserFiles([+id])
+      .catch((e: unknown) =>
+        setDownloadFailure({ userDataId: id, message: e instanceof Error ? e.message : 'Error downloading files' }),
+      )
+      .finally(() => setDownloadingUserDataId((current) => (current === id ? undefined : current)));
+  }
+
   // Runs before the load below, so the load of a new account is not taken for a previous account's reload.
   useEffect(() => {
     currentUserDataIdRef.current = userDataId;
@@ -255,6 +274,8 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   const data = loaded && loaded.userDataId === userDataId ? loaded.data : undefined;
   const error = failure && failure.userDataId === userDataId ? failure.message : undefined;
+  const downloadError =
+    downloadFailure && downloadFailure.userDataId === userDataId ? downloadFailure.message : undefined;
   // Kept here, not in the transactions tab: the tab unmounts when another tab opens, the reloads it waits for do not.
   // Stale marks are cleared only when a load shows a newer dossier.
   const transactionReloadMarks = useTransactionReloadMarks(shownDossiers);
@@ -287,8 +308,28 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   return (
     <div className="w-full flex flex-col gap-4">
+      {data.permissions.viewKycFiles && (
+        <div className="flex justify-end items-center gap-2">
+          <button
+            className="px-3 py-1.5 text-sm font-medium text-white rounded transition-colors bg-dfxBlue-800 hover:bg-dfxBlue-800/80"
+            onClick={() => navigate(`/compliance/user/${numericUserDataId}/kyc`)}
+          >
+            KYC
+          </button>
+          <StyledIconButton
+            icon={IconVariant.FILE}
+            color={IconColor.BLUE}
+            size={IconSize.MD}
+            onClick={() => downloadFiles(userDataId)}
+            isLoading={downloadingUserDataId === userDataId}
+          />
+        </div>
+      )}
+
       {/* A failed reload keeps the older dossier on the screen and says so */}
       {error && <ErrorHint message={`Reload failed: ${error}`} />}
+      {downloadError && <ErrorHint message={downloadError} />}
+
       {/* Top Section: (User Data | Middle Panels) | Splitter | (File Preview | Support Overview) */}
       <div ref={containerRef} className="flex min-h-[400px]">
         <div style={{ width: `${showRightPanel ? splitPercent : 100}%` }} className="flex gap-4 min-w-0 pr-2">
