@@ -13,6 +13,7 @@
 
 import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
+import { testSwitch } from './fixtures/feature-switches';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
@@ -1494,20 +1495,30 @@ test.describe('Payment links / routes / invoice', () => {
     expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkApiUrl'))).toBeNull();
   });
 
-  // The place API and the merchant info are stubbed. A green run does not prove that the place API
-  // returns this shop, or that the API answers the merchant info for SPAR.
+  // The place API is stubbed: a green run does not prove that it returns this shop. The API answers the merchant info
+  // for a route the case labels SPAR.
   test('/pl: merchant SPAR shows the location list from the place API', async ({ page }) => {
-    // The harness seeds no SPAR route, so the merchant info answers here; the page shows its
-    // error state instead of the locations when that call fails.
-    await page.route(
-      (url) => url.pathname.endsWith('/v1/paymentLink/merchant') && url.searchParams.get('route') === 'SPAR',
-      (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ displayName: 'SPAR', mode: 'Multiple', transferAmounts: [] }),
-        }),
-    );
+    expect(testSwitch('sparPlaceDetails'), 'the harness builds the switch sparPlaceDetails on').toBe(true);
+
+    // The API answers the merchant info only for an active Lightning route whose owner has publicMerchantInfo, which
+    // DFX staff set and no customer endpoint writes. Without that answer the page shows its error, not the locations.
+    const user = await createUser({ tag: 'pl-spar', language: 'EN', kycLevel: 30, completePersonalData: true });
+    const { routeId } = await createPaymentLink(user.jwt, { tag: 'pl-spar', label: 'e2e-pl-spar' });
+    await queryRows(`UPDATE route SET label = 'SPAR' WHERE id = (SELECT "routeId" FROM deposit_route WHERE id = $1)`, [
+      routeId,
+    ]);
+    await queryRows(`UPDATE user_data SET "paymentLinksConfig" = $1 WHERE id = $2`, [
+      JSON.stringify({ publicMerchantInfo: true }),
+      user.userDataId,
+    ]);
+    const merchantInfo = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith('/v1/paymentLink/merchant') &&
+        url.searchParams.get('route') === 'SPAR' &&
+        response.request().method() === 'GET'
+      );
+    });
 
     const seen: string[] = [];
     await page.route('https://api.opencryptopay.io/map/**', (route) => {
@@ -1561,6 +1572,7 @@ test.describe('Payment links / routes / invoice', () => {
         timeout: 20000,
       })
       .toBe('/pl');
+    expect((await merchantInfo).status()).toBe(200);
     await places;
 
     await expect(page.getByText('LOCATIONS', { exact: true })).toBeVisible();
