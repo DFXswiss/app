@@ -448,7 +448,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         .getByText('Organization Data', { exact: true })
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-25-organization-data.png', {
+      await expect(page).toHaveScreenshot('compliance-user-38-organization-data.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -467,7 +467,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         .getByText('Organization Data', { exact: true })
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-26-edit-organization-data.png', {
+      await expect(page).toHaveScreenshot('compliance-user-39-edit-organization-data.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -485,7 +485,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await expect(nameError).toBeVisible();
       await nameError.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-27-edit-organization-data-invalid.png', {
+      await expect(page).toHaveScreenshot('compliance-user-40-edit-organization-data-invalid.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -520,7 +520,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
       await expect(notEnabled).toBeVisible();
       await notEnabled.evaluate((element) => element.scrollIntoView({ block: 'center' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-28-edit-organization-data-not-enabled.png', {
+      await expect(page).toHaveScreenshot('compliance-user-41-edit-organization-data-not-enabled.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
@@ -539,7 +539,7 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
         .getByText('Organization Data', { exact: true })
         .evaluate((element) => element.scrollIntoView({ block: 'start' }));
 
-      await expect(page).toHaveScreenshot('compliance-user-29-edit-organization-data-compliance.png', {
+      await expect(page).toHaveScreenshot('compliance-user-42-edit-organization-data-compliance.png', {
         fullPage: true,
         maxDiffPixels: 5000,
       });
