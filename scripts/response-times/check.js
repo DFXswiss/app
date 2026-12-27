@@ -2,9 +2,13 @@
 
 /*
  * Judges docs/response-times.csv for the release (CONTRIBUTING.md, "Heavy tests and response times") from the file and
- * the routes in the code; it measures nothing.
+ * the routes in the code; it measures nothing. The light checks of develop judge it the same way.
  *
  *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
+ *     [--base-ref <commit the branch left its base at>]
+ *
+ * With --base-ref, for a pull request, the verdict and the report stay the same, but only what the change itself brings
+ * is red (`isHeldByChange` in scripts/test-runs/list.js).
  *
  * A row with a valid `ignored_until` (scripts/test-runs/list.js) holds nothing back, whether old or never measured; it is
  * counted in the verdict and named in the report. A broken row stays red.
@@ -18,7 +22,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { IGNORE_PROBLEMS, ignoreState } = require('../test-runs/list');
+const { IGNORE_PROBLEMS, baseOf, ignoreState, isHeldByChange, optionsOf } = require('../test-runs/list');
 const { listEndpoints } = require('./routes');
 const { BOUND_MS, HEADER, OLD_HEADER, ROOT, ROW, byPath } = require('./update');
 
@@ -170,11 +174,12 @@ function readFile(root) {
 }
 
 function main(args, { log = console.log, now = Date.now() } = {}) {
-  const [option, root = ROOT, ...rest] = args;
-  if ((option !== undefined && option !== '--root') || rest.length || (option && args.length !== 2)) {
-    log('usage: check.js [--root <directory>]');
+  const options = optionsOf(args, ['--root', '--base-ref']);
+  if (!options) {
+    log('usage: check.js [--root <directory>] [--base-ref <commit>]');
     return 2;
   }
+  const { '--root': root = ROOT, '--base-ref': base } = options;
 
   let endpoints;
   try {
@@ -188,7 +193,10 @@ function main(args, { log = console.log, now = Date.now() } = {}) {
 
   const result = judge(readFile(root), endpoints, now);
   reportOf(result).forEach((line) => log(line));
-  return result.isPassed ? 0 : 1;
+  if (result.isPassed) return 0;
+  if (!base) return 1;
+  const { text, isListsOnly } = baseOf(root, base, 'docs/response-times.csv');
+  return isHeldByChange(result, judge(text, endpoints, now), { isListsOnly, log }) ? 1 : 0;
 }
 
 module.exports = { MAX_AGE_HOURS, REASONS, judge, main, verdictOf };

@@ -42,6 +42,7 @@
  * `ignoreState` here; scripts/response-times/update.js takes it from this file.
  */
 
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -295,6 +296,49 @@ function ownRows(git, { base, head = 'HEAD', file, timeAt }) {
   return new Map(entered.filter((entry) => !isOfBase(entry)).map(({ name, row }) => [name, row]));
 }
 
+// The two lists, also with a folder of entries beside each.
+const RESULTS = /^docs\/(test-results|response-times)(\.csv$|\/)/;
+
+// The options `--name value` of a check of a list, or null for any other call.
+function optionsOf(args, names) {
+  const options = {};
+  for (let index = 0; index < args.length; index += 2) {
+    const [name, value] = args.slice(index, index + 2);
+    if (!names.includes(name) || name in options || !value || value.startsWith('-')) return null;
+    options[name] = value;
+  }
+  return options;
+}
+
+// What a check of a list compares a pull request with: the text of the list at the commit the branch left its base at
+// (null when it had none), and whether the change is one of the two lists alone, as that of a measuring run is.
+function baseOf(root, commit, file) {
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
+  const changed = git('diff', '--no-renames', '--name-only', '-z', commit).split('\0').filter(Boolean);
+  return {
+    text: git('ls-tree', commit, '--', file) ? git('show', `${commit}:${file}`) : null,
+    isListsOnly: changed.every((name) => RESULTS.test(name)),
+  };
+}
+
+// Whether a pull request is held by what is due in a list (`due`: name -> reason, and the lines that cannot be read):
+// only by what the change itself brings, so what is not due on its base for the same reason. Age comes from no change,
+// unless the change enters the row, and a change of the lists alone enters a red run without having caused it.
+function isHeldByChange(result, before, { isListsOnly, log }) {
+  const brought = [...result.due].filter(([name, reason]) => {
+    if (reason === 'old') return before.due.get(name) === 'missing';
+    return reason !== before.due.get(name) && !(reason === 'red' && isListsOnly);
+  });
+  const newLines = result.strayLines.length - before.strayLines.length;
+  const items = brought.map(([name, reason]) => `${name}: ${reason}`);
+  if (newLines > 0) items.push(`${newLines} unreadable lines`);
+  log('');
+  log(items.length ? '## Brought by this change' : 'Nothing of this comes from this change: it holds develop, not it.');
+  if (items.length) log('');
+  for (const item of items) log(`- ${item.replace(/[^\w/{}.*: -]/g, '?')}`);
+  return items.length > 0;
+}
+
 module.exports = {
   DEFINITION,
   HEADER,
@@ -303,15 +347,18 @@ module.exports = {
   OLD_HEADER,
   ROOT,
   ROW,
+  baseOf,
   claimsOf,
   commandOf,
   formatList,
   groupOf,
   heavyParts,
   ignoreState,
+  isHeldByChange,
   isJestTest,
   loadDefinition,
   main,
+  optionsOf,
   ownRows,
   parseList,
   problemsOf,
