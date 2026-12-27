@@ -1,4 +1,4 @@
-import type { BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
+import type { BuyCryptoRouteChangeRefusal, BuyRouteInfo, TransactionInfo } from 'src/hooks/compliance.hook';
 import {
   formatBuyRouteOption,
   getCurrentBuyRoute,
@@ -83,7 +83,7 @@ describe('getCurrentBuyRoute', () => {
 });
 
 describe('getRouteChangeRefusalText', () => {
-  it.each<[string, string]>([
+  it.each<[BuyCryptoRouteChangeRefusal, string]>([
     ['PayoutStarted', 'Die Route kann nicht mehr geändert werden: die Auszahlung läuft oder ist abgeschlossen.'],
     ['Stopped', 'Die Route kann nicht mehr geändert werden: die Transaktion ist gestoppt, zuerst fortsetzen.'],
     ['Batched', 'Die Route kann nicht mehr geändert werden: die Transaktion ist einem Auszahlungs-Batch zugeordnet.'],
@@ -95,9 +95,9 @@ describe('getRouteChangeRefusalText', () => {
     expect(getRouteChangeRefusalText(refusal)).toBe(text);
   });
 
-  it.each<[string, string | undefined]>([
+  it.each<[string, BuyCryptoRouteChangeRefusal | undefined]>([
     ['no reason', undefined],
-    ['a reason this screen does not know', 'SomethingNew'],
+    ['a reason this screen does not know', 'SomethingNew' as BuyCryptoRouteChangeRefusal],
   ])('says it without a reason for %s', (_label, refusal) => {
     expect(getRouteChangeRefusalText(refusal)).toBe('Die Route kann nicht mehr geändert werden.');
   });
