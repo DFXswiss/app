@@ -497,6 +497,65 @@ describe('Save of a tab that stores its review in the result', () => {
   });
 });
 
+// After a decision the screen reads the account again; with two attempts in review the tab then shows the other one,
+// and nothing of the first attempt's draft may stay for it
+describe('the draft after the read-back of a decision', () => {
+  const props = {
+    files: [],
+    allFiles: [],
+    checkItems: [],
+    decisionLabel: 'Entscheid:',
+    rejectionReasons: ['Falsches Dokument'],
+    userData: USER_DATA,
+    kycSteps: [],
+    onOpenFile: jest.fn(),
+    isSaving: false,
+  };
+
+  it('starts the next attempt in review without the reason chosen for the first', () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    const { rerender } = render(
+      <ComplianceReviewPanel {...props} step={step({ id: 1, name: 'Statutes' })} onSave={onSave} />,
+    );
+    decide('Entscheid:', 'Abgelehnt');
+    fireEvent.change(rejectionSelect(), { target: { value: 'Falsches Dokument' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(onSave.mock.calls[0][0]).toBe(1);
+
+    // the next attempt brings its own saved review, with a decision and without a reason
+    const next = step({
+      id: 2,
+      name: 'Statutes',
+      result: JSON.stringify({ complianceReview: { decision: 'Akzeptiert' } }),
+    });
+    rerender(<ComplianceReviewPanel {...props} step={next} onSave={onSave} />);
+    decide('Entscheid:', 'Abgelehnt');
+    expect(rejectionSelect()).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(onSave.mock.calls[1]).toEqual([
+      2,
+      'Failed',
+      'Test Operator',
+      'Statutes',
+      undefined,
+      JSON.stringify({ complianceReview: { decision: 'Abgelehnt' } }),
+    ]);
+  });
+
+  it('keeps the draft while the step stays the same', () => {
+    const open = step({ id: 1, name: 'Statutes' });
+    const { rerender } = render(<ComplianceReviewPanel {...props} step={open} onSave={jest.fn()} />);
+    decide('Entscheid:', 'Abgelehnt');
+    fireEvent.change(rejectionSelect(), { target: { value: 'Falsches Dokument' } });
+
+    rerender(<ComplianceReviewPanel {...props} step={open} onSave={jest.fn()} isSaving />);
+
+    expect(selectOf('Entscheid:')).toHaveValue('Abgelehnt');
+    expect(rejectionSelect()).toHaveValue('Falsches Dokument');
+  });
+});
+
 describe('restoring a saved review', () => {
   const items: CheckItemConfig[] = [
     { id: 'first', label: 'Erster Check' },

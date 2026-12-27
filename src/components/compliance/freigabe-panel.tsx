@@ -268,7 +268,14 @@ function TextareaField({
 
 // --- Main component ---
 
-export function ComplianceReviewFreigabePanel({
+// The editor of the approval is keyed by the id of its step: when the step changes under the open tab, the editor starts
+// again with a clean draft, so a decision or a field filled in for one step is never saved against another. The same
+// step keeps its editor and its draft.
+export function ComplianceReviewFreigabePanel(props: OnboardingComplianceReviewFreigabePanelProps): JSX.Element {
+  return <ComplianceReviewFreigabeEditor key={props.step?.id ?? 'none'} {...props} />;
+}
+
+function ComplianceReviewFreigabeEditor({
   step,
   userData,
   kycSteps,

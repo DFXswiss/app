@@ -411,8 +411,9 @@ export function StammdatenPanel({ data, onOpenFile, onSave, isSaving }: Stammdat
 
   return (
     <div className="flex flex-col gap-6">
+      {/* keyed by the step's id: a new step of the section starts its editor again with a clean draft */}
       {activeSections.map(({ section, step }) => (
-        <div key={section.stepName} className="border-b border-dfxGray-300 pb-6 last:border-0">
+        <div key={`${section.stepName}-${step.id}`} className="border-b border-dfxGray-300 pb-6 last:border-0">
           <ChangeSectionPanel
             section={section}
             step={step}

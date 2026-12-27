@@ -81,9 +81,22 @@ function InfoLine({ label, value }: { label: string; value: string }): JSX.Eleme
   );
 }
 
-export function IdentPanel({ data, onOpenFile, onSave, isSaving }: IdentPanelProps): JSX.Element {
+// The editor of the ident is keyed by the id of its step, as the other review panels: when the step changes under the
+// open tab (after a decision the read-back can name another ident in review), the editor starts again with a clean
+// draft, so a decision or a reason chosen for one ident is never saved against another. The same step keeps its draft.
+export function IdentPanel(props: IdentPanelProps): JSX.Element {
+  const step = findLatestStep(props.data.kycSteps, 'Ident');
+  return <IdentEditor key={step?.id ?? 'none'} {...props} step={step} />;
+}
+
+function IdentEditor({
+  data,
+  step,
+  onOpenFile,
+  onSave,
+  isSaving,
+}: IdentPanelProps & { step: KycStepInfo | undefined }): JSX.Element {
   const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
-  const step = findLatestStep(data.kycSteps, 'Ident');
   const nationalityStep = findLatestStep(data.kycSteps, 'NationalityData');
 
   const [decision, setDecision] = useState<DecisionValue>(

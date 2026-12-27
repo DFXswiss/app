@@ -111,6 +111,52 @@ describe('IdentPanel step lookup', () => {
     expect(screen.getByText('Kein KYC-Step vorhanden für diese Prüfung.')).toBeInTheDocument();
   });
 
+  // After a decision the screen reads the account again; with two idents in review the panel then shows the other one,
+  // and the draft of the first (decision and reason) must not stay for it.
+  it('starts the next ident in review with an empty draft after the read-back of a decision', () => {
+    const onSave = jest.fn().mockResolvedValue(undefined);
+    const first = step({ id: 20, status: 'ManualReview', sequenceNumber: 0, type: 'SumsubVideo' });
+    const second = step({ id: 10, status: 'ManualReview', sequenceNumber: 1, type: 'SumsubAuto' });
+    const { rerender } = render(
+      <IdentPanel data={data([first, second])} onOpenFile={jest.fn()} onSave={onSave} isSaving={false} />,
+    );
+
+    const [decision] = screen.getAllByRole('combobox');
+    fireEvent.change(decision, { target: { value: 'Abgelehnt' } });
+    fireEvent.change(screen.getAllByRole('combobox')[1], { target: { value: 'Name mismatch' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(onSave).toHaveBeenLastCalledWith(20, 'Failed', 'Test Clerk', 'Ident', 'Name mismatch');
+
+    rerender(
+      <IdentPanel
+        data={data([{ ...first, status: 'Failed', comment: 'Name mismatch' }, second])}
+        onOpenFile={jest.fn()}
+        onSave={onSave}
+        isSaving={false}
+      />,
+    );
+
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Speichern' })).toBeDisabled();
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Akzeptiert' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(onSave).toHaveBeenLastCalledWith(10, 'Completed', 'Test Clerk', 'Ident', undefined);
+  });
+
+  it('keeps the draft while the step stays the same', () => {
+    const open = step({ id: 20, status: 'ManualReview', sequenceNumber: 0 });
+    const { rerender } = render(
+      <IdentPanel data={data([open])} onOpenFile={jest.fn()} onSave={jest.fn()} isSaving={false} />,
+    );
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Akzeptiert' } });
+
+    rerender(<IdentPanel data={data([{ ...open }])} onOpenFile={jest.fn()} onSave={jest.fn()} isSaving />);
+
+    expect(screen.getByRole('combobox')).toHaveValue('Akzeptiert');
+  });
+
   it('reads the nationality of the open NationalityData review', () => {
     renderPanel([
       step({ id: 1, status: 'Completed', sequenceNumber: 0 }),
