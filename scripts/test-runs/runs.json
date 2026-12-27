@@ -6,7 +6,15 @@
   },
   "prepare": "npm ci --no-audit --no-fund",
   "shared": {
-    "e2e": "the stack: its Compose project, image tags and the ports 3000 and 3001; e2e-stack/scripts/run.sh waits"
+    "e2e": "the stack: its Compose project, image tags and the ports 3000 and 3001; start.js brings it up once for all e2e runs of a call and holds the lock of e2e-stack/scripts/run.sh meanwhile, and run.sh waits for that lock"
+  },
+  "stack": {
+    "lock": "/tmp/dfx-e2e-stack.lock",
+    "up": "bash e2e-stack/scripts/up.sh",
+    "healthy": "bash e2e-stack/scripts/healthy.sh",
+    "reset": "bash e2e-stack/scripts/reset.sh",
+    "tests": "bash e2e-stack/scripts/tests.sh {files}",
+    "down": "bash e2e-stack/scripts/down.sh"
   },
   "topics": {
     "account": ["account.", "customer-user", "edit-mail", "mail.edit", "name.edit", "sumsub"],
@@ -16,6 +24,15 @@
     "buy": ["asset-input", "buy.", "payment-info", "provisional-approval"],
     "compliance": ["collapsible", "detail-tabs", "mros", "src/components/compliance/"],
     "download": ["download."],
+    "e2e stack": [
+      "e2e-stack/compose",
+      "e2e-stack/images/",
+      "e2e-stack/scripts/down.sh",
+      "e2e-stack/scripts/healthy.sh",
+      "e2e-stack/scripts/lib.sh",
+      "e2e-stack/scripts/reset.sh",
+      "e2e-stack/scripts/up.sh"
+    ],
     "fiat balance": ["fiat-balance"],
     "financial dashboard": ["src/components/dashboard/"],
     "handbook image": ["Dockerfile.handbook", "handbook.nginx.conf", "scripts/handbook/"],
@@ -409,7 +426,8 @@
         "prize-wallet",
         "promo-",
         "realunit",
-        "referral-relations"
+        "referral-relations",
+        "transfer-cost-limit-panel"
       ]
     },
     {
@@ -595,6 +613,11 @@
         "wallet-login-metrics.spec.ts",
         "wallet-login.spec.ts"
       ]
+    },
+    {
+      "name": "e2e/stack setup",
+      "topics": ["e2e stack"],
+      "command": "node scripts/test-runs/start.js \"e2e/stack setup\""
     },
     { "name": "e2e/staff hardware key", "topics": ["staff hardware key"], "files": ["hardware-key.spec.ts"] },
     {

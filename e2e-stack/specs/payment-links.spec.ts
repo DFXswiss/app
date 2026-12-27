@@ -13,6 +13,7 @@
 
 import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
+import { testSwitch } from './fixtures/feature-switches';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
@@ -1494,32 +1495,47 @@ test.describe('Payment links / routes / invoice', () => {
     expect(await page.evaluate(() => window.sessionStorage.getItem('dfx.paymentLinkApiUrl'))).toBeNull();
   });
 
-  // The place API and the merchant info are stubbed. A green run does not prove that the place API
-  // returns this shop, or that the API answers the merchant info for SPAR.
+  // The place API is stubbed: a green run does not prove that it returns this shop. The API answers the merchant info
+  // for a route the case labels SPAR.
   test('/pl: merchant SPAR shows the location list from the place API', async ({ page }) => {
-    // The harness seeds no SPAR route, so the merchant info answers here; the page shows its
-    // error state instead of the locations when that call fails.
-    await page.route(
-      (url) => url.pathname.endsWith('/v1/paymentLink/merchant') && url.searchParams.get('route') === 'SPAR',
-      (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ displayName: 'SPAR', mode: 'Multiple', transferAmounts: [] }),
-        }),
-    );
+    expect(testSwitch('sparPlaceDetails'), 'the harness builds the switch sparPlaceDetails on').toBe(true);
+
+    // The API answers the merchant info only for an active Lightning route whose owner has publicMerchantInfo, which
+    // DFX staff set and no customer endpoint writes. Without that answer the page shows its error, not the locations.
+    const user = await createUser({ tag: 'pl-spar', language: 'EN', kycLevel: 30, completePersonalData: true });
+    const { routeId } = await createPaymentLink(user.jwt, { tag: 'pl-spar', label: 'e2e-pl-spar' });
+    await queryRows(`UPDATE route SET label = 'SPAR' WHERE id = (SELECT "routeId" FROM deposit_route WHERE id = $1)`, [
+      routeId,
+    ]);
+    await queryRows(`UPDATE user_data SET "paymentLinksConfig" = $1 WHERE id = $2`, [
+      JSON.stringify({ publicMerchantInfo: true }),
+      user.userDataId,
+    ]);
+    const merchantInfo = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith('/v1/paymentLink/merchant') &&
+        url.searchParams.get('route') === 'SPAR' &&
+        response.request().method() === 'GET'
+      );
+    });
 
     const seen: string[] = [];
     await page.route('https://api.opencryptopay.io/map/**', (route) => {
       const url = route.request().url();
       seen.push(url);
-      const swissSpar = url.includes('/map/places?shopName=SPAR&country=CH');
+      const swissSpar = url.includes('/map/places?shopType=SPAR&country=CH');
       const body = swissSpar
         ? {
             places: [
               {
                 name: 'SPAR Zürich',
-                shopName: 'SPAR',
+                description: 'Pay with Bitcoin at the checkout.',
+                shopType: 'SPAR',
+                street: 'Bahnhofstrasse',
+                houseNumber: '1',
+                postalCode: '8001',
+                city: 'Zürich',
                 country: 'CH',
                 category: 'grocery',
                 lat: 47.37,
@@ -1547,7 +1563,7 @@ test.describe('Payment links / routes / invoice', () => {
     );
 
     const places = page.waitForResponse(
-      (response) => response.url().includes('/map/places?shopName=SPAR&country=CH') && response.ok(),
+      (response) => response.url().includes('/map/places?shopType=SPAR&country=CH') && response.ok(),
     );
     await page.goto('/pl?merchant=SPAR&lang=en');
     await expect
@@ -1556,6 +1572,7 @@ test.describe('Payment links / routes / invoice', () => {
         timeout: 20000,
       })
       .toBe('/pl');
+    expect((await merchantInfo).status()).toBe(200);
     await places;
 
     await expect(page.getByText('LOCATIONS', { exact: true })).toBeVisible();
@@ -1564,7 +1581,13 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('The location list could not be loaded.', { exact: true })).toHaveCount(0);
     await expect(page.getByText('No locations published yet.', { exact: true })).toHaveCount(0);
     expect(seen.some((url) => url.includes('/map/filters'))).toBe(false);
-    expect(seen.some((url) => url.includes('/map/places?shopName=SPAR&country=CH'))).toBe(true);
+    expect(seen.some((url) => url.includes('/map/places?shopType=SPAR&country=CH'))).toBe(true);
+
+    await page.getByRole('button', { name: 'SPAR Zürich, Bahnhofstrasse 1, 8001 Zürich', exact: true }).click();
+    const popup = page.locator('.maplibregl-popup');
+    await expect(popup.getByText('SPAR Zürich', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Bahnhofstrasse 1, 8001 Zürich', { exact: true })).toBeVisible();
+    await expect(popup.getByText('Pay with Bitcoin at the checkout.', { exact: true })).toBeVisible();
   });
 
   // =========================================================================
