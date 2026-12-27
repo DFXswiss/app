@@ -178,6 +178,17 @@ and in the browser at a volume like production's is missing.
 | `DELETE /v1/user/apiKeys/CT/account` (the delete of the account key)                            | - (Delete in the confirmation)                                                       | only the full-stack harness at production volume delivers it, a heavy run the owner holds | as above; the case "Cointracking lists the account key and an old wallet key and deletes exactly the chosen one" of `e2e-stack/specs/transactions.spec.ts` sends it                                                                                                   | DFXswiss/app#2469 |
 | `DELETE /v1/user/apiKeys/CT/addresses/:address` (the delete of the old key of a wallet address) | - (Delete in the confirmation)                                                       | only the full-stack harness at production volume delivers it, a heavy run the owner holds | as above; both Cointracking cases of `e2e-stack/specs/transactions.spec.ts` send it                                                                                                                                                                                   | DFXswiss/app#2469 |
 
+The WalletPartner statistics of `/partner-dashboard` (DFXswiss/app#2477), which open only on the DFX API's signal
+`canViewPaymentSummary` of the company sign-in. Without the signal, before the sign-in or after it, the page reads no
+data: its row of `docs/response-times.csv` holds that view, measured on the small page stack (28.6 ms, test run
+tr-55b92d02160b). No stack sends the signal yet (the process `PartnerPaymentSummary` stays off there, and the API's
+part is DFXswiss/backend#7237), so the view with data and its call were never loaded.
+
+| Page or call                                                                     | Waited for by                          | Why not measured                                                                                                                                 | Run that delivers the figure                                                                                                                                                                                 | Entered by        |
+| -------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a run of `full-stack-e2e.yml` on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |
+| `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                      | DFXswiss/app#2477 |
+
 ## Open calls
 
 Calls the app makes that cannot answer within 100 ms by their nature. This list grants nothing: only the owner decides
@@ -325,6 +336,12 @@ Every other page measured stayed at or below 19.0 ms: `/`, `/2fa` (User), `/buy`
 `/hardware-key`, `/invoice`, `/kyc/log`, `/login`, `/login/mail`, `/login/wallet`, `/notes`, `/payment-link`, `/pl`,
 `/sell/info`, `/sepa`, `/settings`, `/sitemap`, `/stickers`, `/support`, `/support/dashboard/all`, `/support/debug`,
 `/swap`, `/templates` and `/wallet`, for both roles where both opened them.
+
+`/login/key-pair` (the key pair login) is newer than that run; its last load time is its row in
+[response-times.csv](response-times.csv). Its form waits for `GET /v1/auth/invite/config` (table of the cold load of
+`/support/issue` below). A public key then sends `POST /v1/auth/keyPair/challenge` and the login button
+`POST /v1/auth/keyPair`; DFXswiss/backend#7243 adds both, and their times, to the DFX API's own
+`docs/response-times.csv`.
 
 ## Support ticket form
 

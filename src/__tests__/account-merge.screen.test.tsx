@@ -344,6 +344,33 @@ describe('AccountMerge preview', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      'mast***@example.com',
+      'One of the two accounts has a login key. Whoever holds this key can log in to the account mast***@example.com after the merge.',
+    ],
+    [undefined, 'One of the two accounts has a login key. Whoever holds this key can log in to the account after the merge.'],
+  ])('names a login key and what its holder can do afterwards (account mail %p)', async (accountMail, text) => {
+    await renderOpen({ ...OPEN_PREVIEW, accountMail, loginKey: true });
+
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('names the login key in the rejection prompt as well', async () => {
+    mockUrlParams = new URLSearchParams({ otp: 'the-otp', action: 'reject' });
+    mockGetMergePreview.mockResolvedValue({ ...OPEN_PREVIEW, loginKey: true });
+
+    render(<AccountMergeScreen />);
+
+    expect(await screen.findByText(/^One of the two accounts has a login key\./)).toBeInTheDocument();
+  });
+
+  it.each([[false], [undefined]])('says nothing about a login key when the API answers %p', async (loginKey) => {
+    await renderOpen({ ...OPEN_PREVIEW, loginKey });
+
+    expect(screen.queryByText(/login key/)).not.toBeInTheDocument();
+  });
+
   it.each([['Staff'], [undefined]])('shows no reason line for the reason %p', async (reason) => {
     await renderOpen({ ...OPEN_PREVIEW, reason });
 

@@ -10,6 +10,8 @@ export interface LayoutConfig {
   noHeader?: boolean;
   noMaxWidth?: boolean;
   smallMenu?: boolean;
+  // the page draws its own design (the WalletPartner dashboard): the layout leaves out the wallet design while it shows
+  noWalletDesign?: boolean;
 }
 
 interface LayoutConfigContextInterface {

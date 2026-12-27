@@ -6,7 +6,18 @@ import { LayoutConfig, useLayoutConfigContext } from '../contexts/layout-config.
 // `enabled` false leaves the layout to the screen around this one: a form shown inside another page (the buy and sell
 // forms on the passkey wallet's own pages) neither sets nor clears the options of the page that frames it.
 export function useLayoutOptions(
-  { title, hasPageHeading, backButton, textStart, noPadding, noHeader, noMaxWidth, smallMenu, onBack }: LayoutConfig,
+  {
+    title,
+    hasPageHeading,
+    backButton,
+    textStart,
+    noPadding,
+    noHeader,
+    noMaxWidth,
+    smallMenu,
+    noWalletDesign,
+    onBack,
+  }: LayoutConfig,
   enabled = true,
 ): void {
   const { setConfig } = useLayoutConfigContext();
@@ -30,6 +41,7 @@ export function useLayoutOptions(
       noHeader,
       noMaxWidth,
       smallMenu,
+      noWalletDesign,
       onBack: onBack === undefined ? undefined : stableOnBack.current,
     };
 
@@ -52,6 +64,7 @@ export function useLayoutOptions(
     noHeader,
     noMaxWidth,
     smallMenu,
+    noWalletDesign,
     onBack,
     setConfig,
   ]);

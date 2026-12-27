@@ -1,6 +1,8 @@
 # CI runner budget
 
-The [budget](../CONTRIBUTING.md#default-ci-budget) is 10 runner-minutes (600 seconds) per push or PR update.
+The budget per push or PR update is in the A38 method,
+[Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks);
+how this repository stays within it says [Default CI budget](../CONTRIBUTING.md#default-ci-budget).
 Count **all automatic jobs**, including follow-ups. Two jobs running side by side for three minutes each spend six
 runner-minutes. The [workflow table](ci-workflows.md) shows which workflows can start. One row can account for
 several runs and each run can have several jobs.

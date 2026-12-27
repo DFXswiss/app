@@ -56,6 +56,7 @@ import {
   uncheckedRecord,
   withLimit,
   writeNotices,
+  WRITING_ENVIRONMENTS,
   type AllowedRequest,
   type SpecPlaces,
 } from './fixtures/test-environments';
@@ -667,13 +668,21 @@ test.describe('allowed-requests.json', () => {
   test('the versioned lists load and allow only what they name', () => {
     const lists = loadAllowedRequests();
     expect(Object.keys(lists).sort()).toEqual([...REAL_ENVIRONMENTS].sort());
-    // Whatever the lists name today: reads only, and each entry allows what it names, over HTTPS, and no write there.
+    // Whatever the lists name today: reads only on stg and prd; on dev a write only as an entry that says so and names
+    // the owner's decision. Each entry allows what it names, over HTTPS, and no write it does not name.
+    expect(WRITING_ENVIRONMENTS).toEqual(['dev']);
     for (const environment of REAL_ENVIRONMENTS) {
       for (const entry of lists[environment]) {
-        expect(['GET', 'HEAD'], `${environment} ${entry.method} ${entry.host}${entry.path}`).toContain(entry.method);
+        const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
+        const read = ['GET', 'HEAD'].includes(entry.method);
+        if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
+        else if (!read) expect(entry.why, at).toContain('a write (owner decision of 2026-12-27, dev only)');
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
         expect(allowedEntry(lists[environment], entry.method, `https://${named}?q=1`, true)).toBeDefined();
-        expect(allowedEntry(lists[environment], 'POST', `https://${named}`, true)).toBeUndefined();
+        const postNamed = lists[environment].some(
+          (other) => other.method === 'POST' && other.host === entry.host && other.path === entry.path,
+        );
+        if (!postNamed) expect(allowedEntry(lists[environment], 'POST', `https://${named}`, true)).toBeUndefined();
         expect(allowedEntry(lists[environment], entry.method, `http://${named}`, true)).toBeUndefined();
       }
     }
@@ -715,6 +724,85 @@ test.describe('allowed-requests.json', () => {
     ]);
     // A test-only stand-in list may name it.
     expect(checkAllowedList([quote], 'allowedRequests').errors).toEqual([]);
+    // The versioned file: stg and prd refuse a write, dev may name one (WRITING_ENVIRONMENTS).
+    const reads = { method: 'GET', host: 'api.dfx.swiss', path: '/v1/fiat', why: 'the currencies' };
+    const file = (lists: Record<string, unknown[]>): string => {
+      const target = path.join(os.tmpdir(), `allowed-requests-${process.pid}-${Object.keys(lists).join('')}.json`);
+      fs.writeFileSync(target, JSON.stringify(lists));
+      return target;
+    };
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [quote], prd: [reads] }))).toThrow(
+      /stg\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+    );
+    expect(() => loadAllowedRequests(file({ dev: [reads], stg: [reads], prd: [quote] }))).toThrow(
+      /prd\[0\] allows PUT \/v1\/buy\/quote: a real environment allows reads only/,
+    );
+    const three = file({ dev: [quote], stg: [reads], prd: [reads] });
+    expect(loadAllowedRequests(three).dev).toEqual([quote]);
+    fs.rmSync(three, { force: true });
+  });
+
+  test('the writes of dev are exactly those of the passkey wallet test, and every other write stays blocked', () => {
+    const dev = loadAllowedRequests().dev;
+    const writes = dev
+      .filter((entry) => !['GET', 'HEAD'].includes(entry.method))
+      .map((entry) => `${entry.method} ${entry.host}${entry.path}`);
+    // The whole exception, entry by entry: a new write is a decision of the owner and a change of this list.
+    expect(writes.sort()).toEqual(
+      [
+        'DELETE dev.api.dfx.swiss/v1/historyGrant/*',
+        'DELETE dev.api.dfx.swiss/v1/wallet/spark/session',
+        'POST dev.api.dfx.swiss/v1/auth',
+        'POST dev.api.dfx.swiss/v1/historyGrant',
+        'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
+        'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
+        'POST dev.api.dfx.swiss/v1/wallet/register/begin',
+        'POST dev.api.dfx.swiss/v1/wallet/register/finish',
+        'POST dev.api.dfx.swiss/v1/wallet/session/activity',
+        'POST dev.api.dfx.swiss/v1/wallet/session/reload-secret',
+        'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
+        'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
+        'PUT dev.api.dfx.swiss/v1/wallet/addresses',
+        'PUT dev.api.dfx.swiss/v1/wallet/dfx-link',
+        'PUT dev.api.dfx.swiss/v1/wallet/spark/session',
+      ].sort(),
+    );
+    // No write of dev covers all of wallet-api or all of the API.
+    for (const entry of dev) {
+      if (['GET', 'HEAD'].includes(entry.method)) continue;
+      expect(['/*', '/v1/*', '/v1/wallet/*', '/v1/wallet/bitcoin/*', '/v1/wallet/spark/*']).not.toContain(entry.path);
+    }
+    const sent = (method: string, pathname: string) =>
+      allowedEntry(dev, method, `https://dev.api.dfx.swiss${pathname}`, true);
+    // What the test sends passes.
+    expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
+    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction or another setting.
+    for (const [method, pathname] of [
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/submit'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare/1/confirm/begin'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare/1/cancel'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/incoming/abc/speed-up'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
+      ['POST', '/v1/wallet/bitcoin/Testnet/account'],
+      ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
+      ['POST', '/v1/wallet/settings'],
+      ['POST', '/v1/wallet/spark/sends'],
+      ['POST', '/v1/wallet/spark/payments'],
+      ['PUT', '/v1/wallet/settings'],
+      ['PUT', '/v1/wallet/spark/session/x'],
+      ['DELETE', '/v1/wallet/addresses'],
+      ['DELETE', '/v1/wallet/dfx-link'],
+      ['PATCH', '/v1/wallet/settings'],
+      ['POST', '/v1/bankAccount'],
+      ['PUT', '/v1/sell/quote'],
+      ['PUT', '/v1/sell/paymentInfos'],
+      ['PUT', '/v1/buy/quote'],
+    ] as const) {
+      expect(sent(method, pathname), `${method} ${pathname}`).toBeUndefined();
+    }
   });
 });
 

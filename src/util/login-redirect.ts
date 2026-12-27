@@ -8,12 +8,12 @@ interface LoginRedirectSource {
   widgetPersonalIban?: string;
 }
 
+const LOGIN_PAGES: readonly string[] = ['/login', '/login/mail', '/login/wallet', '/login/key-pair'];
+
 // Where a login goes when no screen asked to be returned to. Only the login pages have a default.
 export function loginTarget(redirectPath: string | undefined, pathname: string): string | undefined {
   if (redirectPath) return redirectPath;
-  const route = normalizeRoute(pathname);
-  if (route === '/login' || route === '/login/mail' || route === '/login/wallet') return '/buy';
-  return undefined;
+  return LOGIN_PAGES.includes(normalizeRoute(pathname)) ? '/buy' : undefined;
 }
 
 // The page a login that leaves the page returns to. A login target wins. Without one the API returns to
