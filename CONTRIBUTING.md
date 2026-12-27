@@ -1003,7 +1003,9 @@ build with the switch off has it.
   second one. The page that opens it names itself as the return target in the URL (`?return=buy`, `walletKycPath` and
   `walletKycReturn` of `passkey-wallet-routes.ts`; only the names of the wallet pages count, anything else returns to
   `/wallet`); Back and the completion of the last open step return there, and the contact step sends this page as the
-  return page of the merge confirmation mail. Inside the page nothing leads into the main app: see
+  return page of the merge confirmation mail. A return page whose own switch is off (`/wallet/ultra` while `ultra` is
+  off) is never the way back: Back and the completion return to `/wallet` instead, also when the browser history holds
+  that page as the one that opened this one (`WALLET_PAGE_SWITCHES` of `passkey-wallet-routes.ts`). Inside the page nothing leads into the main app: see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own). The DFX API asks for a strict two-factor
   authentication before it continues past the identification (the financial data). The product owner decided on
   2026-12-17 that the mail address the customer gives in the contact step is that second factor, with no change of the
@@ -1014,7 +1016,9 @@ build with the switch off has it.
   first in the API's order of steps. The authenticator app is the factor of staff accounts only; the wallet does not
   set it up and shows a hint without a way out instead (`WALLET_TFA_APP_HINT`). Back inside a step, the mail hint or
   the consent returns to the overview of the page, as on `/kyc`, and only then leaves it: the flow registers that Back
-  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. Every step of the flow
+  with the frame of the page (`setBack` of `SendPageStepContext`), as the support pages do. The consent of a client that
+  Back left stays dismissed for the rest of the visit, so the page can be left without granting it; the next visit of
+  the page asks again. Every step of the flow
   works there, the tax residence declaration included. The page shows in every mode of the wallet, Testnet included,
   like `/wallet/referral` and `/wallet/support`, because it holds the DFX account and no chain data. The code of the
   flow is requested beside the sign-in on arrival (`kycCode`, `preloadWalletKyc`), as the support code is, so no load
