@@ -2707,7 +2707,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // The reload opens the wallet again on the page it stood on, then the desk (deskAfterReload).
     const reopen = async () => {
       await page.reload();
-      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
       await page.getByRole('button', { name: 'Log in' }).click();
       await deskAfterReload(page);
     };

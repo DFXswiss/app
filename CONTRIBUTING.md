@@ -2747,8 +2747,9 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   session is restored or the wallet is open, in this tab or another, for an e-mail account of this tab, on a platform
   view (no passkey support, in-app browser, system too old, wrong host), on `/wallet/new` and the pages below
   `/wallet`, and for a page that came with an invitation. A background tab waits until it is visible.
-- The login card shows only in those cases, with Log in or Unlock and no "Create a new wallet"; a new wallet starts on
-  the choice, on the error card or on `/wallet/new`.
+- The login card shows in those cases, after Use another passkey and Block passkey, and when a passkey did not unlock
+  the wallet, with Log in or Unlock and no "Create a new wallet"; a new wallet starts on the choice, on the error card
+  or on `/wallet/new`.
 
 `src/__tests__/connect-passkey.test.tsx` tests each case, `e2e/passkey-login.spec.ts` opens `/wallet` directly.
 
