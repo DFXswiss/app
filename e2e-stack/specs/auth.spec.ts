@@ -549,6 +549,18 @@ test.describe('Auth area e2e', () => {
     await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
     await page.locator('[data-dfx-tile="cli"]').click();
 
+    // The list names every supported blockchain (none with an empty label) and not Arweave, which DFX does not support.
+    const blockchainButton = page.locator('button#dropDownButton');
+    await blockchainButton.click();
+    const blockchainOptions = blockchainButton.locator('xpath=following-sibling::div[1]').getByRole('button');
+    await expect(blockchainOptions.first()).toBeVisible();
+    const blockchainNames = (await blockchainOptions.allInnerTexts()).map((name) => name.trim());
+    expect(blockchainNames).toEqual(expect.arrayContaining(['Bitcoin', 'Lightning', 'Ethereum', 'Solana', 'Tron']));
+    expect(blockchainNames).not.toContain('');
+    expect(blockchainNames).not.toContain('Arweave');
+    await blockchainOptions.filter({ hasText: /^Ethereum$/ }).click();
+    await expect(blockchainOptions).toHaveCount(0);
+
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
     await address.blur();
@@ -587,6 +599,29 @@ test.describe('Auth area e2e', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await expectSignedAsIssued(exchange, message);
     expect(exchange.bodies[0].signature).toBe(signature);
+  });
+
+  // The prompt names only what looks like an address the app signs in with (src/components/url-login-gate.tsx).
+  test('a login link with an Arweave address names an unknown account and keeps the current one', async ({ page }) => {
+    const visitor = await createUser({ tag: 'auth-unsupported-link', language: 'EN' });
+    const arweaveAddress = 'vh-NTHVvlKZqRxc8LyyTNok65yQ55a_PJ1zWLb9G2JI';
+    const exchange = recordSignInExchange(page);
+    await gotoWithSession(page, '/', visitor.jwt);
+
+    await page.goto(`/?address=${encodeURIComponent(arweaveAddress)}&signature=${'A'.repeat(88)}`);
+
+    const prompt = page.getByRole('heading', { name: 'Switch account?' });
+    await expect(prompt).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Unknown account', { exact: true })).toBeVisible();
+    await expect(page.getByText(visitor.address)).toBeVisible();
+    await expect(page.getByText(arweaveAddress)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Keep current account' }).click();
+
+    await expect(prompt).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBe(visitor.jwt);
+    expect(exchange.bodies, 'the link signs in nowhere').toEqual([]);
   });
 
   // SEC-084: the API compares the signature of a custodial Lightning login (LNURL, LNDHUB, Lightning address) with the
