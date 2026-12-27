@@ -1332,14 +1332,19 @@ const readWorkflowFile = (file) => fs.readFileSync(new URL(`.github/workflows/${
 test('release gate: the run name and the summary job of the full-stack run stay as other gates read them', () => {
   const stackText = readWorkflowFile('full-stack-e2e.yml');
   const stack = parse(stackText);
+  // Nothing for the switch set test, so its runs keep the names those gates count; a run of the set prd is named apart.
+  const SWITCH_SET = "${{ inputs.switch_set == 'prd' && ' switch set prd' || '' }}";
   assert.equal(
     stack['run-name'],
-    "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})",
+    "Full-stack E2E (${{ inputs.specs != '' && format('partial: {0}; ', inputs.specs) || '' }}branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})" +
+      SWITCH_SET,
   );
   assert.equal(
     stack.jobs.result.name,
-    "Full-stack E2E (${{ inputs.specs != '' && 'partial run, not run; ' || '' }}branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})",
+    "Full-stack E2E (${{ inputs.specs != '' && 'partial run, not run; ' || '' }}branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})" +
+      SWITCH_SET,
   );
+  assert.equal(stack.on.workflow_dispatch.inputs.switch_set.default, 'test');
   assert.equal(stack.jobs.result.if, "always() && inputs.specs == ''");
   assert.equal(stack.jobs.shard.if, "inputs.specs == ''");
   assert.ok(

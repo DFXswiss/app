@@ -253,7 +253,8 @@ Every unit test that depends on a switch sets it itself, so the Jest suite passe
 `prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The
 end-to-end, visual and full-stack suites build with the test switch set `test.json`, never with the file of an
 environment (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
-with a switch either.
+with a switch either. The one exception is a full-stack run a person starts with the switch set `prd` (see
+[The switch set of a run](#the-switch-set-of-a-run)); it decides no pull request and no release.
 
 #### Switch pull requests
 
@@ -267,8 +268,8 @@ and any comparable on/off value per environment. In this repository:
   a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
   never relies on the value `loc.json` gives Jest.
 - End-to-end, visual and full-stack tests build with the test switch set `test.json` (every switch on), never with
-  the file of an environment; a case that needs a feature off switches it off itself. A switch pull request never
-  needs to change one of them or a visual baseline.
+  the file of an environment, except a full-stack run started with the switch set `prd`; a case that needs a feature
+  off switches it off itself. A switch pull request never needs to change one of them or a visual baseline.
 - Describing in a document what a switch does, and what each of its
   positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date: one
   that a switch makes stale is a bug of its own and no defect of the switch pull request.
@@ -4643,6 +4644,37 @@ files, with that branch as `app`, for example:
 ```
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
 ```
+
+#### The switch set of a run
+
+The input `switch_set` chooses the feature switches the app is built with:
+
+- `test` (the default): the test switch set `src/config/features/test.json`.
+- `prd`: `src/config/features/prd.json` of the app commit under test. wallet-api of the loc app then runs STG's test
+  profile: it has none of Production, and the A38 method keeps the switches of both equal. The names of the run and of
+  its summary job end in ` switch set prd`, so no gate counts it as a run of the set `test`. A gate that looks only at
+  the newest run of a branch finds no valid one after it: start the set `test` again before a release that needs one.
+
+A build with `prd` takes more from Production than the switches, because the app reads the name of the chosen file as its
+environment: it ignores the runtime switch-offs of the tests (`window.__dfxWallet…Off`), offers no key pair login of DEV
+and treats regtest as a hosted build does. front-api runs with its own test set in both sets (`FEATURE_ENV=test`, below),
+whatever its `prd.json` holds.
+
+The setup of the tests stops a run whose app images were built with another set. Locally `E2E_SWITCH_SET=prd` chooses the
+set for `e2e-stack/scripts/run.sh`. A row of `docs/test-results.csv` is a result with the set `test`: a run with `prd` is
+entered nowhere, and `scripts/test-runs/start.js` starts none.
+
+The cases read the position of a switch from the set of the run (`e2e-stack/specs/fixtures/feature-switches.ts`), never
+from a copy. While a switch is off, some of them still fail or skip instead of proving what the switch then defines, so a
+red case with `prd` is no proof of a defect of the app. A new or changed case follows its switch with `followSwitch`, or
+`followWalletApiFeature` for a feature of wallet-api (`e2e-stack/specs/fixtures/follow-switch.ts`), and never skips.
+Start a run with `prd` for the files in question:
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f switch_set=prd -f specs='smoke.spec.ts'
+```
+
+A run of one set cancels a running one of the other set for the same target.
 
 **Visual regression** takes the same optional input `specs`: bare names of gate
 specs directly in `e2e/`, separated by spaces or commas. They run in one job
