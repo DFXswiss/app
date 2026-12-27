@@ -1252,8 +1252,8 @@ follows the API. A dependency by which the app may be merged only once the backe
   version yet. The app treats both the same way, as not available. It does not guess the reason, does not report it and
   shows no error for it: no load error, no broken page, no change of existing behaviour.
 - An API that does not know a feature sends no signal for it. A missing signal means not available, exactly like a
-  signal that says off (the same as in [A feature switch exists only once](#a-feature-switch-exists-only-once): a
-  missing or unknown state means off). The API side signals every new feature that the app uses.
+  signal that says off (the same as for a switch, see the A38 method,
+  [Feature switches](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). The API side signals every new feature that the app uses.
 - The backend changes its API for the app in use only additively: a new backend works with the old app, and a removal
   or a breaking change comes only once no app in use needs the old form. A backend pull request therefore never waits
   for an app pull request either.
@@ -1323,9 +1323,10 @@ How the workflows of this repository keep it:
    `ci` is no condition of the gate.
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
    agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
-4. A newer commit cancels everything of the older one at once. The limits of this (skip instructions in a commit
-   message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request
-   that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
+4. That a newer commit cancels the runs of the older one says the A38 method,
+   [Full suite after Review 1](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#full-suite-after-review-1). The
+   limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included;
+   the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
    listed under [The gate](#the-gate) and [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
@@ -1692,11 +1693,13 @@ pull request waits for the backend](#no-app-pull-request-waits-for-the-backend))
 
 ### Releases into main
 
-Open feature pull requests against `develop`. `main` receives only the release
+Which branch a pull request targets says the A38 method,
+[Branch flow](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#branch-flow). `main` receives only the release
 pull request `staging` -> `main` that the release automation opens (see
 [Branches and environments](#branches-and-environments)). Any other pull
 request into `main` is not allowed; its `Release source branch` job is skipped
-under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
+under the [CI start rule](#ci-start-rule). Who merges into `main` says the A38 method,
+[Ready and who merges](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#ready-and-who-merges)
 (see [Who merges](#who-merges)). The merge is not the production rollout, which needs two valid approvals from
 whitelisted keys (see [Production rollout](#production-rollout)).
 
