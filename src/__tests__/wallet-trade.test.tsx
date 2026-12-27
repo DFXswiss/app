@@ -1,6 +1,7 @@
 const mockBuyProps = jest.fn();
 const mockSellProps = jest.fn();
 const mockFlowProps = jest.fn();
+const mockSellFlowProps = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({}));
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -28,12 +29,20 @@ jest.mock('../components/home/wallet-buy/wallet-buy-flow', () => ({
     return <div data-testid="wallet-buy-flow" />;
   },
 }));
+jest.mock('../components/home/wallet-sell/wallet-sell-flow', () => ({
+  __esModule: true,
+  default: (props: unknown) => {
+    mockSellFlowProps(props);
+    return <div data-testid="wallet-sell-flow" />;
+  },
+}));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
   WalletBuyPreload,
   walletBuyFlowCode,
+  walletSellFlowCode,
   WalletTrade,
   walletTradeFits,
   walletTradeFrame,
@@ -43,18 +52,25 @@ import { FeatureFlags } from '../config/feature-flags';
 // The frame of the sign-in states of /wallet/buy (WalletTradeFrameSlot of passkey-desk.tsx): the FitScreen of the
 // wallet's own bank purchase, the content on top and Try again pinned as the main button; nothing for another page or
 // with walletBuyFlow off.
-// Every case sets both switches the predicate reads (walletTradePages and walletBuyFlow) itself, never relying on the
-// values loc.json gives Jest, and puts both back afterwards.
-const SWITCHES = { pages: FeatureFlags.walletTradePages, flow: FeatureFlags.walletBuyFlow };
+// Every case sets the switches the predicate reads (walletTradePages, walletBuyFlow and walletSellFlow) itself, never
+// relying on the values loc.json gives Jest, and puts them back afterwards. The sale is off unless a case names it.
+const SWITCHES = {
+  pages: FeatureFlags.walletTradePages,
+  flow: FeatureFlags.walletBuyFlow,
+  sell: FeatureFlags.walletSellFlow,
+};
 
-function setSwitches(flow: boolean, pages = true): void {
+function setSwitches(flow: boolean, pages = true, sell = false): void {
   FeatureFlags.walletTradePages = pages;
   FeatureFlags.walletBuyFlow = flow;
+  FeatureFlags.walletSellFlow = sell;
 }
 
 afterEach(() => {
   FeatureFlags.walletTradePages = SWITCHES.pages;
   FeatureFlags.walletBuyFlow = SWITCHES.flow;
+  FeatureFlags.walletSellFlow = SWITCHES.sell;
+  delete window.__dfxWalletSellFlowOff;
 });
 
 // The code of the wallet's own bank purchase loads as soon as /wallet/buy with it is the page (REVIEW.md, 100 ms: no
@@ -100,6 +116,45 @@ describe('WalletBuyPreload', () => {
     expect(container).toBeEmptyDOMElement();
     expect(load).not.toHaveBeenCalled();
     renderAt('/wallet/buy');
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(1);
+    load.mockRestore();
+  });
+
+  // The wallet's own bank sale the same way: its code loads as soon as /wallet/sell with it is the page.
+  it.each(['/wallet/sell', '/Wallet/Sell', '/wallet/sell/'])(
+    'loads the code of the bank sale on %s with walletSellFlow on, and not the purchase',
+    async (path) => {
+      setSwitches(true, true, true);
+      const load = jest.spyOn(walletSellFlowCode, 'load');
+      const buy = jest.spyOn(walletBuyFlowCode, 'load');
+      renderAt(path);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(buy).not.toHaveBeenCalled();
+      await act(async () => undefined);
+      load.mockRestore();
+      buy.mockRestore();
+    },
+  );
+
+  it.each([
+    ['another page', '/wallet/buy', true, true, false],
+    ['the switch off', '/wallet/sell', false, true, false],
+    ['walletTradePages off', '/wallet/sell', true, false, false],
+    ['the runtime switch-off', '/wallet/sell', true, true, true],
+  ])('loads no code of the sale for %s', (_, path, sell, pages, off) => {
+    setSwitches(false, pages, sell);
+    if (off) window.__dfxWalletSellFlowOff = true;
+    const load = jest.spyOn(walletSellFlowCode, 'load');
+    renderAt(path);
+    expect(load).not.toHaveBeenCalled();
+    load.mockRestore();
+  });
+
+  it('changes nothing when the code of the sale fails to load', async () => {
+    setSwitches(false, true, true);
+    const load = jest.spyOn(walletSellFlowCode, 'load').mockRejectedValue(new Error('offline'));
+    renderAt('/wallet/sell');
     await act(async () => undefined);
     expect(load).toHaveBeenCalledTimes(1);
     load.mockRestore();
@@ -151,6 +206,35 @@ describe('walletTradeFrame', () => {
     setSwitches(on);
     expect(walletTradeFrame(page, { content: <p>x</p> })).toBeUndefined();
   });
+
+  it('frames the sign-in states of the bank sale the same way with walletSellFlow on', () => {
+    setSwitches(false, true, true);
+    render(<>{walletTradeFrame('sell', { content: <p>Connecting</p>, testId: 'pending' })}</>);
+    expect(screen.getByTestId('pending')).toHaveClass('wtk-fit');
+    expect(screen.getByTestId('pending')).toHaveAttribute('data-top', 'true');
+    // The purchase keeps its own switch.
+    expect(walletTradeFrame('buy', { content: <p>x</p> })).toBeUndefined();
+  });
+});
+
+// The fitted bank sale: /wallet/sell with walletTradePages and walletSellFlow, unless the runtime switch-off is set.
+describe('walletTradeFits for the sale', () => {
+  it.each([
+    [true, true, false, true],
+    [true, false, false, false],
+    [false, true, false, false],
+    [true, true, true, false],
+  ])(
+    'fits /wallet/sell with walletTradePages %p, walletSellFlow %p and the switch-off %p: %p',
+    (pages, sell, off, fits) => {
+      setSwitches(false, pages, sell);
+      if (off) window.__dfxWalletSellFlowOff = true;
+      expect(walletTradeFits('sell')).toBe(fits);
+      expect(walletTradeFits('buy')).toBe(false);
+      expect(walletTradeFits('home')).toBe(false);
+      expect(walletTradeFrame('sell', { content: <p>x</p> }) !== undefined).toBe(fits);
+    },
+  );
 });
 
 // One predicate for the fitted bank purchase: the desk's page (handed in as fitsTrade) and the frame of its sign-in
@@ -220,6 +304,35 @@ describe('WalletTrade', () => {
       expect(mockSellProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone, onBusy } });
       expect(mockBuyProps).not.toHaveBeenCalled();
       expect(mockFlowProps).not.toHaveBeenCalled();
+      expect(mockSellFlowProps).not.toHaveBeenCalled();
     },
   );
+
+  // Switch walletSellFlow off: /wallet/sell is the app's sell form in the page, exactly as before the switch existed.
+  it.each([
+    ['walletSellFlow off', true, false, false],
+    ['walletTradePages off', false, true, false],
+    ['the runtime switch-off', true, true, true],
+  ])('shows the app sell form in wallet mode with %s', async (_, pages, sell, off) => {
+    setSwitches(true, pages, sell);
+    if (off) window.__dfxWalletSellFlowOff = true;
+    const onDone = jest.fn();
+    const onBusy = jest.fn();
+    render(<WalletTrade kind="sell" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} onHolding={jest.fn()} />);
+    expect(await screen.findByTestId('sell-screen')).toBeInTheDocument();
+    expect(mockSellProps).toHaveBeenLastCalledWith({ wallet: { blockchain: 'Bitcoin', onDone, onBusy } });
+    expect(mockSellFlowProps).not.toHaveBeenCalled();
+  });
+
+  it("shows the wallet's own two-step bank sale on the chain it is given (switch walletSellFlow on)", async () => {
+    setSwitches(false, true, true);
+    const onDone = jest.fn();
+    const onBusy = jest.fn();
+    render(<WalletTrade kind="sell" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} onHolding={jest.fn()} />);
+    expect(await screen.findByTestId('wallet-sell-flow')).toBeInTheDocument();
+    expect(mockSellFlowProps).toHaveBeenLastCalledWith({ blockchain: 'Bitcoin', onDone, onBusy });
+    expect(mockSellProps).not.toHaveBeenCalled();
+    expect(mockBuyProps).not.toHaveBeenCalled();
+    expect(mockFlowProps).not.toHaveBeenCalled();
+  });
 });
