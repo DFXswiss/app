@@ -75,10 +75,8 @@ jest.mock('../components/home/wallet/passkey-submit', () => ({
     text: error.text ?? 'failure',
     retry: !!error.retry,
   }),
-  paymentRefusal: (error: { refusal?: { userMessage: string } }) => error?.refusal,
-}));
-jest.mock('../components/home/wallet/passkey-error-text', () => ({
-  passkeyErrorText: (error: { known?: string }) => error?.known,
+  paymentCause: (error: { refusal?: { userMessage: string }; known?: string }) =>
+    error?.refusal?.userMessage ?? error?.known,
 }));
 jest.mock('../hooks/wallets/injected-provider', () => {
   class WalletChoiceRequiredError extends Error {}

@@ -15,18 +15,18 @@ import {
   useSell,
 } from '@dfx.swiss/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
 import {
   dropKeptSellPayment,
   getOpenPasskey,
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { paymentFailure, paymentRefusal, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import { paymentCause, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useWalletContext } from '../contexts/wallet.context';
+import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from '../util/sell-failure';
 import { useTxHelper } from './tx-helper.hook';
 import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/injected-provider';
 
@@ -35,15 +35,11 @@ import { isWalletChoiceRequiredError, WALLET_CHOICE_REQUIRED } from './wallets/i
 // of the form, the quote with its exact price, what a quote answer means, the balance check and the payment from the
 // wallet. Each screen keeps only how it shows them.
 
-// The text of a failed payment on the wallet's sell page. It offers no manual transfer: the wallet never shows a
-// deposit address.
-export const WALLET_SELL_FAILED = 'The payment from your wallet failed. Please try again.';
+// The texts of a failed payment, shared with /sell-info (src/util/sell-failure.ts).
+export { SELL_FAILED_MANUAL, WALLET_SELL_FAILED };
 
 // The text of the wallet's sell page when the DFX API sells no asset of the wallet's chain, instead of an empty form.
 export const WALLET_SELL_UNAVAILABLE = 'Selling from this wallet is not available yet.';
-
-// The text of a failed payment on the app's /sell, which offers the manual transfer to the deposit address.
-export const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the deposit address for manual transfer.';
 
 // Shown instead of the form when its bank accounts or currencies could not be loaded, with Try again.
 export const SELL_FORM_LOAD_FAILED = 'The sell form could not be loaded. Please try again.';
@@ -342,7 +338,7 @@ export function useSellPayment({
   // text of the error's code; only an error without a known cause shows the general failure, which offers to try the
   // payment again. The app's /sell offers the manual transfer.
   function showPaymentFailure(error: unknown): void {
-    const cause = wallet ? (paymentRefusal(error)?.userMessage ?? passkeyErrorText(error)) : undefined;
+    const cause = wallet ? paymentCause(error) : undefined;
     if (cause) setWalletError(translate('screens/home', cause));
     else setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
   }
