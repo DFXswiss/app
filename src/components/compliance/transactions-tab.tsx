@@ -17,7 +17,7 @@ import {
   useCompliance,
   UserDataDetail,
 } from 'src/hooks/compliance.hook';
-import { TransactionDetails, useTransactionDetails } from 'src/hooks/transaction-details.hook';
+import { TransactionDetails, useTransactionDetails } from 'src/hooks/compliance-transaction-details.hook';
 import { TransactionReloadMarks, useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import {
   getCurrentBuyRoute,
