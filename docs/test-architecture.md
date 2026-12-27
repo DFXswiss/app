@@ -354,9 +354,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and answers `404`
   otherwise. `e2e-stack/specs/realunit.spec.ts` reads the position from the API and records it in the annotation
   `switch`: `/realunit/treasury: the panel of the transfer cost limits follows whether the API serves them` runs in both
-  positions, `/realunit/treasury: saved transfer cost limits are still there after a reload` only while the limits are
-  served and is skipped with its reason otherwise. A green run in which it was skipped does not prove that the panel
-  loads or saves the two limits against the real API.
+  positions. `/realunit/treasury: saved transfer cost limits are still there after a reload` saves only while the
+  limits are served; otherwise it records the position `api:realUnit=off` after the API's `404` and ends there. A green
+  run that recorded `api:realUnit=off` does not prove that the panel loads or saves the two limits against the real
+  API.
 - **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switches `realUnitStaffDashboard` and
   `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979), so DFXswiss/backend mounts its RealUnit staff
@@ -1102,8 +1103,9 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `/buy`, `/buy/info`, `/sell` and `/sell/info` with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence"; the two sale cases
   create the customer's bank account through the API first. The case of `/swap` is written the same way and does
-  **not** run in this harness: it first asks `PUT /v1/swap/paymentInfos` as the customer and is skipped, with the
-  reason, on the unmounted-route answer (`404`) or the paused one (`503` `TRANSACTIONS_PAUSED`), as
+  **not** run in this harness: it first asks `PUT /v1/swap/paymentInfos` as the customer and ends, with the reason
+  recorded on the case (annotation `backend route unavailable`) and the proof that the customer has no TaxResidence
+  step, on the unmounted-route answer (`404`) or the paused one (`503` `TRANSACTIONS_PAUSED`), as
   `e2e-stack/specs/fixtures/paused.ts` tells them apart. It needs an API with the feature flag `swap` on (which mounts
   the swap routes; while it is off, the process `Swap` stays off whatever `DISABLED_PROCESSES` says) and `!Swap` in
   `DISABLED_PROCESSES` of the api service; the flags are in `src/config/feature-flags.ts` and
@@ -1134,7 +1136,7 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the path the Safe takes: `GET /v1/custody/account` with the customer's token (`404`: no custody routes, see the
   custody entry above), then a probe account creates its custody user (`POST /v1/custody`) and sends that user's token
   to `POST /v1/custody/order` without an order (`401`: the token is refused; `400`: accepted), and the swap case the
-  swap quote as above; it is skipped with the reason the API gave. Until a run with such an API the Safe has no
+  swap quote as above; without it, it records the reason the API gave and the missing TaxResidence step and ends. Until a run with such an API the Safe has no
   executed case of the hint. When it runs, each of the three checks the API's own answer to the custody order before it follows the hint: `201`, the
   order `Created`, its quote invalid with `TaxResidenceRequired`. The withdrawal and the swap start from a funded Safe
   written by SQL for the custody user the page created, as a completed deposit of 500 ZCHF leaves it: a
@@ -3699,9 +3701,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
   where "My account" leads; the full-stack merge cases in `e2e-stack/specs/auth.spec.ts` and
   `e2e-stack/specs/sell-swap.spec.ts` cover that. The case with a login key writes the `key_pair` row of the added
-  account in SQL, because through the product a key opens an account of its own only, and is skipped while the DFX API
-  does not have the key pair login; it proves the line in the preview, the merge and that the key then opens the
-  remaining account.
+  account in SQL, because through the product a key opens an account of its own only. While the DFX API does not have
+  the key pair login it records the position `api:keyPairLogin=off` from `GET /v1/auth/invite/config`
+  (`keyPairLoginOffered()`) and ends there; otherwise it proves the line in the preview, the merge and that the key
+  then opens the remaining account.
 - **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
   passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
   `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,

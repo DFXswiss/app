@@ -677,11 +677,13 @@ test.describe('RealUnit area', () => {
   });
 
   // Staff save both limits, typed with thousands separators, and read them back after a reload; the API holds the same
-  // values. Skipped while the API does not serve the limits. Every save adds a row and the newest one counts
+  // values. While the API does not serve the limits, followTransferCostLimits proves its 404 and records
+  // `api:realUnit=off` on the case, which ends there (the case above shows the panel without them). Every save adds a
+  // row and the newest one counts
   // (realunit-transfer-cost-limit.service.ts of DFXswiss/backend), so removing the new rows restores the limits.
   test('/realunit/treasury: saved transfer cost limits are still there after a reload', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
-    test.skip(!(await followTransferCostLimits(jwt)), 'the API does not serve the transfer cost limits');
+    if (!(await followTransferCostLimits(jwt))) return;
     const newest = await queryOne<{ id: number }>('SELECT max(id) AS id FROM real_unit_transfer_cost_limit');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 

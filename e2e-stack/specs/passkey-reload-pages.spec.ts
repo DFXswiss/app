@@ -318,8 +318,8 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   }
 
   // PW-RL-010 past the 15 minutes: the tab closed, and a new tab more than 15 minutes later. It follows
-  // walletPasskeyOnOpen. While it is off, the idle limit of a reload (SEC-260, CONTRIBUTING.md "Reload of the passkey
-  // wallet") holds for both factors: the app finds the last activity it wrote older than 15 minutes and removes the
+  // walletPasskeyOnOpen. While it is off, the idle limit of a reload (SEC-260, CONTRIBUTING.md "Reload of the DFX Web
+  // Wallet") holds for both factors: the app finds the last activity it wrote older than 15 minutes and removes the
   // kept entry before it asks wallet-api, so the login shows and nothing opens without the passkey, where the same new
   // tab within the limit opens the kept wallet (the case above). While it is on, every new tab is an opening, which
   // removes the entry within the limit as well: the case then proves the same outcome, and it is the opening's, not the

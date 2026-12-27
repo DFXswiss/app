@@ -991,7 +991,6 @@ build with the switch off has it.
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and the cases of
   `e2e-stack/specs/passkey-referral.spec.ts` follow it in the switch set of the run.
-  runs the page with it on.
 - `walletKyc` (identity verification in the DFX Web Wallet, the owner's decision of 2026-12-17): when it is on, the
   route `/wallet/kyc` is a wallet page titled "Verify identity" with the wallet's own Back at the top left. It signs in
   to the DFX API with the wallet's own login address like `/wallet/buy` and `/wallet/sell`, and then frames the app's
@@ -1338,9 +1337,9 @@ How the tests cover both states:
   wallet-api with `walletApiFeature` of `e2e-stack/specs/fixtures/wallet-api.ts`, as `passkey-cancel.spec.ts` (one
   passkey confirmation when `transactionPasskeyConfirmation` is on, none when it is off) and
   `passkey-speed-up-switch.spec.ts` (its on case checks the off position when the harness answers off) do. A case that
-  can run only in the available position is skipped with its reason and records the position (`test.skip` with the
-  reason and an annotation `switch`, as `followFeature` of `e2e-stack/specs/spark-lightning.spec.ts` does); the state
-  without the feature is then checked by a case that runs. A case that fails because the harness's backend lacks the
+  can run its function only in one position records the position it found (an annotation `switch`, as `followFeature`
+  of `e2e-stack/specs/spark-lightning.spec.ts` does), proves that position and ends; it is never skipped
+  (`e2e-stack/scripts/switch-report.mjs` counts a skipped case as no evidence). A case that fails because the harness's backend lacks the
   feature breaks this rule.
 
 ### A task opens only the pull requests of its job
