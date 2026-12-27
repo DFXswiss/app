@@ -55,10 +55,9 @@ describe('PasskeyWelcome', () => {
     // Informational only: no checkbox, no extra button, nothing to confirm before Create wallet.
     expect(screen.queryByRole('checkbox')).toBeNull();
     // the way back at the top left, then Create wallet
-    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
-      'Back',
-      'Create wallet',
-    ]);
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(['Back', 'Create wallet']);
     fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
     expect(onCreate).toHaveBeenCalledWith('DFX Wallet 2026-11-28 09:05');
   });
@@ -84,6 +83,16 @@ describe('PasskeyWelcome', () => {
     expect(onBack).not.toHaveBeenCalled();
   });
 
+  // Outside a wallet page (/login) the arrow of the app header is the way back: without onBack the step draws none,
+  // neither at the top left nor inline.
+  it('draws no way back without onBack', () => {
+    render(<PasskeyWelcome name="DFX Wallet" onNameChange={jest.fn()} onCreate={onCreate} />);
+    expect(screen.queryByTestId('passkey-flow-back')).toBeNull();
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(['Create wallet']);
+  });
+
   it('opens the help page in the language of the app', () => {
     mockLanguage = { symbol: 'DE' };
     render(<Harness initial="DFX Wallet" />);
@@ -94,7 +103,9 @@ describe('PasskeyWelcome', () => {
     render(<Harness initial="DFX Wallet 2026-11-28 09:05" />);
     const heading = screen.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' });
     expect(heading).toHaveFocus();
-    expect(screen.getByText('We are now creating your new DFX Web Wallet, secured with a passkey.')).toBeInTheDocument();
+    expect(
+      screen.getByText('We are now creating your new DFX Web Wallet, secured with a passkey.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('A passkey is a digital key that replaces passwords.')).toBeInTheDocument();
     expect(
       screen.getByText('You log in to your wallet only with this passkey. DFX never sees your keys.'),
