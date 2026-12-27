@@ -9,7 +9,7 @@
  * inserting a template into a reply.
  */
 
-import type { Page, Response } from '@playwright/test';
+import type { Locator, Page, Response } from '@playwright/test';
 import * as fs from 'fs';
 import {
   apiDelete,
@@ -105,6 +105,11 @@ async function holdNextRequest(page: Page, path: string): Promise<HeldRequest> {
       await page.unroute(pattern);
     },
   };
+}
+
+// thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
+function tableHeader(page: Page, label: string): Locator {
+  return page.locator('thead').getByText(label, { exact: true });
 }
 
 function escapeRegExp(value: string): string {
@@ -261,7 +266,7 @@ test.describe('Support dashboard (staff)', () => {
     // The App column names the app the ticket was opened from. The API keeps it as the ticket's wallet, chosen when the
     // ticket is opened: the wallet named RealUnit for the X-Client `realunit-app`, else its DFX default wallet. This
     // ticket was opened without that header, so the list answers the source DFX for it.
-    await expect(page.getByRole('columnheader', { name: 'App' })).toBeVisible();
+    await expect(tableHeader(page, 'App')).toBeVisible();
     const row = page.getByRole('row').filter({ has: page.getByText(issue.name, { exact: true }) });
     await expect(row.getByRole('cell', { name: 'DFX', exact: true })).toBeVisible();
   });
@@ -285,7 +290,7 @@ test.describe('Support dashboard (staff)', () => {
     await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
 
     await expect(page.getByText(name, { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('columnheader', { name: 'App' })).toBeVisible();
+    await expect(tableHeader(page, 'App')).toBeVisible();
     const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
     await expect(row.getByRole('cell', { name: 'RealUnit', exact: true })).toBeVisible();
   });
