@@ -25,6 +25,12 @@ alone. In this repository:
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
+- The full-stack runs (`e2e/...`) of one call share one stack: it is built and brought up once, each run executes its
+  tests and its route gate against it, and it is torn down once at the end. The row of an `e2e` run holds the time of
+  its tests alone; the build, start, checks, resets of the result volumes and teardown of the stack are the row
+  `e2e/stack setup`, entered with every such call (alone: `node scripts/test-runs/start.js "e2e/stack setup"`). A stack
+  that a run left broken (a container of it not running or unhealthy) is brought down and up again before the next run,
+  as time of the setup.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
@@ -992,6 +998,11 @@ build with the switch off has them; the routes of the support pages follow the s
   `src/__tests__/wallet-kyc.test.tsx`, `src/__tests__/wallet-kyc-code.test.ts`, `src/__tests__/connect-wrapper.test.tsx`
   and `src/__tests__/passkey-wallet-routes.test.ts` test the page, `src/__tests__/app-routes.test.tsx` the route in
   both positions of the switch, and `e2e-stack/specs/passkey-kyc.spec.ts` runs it for a PRF and a password account.
+- `sparPlaceDetails` (the owner's order of 2026-12-26): when it is on, the SPAR map on `/pl` asks the OpenCryptoPay
+  place API for `shopType=SPAR` and shows the address and the description of a shop in its popup, and the address in
+  the name of its pin. When it is off, the map asks for `shopName=SPAR` and shows neither. The place API belongs to
+  OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
+  `src/__tests__/spar-place-map.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -3541,7 +3552,7 @@ commit in your pull request:
   by hand: no label, no ready for review and no comment starts it. A person or
   the agent of the task that changes the UI starts it (see
   [Tests on demand](#tests-on-demand)).
-- `.github/workflows/visual-update.yml` renders every gate screenshot of the
+- Without `specs`, `.github/workflows/visual-update.yml` renders every gate screenshot of the
   branch in the pinned image and commits the changed and new baselines, removes
   the ones no test takes any more, and removes the macOS baselines of every gate
   spec. A screenshot that the gate would still accept as its committed baseline
@@ -3555,6 +3566,35 @@ commit in your pull request:
   writes, and no npm package or app code runs there (only
   `scripts/visual/commit-baselines.mjs` of the run's own commit, which, like the
   workflow file, only people with write access change).
+- A partial run renders only the spec files you name and writes, changes or
+  removes only their baselines; every other baseline stays as it is:
+  `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch> -f specs='a.spec.ts b.spec.ts'`
+  (bare names of gate specs directly in `e2e/`, separated by spaces or commas,
+  at most 15). It is enough only when your change touches no screen but those
+  of the named specs; otherwise, and for more than 15 specs, run the full
+  update without `specs`. The specs a pull request needs are the new or changed
+  spec files of `e2e/` in its diff against `develop`
+  (`git diff --name-only --diff-filter=AM origin/develop...HEAD -- 'e2e/*.spec.ts'`)
+  and the specs whose comparison failed in its last `visual.yml` run
+  (`gh run view <run id> --repo DFXswiss/app --log-failed | grep -o 'e2e/[a-z0-9-]*\.spec\.ts' | sort -u`).
+  `Resolve the branch` checks every name with
+  `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
+  that is no gate spec there; the input reaches no script but through the
+  environment. The parts `Render part <n>/<m>` (three specs each, one after
+  another) render only those specs, and the commit job takes the list of names
+  from `Resolve the branch`, never from an upload: it refuses a file of a spec
+  that was not named, and a named spec that rendered nothing, so a skipped test
+  never removes its baselines. A spec that no longer takes screenshots, or a
+  deleted spec, loses its baselines in the full run.
+- A failed run is continued, not started anew: "Re-run failed jobs" on the run
+  page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
+  shard stops none of the others, every green shard keeps its uploaded
+  screenshots for the re-run, a re-run shard replaces the upload of its own
+  earlier attempt, and the commit job then takes all of them. A push of the
+  branch cancels the run; its re-run cannot commit any more (the branch is no
+  longer at the rendered commit), so start a new run then.
+- A visual regression run (`visual.yml`) on the new head stays the authority:
+  the update renders baselines, it tests nothing.
 - GitHub does not run the workflows of the baseline commits by itself: their
   runs wait for a maintainer's approval ("requires action"). Run
   `gh workflow run visual.yml --ref <branch>` to compare the new head.
