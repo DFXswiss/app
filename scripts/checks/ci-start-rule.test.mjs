@@ -4,15 +4,16 @@
 //   1. the rule covers every run of a pull request that takes a runner; the label `ci` does not lift it;
 //   2. the Hub of agent.dfx.swiss dispatches the light checks (draft or not, without the label `ci`); no
 //      workflow of this repository is that gate any more, and the retired workflows (RETIRED_WORKFLOWS) stay gone;
-//   3. the release pull requests develop -> staging and staging -> main of this repository are the only exception: they
-//      keep the light checks (and their control workflow) automatically;
+//   3. the release pull requests develop -> staging and staging -> main of this repository are an exception: they
+//      keep the light checks (and their control workflow) automatically; the pull requests of measuring runs are
+//      another exception of the A38 method, whose light checks the Hub starts, no workflow of this repository;
 //   4. a heavy suite has only the trigger workflow_dispatch, or workflow_call from such a run;
 //   5. closing the pull request cancels its CI run as a newer commit does (a canceller per light
 //      workflow and per heavy suite, without a runner), within the limits that CONTRIBUTING.md lists: skip
 //      instructions in a commit message (the trailer skip-checks: true included), the close of a conflicted pull
 //      request, a release pull request that a newer commit leaves conflicted (GitHub starts no pull_request run then,
 //      so its older run goes on), and a branch from before this rule until develop is merged into it;
-//      deploy workflows keep their serialization.
+//      deploy workflows keep their serialization, and a running release gate is never cancelled.
 // Each workflow is parsed with a YAML parser. The rules (a) to (n), (q), (r), (t), (u) and (z) below fail the light
 // checks when a change breaks the rule: (a) heavy jobs by hand only, (b) light jobs without services, containers, Docker or a browser, (c) the light gate
 // on every light job, (d) the concurrency groups (light group per head branch, canceller group equal to it, per pull
@@ -1274,7 +1275,7 @@ export const RULE_ITEM_SENTENCES = [
   'A draft is treated like any other pull request.',
   'The label `ci` is no condition of the gate.',
   'Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says.',
-  'That a newer commit cancels the runs of the older one says the A38 method, [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks); here it holds for a release pull request as well.',
+  'That a newer commit cancels the runs of the older one says the A38 method, [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks). On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running release gate (`release-gate-main.yml`): that runs to its end (see [What runs where](#what-runs-where)).',
   'The limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
   'They get no review records in this repository and keep these checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else.',

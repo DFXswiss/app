@@ -1339,21 +1339,27 @@ How the workflows of this repository keep it:
 3. Heavy suites start only by hand (`workflow_dispatch`, see [Tests on demand](#tests-on-demand)), by a person or by an
    agent as the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#tests-result-lists-and-coverage) says. No suite is deleted.
 4. That a newer commit cancels the runs of the older one says the A38 method,
-   [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks);
-   here it holds for a release pull request as well. The
+   [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
+   On a release pull request a newer commit here cancels the older run of `Release source branch`, but never a running
+   release gate (`release-gate-main.yml`): that runs to its end (see [What runs where](#what-runs-where)). The
    limits of this in this repository (skip instructions in a commit message, the trailer `skip-checks: true` included;
    the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all
    listed under [The gate](#the-gate) and [What runs where](#what-runs-where).
 5. The deploy workflows keep their serialization.
 
-The **only exception** is the one of the A38 method for release pull requests,
+The A38 method exempts release pull requests and the pull requests of measuring runs from this rule,
 [Start and budget of the checks](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks).
+
+**Release pull requests** are the exception the workflows of this repository keep.
 Here it holds for the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. They get no review records in this repository and
 keep these checks automatically: the checks of the push run of their head (DEV CI/CD for `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the release pull request into `main`, the statuses of the release gate `release gate`, and nothing else. The release gate runs
 when that pull request opens or gets a commit, and when a person re-runs it, for seconds and without a checkout, and its
 job checks through the API that the pull request is the release pull request before it sets anything (see
 [Test and review protocol](#test-and-review-protocol)).
+
+**Pull requests of measuring runs** exist for this repository as well (`.agent/measuring.json`). The Hub of
+agent.dfx.swiss starts their light checks as the A38 method says; no workflow of this repository starts them.
 
 What a **Review 1 record for the head** is says the A38 method,
 [Review records](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#review-records). A bot's association counts for nothing: no comment counts as a Review 1,
