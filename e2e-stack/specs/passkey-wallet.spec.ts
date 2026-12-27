@@ -2950,8 +2950,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(await shownAddresses(page)).toEqual([]);
   }
 
-  // PW-TR-022: the position off of walletBuyFlow (stg.json and prd.json). Every build of the harness has the test switch
-  // set, where it is on, so the case switches it off itself with the runtime override `window.__dfxWalletBuyFlowOff`,
+  // PW-TR-022: the switch walletBuyFlow (src/config/features/) off. Every build of the harness has the test switch set,
+  // where it is on, so the case switches it off itself with the runtime override `window.__dfxWalletBuyFlowOff`,
   // which only a development build and a build of the test switch set read (walletBuyFlowOn of
   // src/config/feature-flags.ts), as wallet-entry-points.spec.ts does for walletEntryPoints. /wallet/buy then holds the
   // app's buy form in the wallet's page: its amount field, a quote of the real API for the wallet's own account with its

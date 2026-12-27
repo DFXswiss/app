@@ -208,14 +208,16 @@ export default function WalletBuyFlow({ blockchain, onDone, onBusy, onHolding }:
   function openTransfer(): void {
     if (!resumable) {
       const target = payable as NonNullable<typeof payable>;
+      const again = held?.buy.id === target.buy.id ? held : undefined;
       setHeld({
         buy: target.buy,
         key: target.key,
         amount: target.requested,
         provider: target.provider,
-        // The same quote opened again keeps the account it showed; another quote starts on its personal IBAN.
-        collection: held?.buy.id === target.buy.id ? held.collection : undefined,
-        showBank: quote.showBank,
+        // The same quote opened again keeps the account it showed, and the bank row it showed (the live answer may
+        // have changed since); another quote starts on its personal IBAN, with the bank row of the live answer.
+        collection: again ? again.collection : undefined,
+        showBank: again ? again.showBank : quote.showBank,
       });
     }
     setSwitching(false);

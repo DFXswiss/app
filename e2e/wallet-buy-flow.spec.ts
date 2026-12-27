@@ -1169,7 +1169,7 @@ test.describe('wallet buy flow: where even the compact step does not fit, the co
   });
 });
 
-// The position off of walletBuyFlow (stg.json and prd.json): /wallet/buy holds the app's buy form in the wallet's page
+// The switch walletBuyFlow (src/config/features/) off: /wallet/buy holds the app's buy form in the wallet's page
 // (WalletTrade of wallet-trade.tsx with the buy screen in wallet mode), not the wallet's two steps. The gate builds with
 // the switch on, so the case switches it off with `window.__dfxWalletBuyFlowOff`, the runtime switch-off that only a
 // development build and a build of the test switch set read (walletBuyFlowOn of src/config/feature-flags.ts). The page
