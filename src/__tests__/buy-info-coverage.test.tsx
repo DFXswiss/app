@@ -16,6 +16,7 @@ const mockFiatCurrencies = [
 ];
 
 jest.mock('@dfx.swiss/react', () => ({
+  isUnrecognizedPersonalIbanSelector: (selector: string | undefined) => selector === 'mystery',
   FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
   PersonalIbanProvider: { FRICK: 'Frick', YAPEAL: 'Yapeal' },
   TransactionError: {
@@ -137,7 +138,6 @@ jest.mock('src/util/personal-iban', () => ({
   isExplicitPersonalIbanRequest: (selector: string | undefined) => selector === 'Frick',
   isKycRequiredMessage: (message: string | undefined) => message === 'KycRequired',
   isPersonalIbanApplicable: () => mockPersonalIbanApplicable,
-  isUnrecognizedPersonalIbanSelector: (selector: string | undefined) => selector === 'mystery',
   isVerifiedFrickPersonalIbanResponse: () => false,
   isVerifiedYapealPersonalIbanResponse: () => false,
   personalIbanMismatchSentence: () => 'Personal IBAN currency mismatch',

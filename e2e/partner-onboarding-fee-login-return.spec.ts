@@ -149,7 +149,7 @@ async function openSignedOut(page: Page): Promise<void> {
   await expect.poll(() => new URL(page.url()).pathname, { timeout: 20_000 }).toBe('/login');
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-dfx-tile]')).toHaveCount(4);
-  await expect(page.getByRole('button', { name: 'AI agent' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Crypto wallet' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Email' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Passkey' })).toBeVisible();

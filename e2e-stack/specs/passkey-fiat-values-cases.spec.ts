@@ -19,7 +19,7 @@
  * What the tests plant: a payment from the funding wallet of the regtest chain to the wallet's receive address, and the
  * block that confirms it. For the case without a stored price the test deletes the stored prices of wallet-api of DEV's
  * profile (`price_quote`) while the price source fails, and the sync service stores them again once the source answers: no
- * screen of a visitor can empty them (README, "Writing passkey wallet tests"). Outcomes are checked on the screen first,
+ * screen of a visitor can empty them (README, "Writing DFX Web Wallet tests"). Outcomes are checked on the screen first,
  * then where they land: wallet-api's value route, its outbox (`btc_outgoing_transaction`) and the mempool.
  *
  * A stale price: while the price source fails, wallet-api's stored price ages past its 60 seconds and the value route
