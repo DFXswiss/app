@@ -393,7 +393,8 @@
         "passkey-pull-refresh",
         "passkey-tx-detail",
         "passkey-wallet",
-        "wallet-buy"
+        "wallet-buy",
+        "wallet-sell"
       ]
     },
     {
@@ -493,6 +494,7 @@
       "name": "jest/wallet connections",
       "tests": [
         "agent-wallet",
+        "blockchain",
         "connect-",
         "evm",
         "hardware-",
@@ -877,7 +879,8 @@
         "passkey-pull-refresh.spec.ts",
         "passkey-wallet.spec.ts",
         "wallet-buy-flow.spec.ts",
-        "wallet-cancel.spec.ts"
+        "wallet-cancel.spec.ts",
+        "wallet-sell-flow.spec.ts"
       ]
     },
     {
