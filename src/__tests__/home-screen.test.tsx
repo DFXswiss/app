@@ -1128,7 +1128,7 @@ describe('HomeScreen', () => {
 
     it('adds the robot after Passkey and opens the agent connector without a redirect', () => {
       const { container } = setup('/login', true);
-      const button = screen.getByRole('button', { name: 'AI agent' });
+      const button = screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' });
       expect(container.querySelectorAll('[data-dfx-tile]')[3]).toBe(button);
       expect(button.querySelector('img')).toHaveAttribute('src', '/images/wallets/ai-agent.svg');
       fireEvent.click(button);
@@ -1139,12 +1139,12 @@ describe('HomeScreen', () => {
       fireEvent.click(screen.getByText('switch-wallet'));
       expect(screen.queryByText('agent login')).toBeNull();
       pressBack();
-      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeInTheDocument();
       // Cancel of the agent connector returns to the sign-in choices.
-      fireEvent.click(screen.getByRole('button', { name: 'AI agent' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' }));
       fireEvent.click(screen.getByText('cancel-connect'));
       expect(screen.queryByText('agent login')).toBeNull();
-      expect(screen.getByRole('button', { name: 'AI agent' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeInTheDocument();
     });
 
     it.each(['off', 'staging', 'embedded', 'redirect', 'blockchain', 'wallets'])(
@@ -1157,7 +1157,7 @@ describe('HomeScreen', () => {
         if (mode === 'blockchain') mockState.appParams.blockchain = 'Bitcoin';
         if (mode === 'wallets') mockState.appParams.wallets = 'Mail,Passkey';
         setup('/login', true);
-        expect(screen.queryByRole('button', { name: 'AI agent' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Key pair (suitable for AI agents)' })).toBeNull();
         expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
       },
     );
