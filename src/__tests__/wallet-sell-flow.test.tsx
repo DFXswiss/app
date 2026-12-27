@@ -942,4 +942,30 @@ describe('the IBAN of the payout row and its font', () => {
     expect(listeners.size).toBe(0);
     expect(() => ready()).not.toThrow();
   });
+
+  // The fonts can be ready only after the page was left: the row is gone then, and nothing is measured for it.
+  it('measures nothing when the fonts are ready only after the row is gone', async () => {
+    let ready: () => void = () => undefined;
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: {
+        ready: new Promise<void>((resolve) => (ready = resolve)),
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      },
+    });
+    const width = jest.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(150);
+    mockTextWidth = 100;
+    const { unmount } = show(quote());
+    expect(screen.getByTestId('wallet-sell-iban')).toHaveAttribute('data-fit', 'full');
+    expect(width).toHaveBeenCalled();
+
+    unmount();
+    width.mockClear();
+    await act(async () => {
+      ready();
+      await Promise.resolve();
+    });
+    expect(width).not.toHaveBeenCalled();
+  });
 });
