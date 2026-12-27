@@ -712,9 +712,10 @@ const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 /**
- * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for the passkey
- * wallet of the live check, which registers a fresh wallet and signs in at DFX on every run
- * (specs/shared/wallet-sell.spec.ts). Each write is one entry with its reason; stg and prd keep reads only.
+ * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for two tests of
+ * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
+ * (specs/shared/wallet-sell.spec.ts), and the key pair login, which opens a new customer on every run
+ * (specs/shared/key-pair-new-customer.spec.ts). Each write is one entry with its reason; stg and prd keep reads only.
  */
 export const WRITING_ENVIRONMENTS: readonly RealEnvironment[] = ['dev'];
 

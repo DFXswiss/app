@@ -1,6 +1,7 @@
 import { Blockchain } from '@dfx.swiss/react';
 import { WalletType } from '../contexts/wallet.context';
 import { Page } from '../hooks/feature-tree.hook';
+import { LOGIN_PASSKEY_PATH } from '../util/login-redirect';
 
 export const FeatureTree: Page[] = [
   // --- DEFAULT CONFIG --- //
@@ -1634,17 +1635,13 @@ export const FeatureTree: Page[] = [
       },
 
       {
-        // A link to the passkey wallet like its other entries: it opens /wallet, signs in to no DFX account itself (the
-        // wallet does when it needs one) and, like every passkey entry, is not offered with an integrator's redirect-uri
-        // (home.screen.tsx). For a fresh sign-in target of LOGIN_RETURN_PATHS it signs in on /login instead
-        // (loginReturn). Without one, also with an expired target, /wallet opens the passkey prompt itself, as for every
-        // opening (owner decision of 2026-12-26); with the switch walletPasskeyTilePrompt, unlike the other entries, the
-        // click asks for it also after a lock or a sign-out of this tab and with an invitation (product owner order of
-        // 2026-12-17; handleNext of home.screen.tsx, passkey-login-start.ts).
+        // The passkey sign-in to the DFX account on its page /login/passkey, beside /login/mail and /login/wallet: the
+        // prompt opens there at once, and the login leads where the others do. It never opens /wallet (order of
+        // 2026-12-26). Like every passkey entry it is not offered with an integrator's redirect-uri (home.screen.tsx).
         id: 'login-with-passkey',
         img: '/images/login-passkey.jpg',
         feature: 'passkey',
-        link: '/wallet',
+        link: LOGIN_PASSKEY_PATH,
         // Lets the integrator's `wallets` allowlist hide this tile like a wallet tile.
         walletType: WalletType.PASSKEY,
         // The passkey wallet serves Bitcoin only; a sign-in for another blockchain hides the tile.

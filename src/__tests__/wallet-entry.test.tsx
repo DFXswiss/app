@@ -465,6 +465,8 @@ describe('/wallet passkey entry', () => {
     expect(getMode('/wallet/send/xyz')).toBeUndefined();
     expect(getMode('/walletconnect')).toBeUndefined();
     expect(getMode('/login/wallet')).toBe(SpecialMode.LOGIN_WALLET);
+    expect(getMode('/login/passkey')).toBe(SpecialMode.LOGIN_PASSKEY);
+    expect(getMode('/Login/Passkey/')).toBe(SpecialMode.LOGIN_PASSKEY);
   });
 
   it('opens the unlock form on a transaction URL, also with a DFX session and after a sign-in', () => {

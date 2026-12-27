@@ -1,8 +1,9 @@
 # Regenerates the visual baselines of a branch of this repository in the CI environment of
 # .github/workflows/visual.yml and commits them to that branch as verified commits.
 #
-# It is a heavy suite (18 render shards) and runs only on an explicit manual start (owner decision of
-# 2026-12-09: no label, no ready for review, no comment starts a heavy suite). Start it with
+# It is a heavy suite (18 render shards) and runs only on an explicit manual start, as the A38 method says
+# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks): no label, no
+# ready for review and no comment starts it. Start it with
 # `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>` (see CONTRIBUTING.md, "Visual
 # regression tests (Playwright)"), or a partial run with the input `specs` (below). A dispatch renders the branch it runs on (no branch input): its code
 # then runs only in that branch's own cache scope, never in the default branch's, where the gate restores
