@@ -417,7 +417,8 @@ test.describe('Passkey wallet support', () => {
     await form.getByRole('button', { name: 'Send' }).click();
     const sending = form.getByRole('button', { name: 'Sending…' });
     await expect(sending).toBeDisabled();
-    await expectPrimaryLook(sending, false);
+    // While it works it keeps the colour of the main button under its white spinner.
+    await expectPrimaryLook(sending, true);
     await expect(sending).toHaveCSS('border-radius', '999px');
     await shot(page, 'passkey-support-sending-small.png');
   });
