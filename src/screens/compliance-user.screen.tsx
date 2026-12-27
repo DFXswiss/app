@@ -83,8 +83,10 @@ export default function ComplianceUserScreen(): JSX.Element {
   const [shownDossiers, setShownDossiers] = useState(0);
   const [preview, setPreview] = useState<FilePreviewSource & { userDataId?: string; name: string; uid?: string }>();
   const [fileFailure, setFileFailure] = useState<{ userDataId?: string; message: string }>();
-  const [downloadingUserDataId, setDownloadingUserDataId] = useState<string>();
-  const [downloadFailure, setDownloadFailure] = useState<{ userDataId: string; message: string }>();
+  // The newest files download of each account by its route id: its outcome never touches the one of another account.
+  const [downloads, setDownloads] = useState<Record<string, { attempt: number; isLoading: boolean; error?: string }>>(
+    {},
+  );
   const [activeTab, setActiveTab] = useState<TabType>('transactions');
   const [expandedBankTxId, setExpandedBankTxId] = useState<number>();
   const [expandedCryptoInputId, setExpandedCryptoInputId] = useState<number>();
@@ -97,6 +99,7 @@ export default function ComplianceUserScreen(): JSX.Element {
   // The account this screen shows; every account switch changes it.
   const currentUserDataIdRef = useRef(userDataId);
   const latestFileRequestRef = useRef<number>(0);
+  const latestDownloadRef = useRef<number>(0);
   const { containerRef, splitPercent, setSplitPercent, handleSplitDrag } = useSplitPane();
   const visiblePreview = preview && preview.userDataId === userDataId ? preview : undefined;
   const fileError = fileFailure && fileFailure.userDataId === userDataId ? fileFailure.message : undefined;
@@ -219,13 +222,16 @@ export default function ComplianceUserScreen(): JSX.Element {
   }, [userDataId, getUserData]);
 
   function downloadFiles(id: string): void {
-    setDownloadingUserDataId(id);
-    setDownloadFailure(undefined);
+    const attempt = ++latestDownloadRef.current;
+    const finish = (error?: string): void =>
+      setDownloads((current) =>
+        current[id]?.attempt === attempt ? { ...current, [id]: { attempt, isLoading: false, error } } : current,
+      );
+
+    setDownloads((current) => ({ ...current, [id]: { attempt, isLoading: true } }));
     downloadUserFiles([+id])
-      .catch((e: unknown) =>
-        setDownloadFailure({ userDataId: id, message: e instanceof Error ? e.message : 'Error downloading files' }),
-      )
-      .finally(() => setDownloadingUserDataId((current) => (current === id ? undefined : current)));
+      .then(() => finish())
+      .catch((e: unknown) => finish(e instanceof Error ? e.message : 'Error downloading files'));
   }
 
   // Runs before the load below, so the load of a new account is not taken for a previous account's reload.
@@ -274,8 +280,7 @@ export default function ComplianceUserScreen(): JSX.Element {
 
   const data = loaded && loaded.userDataId === userDataId ? loaded.data : undefined;
   const error = failure && failure.userDataId === userDataId ? failure.message : undefined;
-  const downloadError =
-    downloadFailure && downloadFailure.userDataId === userDataId ? downloadFailure.message : undefined;
+  const download = userDataId ? downloads[userDataId] : undefined;
   // Kept here, not in the transactions tab: the tab unmounts when another tab opens, the reloads it waits for do not.
   // Stale marks are cleared only when a load shows a newer dossier.
   const transactionReloadMarks = useTransactionReloadMarks(shownDossiers);
@@ -321,14 +326,14 @@ export default function ComplianceUserScreen(): JSX.Element {
             color={IconColor.BLUE}
             size={IconSize.MD}
             onClick={() => downloadFiles(userDataId)}
-            isLoading={downloadingUserDataId === userDataId}
+            isLoading={download?.isLoading}
           />
         </div>
       )}
 
       {/* A failed reload keeps the older dossier on the screen and says so */}
       {error && <ErrorHint message={`Reload failed: ${error}`} />}
-      {downloadError && <ErrorHint message={downloadError} />}
+      {download?.error && <ErrorHint message={download.error} />}
 
       {/* Top Section: (User Data | Middle Panels) | Splitter | (File Preview | Support Overview) */}
       <div ref={containerRef} className="flex min-h-[400px]">

@@ -16,12 +16,12 @@ import copy from 'copy-to-clipboard';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useOrderUIContext } from 'src/contexts/order-ui.context';
+import { useSafeForm } from 'src/contexts/safe.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { SafeOperationType } from 'src/dto/safe.dto';
 import { useBlockchain } from 'src/hooks/blockchain.hook';
 import useDebounce from 'src/hooks/debounce.hook';
-import { useSafe } from 'src/hooks/safe.hook';
 import { Evm } from 'src/util/evm';
 import { blankedAddress } from 'src/util/utils';
 import { AssetInput } from '../order/asset-input';
@@ -37,7 +37,7 @@ export const ReceiveInterface = () => {
   const { toString } = useBlockchain();
   const { translate, translateError } = useSettingsContext();
   const { setCompletionType } = useOrderUIContext();
-  const { receiveableAssets, fetchReceiveInfo, confirmReceive } = useSafe();
+  const { receiveableAssets, fetchReceiveInfo, confirmReceive } = useSafeForm();
 
   const [isLoading, setIsLoading] = useState(false);
   const [receiveAddress, setReceiveAddress] = useState<string>();

@@ -244,6 +244,7 @@
         "retried-load",
         "safe-components",
         "safe-file-preview",
+        "safe-orders",
         "safe.hook",
         "safe.screen",
         "sdk-api",
@@ -832,7 +833,8 @@
         "compliance-chargeback-dialog.spec.ts",
         "compliance-review-kyc-status.spec.ts",
         "compliance-stop-resume-dialog.spec.ts",
-        "compliance-tag-list.spec.ts"
+        "compliance-tag-list.spec.ts",
+        "compliance-user-files.spec.ts"
       ]
     },
     {

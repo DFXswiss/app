@@ -495,6 +495,34 @@ describe('useSafe accounts and loads', () => {
     expect(result.current.error).toBeUndefined();
   });
 
+  it('offers nothing of the Safe selected before while the balances of the new one load', async () => {
+    mockAccounts = [OWN, { ...OWN, id: 8, title: 'Second' }];
+    const second = deferred<typeof BALANCE>();
+    mockOverrides['GET custody/account/8/balance'] = () => second.promise;
+    const { result } = await renderLoaded();
+    expect(result.current.sendableAssets).toEqual([mockAssets[0]]);
+
+    act(() => result.current.selectAccount(mockAccounts[1]));
+    expect(result.current.portfolio.balances).toEqual([]);
+    expect(result.current.sendableAssets).toEqual([]);
+
+    await act(async () => second.resolve(BALANCE));
+    await waitFor(() => expect(result.current.portfolio).toEqual(BALANCE));
+  });
+
+  it('reloads the balances by hand and shows the known ones until the answer', async () => {
+    const { result } = await renderLoaded();
+    const reloaded = { ...BALANCE, balances: [{ asset: { name: 'WBTC' }, balance: 2 }] };
+    mockOverrides['GET custody/account/6/balance'] = () => Promise.resolve(reloaded);
+
+    act(() => result.current.reloadPortfolio());
+    expect(result.current.isLoadingPortfolio).toBe(true);
+    expect(result.current.portfolio).toEqual(BALANCE);
+
+    await waitFor(() => expect(result.current.portfolio).toEqual(reloaded));
+    expect(result.current.isLoadingPortfolio).toBe(false);
+  });
+
   it('reloads the order history by hand and keeps the newest answer', async () => {
     const { result } = await renderLoaded();
     const reloaded = [{ orderId: 2 }];
@@ -717,6 +745,55 @@ describe('useSafe orders', () => {
     expect(lastCall().token).toBe(USER_TOKEN);
     await act(() => result.current.confirmSwap());
     expect(lastCall()).toEqual({ url: 'custody/order/9/confirm', method: 'POST', token: USER_TOKEN });
+  });
+
+  describe('an order form that is gone', () => {
+    const POST_ORDER = 'POST custody/account/6/order';
+
+    it('leaves neither its order nor its source asset to the next form', async () => {
+      const { result } = await renderLoaded();
+      act(() => result.current.setSelectedSourceAsset('ZCHF'));
+      await act(() => result.current.fetchSwapInfo(swap));
+
+      act(() => result.current.endOrderForm());
+      expect(result.current.swappableTargetAssets).toEqual(mockAssets);
+
+      await act(() => result.current.confirmSwap());
+      expect(urls('POST').filter((url) => url.endsWith('/confirm'))).toEqual([]);
+    });
+
+    it('has its order never confirmed when the answer comes late', async () => {
+      const late = deferred<{ orderId: number }>();
+      const { result } = await renderLoaded();
+      mockOverrides[POST_ORDER] = () => late.promise;
+      const lateOrder = result.current.fetchSwapInfo(swap);
+
+      act(() => result.current.endOrderForm());
+      delete mockOverrides[POST_ORDER];
+      await act(() => result.current.fetchSwapInfo(swap));
+      late.resolve({ orderId: 5 });
+      await expect(lateOrder).resolves.toEqual({ orderId: 5 });
+
+      await act(() => result.current.confirmSwap());
+      expect(urls('POST').filter((url) => url.endsWith('/confirm'))).toEqual(['custody/order/9/confirm']);
+    });
+
+    it('keeps the order of the next form when its own confirmation ends late', async () => {
+      const confirmation = deferred<object>();
+      const { result } = await renderLoaded();
+      await act(() => result.current.fetchSwapInfo(swap));
+      mockOverrides['POST custody/order/9/confirm'] = () => confirmation.promise;
+      const confirmed = result.current.confirmSwap();
+
+      act(() => result.current.endOrderForm());
+      mockOverrides[POST_ORDER] = () => Promise.resolve({ orderId: 10 });
+      await act(() => result.current.fetchSwapInfo(swap));
+      confirmation.resolve({});
+      await confirmed;
+
+      await act(() => result.current.confirmSwap());
+      expect(lastCall().url).toBe('custody/order/10/confirm');
+    });
   });
 
   it('sends no order without a custody token, an amount or the bank account of a withdrawal', async () => {
