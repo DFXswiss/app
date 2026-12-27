@@ -244,6 +244,21 @@ jobs:
             jq -r 'if .type == "file" and .encoding == "base64" and (.content | type) == "string" then .content else error("no base64 file") end' <<< "$answer" | base64 -d > "$target"
           }
 
+          # Writes the entries of a list at this head beside its file: the `.csv` files of the folder with the name of the
+          # list (ADR-3245 of DFXswiss/agent), all of them with one request. A head without the folder has none.
+          fetch_entries() {
+            local folder=$1 answer files name text
+            answer="$(gh api graphql -f owner="${REPO%/*}" -f name="${REPO#*/}" -f at="${head}:${folder}" \
+              -f 'query=query($owner: String!, $name: String!, $at: String!) { repository(owner: $owner, name: $name) { object(expression: $at) { ... on Tree { entries { name object { ... on Blob { text } } } } } } }')"
+            files="$(jq -r 'if (.data.repository | type) == "object" then (.data.repository.object.entries // [])[] else error("no repository") end
+              | select(.name | endswith(".csv"))
+              | [.name, (.object.text | if type == "string" then @base64 else error("an entry without a text") end)] | @tsv' <<< "$answer")"
+            mkdir -p "${data}/${folder}"
+            while IFS=$'\t' read -r name text; do
+              [ -z "$name" ] || base64 -d <<< "$text" > "${data}/${folder}/${name}"
+            done <<< "$files"
+          }
+
           # Judges a list of this head with a script of the default branch, which gets the files of the head as data and
           # no token. The first line of its report is the text of the status, the whole report is in the log. Any other
           # end of the script than its two verdicts stops the run (status error).
@@ -272,9 +287,12 @@ jobs:
           for script in check.js list.js; do
             fetch "scripts/test-runs/${script}" '' "${tool}/scripts/test-runs/${script}"
           done
+          # The scripts that read the entries need this one; those from before them do without it.
+          fetch scripts/test-runs/entries.js '' "${tool}/scripts/test-runs/entries.js" || [ "$?" = 44 ]
           for file in scripts/test-runs/runs.json docs/test-results.csv; do
             fetch "$file" "$head" "${data}/${file}" || [ "$?" = 44 ]
           done
+          fetch_entries docs/test-results
           judge_list test-runs scripts/test-runs/check.js
 
           # 2. The release review and the Cloudflare security review, recorded for exactly this head.
@@ -367,6 +385,7 @@ jobs:
           fetch src/App.tsx "$head" "${data}/src/App.tsx"
           # Without the file no page has a measurement: the script says so, and the item fails.
           fetch docs/response-times.csv "$head" "${data}/docs/response-times.csv" || [ "$?" = 44 ]
+          fetch_entries docs/response-times
           judge_list response-times scripts/response-times/check.js
 
           # 4. The overall status: success only when every item is success, failure when any item failed, else pending.
