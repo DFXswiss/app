@@ -43,7 +43,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /dashboard,9.5,2026-12-24T21:40:21.124Z,
 /dashboard/financial,24.9,2026-12-24T21:41:57.770Z,
 /dashboard/financial/history,73.2,2026-12-26T18:09:59.842Z,
-/dashboard/financial/history/expenses,45.3,2026-12-27T13:26:57.245Z,
+/dashboard/financial/history/expenses,59.4,2026-12-27T14:32:44.860Z,
 /dashboard/financial/kundengelder,126.3,2026-12-24T21:38:28.542Z,2027-01-24T00:00:00Z
 /dashboard/financial/kundengelder/lines,45.4,2026-12-24T21:39:29.238Z,
 /dashboard/financial/liquidity,29.8,2026-12-26T19:37:56.666Z,
@@ -65,7 +65,7 @@ endpoint,duration_ms,measured_at,ignored_until
 /login/wallet,20.8,2026-12-27T10:17:10.409Z,
 /mail-login,1125.1,2026-12-24T20:18:48.227Z,2027-01-24T00:00:00Z
 /notes,58.7,2026-12-26T09:44:18.837Z,
-/partner-dashboard,28.6,2026-12-27T11:16:09.528Z,
+/partner-dashboard,27.8,2026-12-27T14:22:10.962Z,
 /partner/onboarding-fee,43.3,2026-12-26T09:45:23.517Z,
 /pl,162.8,2026-12-24T20:07:26.043Z,2027-01-24T00:00:00Z
 /pl/assign,79.6,2026-12-26T17:31:15.859Z,

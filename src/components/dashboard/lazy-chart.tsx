@@ -1,5 +1,5 @@
 import { ApexOptions } from 'apexcharts';
-import { ComponentProps, useEffect, useMemo, useState } from 'react';
+import { ComponentProps, type JSX, useEffect, useMemo, useState } from 'react';
 import Chart from 'react-apexcharts';
 
 type ChartProps = ComponentProps<typeof Chart>;
