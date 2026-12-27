@@ -100,6 +100,15 @@ function refusedText(error: unknown, sale: boolean): string {
   return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
 }
 
+// The device refused to sign the prepared cancellation because its validity ran out by its own clock
+// (@dfx.swiss/wallet since 2.0.0-beta.10, DFXswiss/packages#405): nothing was signed and the package released it. The
+// general text of the code speaks of a payment and asks to start it again, which would be wrong here: the payment is
+// sent and still waits, and Cancel payment prepares a new cancellation.
+function deviceRefusalText(code: string | undefined, sale: boolean): string | undefined {
+  if (code !== 'prepare-expired') return undefined;
+  return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+}
+
 function submitFailure(error: unknown): SubmitFailure | undefined {
   const candidate = error as Partial<SubmitFailure> | null;
   return candidate &&
@@ -174,7 +183,10 @@ export default function PasskeyCancelPayment({
     // request the live version (above), so the sentence says that the payment cannot be cancelled here now, not only
     // what takes its place. After a failed read the switch may be on: the reload names the live version then.
     const deadEnd = code === 'PaymentSpedUp' && live === undefined && speedUpReadAsOff();
-    setStep({ status: 'error', message: deadEnd ? CANCEL_SPED_UP_HERE : passkeyErrorMessage(error) });
+    setStep({
+      status: 'error',
+      message: deadEnd ? CANCEL_SPED_UP_HERE : (deviceRefusalText(code, sale) ?? passkeyErrorMessage(error)),
+    });
   }
 
   useEffect(() => {

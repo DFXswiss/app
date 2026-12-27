@@ -324,6 +324,21 @@ describe('the transaction page of a sale', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(text);
   });
 
+  it('answers the cancellation of a sale the device refuses as expired in the words of a sale', async () => {
+    mockPrepare.mockResolvedValue({
+      blockchain: 'Bitcoin',
+      prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
+      summary: CANCEL_SUMMARY,
+    });
+    mockSend.mockRejectedValue(Object.assign(new Error('internal detail'), { code: 'prepare-expired' }));
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(SALE_CANCEL_EXPIRED);
+  });
+
   it('shows a sale without a payout account with its proceeds and without the payout account fact', async () => {
     const sale = { currency: 'EUR', amount: '10.53' };
     mockReceiveAccount.mockResolvedValue({

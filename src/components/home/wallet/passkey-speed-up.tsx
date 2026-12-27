@@ -773,9 +773,10 @@ export default function PasskeySpeedUp({
   // with a true sentence, and the shown preview is released (a prepare on its way is released when it answers, prepare).
   // A speed-up being confirmed reads the switch once more in its confirmation callback, before the passkey ceremony or
   // the password prompt (confirm), and is declined there unsigned. A switch read off during that ceremony is not read
-  // again before the signature: @dfx.swiss/wallet's confirmSignSubmit signs right after its gate, without a step for the
-  // app; wallet-api then refuses the submit with WalletFeatureDisabled while its switch is off, and the review ends with
-  // that refusal's sentence (failed). A signed one (Try again of a submit without an outcome) is not affected.
+  // again before the signature: @dfx.swiss/wallet's confirmSignSubmit re-checks only the prepare itself (expiry, change)
+  // after its gate, without a step of the app; wallet-api then refuses the submit with WalletFeatureDisabled while its
+  // switch is off, and the review ends with that refusal's sentence (failed). A signed one (Try again of a submit without
+  // an outcome) is not affected.
   useEffect(() => {
     if (switchOn || step.status === 'sending' || step.status === 'submit-failed') return;
     void releasePreview();
@@ -884,13 +885,21 @@ export default function PasskeySpeedUp({
         return;
       }
       const code = passkeyErrorCode(error);
-      if ((code === 'send-cancelled' && changed) || code === 'speed-up-mismatch') {
+      if ((code === 'send-cancelled' && changed) || code === 'speed-up-mismatch' || code === 'prepare-changed') {
         // Declined on this device because the new prepare is not the shown one, or refused by the device's check (a fee
-        // above the shown one, `maxFee`, or a real mismatch); either way it is released and nothing was signed. Prepare
-        // once more at the same rate, as part of this confirmation: what the device accepts is shown with its new
-        // figures and signed only after the customer confirms them (with `maxFee` the newly shown fee); a real mismatch
-        // is refused again and named. A refusal of it is shown as any refusal of a prepare (failed).
+        // above the shown one, `maxFee`, a real mismatch, or a prepare that changed after its review); either way it is
+        // released and nothing was signed. Prepare once more at the same rate, as part of this confirmation: what the
+        // device accepts is shown with its new figures and signed only after the customer confirms them (with `maxFee`
+        // the newly shown fee); a real mismatch is refused again and named. A refusal of it is shown as any refusal of a
+        // prepare (failed).
         await prepare(rate, { text: SPEED_UP_CHANGED });
+        return;
+      }
+      if (code === 'prepare-expired') {
+        // The device refused the prepare because its validity ran out after the review or during the passkey ceremony
+        // (@dfx.swiss/wallet since 2.0.0-beta.10, DFXswiss/packages#405): nothing was signed and the package released it.
+        // The review ends with the speed-up's own sentence, never the payment's, which asks to start the payment again.
+        onEndedRef.current(SPEED_UP_EXPIRED);
         return;
       }
       if (code === 'send-cancelled') {

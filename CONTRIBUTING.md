@@ -2691,6 +2691,11 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   offered, Use e-mail and password; its way back is "Back to DFX". A browser does not say whether the visitor dismissed
   the prompt or it refused one without a click, so both end alike. Other errors show their own card, whose Back leads
   to the choice.
+- A browser without passkey support gets no error of a start it did not ask for. Where the platform check names it
+  (`no-webauthn`, `no-prf`) no start runs, and the notice "This browser has no passkey support" offers Use e-mail and
+  password where wallet-api offers it. A browser that reports passkeys but has no authenticator it can use answers the
+  request at once with `NotSupportedError` and shows nothing: this start then ends on the choice too. The capabilities
+  of the browser cannot tell it beforehand, since a device without a passkey of its own may still take a security key.
 - No prompt opens by itself after a lock (inactivity, another tab) or a sign-out of the wallet in this tab, while a
   session is restored or the wallet is open, in this tab or another, for an e-mail account of this tab, on a platform
   view (no passkey support, in-app browser, system too old, wrong host), on `/wallet/new` and the pages below

@@ -764,6 +764,26 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
+  // The device's re-check after the confirmation (@dfx.swiss/wallet since 2.0.0-beta.10): nothing was signed.
+  it.each([
+    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    ['prepare-changed', 'The prepared payment does not match your request. Nothing was signed.'],
+  ])('names the refusal %s of the device after the confirmation', async (code, text) => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw Object.assign(new Error('package detail of the re-check'), { code });
+    });
+    const view = await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByRole('alert').textContent).toBe(text);
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(mockSubmit).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   it.each([
     ['a message no wallet module throws', new Error('internal detail')],
     ['a thrown value that is no error', { reason: 'internal detail' }],

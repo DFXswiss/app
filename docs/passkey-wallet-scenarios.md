@@ -168,8 +168,8 @@ link, a bookmark, the installed app or a tile): where its login card would show,
 the preparing view with Cancel shows. An open or restored wallet, the password step, the offline view, the error card of
 a failed restore, another tab and the platform views show without a prompt, and an e-mail account of this tab gets its
 e-mail step, or the login card while wallet-api offers no e-mail sign-in. A background tab waits until it is visible. A
-prompt that is dismissed or refused (the browser's `NotAllowedError`, or `user-activation-missing` of
-`@dfx.swiss/wallet`) and Cancel end on the choice "Do you already have a DFX Web Wallet?" with Log in with existing wallet
+prompt that is dismissed or refused (the browser's `NotAllowedError`, its `NotSupportedError` where it has no passkey
+support, or `user-activation-missing` of `@dfx.swiss/wallet`) and Cancel end on the choice "Do you already have a DFX Web Wallet?" with Log in with existing wallet
 and Create a new wallet, never on the login card; every other failure shows its own card, whose Back leads to the
 choice. None of these opens a second prompt, and neither do Back and Forward; a reload is a new opening and asks once
 more. The login card stays for a wallet locked or signed out in this tab, for a page that came with an invitation and for

@@ -19,7 +19,7 @@ import {
   passkeyPasswordError,
   PasskeyPasswordUsername,
 } from './passkey-password';
-import { PASSKEY_APP_ERROR_TEXTS } from './passkey-error-text';
+import { PASSKEY_APP_ERROR_TEXTS, PASSKEY_ERROR_EXPIRED } from './passkey-error-text';
 import { holdWalletLock } from './passkey-guard';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
@@ -84,6 +84,10 @@ const MESSAGES: Record<string, string> = {
   AccountSyncPending: 'The balance is being updated. Please try again in a moment.',
   'prepare-mismatch': PAYMENT_MISMATCH,
   'txid-mismatch': PAYMENT_MISMATCH,
+  // The device's re-check after the confirmation (@dfx.swiss/wallet since 2.0.0-beta.10, DFXswiss/packages#405): the
+  // prepared payment expired or changed. Nothing was signed, and the package released it.
+  'prepare-expired': PASSKEY_ERROR_EXPIRED,
+  'prepare-changed': PAYMENT_MISMATCH,
 };
 
 function codeOf(error: unknown): string | undefined {

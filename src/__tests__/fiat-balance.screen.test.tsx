@@ -335,6 +335,19 @@ describe('parsers', () => {
     );
   });
 
+  // The device can end the sale's passkey payment after the customer confirmed (sendPasskeyPayment, @dfx.swiss/wallet
+  // since 2.0.0-beta.10). The page shows the wallet's text of the code, translated, never the package's sentence.
+  it.each([
+    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    ['prepare-changed', 'The prepared payment does not match your request. Nothing was signed.'],
+    ['send-cancelled', 'The payment was cancelled. Nothing was sent.'],
+    ['keyring-wiped', 'Your wallet session has ended. Please log in again.'],
+  ])('shows the translated text of the end %s of a wallet payment on the device', (code, text) => {
+    const translate = (ns: string, key: string) => `${ns}:${key}`;
+    const refused = Object.assign(new Error('The prepared transaction expired before its signature'), { code });
+    expect(walletPaymentText(refused, translate)).toBe(`screens/home:${text}`);
+  });
+
   it('leaves a pending wallet request as the key, so ErrorHint shows its hint and reports the key', () => {
     const german = (ns: string, key: string) =>
       key === 'Please confirm or close the pending request in your wallet.'

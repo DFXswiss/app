@@ -910,6 +910,20 @@ describe('Cancel payment on the transaction page', () => {
     },
   );
 
+  // The device re-checks the prepared cancellation after the review (@dfx.swiss/wallet since 2.0.0-beta.10): nothing was
+  // signed. The text is the cancellation's, never the payment's, which is sent and still waits.
+  it('answers a cancellation the device refuses as expired in the words of the cancellation', async () => {
+    mockSend.mockRejectedValueOnce(Object.assign(new Error('internal detail'), { code: 'prepare-expired' }));
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_EXPIRED);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Please start it again');
+    expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
   it.each<[string, Record<string, unknown>, string]>([
     ['PrepareExpired', { statusCode: 410, code: 'PrepareExpired', retryable: false }, CANCEL_EXPIRED],
     ['PrepareNotFound', { statusCode: 404, code: 'PrepareNotFound', retryable: false }, CANCEL_EXPIRED],

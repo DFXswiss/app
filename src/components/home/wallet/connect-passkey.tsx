@@ -204,6 +204,14 @@ function activationMissing(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'user-activation-missing';
 }
 
+// The browser names WebAuthn but cannot run it: with no authenticator it can use, it answers the request at once with
+// NotSupportedError and shows nothing. The platform check cannot tell this beforehand: the browser reports passkeys and
+// PRF all the same, and a device without one of its own may still take a security key.
+function passkeysUnsupported(error: unknown): boolean {
+  const code = passkeyErrorCode(error);
+  return code === 'NotSupportedError' || code === 'platform-unsupported';
+}
+
 function endUnlessKept(session: OpenPasskey): void {
   if (!keptSessions.has(session.token)) endWalletSession(session);
 }
@@ -820,7 +828,9 @@ export default function ConnectPasskey(
     // the browser or by the library, it ends on the choice (owner decision of 2026-12-26), whose buttons are a click of
     // their own: NotAllowedError through passkeyDismissed below, the library's refusal here. No second prompt opens by
     // itself. Every other error, and a refusal after a click, keeps the views below.
-    if (automatic && activationMissing(caught)) {
+    // A browser without passkey support ends there too: the visitor asked for nothing yet, Try again cannot help, and the
+    // choice names the other sign-in methods (e-mail and password, where wallet-api offers it).
+    if (automatic && (activationMissing(caught) || passkeysUnsupported(caught))) {
       setView('choice');
       return;
     }
@@ -1640,8 +1650,25 @@ export default function ConnectPasskey(
   }
 
   if (platform === 'wrong-host' || platform === 'blocked') {
+    // A browser without passkeys can still open the wallet of an e-mail address and a password, which needs none. Not in
+    // a frame of another site, where the wallet never opens.
+    const emailWithoutPasskey = emailOffered && (report?.reason === 'no-webauthn' || report?.reason === 'no-prf');
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={backToDfx()}>
+      <PasskeyFlowFrame
+        variant="start"
+        actions={
+          emailWithoutPasskey ? (
+            <PasskeyFlowButton
+              tone="primary"
+              label={translate('screens/home', PASSKEY_EMAIL_USE)}
+              onClick={() => openEmail('email-login')}
+            />
+          ) : (
+            closeButton(false)
+          )
+        }
+        back={backToDfx()}
+      >
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
