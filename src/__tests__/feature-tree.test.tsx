@@ -401,7 +401,7 @@ describe('FeatureTree', () => {
     const agent = login?.tiles.find((tile) => tile.id === 'login-with-agent');
     expect(agent).toEqual({
       id: 'login-with-agent',
-      title: 'AI agent',
+      title: 'Key pair (suitable for AI agents)',
       img: '/images/wallets/ai-agent.svg',
       feature: 'agent',
       openOnTestNetwork: true,
