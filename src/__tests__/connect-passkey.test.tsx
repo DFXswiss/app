@@ -3729,6 +3729,77 @@ describe('ConnectPasskey after a reload', () => {
     expect(mockRelease).toHaveBeenCalled();
   });
 
+  // Review 2 of #2454, with the switches of staging and production (walletReload and passwordWallet on,
+  // walletPasskeyOnOpen off): on /login the arrow of the app header removes the screen but keeps the session a reload
+  // reopened, so choosing Passkey again shows the same password step. The step itself offers the other passkey, as an
+  // action below its form and no second way back, and the pending return then opens the passkey prompt.
+  it('offers "Use another passkey" on the password step of a kept wallet on /login with a pending return', async () => {
+    const onOpen = FeatureFlags.walletPasskeyOnOpen;
+    FeatureFlags.walletReload = true;
+    FeatureFlags.passwordWallet = true;
+    FeatureFlags.walletPasskeyOnOpen = false;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    mockCheckPasskeyPlatform.mockResolvedValue(READY);
+    const renderLogin = async () => {
+      const view = render(
+        <ConnectPasskey
+          rootRef={createRef<HTMLDivElement>()}
+          scrollRef={createRef<HTMLDivElement>()}
+          wallet={'Passkey' as never}
+          isConnect={false}
+          loginReturn="/partner/onboarding-fee"
+          onLogin={mockOnLogin}
+          onCancel={mockOnCancel}
+          onSwitch={mockOnSwitch}
+        />,
+      );
+      await act(async () => undefined);
+      return view;
+    };
+    try {
+      const first = await renderLogin();
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      expect(buttonNames()).toEqual(['Unlock', 'Use another passkey']);
+      expect(mockLogin).not.toHaveBeenCalled();
+
+      // the header's arrow and Passkey again: the kept entry stays, so the same step shows again
+      first.unmount();
+      expect(mockEndSession).not.toHaveBeenCalled();
+      await renderLogin();
+      expect(mockRestore).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+      expect(mockLogin).not.toHaveBeenCalled();
+
+      // the step's own action leaves it in place, and the pending return opens the passkey prompt for another passkey
+      mockLogin.mockResolvedValue(session());
+      await click('Use another passkey');
+      await act(async () => undefined);
+      expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockRestore).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('desk')).toBeInTheDocument();
+      expect(mockDeskProps).toHaveBeenLastCalledWith(expect.objectContaining({ returnTo: '/partner/onboarding-fee' }));
+    } finally {
+      FeatureFlags.walletPasskeyOnOpen = onOpen;
+    }
+  });
+
+  // On a wallet page the way back at the top left leaves the step, so the step offers no other login of its own.
+  it('offers no other passkey on the password step of a kept wallet on a wallet page', async () => {
+    FeatureFlags.passwordWallet = true;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    onWalletPage();
+    await renderReady();
+    expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-flow-back')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use another passkey' })).not.toBeInTheDocument();
+  });
+
   // A DFX logout (lockOpenPasskey removes the kept entry) while the password part of a restore waits wins: nothing
   // opens and neither the password step nor an error shows.
   it('opens nothing and shows no password step when a lock comes while the seed state of a kept wallet is read', async () => {

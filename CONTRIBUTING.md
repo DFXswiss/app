@@ -4318,7 +4318,12 @@ content:
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
   On `/login` the arrow of the app header is their way back, and no step draws
   a second one: also the welcome, password and e-mail steps take no `back`
-  there (the e-mail step keeps "Use a passkey instead" among its actions).
+  there (the e-mail step keeps "Use a passkey instead" among its actions). The
+  password step there offers "Use another passkey" (an e-mail account: "Use a
+  passkey instead") as an action below its form: the header's arrow keeps a
+  session a reload reopened, so choosing Passkey again would only show the same
+  step, while the action leaves it in place for the login card, whose pending
+  return opens the passkey prompt.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
@@ -4378,7 +4383,9 @@ Enforced by tests:
   unit tests of the welcome, password and e-mail steps: on `/login` the choice,
   welcome, password and e-mail steps draw no way back of their own, neither in
   the card's header nor inline; the e-mail step keeps "Use a passkey instead"
-  among its actions.
+  among its actions, and the password step of a kept wallet offers "Use another
+  passkey" (with `walletReload` and `passwordWallet` on, `walletPasskeyOnOpen`
+  off and a pending `loginReturn`).
 
 ## Colours come from the Tailwind theme
 

@@ -242,12 +242,13 @@ async function expectWayBackAtTopLeft(page: Page, view: string): Promise<void> {
     const border = getComputedStyle(card);
     const innerLeft = frame.left + parseFloat(border.borderLeftWidth);
     const innerTop = frame.top + parseFloat(border.borderTopWidth);
-    // The ring of the focused button reaches its computed outline width plus its computed outline-offset beyond the
-    // button's box (nothing when the offset draws it inside).
+    // The ring of the focused button is exactly the shell's 3px ring, drawn inside the button (offset -3px); it reaches
+    // its computed outline width plus its computed outline-offset beyond the button's box (nothing when drawn inside).
     const style = getComputedStyle(back);
     if (!back.matches(':focus-visible')) found.push('the way back is not focus-visible');
-    if (style.outlineStyle === 'none' || parseFloat(style.outlineWidth) <= 0)
-      found.push('the way back has no focus ring');
+    if (style.outlineStyle === 'none') found.push('the way back has no focus ring');
+    if (style.outlineWidth !== '3px') found.push(`focus ring width ${style.outlineWidth}, not 3px`);
+    if (style.outlineOffset !== '-3px') found.push(`focus ring offset ${style.outlineOffset}, not -3px`);
     const ring = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
     if (!Number.isFinite(ring)) found.push(`focus ring ${style.outlineWidth} / ${style.outlineOffset}`);
     if (box.left - ring < innerLeft - 0.5)

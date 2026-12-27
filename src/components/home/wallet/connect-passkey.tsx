@@ -749,6 +749,14 @@ export default function ConnectPasskey(
     setView(restView());
   }
 
+  // "Use another passkey" of the password step on /login (an e-mail account: "Use a passkey instead"): the step is left
+  // as with Cancel, in place, and the login card shows (with a pending loginReturn its passkey prompt opens, as on the
+  // first choice). An e-mail account leaves past its e-mail step, as leaveEmail() does.
+  function leavePasswordForPasskey(): void {
+    if (lockedSessionRef.current?.email) setEmailLockLeft(true);
+    cancelPassword();
+  }
+
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, fromTile: boolean): void {
     // The prompt the Passkey tile of /login asked for opens without a click on this page, and the click's user
     // activation may be gone by then (the move to /wallet, the wallet's code, the platform check, a restore, the
@@ -1506,6 +1514,10 @@ export default function ConnectPasskey(
         // Only on a wallet page, as signInBack(): on /login the arrow of the app header is the way back, and the removal
         // of this screen gives the password step up (the layout clean-up above).
         onCancel={onWalletPage ? cancelPassword : undefined}
+        // On /login the step offers the other login as an action of its own, as the e-mail step's "Use a passkey
+        // instead" does: the header's arrow leaves the page but keeps a session a reload reopened (its entry stays), so
+        // choosing Passkey again would only restore this step.
+        onOtherLogin={onWalletPage ? undefined : leavePasswordForPasskey}
         accountId={lockedSessionRef.current?.accountId}
         email={lockedSessionRef.current?.email !== undefined}
       />
