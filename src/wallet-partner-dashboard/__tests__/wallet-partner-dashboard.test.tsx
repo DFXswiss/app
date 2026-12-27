@@ -2,12 +2,12 @@ import type { PaymentSummary } from '@dfx.swiss/react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import i18n from 'i18next';
 import { setupLanguages } from 'src/translations';
-import type { PartnerChartProps } from '../types';
+import type { WalletPartnerChartProps } from '../types';
 
-jest.mock('../partner-chart', () => ({
-  PartnerChart: ({ buckets, currency, from, granularity, to }: PartnerChartProps) => (
+jest.mock('../wallet-partner-chart', () => ({
+  WalletPartnerChart: ({ buckets, currency, from, granularity, to }: WalletPartnerChartProps) => (
     <section
-      data-testid="partner-metric-chart"
+      data-testid="wallet-partner-metric-chart"
       data-buckets={String(buckets.length)}
       data-currency={currency}
       data-from={from}
@@ -17,7 +17,7 @@ jest.mock('../partner-chart', () => ({
   ),
 }));
 
-import { PartnerDashboard } from '../partner-dashboard';
+import { WalletPartnerDashboard } from '../wallet-partner-dashboard';
 
 setupLanguages();
 // The catalogs load on demand (languageCatalogs); in the app LanguageGate waits for them, here the cases do.
@@ -59,7 +59,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-describe('PartnerDashboard', () => {
+describe('WalletPartnerDashboard', () => {
   it('renders only the API summary and handles currency, granularity, language and sign-out controls', async () => {
     const loadPaymentSummary = jest
       .fn()
@@ -67,7 +67,7 @@ describe('PartnerDashboard', () => {
     const onLanguageChange = jest.fn();
     const onSignOut = jest.fn();
     const { rerender } = render(
-      <PartnerDashboard
+      <WalletPartnerDashboard
         language="de"
         loadPaymentSummary={loadPaymentSummary}
         onLanguageChange={onLanguageChange}
@@ -90,7 +90,7 @@ describe('PartnerDashboard', () => {
     expect(onLanguageChange).toHaveBeenCalledWith('en');
 
     rerender(
-      <PartnerDashboard
+      <WalletPartnerDashboard
         language="en"
         loadPaymentSummary={loadPaymentSummary}
         onLanguageChange={onLanguageChange}
@@ -103,7 +103,9 @@ describe('PartnerDashboard', () => {
 
   it('loads once per period, currency and granularity combination and reuses its cache', async () => {
     const loadPaymentSummary = jest.fn().mockResolvedValue(summary());
-    render(<PartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />);
+    render(
+      <WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />,
+    );
     await screen.findByTestId('kpi-grid');
     fireEvent.click(screen.getByTestId('period-90'));
     await waitFor(() => expect(loadPaymentSummary).toHaveBeenCalledTimes(2));
@@ -114,14 +116,14 @@ describe('PartnerDashboard', () => {
 
   it('uses the granularity returned by the API for chart labels', async () => {
     render(
-      <PartnerDashboard
+      <WalletPartnerDashboard
         language="en"
         loadPaymentSummary={jest.fn().mockResolvedValue(summary({ granularity: 'week' }))}
         onLanguageChange={jest.fn()}
       />,
     );
 
-    expect(await screen.findByTestId('partner-metric-chart')).toHaveAttribute('data-granularity', 'week');
+    expect(await screen.findByTestId('wallet-partner-metric-chart')).toHaveAttribute('data-granularity', 'week');
   });
 
   it('aborts superseded and unmounted requests and never renders stale data', async () => {
@@ -133,7 +135,7 @@ describe('PartnerDashboard', () => {
       return period === 30 ? first.promise : second.promise;
     });
     const { unmount } = render(
-      <PartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />,
+      <WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />,
     );
     fireEvent.click(screen.getByTestId('period-90'));
     expect(signals[0].aborted).toBe(true);
@@ -147,7 +149,9 @@ describe('PartnerDashboard', () => {
 
   it('shows a translated error and retries the selected query', async () => {
     const loadPaymentSummary = jest.fn().mockRejectedValueOnce(new Error('private')).mockResolvedValueOnce(summary());
-    render(<PartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />);
+    render(
+      <WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />,
+    );
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('The WalletPartner statistics could not be loaded.');
     expect(error).not.toHaveTextContent('private');
@@ -156,9 +160,51 @@ describe('PartnerDashboard', () => {
     expect(loadPaymentSummary).toHaveBeenCalledTimes(2);
   });
 
+  const bucket = summary().buckets[0];
+  it.each<[string, Partial<PaymentSummary>]>([
+    ['the total volume', { volume: '1.2e3' }],
+    ['the average volume', { averageVolume: 600 as unknown as string }],
+    ['a cryptocurrency row', { assets: [{ key: 'BTC', volume: 'NaN', transactions: 2 }] }],
+    ['a fiat row', { fiats: [{ key: 'CHF', volume: '1,200.00', transactions: 2, currency: 'CHF' }] }],
+    ['a blockchain row', { blockchains: [{ key: 'Bitcoin', volume: '', transactions: 2 }] }],
+    ['a payment method row', { paymentMethods: [{ key: 'card', volume: null as unknown as string, transactions: 2 }] }],
+    ['a period of the chart', { buckets: [{ ...bucket, volume: { ...bucket.volume, sell: '200.00 CHF' } }] }],
+  ])(
+    'shows the error state instead of throwing when %s is no plain decimal, and asks again on retry',
+    async (_label: string, partial: Partial<PaymentSummary>) => {
+      const loadPaymentSummary = jest.fn().mockResolvedValueOnce(summary(partial)).mockResolvedValueOnce(summary());
+      render(
+        <WalletPartnerDashboard language="en" loadPaymentSummary={loadPaymentSummary} onLanguageChange={jest.fn()} />,
+      );
+      const error = await screen.findByRole('alert');
+      expect(error).toHaveTextContent('The WalletPartner statistics could not be loaded.');
+      expect(screen.queryByTestId('kpi-grid')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('wallet-partner-metric-chart')).not.toBeInTheDocument();
+
+      // the malformed answer was not cached: the retry asks the API again and shows its exact figures
+      fireEvent.click(within(error).getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('1,200.00 CHF');
+      expect(loadPaymentSummary).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('keeps the exact decimal precision of valid money values', async () => {
+    render(
+      <WalletPartnerDashboard
+        language="en"
+        loadPaymentSummary={jest
+          .fn()
+          .mockResolvedValue(summary({ volume: '12345678901234567890.123456789', averageVolume: '-0.5' }))}
+        onLanguageChange={jest.fn()}
+      />,
+    );
+    expect(await screen.findByTestId('kpi-volume')).toHaveTextContent('12,345,678,901,234,567,890.123456789 CHF');
+    expect(screen.getByTestId('kpi-avg')).toHaveTextContent('-0.50 CHF');
+  });
+
   it('shows the empty state exactly when the API reports no transactions', async () => {
     render(
-      <PartnerDashboard
+      <WalletPartnerDashboard
         language="fr"
         loadPaymentSummary={jest.fn().mockResolvedValue(summary({ transactions: 0, volume: '0.00', buckets: [] }))}
         onLanguageChange={jest.fn()}
@@ -183,7 +229,7 @@ describe('PartnerDashboard', () => {
     ['it', 2, '2 pagamenti completati non hanno un importo. Vengono conteggiati, ma non sono inclusi nel volume.'],
   ] as const)('shows the incomplete-amount notice in %s for %s', async (language, count, copy) => {
     render(
-      <PartnerDashboard
+      <WalletPartnerDashboard
         language={language}
         loadPaymentSummary={jest.fn().mockResolvedValue(summary({ incompleteAmounts: count }))}
         onLanguageChange={jest.fn()}
@@ -195,7 +241,7 @@ describe('PartnerDashboard', () => {
   it.each(['resolve', 'reject'] as const)('ignores a provider that %s after unmount', async (outcome) => {
     const pending = deferred<PaymentSummary>();
     const { unmount } = render(
-      <PartnerDashboard
+      <WalletPartnerDashboard
         language="en"
         loadPaymentSummary={jest.fn().mockReturnValue(pending.promise)}
         onLanguageChange={jest.fn()}
