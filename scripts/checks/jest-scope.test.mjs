@@ -94,6 +94,7 @@ export function runScope({
   event = 'pull_request',
   base = 'develop',
   baseFiles = BASE_FILES,
+  isTestedBefore = false,
   script = scopeScript(),
 }) {
   const bare = origin(baseFiles);
@@ -108,10 +109,12 @@ export function runScope({
   git(work, 'commit', '--quiet', '--allow-empty', '-m', 'change');
   const output = path.join(dir, 'output');
   fs.writeFileSync(output, '');
+  // The last tested commit of a push of develop (last-tested.sh): the one before the change.
+  const since = isTestedBefore ? git(work, 'rev-parse', 'HEAD~1').trim() : '';
   const result = spawnSync('bash', ['-c', script], {
     cwd: work,
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, HOME: dir, EVENT_NAME: event, BASE: base, GITHUB_OUTPUT: output },
+    env: { PATH: process.env.PATH, HOME: dir, EVENT_NAME: event, BASE: base, SINCE: since, GITHUB_OUTPUT: output },
   });
   const values = Object.fromEntries(
     fs
@@ -251,7 +254,30 @@ export const CASES = [
     change: edit('e2e-stackx/a.ts'),
     mode: 'full',
   },
-  { name: 'a push runs the whole suite', change: edit('src/a.ts'), event: 'push', base: '', mode: 'full' },
+  {
+    name: 'a push without a tested commit before it runs the whole suite',
+    change: edit('src/a.ts'),
+    event: 'push',
+    base: '',
+    mode: 'full',
+  },
+  {
+    name: 'a push runs the tests related to what changed since the last tested commit',
+    change: edit('src/a.ts'),
+    event: 'push',
+    base: '',
+    isTestedBefore: true,
+    mode: 'changed',
+    files: `src/a.ts ${FS_TESTS}`,
+  },
+  {
+    name: 'a push with an unmapped path since the last tested commit runs the whole suite',
+    change: edit('tsconfig.json'),
+    event: 'push',
+    base: '',
+    isTestedBefore: true,
+    mode: 'full',
+  },
   {
     name: 'a dispatch without base runs the whole suite',
     change: edit('src/a.ts'),
@@ -272,7 +298,8 @@ export const CASES = [
 
 // The outcome of a case, compared with what it expects.
 const outcome = (c, script) => {
-  const got = runScope({ change: c.change, event: c.event, base: c.base, baseFiles: c.baseFiles, script });
+  const { change, event, base, baseFiles, isTestedBefore } = c;
+  const got = runScope({ change, event, base, baseFiles, isTestedBefore, script });
   if (c.fails) return { got, ok: got.status !== 0 && got.mode === undefined };
   return {
     got,
@@ -330,6 +357,8 @@ export const MUTATIONS = [
   ],
   ['the base main', 'if [[ "$BASE" == \'main\' ]]; then', 'if false; then'],
   ['the events other than a pull request', 'if [[ "$EVENT_NAME" != \'pull_request\' ]]; then', 'if false; then'],
+  ['the scope of a push', 'if [[ "$EVENT_NAME" == \'push\' && -n "${SINCE:-}" ]]; then', 'if false; then'],
+  ['the last tested commit', 'from=$SINCE', 'from=HEAD'],
   ['the tests of the fs list', 'finish_scope changed "$files $fs_tests"', 'finish_scope changed "$files"'],
   ['an fs list without a test', 'if [[ -z "$fs_tests" ]]; then', 'if false; then'],
   ['the safe paths of the fs list', 'if ! [[ "$fs_test" =~ ^src/[A-Za-z0-9._/-]+$ ]]; then', 'if false; then'],
