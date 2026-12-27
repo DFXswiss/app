@@ -24,7 +24,8 @@ alone. In this repository:
   with a heavy spec file or workflow (a Jest file belongs to a run by the beginning of its name), then run
   `node scripts/test-runs/list.js`. With `--commands` it prints the command of each run.
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
-  those. A run made in a test VM prints a line `test-run ...`; `--record <file>` enters it here.
+  those. A run made in a test VM, and the job of a partial run on GitHub ([Tests on demand](#tests-on-demand)), prints a
+  line `test-run ...`; `--record <file>` enters it here.
 - The full-stack runs (`e2e/...`) of one call share one stack: it is built and brought up once, each run executes its
   tests and its route gate against it, and it is torn down once at the end. The row of an `e2e` run holds the time of
   its tests alone; the build, start, checks, resets of the result volumes and teardown of the stack are the row
@@ -1553,10 +1554,10 @@ nothing left to say.
 **Light checks** (`.github/workflows/pr.yml`, PR CI; each normally under 5 minutes, without service container,
 database, browser or Docker):
 
-| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
-| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                            |
+| Job                        | What it runs                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | ESLint, translation catalogs, visual baseline setup, the shell of container jobs, deploy environments, handbook metadata, Markdown format, route ownership, handbook deep links, the CI start rule, the CI budget scripts, the Jest test scope, the CI workflow table, the touched test runs, the load times of the touched pages; in the full run also the PRD deploy by hand (up to 33 s) and the release gate tests (`scripts/checks/release-gate.test.mjs`, up to 83 s) |
+| `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                                                         |
 
 They run on a dispatch for the tip of its branch and on every push to `main`; a push of `develop` or `staging` is
 checked by its deploy workflow, and a release pull request shows the checks of that push run (see
@@ -3524,6 +3525,10 @@ request. The digest names a multi-architecture image; the runner uses its
 (`docker run --platform linux/arm64 …`). The workflows install with
 `npm ci --ignore-scripts`: the image has no compiler for the native modules
 without an arm64 build, and the dev server needs none of their install scripts.
+In a job container a `run` step defaults to `sh`, not Bash: a step with Bash-only
+syntax needs `shell: bash` (on the step or in the job's `defaults`), and
+`node scripts/checks/container-shell.mjs` (lint job) fails on such a step
+without it.
 
 `playwright.config.ts` fixes everything else a screenshot depends on: viewport
 1280×720 at device scale 1, locale `en-US`, time zone `Europe/Zurich`, light
@@ -3626,18 +3631,30 @@ commit in your pull request:
   `scripts/visual/update-specs.mjs` of the run's own commit and fails on a name
   that is no gate spec there; the input reaches no script but through the
   environment. The parts `Render part <n>/<m>` (three specs each, one after
-  another) render only those specs, and the commit job takes the list of names
-  from `Resolve the branch`, never from an upload: it refuses a file of a spec
-  that was not named, and a named spec that rendered nothing, so a skipped test
-  never removes its baselines. A spec that no longer takes screenshots, or a
+  another) render only those specs, each selected exactly (Playwright reads a
+  file argument as a regular expression, so the parts pass `/e2e/<name>$` with
+  escaped dots), and the commit job takes the list of names from
+  `Resolve the branch`, never from an upload: it refuses a file of a spec that
+  was not named, and a named spec that rendered nothing, so a named spec whose
+  tests were all skipped keeps all its baselines. That protects a whole spec
+  only: within a named spec that rendered at least one screenshot, the baseline
+  of a test that was skipped or failed to capture is removed like one no test
+  takes any more, as in the full run. Look at the commit of a partial run as at
+  the commit of a full run. A spec that no longer takes screenshots, or a
   deleted spec, loses its baselines in the full run.
 - A failed run is continued, not started anew: "Re-run failed jobs" on the run
   page, or `gh run rerun <run id> --repo DFXswiss/app --failed`. A failing
   shard stops none of the others, every green shard keeps its uploaded
   screenshots for the re-run, a re-run shard replaces the upload of its own
-  earlier attempt, and the commit job then takes all of them. A push of the
-  branch cancels the run; its re-run cannot commit any more (the branch is no
-  longer at the rendered commit), so start a new run then.
+  earlier attempt, and the commit job then takes all of them. The uploads are
+  kept for seven days; after that the re-run finds no screenshots of the green
+  shards, so start a new run then. A push of the branch cancels the run; its
+  re-run cannot commit any more (the branch is no longer at the rendered
+  commit), so start a new run then.
+- Because a failing shard stops none of the others, a full run that fails in
+  every shard (for example a broken install) still runs all remaining shards,
+  up to about 17 times 7 runner minutes. Cancel such a run by hand:
+  `gh run cancel <run id> --repo DFXswiss/app`.
 - A visual regression run (`visual.yml`) on the new head stays the authority:
   the update renders baselines, it tests nothing.
 - GitHub does not run the workflows of the baseline commits by itself: their
@@ -4646,18 +4663,88 @@ The optional input `specs` makes it a partial run: only the named files of
 `e2e-stack/specs/` (bare file names, or `shared/<name>` for a file of
 `e2e-stack/specs/shared/`, separated by spaces or commas) run, on one
 stack in one job `Partial run (<files>)`, instead of the shards. `Resolve heads`
-checks every name with `scripts/test-runs/specs.js` of the resolved app commit
-before any image is built and fails on a name that is not a file there. A
-partial run is never a full run: its run name starts with
-`Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its route gate
-over the whole suite are skipped, its report is the artifact
-`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` enters no
-partial run into `docs/test-results.csv`. Start it from the branch that holds
-the files, with that branch as `app`, for example:
+checks every name with `scripts/test-runs/specs.js` of the workflow's own commit
+(`github.workflow_sha`, the head of the branch given as `--ref`) against the
+spec files of the resolved app commit, before any image is built, and fails on
+a name that is not a file there; an app pull request therefore needs no merge of
+`develop` only for this check. A partial run is never a full run: its run name
+starts with `Full-stack E2E (partial: `, the summary job `Full-stack E2E` and its
+route gate over the whole suite are skipped, its report is the artifact
+`full-stack-e2e-partial-report`, and `scripts/test-runs/start.js` never reads a
+partial run as a run of the suite. Start it from the branch that holds the
+files, with that branch as `app`, for example:
 
 ```
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
 ```
+
+**Visual regression** takes the same optional input `specs`: bare names of gate
+specs directly in `e2e/`, separated by spaces or commas. They run in one job
+`Visual partial run`, in the pinned image of the shards, instead of the ten
+shards. The job checks every name with `scripts/test-runs/specs.js --visual` of
+the workflow's own commit before it installs anything and fails on a name that
+is no gate spec of the branch; the names reach the shell only through the
+environment. Its run name starts with `Visual regression (partial: `, and the
+summary job `Visual regression` is skipped. Without the input the workflow runs
+as before. For example:
+
+```
+gh workflow run visual.yml --repo DFXswiss/app --ref <your branch> -f specs='kyc-tax-residence.spec.ts'
+```
+
+The job of a full-stack partial run runs, after the tests, the route gate of
+each named file against the navigations it recorded (`E2E_ROUTES_OF=<file>`, as
+`e2e-stack/scripts/tests.sh` checks it after a run of whole spec files), within
+the time of the tests. The job of a partial run, of either workflow, prints one
+line `test-run <start> <seconds> <cores> <pass|fail> <name>` in its log for
+every run of `scripts/test-runs/runs.json` whose files all ran completely in it
+(`scripts/test-runs/job-runs.js` of the workflow's own commit). It judges each
+file by Playwright's json report of the job: a file ran completely when at
+least one of its tests ended and none was interrupted or never started; a file
+the project configuration leaves out has no tests there and did not run. Of a
+full-stack file its route gate must also have run. A run's line is fail when a
+test of its own files or (full-stack) the route gate of one of them failed,
+else pass, as `start.js` decides it; a red run turns no other run's line red. A
+run of which a file did not run completely gets no line, and neither does any
+run of a job whose tests were cancelled or did not start. A failure that lies
+in none of the job's files leaves no green line, as `start.js` judges a run by
+the exit code of its command: an error of the report outside a test without the
+place of one of the files (a global setup or teardown, a worker teardown), more
+failed tests in the report's stats than its files hold, or a failed test step
+although no file failed. Then the only run of the job is fail; of several runs,
+every one that would be pass gets no line (the log names it), and a red one
+stays fail. A failure in one file still concerns only the run of that file. A
+shard prints none: Playwright cuts the suite
+by tests, so no shard knows that it ran every file of a run. The seconds of a
+line are the time of the job's tests: for the full-stack E2E from the moment the
+stack is up, so loading the images and bringing the stack up count for no run,
+as for the row of an `e2e` run above; for visual regression with the install,
+as `start.js` times it. When one job runs several test runs, each of their
+lines holds the time of all the job's tests.
+
+Heavy test runs of an app pull request may run on these GitHub-hosted runners
+under two conditions: Review 1 of that pull request is finished without a
+defect first (see [CI start rule](#ci-start-rule)), and only the test runs that
+are really needed run, nothing more. To run exactly the runs that
+`node scripts/test-runs/touched.js origin/develop` names as without a newer
+green result:
+
+1. Take the files of each named `e2e/…` or `visual/…` run from `runs.json`
+   (`node scripts/test-runs/list.js --commands` prints them as well).
+2. Start one partial run per workflow on the pull request's branch with exactly
+   these files as `specs` (the commands above; for the full-stack E2E with the
+   branch as `app`), one run at a time.
+3. Once the run ended, save its lines without the job, step and time GitHub
+   puts before every line of a log, enter them and commit
+   `docs/test-results.csv`:
+
+   ```
+   gh run view <run id> --repo DFXswiss/app --log | grep -oE 'test-run [0-9TZ:-]+ [0-9]+\.[0-9]{3} [1-9][0-9]* (pass|fail) .+$' > run.log
+   node scripts/test-runs/start.js --record run.log
+   ```
+
+The other runs `touched.js` names (`jest/…`, `build/…`, `tooling/…`) run with
+`start.js` in a test VM, as before.
 
 - `Resolve heads` fixes one commit per repository at the start, and every later
   job uses exactly those commits. There is no pinned revision and no fallback:

@@ -36,7 +36,7 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
   const { saveCallOutcome } = useCompliance();
   const { user: staffUser } = useSessionUser();
   const { name: signature, isLoading: isLoadingSignature, error: signatureError } = useStaffVerifiedName();
-  const allowPass = staffSessionCapabilities(staffUser).canManuallySetAmlPass;
+  const { canManuallySetAmlPass: allowPass, canSendAmlNote } = staffSessionCapabilities(staffUser);
 
   const [comment, setComment] = useState<string>('');
   const [outcome, setOutcome] = useState<CallOutcome | ''>('');
@@ -102,6 +102,7 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
       signature: signature as string,
       comment,
       amlAction: hasTx ? (outcomeImpliesAmlAction ? impliedAmlAction() : amlAction || undefined) : undefined,
+      canSendAmlNote,
     });
     savingRef.current = false;
     // The form's own state only while it is still shown; the owner learns of the saved outcome either
