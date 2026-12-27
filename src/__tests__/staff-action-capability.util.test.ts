@@ -9,7 +9,6 @@ const NO_SESSION_CAPABILITIES = {
   canManuallySetAmlPass: false,
   canSendAmlNote: false,
   canTransferMessageFileToKycFile: false,
-  canAssignBankTxToBuy: false,
   canAssignBankTx: false,
   canHandleReplySuggestions: false,
   supportDepartments: [],
@@ -41,7 +40,6 @@ describe('staffSessionCapabilities', () => {
         canManuallySetAmlPass: true,
         canSendAmlNote: true,
         canTransferMessageFileToKycFile: true,
-        canAssignBankTxToBuy: true,
         canAssignBankTx: true,
         canHandleReplySuggestions: true,
         supportDepartments: ['Support', 'Compliance', 'Marketing', 'Cooperation'],
@@ -50,6 +48,10 @@ describe('staffSessionCapabilities', () => {
     };
 
     expect(staffSessionCapabilities(user)).toEqual(user.capabilities);
+  });
+
+  it('reads no staff buy assignment, also when an older API still sends canAssignBankTxToBuy', () => {
+    expect(staffSessionCapabilities({ capabilities: { canAssignBankTxToBuy: true } })).toEqual(NO_SESSION_CAPABILITIES);
   });
 
   it.each([

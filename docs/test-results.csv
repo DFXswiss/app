@@ -6,11 +6,11 @@ e2e/account,2026-12-27T17:09:38Z,144.958,8,pass,
 e2e/app shell,2026-12-27T12:45:57Z,151.896,8,pass,
 e2e/buy,2026-12-27T13:18:59Z,132.312,8,pass,
 e2e/compliance,2026-12-27T16:21:25Z,124.877,8,pass,
-e2e/compliance cases,2026-12-27T14:25:59Z,132.568,8,pass,
+e2e/compliance cases,2026-12-27T14:25:59Z,132.568,8,pass,2027-01-24T00:00:00Z
 e2e/financial dashboard,2026-12-27T14:45:54Z,96.790,16,pass,
 e2e/harness,2026-12-26T11:43:46Z,592.405,16,fail,2027-01-24T00:00:00Z
 e2e/invoices and sepa,2026-12-27T14:28:13Z,62.101,8,pass,
-e2e/kyc,2026-12-27T06:31:49Z,690.331,8,pass,2027-01-03T00:00:00Z
+e2e/kyc,2026-12-27T06:31:49Z,690.331,8,pass,2027-01-24T00:00:00Z
 e2e/lightning,2026-12-27T12:48:30Z,614.705,8,pass,
 e2e/navigation,2026-12-27T17:31:45Z,137.191,8,pass,
 e2e/partner,2026-12-27T14:46:47Z,109.217,8,pass,
@@ -22,7 +22,7 @@ e2e/passkey fees,2026-12-27T04:55:09Z,378.883,16,pass,
 e2e/passkey fiat values,0,0,0,,2027-01-24T00:00:00Z
 e2e/passkey history,2026-12-27T01:20:27Z,223.195,16,pass,
 e2e/passkey imports,2026-12-27T00:36:07Z,229.935,4,pass,
-e2e/passkey kyc,2026-12-27T10:45:34Z,94.386,8,pass,
+e2e/passkey kyc,2026-12-27T10:45:34Z,94.386,8,pass,2027-01-10T00:00:00Z
 e2e/passkey networks,2026-12-27T01:01:13Z,397.479,4,pass,
 e2e/passkey offline,2026-12-27T12:09:28Z,122.635,8,pass,
 e2e/passkey opening,2026-12-27T12:11:32Z,295.377,8,pass,
@@ -36,7 +36,7 @@ e2e/passkey wallet,2026-12-27T07:41:57Z,1098.400,16,fail,2027-01-24T00:00:00Z
 e2e/payment chain,0,0,0,,2027-01-09T00:00:00Z
 e2e/payment links,2026-12-27T00:54:37Z,322.880,4,pass,
 e2e/realunit,2026-12-27T04:29:55Z,177.363,16,pass,
-e2e/sell and swap,2026-12-27T15:25:27Z,299.950,16,pass,
+e2e/sell and swap,2026-12-27T16:52:44Z,352.854,16,pass,
 e2e/sell from a wallet,2026-12-27T15:30:27Z,51.967,16,pass,
 e2e/sign-in,2026-12-27T16:23:30Z,203.395,8,pass,
 e2e/sign-in with a wallet,2026-12-27T16:26:55Z,101.066,8,pass,
@@ -57,7 +57,7 @@ jest/compliance,2026-12-27T14:47:06Z,6.521,8,pass,
 jest/components,2026-12-27T13:23:41Z,9.712,2,pass,
 jest/errors,2026-12-25T11:29:26Z,3.335,1,pass,
 jest/financial dashboard,2026-12-27T14:29:38Z,2.625,16,pass,
-jest/kyc,2026-12-27T10:19:10Z,6.647,8,pass,
+jest/kyc,2026-12-27T10:19:10Z,6.647,8,pass,2027-01-10T00:00:00Z
 jest/navigation and layout,2026-12-27T14:19:38Z,4.756,8,pass,
 jest/partner,2026-12-27T06:37:13Z,3.504,2,pass,
 jest/partner dashboard,2026-12-27T14:30:05Z,2.993,16,pass,
@@ -91,9 +91,9 @@ tooling/prd deploy by hand,2026-12-24T20:44:03Z,5.999,4,pass,
 tooling/release gate,2026-12-26T12:54:21Z,34.722,2,pass,
 visual/account,2026-12-27T14:36:22Z,125.271,8,pass,
 visual/buy and sell,2026-12-27T15:31:51Z,134.547,16,pass,
-visual/compliance,2026-12-27T14:00:22Z,132.389,8,pass,
+visual/compliance,2026-12-27T14:00:22Z,132.389,8,pass,2027-01-24T00:00:00Z
 visual/financial dashboard,2026-12-24T21:11:10Z,115.272,4,fail,2027-01-24T00:00:00Z
-visual/kyc,2026-12-27T14:02:35Z,143.432,8,pass,
+visual/kyc,2026-12-27T14:02:35Z,143.432,8,pass,2027-01-24T00:00:00Z
 visual/layout,2026-12-27T17:15:35Z,92.958,8,pass,
 visual/partner,2026-12-24T21:15:27Z,107.705,4,fail,2027-01-24T00:00:00Z
 visual/partner dashboard,2026-12-27T14:09:27Z,138.802,16,pass,
