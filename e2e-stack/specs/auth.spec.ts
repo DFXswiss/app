@@ -2942,11 +2942,16 @@ test.describe('Auth area e2e', () => {
   // /account-merge with a code the API does not know: shared/email-links.spec.ts.
 
   /** Lets B request A's mail after 2FA — the way the product creates a merge request — and returns its code. */
-  async function requestMerge(page: Page, tag: string) {
+  async function requestMerge(
+    page: Page,
+    tag: string,
+    beforeRequest: (slaveId: number) => Promise<void> = () => Promise.resolve(),
+  ) {
     const mailA = e2eMail(`${tag}-master`);
     const mailB = e2eMail(`${tag}-slave`);
     const userA = await createUser({ tag: `${tag}-a`, mail: mailA, language: 'EN' });
     const userB = await createUser({ tag: `${tag}-b`, mail: mailB, language: 'EN' });
+    await beforeRequest(userB.userDataId);
 
     await openScreen(page, '/2fa', userB.jwt);
     await completeMail2faOnPage(page, userB.userDataId);
@@ -3045,6 +3050,54 @@ test.describe('Auth area e2e', () => {
       20000,
     );
     expect(slave.status).toBe('Merged');
+  });
+
+  // The key is written to the added account in SQL: through the product a key opens an account of its own only. The
+  // preview, the merge and the login with the key afterwards are real.
+  test('/account-merge?otp=… names a login key, which opens the remaining account after the click (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    test.skip(!(await keyPairLoginOffered()), 'the DFX API of this run does not have the key pair login yet');
+    const keyPair = generateKeyPairSync('ed25519');
+    const publicKey = required(keyPair.publicKey.export({ format: 'jwk' }).x, 'the public key');
+
+    const { userA, userB, code } = await requestMerge(page, 'merge-login-key', async (slaveId) => {
+      const row = required(
+        await queryOne<{ id: number }>(
+          `INSERT INTO key_pair ("publicKey", "userDataId", created, updated) VALUES ($1, $2, NOW(), NOW()) RETURNING id`,
+          [publicKey, slaveId],
+        ),
+        'the key_pair row',
+      );
+      trackRow('key_pair', row.id);
+    });
+    await openPreview(page, code, userB.userDataId);
+    await expect(
+      page.getByText(/^One of the two accounts has a login key\. Whoever holds this key can log in/),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+    await expect(page.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
+
+    async function post<T>(path: string, data: object): Promise<T> {
+      const response = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v1/auth/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      expect(response.status, `POST /v1/auth/${path}`).toBe(201);
+      return (await response.json()) as T;
+    }
+    const { challenge, message } = await post<{ challenge: string; message: string }>('keyPair/challenge', {
+      publicKey,
+    });
+    const signature = sign(null, Buffer.from(message, 'utf8'), keyPair.privateKey).toString('base64url');
+    const { accessToken } = await post<{ accessToken: string }>('keyPair', { publicKey, challenge, signature });
+    const session = JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString('utf8')) as {
+      account: number;
+    };
+    expect(session.account).toBe(userA.userDataId);
   });
 
   test('/account-merge?otp=… rejects the wallet address on the click and merges nothing (UI + Postgres)', async ({

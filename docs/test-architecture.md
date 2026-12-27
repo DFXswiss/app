@@ -3427,12 +3427,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   and no `accessToken` (a confirmation from a mail app where nobody is signed in) or with a `409` or one of two
   `400` answers, `POST /v1/auth/merge/reject` with an empty `201`, and `POST /v1/log/clientError`. Unmatched
   `/v1/**` and `/v2/**` calls get `501`; without a token the app requests no user, KYC or bank accounts. A green run
-  proves how `/account-merge` renders each of those answers (one baseline per visual state), that opening the link
+  proves how `/account-merge` renders each of those answers (one baseline per visual state; the line about a login key,
+  which a preview with `loginKey` adds, is checked by its text and has no baseline), that opening the link
   calls neither confirm nor reject, that "Add wallet address" sends one confirm and shows "Wallet address added" with the
   "My account" button, that "Reject wallet address" sends one reject and shows that nothing was merged, and that the final
   states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
   where "My account" leads; the full-stack merge cases in `e2e-stack/specs/auth.spec.ts` and
-  `e2e-stack/specs/sell-swap.spec.ts` cover that.
+  `e2e-stack/specs/sell-swap.spec.ts` cover that. The case with a login key writes the `key_pair` row of the added
+  account in SQL, because through the product a key opens an account of its own only, and is skipped while the DFX API
+  does not have the key pair login; it proves the line in the preview, the merge and that the key then opens the
+  remaining account.
 - **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
   passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
   `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,
