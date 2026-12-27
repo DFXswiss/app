@@ -334,7 +334,7 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
 - **Loading and saving the RealUnit transfer cost limits run only while the API offers them.** The API mounts
   `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and says so in
   `canManageRealUnitTransferCostLimits` of `GET /v2/user`; an API without the field offers none.
-  `e2e-stack/specs/realunit.spec.ts` reads the field from the API and records it in the annotation `capability`:
+  `e2e-stack/specs/realunit.spec.ts` reads the field from the API and records it in the annotation `switch`:
   `/realunit/treasury: the panel of the transfer cost limits follows whether the API offers them` runs either way,
   `/realunit/treasury: saved transfer cost limits are still there after a reload` only while the limits are offered and
   is skipped with its reason otherwise. A green run in which it was skipped does not prove that the panel

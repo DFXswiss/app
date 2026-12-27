@@ -190,7 +190,7 @@ async function followTransferCostLimits(jwt: string): Promise<boolean> {
   });
   const isOffered = user.capabilities?.canManageRealUnitTransferCostLimits === true;
   test.info().annotations.push({
-    type: 'capability',
+    type: 'switch',
     description: `dfx-api:canManageRealUnitTransferCostLimits=${isOffered}`,
   });
   return isOffered;
@@ -662,7 +662,12 @@ test.describe('RealUnit area', () => {
     const { jwt } = await loginAs('Compliance');
     const isServed = await followTransferCostLimits(jwt);
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    // Requests as they go out, so one that is still pending or was aborted counts as well.
+    const requests: string[] = [];
     const answers: number[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`) requests.push(request.method());
+    });
     page.on('response', (response) => {
       if (new URL(response.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`) answers.push(response.status());
     });
@@ -675,12 +680,13 @@ test.describe('RealUnit area', () => {
     await expect(panel.getByText('Not available')).toHaveCount(isServed ? 0 : 2);
     await expect(panel.getByRole('textbox')).toHaveCount(isServed ? 2 : 0);
     await expect(panel.getByRole('button', { name: 'Save' })).toHaveCount(isServed ? 1 : 0);
-    // An offered form opens its fields once the limits are answered; the distinct answers count, a read may repeat.
+    // An offered form opens its fields once the limits are answered; the distinct values count, a read may repeat.
     if (isServed) await expect(panel.getByRole('textbox').first()).toBeEnabled();
     await expect(panel.getByText(ERROR_HINT)).toHaveCount(0);
-    expect([...new Set(answers)], 'the page asks for the limits only when they are offered').toEqual(
-      isServed ? [200] : [],
+    expect([...new Set(requests)], 'the page asks for the limits only when they are offered').toEqual(
+      isServed ? ['GET'] : [],
     );
+    expect([...new Set(answers)], 'every read of the offered limits answered 200').toEqual(isServed ? [200] : []);
 
     assertNoErrors(pageErrors, consoleErrors);
   });

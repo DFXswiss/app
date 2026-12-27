@@ -3055,10 +3055,11 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 Who opens the RealUnit staff dashboard (`/realunit`), which section tabs and menu entry a session sees, where the staff
 sign-in lands and who confirms a payment, awards a manual prize or manages the transfer cost limits is decided by the
 API alone. The API returns it in the capabilities of every `GET /v2/user` answer (DFXswiss/backend
-`src/shared/auth/realunit-staff-capabilities.ts`, computed with the same predicates as the guards of its routes, including its switches `realUnitStaffDashboard` and
-`realUnitStaffRoleAccess` and the staff KYC clearance): `realUnitStaffDashboard` and `realUnitQuotes`
-(`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment`, `canGrantRealUnitManualPrize` and
-`canManageRealUnitTransferCostLimits`. This app keeps no role list, switch or prerequisite of its own for it.
+`src/shared/auth/realunit-staff-capabilities.ts`, computed with the same predicates as the guards of its routes,
+including its switches `realUnitStaffDashboard` and `realUnitStaffRoleAccess` and the staff KYC clearance):
+`realUnitStaffDashboard` and `realUnitQuotes` (`{ available, missingPrerequisite? }`), `canConfirmRealUnitPayment`,
+`canGrantRealUnitManualPrize` and `canManageRealUnitTransferCostLimits`. This app keeps no role list, switch or
+prerequisite of its own for it.
 
 - `src/util/realunit-capability.util.ts` reads the five fields; a missing or malformed value (an older API) grants
   nothing. `src/hooks/realunit-access.hook.ts` adds the state of the load: `loading` until the user of this very
@@ -3079,8 +3080,8 @@ API alone. The API returns it in the capabilities of every `GET /v2/user` answer
   nothing, as for any missing signal.
 - Tests: `src/__tests__/realunit-access.test.tsx` (reader, hook and gate: loading, missing, stale, denied, prerequisite,
   granted), `session-user.context.test.tsx` (`isSettled`), `realunit-section-nav.test.tsx`, `navigation.test.tsx`,
-  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx` and
-  `realunit-referral-detail.screen.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
+  `hardware-key-screen.test.tsx`, `realunit-quote-detail.screen.test.tsx`, `realunit-referral-detail.screen.test.tsx`
+  and `transfer-cost-limit-panel.test.tsx`. The full-stack cases in `e2e-stack/specs/realunit.spec.ts` and
   `e2e-stack/specs/hardware-key.spec.ts` run on the real answers of the e2e API, which grants the RealUnit role its
   areas; what that leaves unproven is listed in `docs/test-architecture.md`.
 
