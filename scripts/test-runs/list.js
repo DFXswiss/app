@@ -361,7 +361,11 @@ function isHeldByChange(result, before, { names, isListsOnly, log }) {
   const items = brought.map(([name, reason]) => `${name}: ${reason}`);
   if (newLines > 0) items.push(`${newLines} unreadable lines`);
   log('');
-  log(items.length ? '## Brought by this change' : 'Nothing of this comes from this change: it holds the release, not it.');
+  log(
+    items.length
+      ? '## Brought by this change'
+      : 'Nothing of this comes from this change: it holds the release, not it.',
+  );
   if (items.length) log('');
   for (const item of items) log(`- ${item.replace(/[^\w/{}.*: -]/g, '?')}`);
   return items.length > 0;
