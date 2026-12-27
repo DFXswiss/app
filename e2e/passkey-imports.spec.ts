@@ -385,7 +385,7 @@ test.describe('imported wallets (M-03 part B)', () => {
 
   test('asks a restored session for a new passkey sign-in instead of refusing', async ({ page }) => {
     await openWallet(page);
-    // A reload keeps no slot key (CONTRIBUTING.md, "Reload of the passkey wallet"): the restored session is the open one
+    // A reload keeps no slot key (CONTRIBUTING.md, "Reload of the DFX Web Wallet"): the restored session is the open one
     // without its imported seeds. The non-production hook sets exactly that, without driving a whole reload.
     await page.evaluate(() => {
       type Session = { imports?: { wipe(): void }; slotCredentialId?: string };

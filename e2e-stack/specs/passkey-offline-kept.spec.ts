@@ -11,7 +11,7 @@
  *
  * Covered:
  * - PW-OF-004: the offline view of a kept wallet ends when its entry becomes idle (SEC-260, CONTRIBUTING.md, "Reload of
- *   the passkey wallet"): 15 minutes after the user's last activity with the open wallet before the reload (the page
+ *   the DFX Web Wallet"): 15 minutes after the user's last activity with the open wallet before the reload (the page
  *   clock runs forward); the view holds no open wallet, so a key in it is no activity and does not extend that. The
  *   login form shows, the reload marker, the reload entry and its copy are gone, and the next load once wallet-api
  *   answers asks for the passkey;
@@ -190,7 +190,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     await cleanupCreatedData();
   });
 
-  // SEC-260 (CONTRIBUTING.md, "Reload of the passkey wallet"): the kept entry ends 15 minutes after the user's last
+  // SEC-260 (CONTRIBUTING.md, "Reload of the DFX Web Wallet"): the kept entry ends 15 minutes after the user's last
   // activity with the open wallet. The offline view holds no open wallet, so nothing done in it counts as activity: the
   // view ends when its entry becomes idle, counted from the last activity before the reload.
   test('the offline view of a kept wallet ends when its entry becomes idle, 15 minutes after the last activity before the reload; a key in the view does not extend it', async ({

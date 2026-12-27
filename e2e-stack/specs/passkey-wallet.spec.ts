@@ -939,7 +939,7 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   // The words of a wallet whose seed comes from the passkey are kept for a reload only under the session's reload secret
-  // (CONTRIBUTING.md, "Reload of the passkey wallet"). The case follows the app switch walletReload (the switch set the
+  // (CONTRIBUTING.md, "Reload of the DFX Web Wallet"). The case follows the app switch walletReload (the switch set the
   // harness builds with) and the feature sessionReloadSecret of the loc build's wallet-api (its GET /v1/wallet/config,
   // walletApiFeatureOn with LOC_WALLET_API_URL), both recorded on the case. While either is off, nothing of the words is
   // kept and a reload asks for the passkey again; while sessionReloadSecret is off and walletReload on, wallet-api
