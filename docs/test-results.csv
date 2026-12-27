@@ -4,7 +4,7 @@ build/widget,2026-12-24T20:42:36Z,63.305,4,pass,
 codeql,2026-12-24T21:51:43Z,162.000,4,pass,2027-01-02T00:00:00Z
 e2e/account,2026-12-26T23:52:25Z,94.475,4,pass,
 e2e/app shell,2026-12-26T17:57:05Z,1950.763,4,fail,2027-01-24T00:00:00Z
-e2e/buy,2026-12-26T23:52:59Z,111.433,4,pass,
+e2e/buy,2026-12-27T00:09:51Z,166.830,4,pass,
 e2e/compliance,2026-12-26T23:17:51Z,129.003,4,pass,
 e2e/compliance cases,2026-12-26T23:16:23Z,87.800,4,pass,
 e2e/financial dashboard,2026-12-26T20:30:10Z,1253.718,16,pass,
