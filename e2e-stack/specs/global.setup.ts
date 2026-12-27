@@ -11,6 +11,7 @@ import type { ClientConfig } from 'pg';
 import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
 import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
+import { runSwitchSet } from './fixtures/feature-switches';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
 
@@ -320,7 +321,7 @@ async function seedFreshPrices(): Promise<void> {
  * E2E_WIDGET_IMAGE) would test other positions than the run names, so the run stops here instead.
  */
 async function checkSwitchSetOfTheBuilds(): Promise<void> {
-  const expected = process.env.E2E_SWITCH_SET || 'test';
+  const expected = runSwitchSet();
   const builds: Record<string, string> = {
     frontend: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
     'frontend-widget': process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',

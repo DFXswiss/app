@@ -311,7 +311,7 @@ export function fileMatchers(dir: string, files: readonly string[]): RegExp[] {
  * e2e-stack/). Every other local module is refused, also one this list does not know yet: a module joins only after a
  * review shows that it and everything it imports only read.
  * - the guard: environment.ts and the files it is built from (test-environments.ts, external-hosts.ts);
- * - feature-switches.ts: reads the switch files of src/config/features;
+ * - feature-switches.ts: reads the switch files of src/config/features and notes a position on the running test;
  * - routes.ts: path helpers, reads the app's route list, and appends visited paths to the run's own local
  *   navigation log (no request, nothing on the environment);
  * - url-path.ts: a path comparison;

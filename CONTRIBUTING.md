@@ -4690,9 +4690,10 @@ The setup of the tests stops a run whose app images were built with another set.
 set for `e2e-stack/scripts/run.sh`. A row of `docs/test-results.csv` is a result with the set `test`: a run with `prd` is
 entered nowhere, and `scripts/test-runs/start.js` starts none.
 
-Most cases still read `test.json` whatever the set (`testSwitch` of `e2e-stack/specs/fixtures/feature-switches.ts`), so
-with `prd` a case fails where its switch is off in Production. Start such a run with `specs` for files that depend on no
-switch that is off there. For example:
+The cases read the position of a switch from the set of the run (`e2e-stack/specs/fixtures/feature-switches.ts`), never
+from a copy. While a switch is off, some of them still fail or skip instead of proving what the switch then defines, so a
+red case with `prd` is no proof of a defect of the app. A new or changed case follows its switch with `followSwitch`, or
+`followWalletApiFeature` for a feature of wallet-api, and never skips. Start a run with `prd` for the files in question:
 
 ```
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f switch_set=prd -f specs='smoke.spec.ts'
