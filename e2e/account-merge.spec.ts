@@ -171,6 +171,7 @@ test.describe('Account Merge - UI Flow', () => {
     await expect(
       page.getByText('Whoever holds this key can log in to the account mast***@example.com after the merge.'),
     ).toBeVisible({ timeout: 15000 });
+    await expectScreenshot(page, 'account-merge-login-key.png');
   });
 
   test('adds the address on the click and shows the My account button', async ({ page }) => {
