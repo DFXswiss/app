@@ -5,7 +5,7 @@ import { BreakdownPanel, KpiTile, SegmentedControl } from '../ui';
 
 setupLanguages();
 
-describe('Partner Wallets dashboard primitives', () => {
+describe('WalletPartner dashboard primitives', () => {
   const copy = dashboardCopy('en');
   it('renders an accessible segmented control and emits string and numeric choices', () => {
     const onChange = jest.fn();
@@ -74,7 +74,7 @@ describe('Partner Wallets dashboard primitives', () => {
     expect(screen.getByTestId('breakdown')).toHaveTextContent('Bank transfer100.00 CHF(2)');
     expect(screen.getByTestId('breakdown')).toHaveTextContent('EUR40.00 EUR(1)');
     expect(screen.getAllByTestId('bar-row')).toHaveLength(2);
-    expect(document.querySelectorAll('.partner-bar')).toHaveLength(2);
+    expect(document.querySelectorAll('.wallet-partner-bar')).toHaveLength(2);
 
     rerender(
       <BreakdownPanel
@@ -94,7 +94,7 @@ describe('Partner Wallets dashboard primitives', () => {
       'CHF100.00 CHF(2)',
       'USD500.00 USD(1)',
     ]);
-    expect(document.querySelector('.partner-bar')).not.toBeInTheDocument();
+    expect(document.querySelector('.wallet-partner-bar')).not.toBeInTheDocument();
 
     rerender(<BreakdownPanel testId="breakdown" title="Assets" rows={[]} currency="CHF" locale="en-US" copy={copy} />);
     expect(screen.getByTestId('breakdown')).toHaveAttribute('data-state', 'empty');

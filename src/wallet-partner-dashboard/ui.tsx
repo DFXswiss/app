@@ -27,7 +27,7 @@ export function SegmentedControl<T extends string | number>({
   testId,
 }: SegmentedControlProps<T>): JSX.Element {
   return (
-    <div className={`partner-segmented ${className}`} role="group" aria-label={ariaLabel} data-testid={testId}>
+    <div className={`wallet-partner-segmented ${className}`} role="group" aria-label={ariaLabel} data-testid={testId}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -53,12 +53,12 @@ interface KpiTileProps {
 
 export function KpiTile({ testId, label, children, caption }: KpiTileProps): JSX.Element {
   return (
-    <article className="partner-kpi" data-testid={testId}>
-      <span className="partner-kpi-label">{label}</span>
-      <strong className="partner-kpi-value" data-testid="kpi-value">
+    <article className="wallet-partner-kpi" data-testid={testId}>
+      <span className="wallet-partner-kpi-label">{label}</span>
+      <strong className="wallet-partner-kpi-value" data-testid="kpi-value">
         {children}
       </strong>
-      {caption ? <span className="partner-kpi-caption">{caption}</span> : null}
+      {caption ? <span className="wallet-partner-kpi-caption">{caption}</span> : null}
     </article>
   );
 }
@@ -85,27 +85,27 @@ export function BreakdownPanel({
   const values = rows.map((row) => row.volume);
   return (
     <section
-      className="partner-panel partner-breakdown"
+      className="wallet-partner-panel wallet-partner-breakdown"
       data-testid={testId}
       data-state={rows.length === 0 ? 'empty' : 'ready'}
     >
       <h2>{title}</h2>
       {rows.length === 0 ? (
-        <span className="partner-no-rows">{copy.noRows}</span>
+        <span className="wallet-partner-no-rows">{copy.noRows}</span>
       ) : (
-        <div className="partner-breakdown-rows">
+        <div className="wallet-partner-breakdown-rows">
           <ul>
             {rows.map((row) => (
-              <li className="partner-breakdown-row" key={row.key} data-testid="bar-row">
-                <div className="partner-breakdown-line">
+              <li className="wallet-partner-breakdown-row" key={row.key} data-testid="bar-row">
+                <div className="wallet-partner-breakdown-line">
                   <span>{copy.rowLabels[row.key] ?? row.key}</span>
-                  <span className="partner-breakdown-value">
+                  <span className="wallet-partner-breakdown-value">
                     <span>{formatMoney(row.volume, row.currency ?? currency, locale)}</span>
                     <span>({formatNumber(row.transactions, locale)})</span>
                   </span>
                 </div>
                 {comparable ? (
-                  <div className="partner-bar" aria-hidden="true">
+                  <div className="wallet-partner-bar" aria-hidden="true">
                     <div style={{ width: `${barPercent(row.volume, values)}%` }} />
                   </div>
                 ) : null}

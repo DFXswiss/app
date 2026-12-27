@@ -44,7 +44,7 @@
     "navigation and layout": ["error.screen"],
     "notes": ["notes."],
     "partner": ["src/components/partner/"],
-    "partner dashboard": ["src/partner-wallets/", "partner-dashboard", "partner-capability"],
+    "partner dashboard": ["src/wallet-partner-dashboard/", "partner-dashboard", "payment-summary-capability"],
     "passkey cancel": ["passkey-cancel"],
     "passkey email": ["passkey-email"],
     "passkey exit": ["passkey-exit"],
@@ -296,7 +296,7 @@
     {
       "name": "jest/partner dashboard",
       "topics": ["partner dashboard"],
-      "tests": ["partner-capability", "partner-chart", "partner-dashboard", "partner-wallets"]
+      "tests": ["payment-summary-capability", "wallet-partner-chart", "wallet-partner-dashboard"]
     },
     { "name": "jest/passkey business", "tests": ["passkey-business", "passkey-dfx", "passkey-sale"] },
     { "name": "jest/passkey desk", "tests": ["passkey-desk"] },
@@ -824,8 +824,10 @@
         "compliance-bank-tx-unassigned.spec.ts",
         "compliance-call-queue-list.spec.ts",
         "compliance-call-queue-outcome.spec.ts",
+        "compliance-change-route-dialog.spec.ts",
         "compliance-chargeback-dialog.spec.ts",
         "compliance-review-kyc-status.spec.ts",
+        "compliance-stop-resume-dialog.spec.ts",
         "compliance-tag-list.spec.ts"
       ]
     },

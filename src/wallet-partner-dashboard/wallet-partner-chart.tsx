@@ -1,18 +1,18 @@
 import { type ApexOptions } from 'apexcharts';
 import { type JSX, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
-import Chart from 'react-apexcharts';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { formatMoney, formatNumber } from './data';
-import './partner-chart.css';
-import type { Bucket, Granularity, Metric, PartnerChartProps } from './types';
+import './wallet-partner-chart.css';
+import type { Bucket, Granularity, Metric, WalletPartnerChartProps } from './types';
 
 type TradeKey = 'buy' | 'sell' | 'swap' | 'total';
 
 const DESKTOP_LABEL_COUNT = 8;
 const SERIES_COLOURS: Record<TradeKey, string> = {
-  buy: 'var(--partner-chart-buy)',
-  sell: 'var(--partner-chart-sell)',
-  swap: 'var(--partner-chart-swap)',
-  total: 'var(--partner-chart-total)',
+  buy: 'var(--wallet-partner-chart-buy)',
+  sell: 'var(--wallet-partner-chart-sell)',
+  swap: 'var(--wallet-partner-chart-swap)',
+  total: 'var(--wallet-partner-chart-total)',
 };
 const SERIES_DASHES: Record<TradeKey, number> = { buy: 0, sell: 0, swap: 0, total: 5 };
 const SHORT_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
@@ -27,7 +27,7 @@ const LONG_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   timeZone: 'Europe/Zurich',
 };
 
-export function formatPartnerChartDate(
+export function formatWalletPartnerChartDate(
   bucket: Pick<Bucket, 'from' | 'to'>,
   granularity: Granularity,
   locale: string,
@@ -47,21 +47,21 @@ export function formatPartnerChartDate(
   return `${from} – ${to}`;
 }
 
-export function partnerChartValue(bucket: Bucket, metric: Metric, key: TradeKey): number {
+export function walletPartnerChartValue(bucket: Bucket, metric: Metric, key: TradeKey): number {
   if (metric === 'volume') return key === 'swap' ? 0 : Number(bucket.volume[key]);
   return bucket.transactions[key];
 }
 
-export function partnerChartDisplayValue(bucket: Bucket, metric: Metric, key: TradeKey): string | number {
+export function walletPartnerChartDisplayValue(bucket: Bucket, metric: Metric, key: TradeKey): string | number {
   if (metric === 'volume') return key === 'swap' ? '0.00' : bucket.volume[key];
   return bucket.transactions[key];
 }
 
-export function formatPartnerChartValue(
+export function formatWalletPartnerChartValue(
   value: string | number,
   metric: Metric,
   locale: string,
-  currency: PartnerChartProps['currency'],
+  currency: WalletPartnerChartProps['currency'],
 ): string {
   if (metric === 'volume') {
     if (typeof value !== 'string') throw new Error('Volume display requires an exact decimal string');
@@ -71,7 +71,7 @@ export function formatPartnerChartValue(
   return formatNumber(value, locale);
 }
 
-export function formatPartnerChartAxis(value: number, locale: string): string {
+export function formatWalletPartnerChartAxis(value: number, locale: string): string {
   const absolute = Math.abs(value);
   const units = [
     { divisor: 1000, suffix: 'k' },
@@ -95,7 +95,7 @@ export function formatPartnerChartAxis(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
-export function partnerChartLabelIndices(bucketCount: number, maxLabels = DESKTOP_LABEL_COUNT): number[] {
+export function walletPartnerChartLabelIndices(bucketCount: number, maxLabels = DESKTOP_LABEL_COUNT): number[] {
   if (bucketCount <= 0) return [];
   const labelCount = Math.min(bucketCount, maxLabels);
   return Array.from({ length: labelCount }, (_, index) =>
@@ -103,15 +103,15 @@ export function partnerChartLabelIndices(bucketCount: number, maxLabels = DESKTO
   );
 }
 
-export function buildPartnerChartOptions(
-  props: Pick<PartnerChartProps, 'buckets' | 'currency' | 'granularity' | 'labels' | 'locale'>,
+export function buildWalletPartnerChartOptions(
+  props: Pick<WalletPartnerChartProps, 'buckets' | 'currency' | 'granularity' | 'labels' | 'locale'>,
   metric: Metric,
 ): ApexOptions {
   const { buckets, currency, granularity, locale } = props;
   const keys: TradeKey[] = metric === 'volume' ? ['buy', 'sell'] : ['buy', 'sell', 'swap', 'total'];
-  const categories = buckets.map((bucket) => formatPartnerChartDate(bucket, granularity, locale));
+  const categories = buckets.map((bucket) => formatWalletPartnerChartDate(bucket, granularity, locale));
   const axisLabels = (maxLabels: number) => {
-    const indices = new Set(partnerChartLabelIndices(buckets.length, maxLabels));
+    const indices = new Set(walletPartnerChartLabelIndices(buckets.length, maxLabels));
     return categories.map((label, index) => (indices.has(index) ? label : ''));
   };
   const tooltipBucket = (value: number | string, context?: { dataPointIndex?: number }) => {
@@ -134,7 +134,7 @@ export function buildPartnerChartOptions(
     dataLabels: { enabled: false },
     fill: { type: 'gradient', gradient: { opacityFrom: 0.1, opacityTo: 0.01, shadeIntensity: 0, stops: [0, 92, 100] } },
     grid: {
-      borderColor: 'var(--partner-chart-border)',
+      borderColor: 'var(--wallet-partner-chart-border)',
       padding: { left: 4, right: 4 },
       strokeDashArray: 0,
       xaxis: { lines: { show: false } },
@@ -154,7 +154,7 @@ export function buildPartnerChartOptions(
       x: {
         formatter: (value: number | string, context?: { dataPointIndex?: number }) => {
           const bucket = tooltipBucket(value, context);
-          return bucket ? formatPartnerChartDate(bucket, granularity, locale, true) : '';
+          return bucket ? formatWalletPartnerChartDate(bucket, granularity, locale, true) : '';
         },
       },
       y: {
@@ -162,13 +162,18 @@ export function buildPartnerChartOptions(
           const bucket = context?.dataPointIndex === undefined ? undefined : buckets[context.dataPointIndex];
           const key = context?.seriesIndex === undefined ? undefined : keys[context.seriesIndex];
           if (!bucket || !key) return '';
-          return formatPartnerChartValue(partnerChartDisplayValue(bucket, metric, key), metric, locale, currency);
+          return formatWalletPartnerChartValue(
+            walletPartnerChartDisplayValue(bucket, metric, key),
+            metric,
+            locale,
+            currency,
+          );
         },
       },
     },
     xaxis: {
-      axisBorder: { color: 'var(--partner-chart-border)', show: true },
-      axisTicks: { color: 'var(--partner-chart-border)', show: false },
+      axisBorder: { color: 'var(--wallet-partner-chart-border)', show: true },
+      axisTicks: { color: 'var(--wallet-partner-chart-border)', show: false },
       categories,
       crosshairs: { show: true },
       labels: {
@@ -176,7 +181,7 @@ export function buildPartnerChartOptions(
         hideOverlappingLabels: true,
         rotate: 0,
         showDuplicates: false,
-        style: { colors: 'var(--partner-chart-axis)', fontSize: '11px' },
+        style: { colors: 'var(--wallet-partner-chart-axis)', fontSize: '11px' },
       },
       overwriteCategories: axisLabels(granularity === 'week' ? 4 : DESKTOP_LABEL_COUNT),
       tickAmount: 'dataPoints',
@@ -186,12 +191,12 @@ export function buildPartnerChartOptions(
     },
     yaxis: {
       forceNiceScale: metric === 'transactions',
-      labels: { formatter: (value: number) => formatPartnerChartAxis(value, locale) },
+      labels: { formatter: (value: number) => formatWalletPartnerChartAxis(value, locale) },
     },
   };
 }
 
-export function PartnerChart(props: PartnerChartProps): JSX.Element {
+export function WalletPartnerChart(props: WalletPartnerChartProps): JSX.Element {
   const { buckets, currency, from, granularity, labels, locale, to } = props;
   const [metric, setMetric] = useState<Metric>('volume');
   const [showTable, setShowTable] = useState(false);
@@ -203,7 +208,7 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
   const tableId = `${id}-table`;
   const volumeTabId = `${id}-volume-tab`;
   const transactionsTabId = `${id}-transactions-tab`;
-  const options = useMemo(() => buildPartnerChartOptions(props, metric), [props, metric]);
+  const options = useMemo(() => buildWalletPartnerChartOptions(props, metric), [props, metric]);
   const keys = useMemo<TradeKey[]>(
     () => (metric === 'volume' ? ['buy', 'sell'] : ['buy', 'sell', 'swap', 'total']),
     [metric],
@@ -212,7 +217,7 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
     () =>
       keys.map((key) => ({
         name: labels[key],
-        data: buckets.map((bucket) => partnerChartValue(bucket, metric, key)),
+        data: buckets.map((bucket) => walletPartnerChartValue(bucket, metric, key)),
       })),
     [buckets, keys, labels, metric],
   );
@@ -245,17 +250,17 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
   };
 
   return (
-    <section className="partner-chart" data-testid="partner-metric-chart">
-      <div className="partner-chart__header">
-        <div className="partner-chart__heading">
+    <section className="wallet-partner-chart" data-testid="wallet-partner-metric-chart">
+      <div className="wallet-partner-chart__header">
+        <div className="wallet-partner-chart__heading">
           <h2>{activeTitle}</h2>
           <p>{`${unit} · ${range}`}</p>
         </div>
-        <div className="partner-chart__tabs" role="tablist" aria-label={labels.metric}>
+        <div className="wallet-partner-chart__tabs" role="tablist" aria-label={labels.metric}>
           <button
             aria-controls={panelId}
             aria-selected={metric === 'volume'}
-            className="partner-chart__tab"
+            className="wallet-partner-chart__tab"
             id={volumeTabId}
             onClick={() => setMetric('volume')}
             onKeyDown={handleTabKeyDown}
@@ -269,7 +274,7 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
           <button
             aria-controls={panelId}
             aria-selected={metric === 'transactions'}
-            className="partner-chart__tab"
+            className="wallet-partner-chart__tab"
             id={transactionsTabId}
             onClick={() => setMetric('transactions')}
             onKeyDown={handleTabKeyDown}
@@ -284,18 +289,18 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
       </div>
       <div
         aria-labelledby={metric === 'volume' ? volumeTabId : transactionsTabId}
-        className="partner-chart__panel"
+        className="wallet-partner-chart__panel"
         id={panelId}
         role="tabpanel"
       >
         {!hasMetricData ? (
-          <p className="partner-chart__empty">{labels.noData}</p>
+          <p className="wallet-partner-chart__empty">{labels.noData}</p>
         ) : (
           <>
-            <div className="partner-chart__plot">
+            <div className="wallet-partner-chart__plot">
               <Chart key={fontRevision} height="100%" options={options} series={series} type="area" />
             </div>
-            <div className="partner-chart__table-control">
+            <div className="wallet-partner-chart__table-control">
               <button
                 aria-controls={tableId}
                 aria-expanded={showTable}
@@ -306,8 +311,8 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
               </button>
             </div>
             {showTable && (
-              <div className="partner-chart__table-wrap" id={tableId}>
-                <table className="partner-chart__table">
+              <div className="wallet-partner-chart__table-wrap" id={tableId}>
+                <table className="wallet-partner-chart__table">
                   <caption>{activeTitle}</caption>
                   <thead>
                     <tr>
@@ -322,11 +327,11 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
                   <tbody>
                     {buckets.map((bucket) => (
                       <tr key={bucket.from}>
-                        <th scope="row">{formatPartnerChartDate(bucket, granularity, locale, true)}</th>
+                        <th scope="row">{formatWalletPartnerChartDate(bucket, granularity, locale, true)}</th>
                         {keys.map((key) => (
                           <td key={key}>
-                            {formatPartnerChartValue(
-                              partnerChartDisplayValue(bucket, metric, key),
+                            {formatWalletPartnerChartValue(
+                              walletPartnerChartDisplayValue(bucket, metric, key),
                               metric,
                               locale,
                               currency,

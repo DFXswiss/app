@@ -404,7 +404,6 @@ describe('Layout', () => {
     ['/RealUnit/quotes/7', {}],
     ['/partner', {}],
     ['/partner/onboarding-fee', {}],
-    ['/partner-dashboard', {}],
     ['/buy', { mode: 'partner' }],
     ['/buy', { mode: 'bitcoinonly' }],
     ['/buy', { mode: 'kevinsoell' }],
@@ -421,9 +420,46 @@ describe('Layout', () => {
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
   });
 
-  it('does not add the wallet page heading to the Partner Wallets dashboard', () => {
-    renderLayout({ path: '/partner-dashboard', config: { title: 'Partner Wallets' } });
+  it('leaves out the wallet design and its page heading while the WalletPartner dashboard shows', () => {
+    renderLayout({
+      path: '/partner-dashboard',
+      config: { title: 'Non-Custodial WalletPartner Program', noMaxWidth: true, noWalletDesign: true },
+      children: <WalletDesignProbe />,
+    });
+    expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+    expect(screen.getByTestId('page-content')).toHaveAttribute('data-wallet-design-context', 'disabled');
     expect(document.querySelector('.dfx-wallet-page-heading')).toBeNull();
+  });
+
+  // Without the API's signal /partner-dashboard shows the app's screen for an unknown path; the layout around it must be
+  // that of a truly unknown path, so nothing in the layout may tell that the WalletPartner statistics exist.
+  it('lays out /partner-dashboard without the signal exactly like an unknown path', () => {
+    const layoutShape = () => ({
+      rootClass: appRoot().className,
+      wallet: appRoot().getAttribute('data-dfx-wallet'),
+      content: contentColumn().className,
+      width: contentColumn().getAttribute('data-dfx-width'),
+      padding: contentColumn().getAttribute('data-dfx-padding'),
+      designContext: screen.getByTestId('page-content').getAttribute('data-wallet-design-context'),
+      heading: document.querySelector('.dfx-wallet-page-heading')?.textContent ?? null,
+    });
+    const errorScreenConfig = { title: 'Error' };
+
+    const { unmount } = renderLayout({
+      path: '/partner-dashboard?lang=en',
+      config: errorScreenConfig,
+      children: <WalletDesignProbe />,
+    });
+    const dashboardPath = layoutShape();
+    unmount();
+
+    renderLayout({
+      path: '/partner-dashboard-unknown?lang=en',
+      config: errorScreenConfig,
+      children: <WalletDesignProbe />,
+    });
+    expect(dashboardPath).toEqual(layoutShape());
+    expect(dashboardPath.wallet).toBe('standalone');
   });
 
   it('keeps the wallet design on a non-partner route with the same prefix', () => {

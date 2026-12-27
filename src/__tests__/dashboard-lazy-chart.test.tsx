@@ -103,6 +103,17 @@ describe('LazyChart', () => {
     expect(drawn[0].chart?.animations).toEqual({ enabled: false, speed: 800, dynamicAnimation: { enabled: true } });
   });
 
+  it('gives a height in percent to the element around the chart, and none for a height in pixels', () => {
+    delete (global as { IntersectionObserver?: unknown }).IntersectionObserver;
+
+    const { unmount } = render(<LazyChart type="area" height="100%" series={[]} />);
+    expect(screen.getByTestId('apex-chart').parentElement).toHaveStyle({ height: '100%' });
+    unmount();
+
+    render(<LazyChart type="area" height={250} series={[]} />);
+    expect(screen.getByTestId('apex-chart').parentElement).not.toHaveAttribute('style');
+  });
+
   it('draws a chart without options', () => {
     delete (global as { IntersectionObserver?: unknown }).IntersectionObserver;
 

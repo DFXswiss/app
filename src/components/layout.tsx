@@ -23,7 +23,18 @@ import '../wallet-design.css';
 
 export function Layout({ children }: PropsWithChildren): JSX.Element {
   const {
-    config: { title, hasPageHeading, backButton, onBack, textStart, noPadding, noMaxWidth, smallMenu, noHeader },
+    config: {
+      title,
+      hasPageHeading,
+      backButton,
+      onBack,
+      textStart,
+      noPadding,
+      noMaxWidth,
+      smallMenu,
+      noHeader,
+      noWalletDesign,
+    },
   } = useLayoutConfigContext();
 
   const navRef = useRef<HTMLDivElement>(null);
@@ -40,14 +51,17 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const webComponent = isWebComponent();
   const currentPath = normalizeRoute(pathname);
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
-  const isPartnerWorkspace = /^\/partner(?:-dashboard)?(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
+  // /partner-dashboard is not matched by its path: without the API's signal it must look exactly like an unknown path,
+  // so the WalletPartner dashboard leaves out the wallet design itself (noWalletDesign) only while it shows
+  const isVipPartnerPageOrRealunitWallet = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
   const isMerchantPaymentLink = /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
   const usesWalletDesign =
     !isEmbedded &&
     !canClose &&
     !webComponent &&
     !isRealunitWorkspace &&
-    !isPartnerWorkspace &&
+    !isVipPartnerPageOrRealunitWallet &&
+    !noWalletDesign &&
     !isMerchantPaymentLink &&
     modeUsesDfxStyle &&
     !borderless &&

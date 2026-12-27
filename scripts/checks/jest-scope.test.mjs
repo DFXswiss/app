@@ -1,5 +1,5 @@
 // The test scope of the light job `Build and test` (.github/workflows/pr.yml, step "Determine test scope") fails closed
-// (CONTRIBUTING.md, "Test and review protocol"; A38 test and review protocol, stage 1): a feature pull request runs every
+// (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#test-and-review-protocol, stage 1): a feature pull request runs every
 // light Jest test its change touches. Jest `--findRelatedTests` covers the changed files under src/ and functions/;
 // every other changed path runs the whole suite, unless it is one of the paths no Jest test reads (Markdown files at
 // the root, docs/, e2e/, e2e-stack/). An empty change list, an infrastructure change, a deleted or renamed source file
