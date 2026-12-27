@@ -227,6 +227,24 @@
       "host": "dev.api.dfx.swiss",
       "path": "/v1/historyGrant/*",
       "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the open wallet gives its own history grant back"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth/keyPair/challenge",
+      "why": "key pair login (shared/key-pair-new-customer.spec.ts), a write (owner decision of 2026-12-27, dev only): the challenge for the fresh public key; stores that challenge only"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth/keyPair",
+      "why": "key pair login (shared/key-pair-new-customer.spec.ts), a write (owner decision of 2026-12-27, dev only): the login with the signed challenge, which creates the DFX account of the fresh key; no mail, no KYC, no payment"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/buy/personalIban",
+      "why": "key pair login (shared/key-pair-new-customer.spec.ts): the personal IBANs of the new customer's own DFX account, an empty list"
     }
   ],
   "stg": [

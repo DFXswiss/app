@@ -42,8 +42,8 @@ Only when every answer is yes:
 3. It triggers nothing: no mail, no payment, no compliance check, no stored change on the server.
 4. It is fast and stable.
 
-One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The exceptions are the passkey wallet
-and the company sign-in on dev, below.
+One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The three exceptions are the passkey
+wallet, the key pair login and the company sign-in on dev, below.
 
 ## The passkey wallet on dev
 
@@ -94,6 +94,22 @@ dashboard at `/partner-dashboard`, and that another wallet does not. `shared/wal
   unknown path in its layout and no summary request. The file stays false for stg and prd: there the summary route
   answers 404 and the list takes no write.
 
+## The key pair login on dev
+
+Owner decision of 2026-12-27: the live check on dev also does the key pair login of a new customer.
+`shared/key-pair-new-customer.spec.ts` does it.
+
+- It breaks criteria 1 to 3 on purpose, on dev only: every run makes a fresh Ed25519 key pair and opens one new DFX
+  account with it, which stays on dev with its public key. No mail, no KYC and no payment follows.
+- The dev list names its two writes with their exact paths, `POST /v1/auth/keyPair/challenge` and
+  `POST /v1/auth/keyPair`, by the rules of the passkey wallet above.
+- The private key is made in the test, is never entered or stored and is gone with the test. The log of a run shows
+  the text of every `fill`, so the test enters the signature without one: the log holds no signature and no token.
+- It needs the switch `agentWalletLogin` and a DFX API that offers the login. Without one of them it is skipped before
+  it creates anything.
+- It stays `false` for stg and prd for the reasons of the passkey wallet. Its line is `ci` false: in the test stack
+  `auth.spec.ts` does the same login and also checks the stored rows, the second login and the refusals.
+
 ## Shared and ci-only spec files
 
 A test with four yeses is a **shared** test: the same test runs in `ci` and, once switched on, on a running system. It
@@ -133,7 +149,7 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
-and those lists take reads only (on dev also the writes of the passkey wallet and the company sign-in, above). Everything else - from the browser, the test or Node - is blocked before it leaves
+and those lists take reads only (on dev also the writes of the passkey wallet, the key pair login and the company sign-in, above). Everything else - from the browser, the test or Node - is blocked before it leaves
 and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no database, test data
 or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the environment's own
 feature switches.
@@ -171,8 +187,8 @@ takes is only its line of `e2e-stack/test-environments.json`; this list names th
 
 The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
-and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the
-company sign-in, above).
+and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key
+pair login and the company sign-in, above).
 Until then it stays outside `shared/`.
 
 ## How to switch a test on
