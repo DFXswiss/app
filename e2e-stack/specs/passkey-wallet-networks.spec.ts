@@ -504,6 +504,6 @@ if (profile === 'lightning' || profile === 'spark') {
 
 /** After a reload the wallet may ask for the passkey again, as the unfinished-payments case of spark-lightning.spec.ts. */
 async function logInAgain(page: Page): Promise<void> {
-  const login = page.getByRole('button', { name: 'Log in', exact: true });
+  const login = page.getByRole('button', { name: /^Log in/ });
   if (await login.isVisible({ timeout: 10_000 }).catch(() => false)) await loginWallet(page);
 }

@@ -306,13 +306,13 @@
       "id": "entry-signed-out",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-signed-out",
-      "description": "/wallet signed out: the passkey form"
+      "description": "/wallet signed out, after the refused prompt: the wallet choice"
     },
     {
       "id": "entry-signed-in",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-signed-in",
-      "description": "/wallet with a DFX session: the passkey form"
+      "description": "/wallet with a DFX session, after the refused prompt: the wallet choice"
     },
     {
       "id": "entry-signed-in-passkey",
@@ -324,7 +324,7 @@
       "id": "entry-sign-in-card-back",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-sign-in-card-back",
-      "description": "/wallet, a sign-in card after the login card (the error card of a failed sign-in) with its way back at the top left"
+      "description": "/wallet, a sign-in card (the error card of a failed sign-in) with its way back at the top left"
     },
     {
       "id": "entry-blocked-wallet",
@@ -336,7 +336,7 @@
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready: Log in and Create a new wallet, with Back to DFX at the top left"
+      "description": "Login card of a wallet page: Log in, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
@@ -402,19 +402,19 @@
       "id": "login-choice",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-choice",
-      "description": "Wallet choice after a dismissed login, with Back to the login card at the top left"
+      "description": "Wallet choice after the dismissed prompt of /wallet, with Back to DFX at the top left"
     },
     {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
-      "description": "This passkey does not belong to a DFX Web Wallet, with Back to the login card at the top left"
+      "description": "This passkey does not belong to a DFX Web Wallet, with Back to the wallet choice at the top left"
     },
     {
       "id": "login-error",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-error",
-      "description": "General ceremony error (your bitcoin is safe) with Try again and Back to the login card at the top left"
+      "description": "General ceremony error (your bitcoin is safe) with Try again and Back at the top left"
     },
     {
       "id": "login-unreachable",
@@ -630,13 +630,13 @@
       "id": "login-revoked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-revoked",
-      "description": "Login form after the passkey was blocked, with Create a new wallet"
+      "description": "Login card after the passkey was blocked"
     },
     {
       "id": "login-another",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-another",
-      "description": "Login form after Use another passkey, with Create a new wallet"
+      "description": "Login card after Use another passkey"
     },
     {
       "id": "login-locked-idle",
@@ -660,7 +660,7 @@
       "id": "login-elsewhere",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
-      "description": "The wallet is open in another tab: Use here, or Back to the login card at the top left"
+      "description": "The wallet is open in another tab: Use here, or Back at the top left"
     },
     {
       "id": "welcome",
@@ -4176,7 +4176,7 @@
       "id": "email-start",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-start",
-      "description": "The /wallet start screen with Create a new wallet and Use e-mail and password while wallet-api offers it"
+      "description": "The /wallet choice with Log in with existing wallet, Create a new wallet and Use e-mail and password while wallet-api offers it"
     },
     {
       "id": "email-welcome",
@@ -5057,13 +5057,13 @@
     {
       "id": "expert-mainnet-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.10 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet on Mainnet of a hosted build on a test chain: the Bitcoin Onchain row saying it is not available for this wallet right now"
     },
     {
       "id": "expert-trade-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
-      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.10 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
+      "unreachable": "Needs a hosted build whose Bitcoin network is a test chain (hostedTestChain in passkey-network-mode.ts): the switch walletExpertMode on, FEATURE_ENVIRONMENT neither loc nor test, and a session network other than mainnet. With the pinned @dfx.swiss/wallet 2.0.0-beta.14 walletApiBitcoinNetwork is mainnet for every environment but loc, which only a loc or test build uses, so no deployed build reaches it; passkey-desk.test.tsx and passkey-offline.test.tsx cover it.",
       "description": "/wallet/buy and /wallet/sell of a hosted build on a test chain: Bitcoin Onchain is not available for this wallet right now, no form"
     },
     {
