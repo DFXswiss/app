@@ -1202,11 +1202,12 @@ test.describe('wallet buy page with walletBuyFlow off', () => {
     await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
     await expect(page.locator('.wtk-fit')).toHaveCount(0);
     await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
-    // The style sheet of wallet-trade-kit is not in the document: `--wtk-gap` is a property only it declares.
+    // The style sheet of wallet-trade-kit is not in the document: `--wtk-gap` is a property only it declares
+    // (wallet-glass.css reads it).
     const kitStyles = await page.evaluate(() =>
       Array.from(document.styleSheets).some((sheet) => {
         try {
-          return Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('--wtk-gap'));
+          return Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('--wtk-gap:'));
         } catch {
           return false;
         }

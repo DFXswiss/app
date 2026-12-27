@@ -10,9 +10,9 @@ import { WALLET_WALKS } from './helpers/wallet-walk';
 /**
  * The glass design of the wallet (switch walletGlassDesign, on in test.json, which this gate builds with), measured in
  * the browser: with the effect off no surface has a dark line around it and everything keeps its place, where more
- * contrast is asked for the surfaces are outlined (with a picture of Buy each), the pages of Buy and Sell have the measures of the design, their QR
- * codes can be read, and the sliding selection keeps its times. Every API answer is a fixture. The other pictures of
- * these pages are the baselines of the wallet's own specs.
+ * contrast is asked for the surfaces are outlined (with a picture of Buy each), the pages of Buy and Sell have the
+ * measures of the design, their QR codes can be read, and the sliding selection keeps its times. Every API answer is a
+ * fixture. The other pictures of these pages are the baselines of the wallet's own specs.
  */
 test.describe.configure({ mode: 'parallel', timeout: 120_000 });
 test.use({ viewport: { width: 390, height: 844 } });
@@ -46,6 +46,17 @@ const layout = (page: Page) =>
       }),
   );
 
+// The layout once nothing moves any more: a chat still scrolls to its last message when it appears.
+async function layoutAtRest(page: Page): Promise<string[]> {
+  let last = await layout(page);
+  await expect(async () => {
+    const before = last;
+    last = await layout(page);
+    expect(last).toEqual(before);
+  }).toPass({ intervals: [100] });
+  return last;
+}
+
 test.describe('with the glass effect off', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
@@ -55,10 +66,10 @@ test.describe('with the glass effect off', () => {
       await walk(page, async (step) => {
         await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
         expect.soft(await darkEdges(page), `${step}: surfaces with a dark edge`).toEqual([]);
-        const off = await layout(page);
+        const off = await layoutAtRest(page);
         await showOff(page, false);
         expect
-          .soft(await layout(page), `${step}: the same places, sizes, corners and texts as with it on`)
+          .soft(await layoutAtRest(page), `${step}: the same places, sizes, corners and texts as with it on`)
           .toEqual(off);
         await showOff(page, true);
       });
@@ -194,7 +205,7 @@ test.describe('Buy and Sell in the glass design', () => {
     const currency = page.locator('.wtk-seg').first();
     expect((await boxOf(currency)).height).toBe(36);
     await expect(currency.getByRole('button', { name: 'CHF' })).toHaveCSS('font-weight', '600');
-    await expect(currency.getByRole('button', { name: 'EUR' })).toHaveCSS('font-weight', '500');
+    await expect(currency.getByRole('button', { name: 'EUR' })).toHaveCSS('font-weight', '400');
     await expect(currency.getByRole('button', { name: 'EUR' })).toHaveCSS('font-size', '14px');
     await expectCard(page.locator('.wtk-ratebox'));
     await page.locator('.wtk-rate').click();
