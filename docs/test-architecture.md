@@ -876,6 +876,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   with `Only transactions with passed AML check can be resumed`; `-34` intercepts
   `POST /v1/transaction/admin/:id/stop` and answers HTTP 400 with `Transaction is already stopped`. A green
   run proves how the dialogs render the refusal, not that the API refuses the stop or the resume.
+  `e2e/compliance-stop-resume-dialog.spec.ts` answers both calls the same way on a synthetic dossier and withdraws
+  `canPerformTransactionActions` in the reloaded one; a green run proves how the dialogs name the refusal and the
+  withdrawn permission, not that the API withdraws that permission.
 - **The full-stack route change, resume and chargeback specs SQL-seed a pending buy and batch it by SQL.**
   `e2e-stack/specs/compliance-cases.spec.ts` (the `/compliance/user/:id` route change cases, the
   stop-and-resume case and the transactions-tab chargeback case) writes, through `createTransaction` with
@@ -885,9 +888,11 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   change; the refusal case then sets that `buy_crypto.status` to `Batched` by SQL while the dialog is open, the
   stop-refusal case sets it to `Stopped` by SQL while the Stop dialog is open (another clerk's stop), and the
   payout-batch case inserts a `buy_crypto_batch` row and links the buy to it with status `PendingLiquidity` by
-  SQL before the screen opens. A green run does **not** prove that the bank-tx cron creates such a buy, that the
-  AML pipeline passes or holds it, that the payout pipeline batches it, that the customer mail is sent again
-  after a route change, or any payout or refund transfer, because those processes are off during the run.
+  SQL before the screen opens. The tab-switch case holds the browser's `PUT /v1/buyCrypto/:id` until the
+  screen has been checked and then lets it reach the API; the API itself is not slow there. A green run does
+  **not** prove that the bank-tx cron creates such a buy, that the AML pipeline passes or holds it, that the
+  payout pipeline batches it, that the customer mail is sent again after a route change, or any payout or
+  refund transfer, because those processes are off during the run.
 - **The full-stack AML note specs SQL-seed the purchase.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`resets a failed BuyCrypto AML check with a note via UI and logs it`,
