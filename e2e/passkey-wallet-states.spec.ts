@@ -30,6 +30,7 @@ import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import { DESK_ACCOUNT_ID } from './helpers/passkey-wallet';
 import { openCameraFixture } from './helpers/passkey-spec';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
+import { switchSellFlowOff } from './helpers/wallet-sell-fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
 // Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts do
@@ -565,6 +566,9 @@ test.describe('Passkey trade page states', () => {
   });
 
   test('shows the sell page after the DFX sign-in failed', async ({ page }) => {
+    // The page frame as a build with the switch walletSellFlow off has it; with the switch on the state stands in the
+    // fitted screen of the wallet's own sale (wallet-sell-flow.spec.ts).
+    await switchSellFlowOff(page);
     await openWallet(page);
     await page.route('**/v1/auth/signMessage*', (route) =>
       fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
