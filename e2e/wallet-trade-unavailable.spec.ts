@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
 import { CHF, EUR, BTC } from './helpers/handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import { switchSellFlowOff } from './helpers/wallet-sell-fixtures';
 
 /**
  * The passkey wallet's own buy and sell pages (/wallet/buy, /wallet/sell) when the DFX API trades nothing on the
@@ -103,6 +104,9 @@ test.describe('wallet trade pages: the DFX API trades nothing on the wallet chai
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
 
   test('the sell page says selling is not available instead of an empty form', async ({ page }) => {
+    // The app's sell form in the page, as a build with the switch walletSellFlow off has it (the wallet's own sale
+    // says the same in wallet-sell-flow.spec.ts).
+    await switchSellFlowOff(page);
     const unexpected = await openTradePage(page, '/wallet/sell', 'sellable');
     const sell = page.getByRole('region', { name: 'Sell' });
     const notice = sell.getByTestId('wallet-trade-unavailable');

@@ -73,6 +73,15 @@ One-shot run (bring the stack up, run the tests, tear everything down):
 npm run e2e:stack
 ```
 
+`scripts/run.sh` takes the machine's lock, runs `scripts/up.sh` (which also starts `frontend-widget` and waits for it),
+`scripts/reset.sh` (it empties the `e2e-test-results` and `e2e-playwright-report` volumes, so the route gate reads this
+run's navigations alone), then `scripts/tests.sh` (the tests and, after whole spec files, the route gate) and
+`scripts/down.sh`. The runs of `docs/test-results.csv` started together with `node scripts/test-runs/start.js` share one
+stack instead: it takes the same lock, runs `up.sh` once; before each run it checks every container of the stack with
+`scripts/healthy.sh` (one that is not running or is unhealthy brings the stack down and up again) and runs `reset.sh`,
+then `tests.sh`; and it runs `down.sh` once at the end. The time of a run is that of its `tests.sh` alone; every up,
+check, reset and down is the row `e2e/stack setup` (CONTRIBUTING.md, "Heavy tests and response times").
+
 Manual exploration (leave the stack up, poke around, then tear down):
 
 ```bash
@@ -777,13 +786,14 @@ without one cannot be measured, and the command names it:
 - `keeps`: how a status message begins that the loaded page keeps showing.
 
 `measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, wallet-api, the
-app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page
+app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start, or takes the build
+`PAGE_STACK_BUILD` names (`page-stack.sh prepare <directory>`), which stays for the next start. Then each page
 gets a stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not
 meet (only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves
 off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
 `page-stack-bank.js` for the bank that issues personal IBANs: its IBANs have a bank code no bank has, and no real one is
 ever asked. The time a stand-in saves against the real service is not in the measured time. The Docker stack is one per
-machine: a second `scripts/run.sh` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
+machine: a second `scripts/run.sh` or `scripts/test-runs/start.js` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
 needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX API, of front-api
 and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT_API_REPO` and `E2E_WALLET_API_REPO`:
 
@@ -843,9 +853,9 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
 
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
-  `routes.ts`, `url-path.ts`; so no database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`,
-  and no module the list does not know yet), or takes from `routes.ts` anything but its read-only helpers
-  (`recordVisitedRoute` writes);
+  `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page); so no database helpers,
+  test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know yet), or takes
+  from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
 - the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
   `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
   module (the listed modules may also use `fs` and `typescript` to read files);
@@ -972,14 +982,19 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f br
 gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy.spec.ts shared/bank-transfer.spec.ts'
 ```
 
-`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the resolved app commit (a bare `*.spec.ts` name
-or `shared/` and such a name, no other folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`,
-no symlink; a spec of the `chromium` project) and fails before any image is built otherwise. Then one job
-`Partial run (<files>)` brings one stack up and runs only these files (`--project=chromium specs/<file>...`) within 75
-minutes; no shard runs. Its run name starts with `Full-stack E2E (partial: `, the job `Full-stack E2E` with the route
-gate over the whole suite is skipped, its report is the artifact `full-stack-e2e-partial-report`, and its job summary
-says that it is partial. It is no evidence of a full run: `scripts/test-runs/start.js` enters no partial run into
-`docs/test-results.csv`.
+`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the workflow's own commit (`github.workflow_sha`)
+against the spec files of the resolved app commit (a bare `*.spec.ts` name or `shared/` and such a name, no other
+folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`, no symlink; a spec of the `chromium`
+project) and fails before any image is built otherwise. Then one job `Partial run (<files>)` brings one stack up and
+runs only these files (`--project=chromium specs/<file>...`) within 75 minutes; no shard runs. After the tests it runs
+the route gate of each file against the navigations the job recorded (`E2E_ROUTES_OF=<file>`, as `scripts/tests.sh`
+checks it after a run of whole spec files), within the time of the tests. Its run name starts with
+`Full-stack E2E (partial: `, the job `Full-stack E2E` with the route gate over the whole suite is skipped, its report is
+the artifact `full-stack-e2e-partial-report`, and its job summary says that it is partial. It is no evidence of a full
+run: `scripts/test-runs/start.js` never reads a partial run as a run of the suite. The job prints one line `test-run …`
+for each run of `scripts/test-runs/runs.json` whose files all ran completely in it by Playwright's json report and whose
+route gates ran: fail when a test of its own files or the route gate of one of them failed, else pass. The line is
+entered with `start.js --record` (CONTRIBUTING.md, "Tests on demand").
 
 ## Relationship with the other repositories
 
@@ -1030,7 +1045,7 @@ docker compose -p dfx-e2e-stack logs
 
 Playwright writes artifacts inside the `tests` container to `/work/test-results` and `/work/playwright-report`. Those paths are backed by named Docker volumes (`e2e-test-results`, `e2e-playwright-report` in `compose.tests.yml`). Bind mounts are not used and are not supported in the environments this harness must run in.
 
-`scripts/run.sh` starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes.
+`scripts/tests.sh` (called by `run.sh`) starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes. The next run on the same stack empties them as well (`scripts/reset.sh`).
 
 Volume names include the Compose project prefix (`<project>_<name>`; default project `dfx-e2e-stack`). Confirm with `docker volume ls | grep e2e-` if unsure.
 

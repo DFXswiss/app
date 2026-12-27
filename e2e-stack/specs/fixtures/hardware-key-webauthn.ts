@@ -13,6 +13,11 @@
  * checks; a case sets honorAllowList for the browser's own behaviour, which ends such a prompt with NotAllowedError.
  * create() refuses a credential in excludeCredentials with InvalidStateError, as a YubiKey does. In mode
  * 'cancel' both answer NotAllowedError, as the browser does for a cancelled or timed-out prompt.
+ *
+ * The gate starts the sign-in prompt (get) by itself as soon as its page is in front (visible and focused), and the
+ * stand-in answers it at once: a case reaches the touch without a click. A page of this harness is in front (Playwright
+ * emulates the focus of every page); a case that wants the waiting screen of the gate takes over the page's visibility
+ * and focus with controlPageFront and brings the page to the front with setPageFront.
  */
 import type { Page, Route } from '@playwright/test';
 import {
@@ -296,6 +301,48 @@ export async function serveFakeWebAuthn(page: Page, key: FakeYubiKey = new FakeY
   });
 
   return state;
+}
+
+/** Whether the page is visible (document.visibilityState) and its window focused (document.hasFocus()). */
+export interface PageFront {
+  visible: boolean;
+  focused: boolean;
+}
+
+/**
+ * The page's visibility and focus as the case sets them, in this page and every page it navigates to; each document
+ * starts with initial (default: in the background). Call before the first navigation.
+ */
+export async function controlPageFront(
+  page: Page,
+  initial: PageFront = { visible: false, focused: false },
+): Promise<void> {
+  await page.addInitScript((start: PageFront) => {
+    const front = { ...start };
+    (window as unknown as { __e2ePageFront: PageFront }).__e2ePageFront = front;
+    Object.defineProperty(Document.prototype, 'visibilityState', {
+      configurable: true,
+      get: () => (front.visible ? 'visible' : 'hidden'),
+    });
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => !front.visible });
+    Document.prototype.hasFocus = () => front.focused;
+  }, initial);
+}
+
+/**
+ * Changes the visibility and focus of a page under controlPageFront, with the events of a browser: visibilitychange on
+ * the document when the visibility changes, focus on the window when it gains the focus.
+ */
+export async function setPageFront(page: Page, next: PageFront): Promise<void> {
+  await page.evaluate((to: PageFront) => {
+    const front = (window as unknown as { __e2ePageFront: PageFront }).__e2ePageFront;
+    const visibilityChanged = front.visible !== to.visible;
+    const gainedFocus = !front.focused && to.focused;
+    front.visible = to.visible;
+    front.focused = to.focused;
+    if (visibilityChanged) document.dispatchEvent(new Event('visibilitychange'));
+    if (gainedFocus) window.dispatchEvent(new Event('focus'));
+  }, next);
 }
 
 /** The URL of a request of the page on the API process with the WebAuthn origin (api-webauthn). */

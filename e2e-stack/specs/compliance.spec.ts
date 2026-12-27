@@ -255,8 +255,6 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText('Matching Entries', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('Customers', { exact: true })).toBeVisible();
     await expect(page.getByText(String(customer.userDataId), { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Details', exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'KYC', exact: true }).first()).toBeVisible();
 
     // The KYC Level column shows the seeded level (30) in the customer's row
     const customersTable = page.getByText('Customers', { exact: true }).locator('xpath=following::table[1]');
@@ -267,6 +265,26 @@ test.describe('Compliance area (overview)', () => {
       .filter({ hasText: String(customer.userDataId) })
       .first();
     await expect(customerRow.getByRole('cell', { name: '30', exact: true })).toBeVisible();
+
+    // The row has one action, the arrow to the customer; the KYC review and the files download are on that page
+    await expect(customerRow.getByRole('button')).toHaveCount(1);
+    await customerRow.getByRole('button').click();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${customer.userDataId}(\\?|$)`));
+
+    const kycButton = page.getByRole('button', { name: 'KYC', exact: true });
+    await expect(kycButton).toBeVisible({ timeout: 20000 });
+    const downloadResponse = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/v1/userData/download',
+    );
+    const download = page.waitForEvent('download');
+    await kycButton.locator('xpath=following-sibling::*[1]').click();
+    const response = await downloadResponse;
+    expect(response.request().postDataJSON()).toEqual({ userDataIds: [customer.userDataId] });
+    expect(response.ok()).toBe(true);
+    expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+
+    await kycButton.click();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${customer.userDataId}/kyc(\\?|$)`));
   });
 
   test('/compliance search by transaction id lists the transaction and opens its customer', async ({ page }) => {
@@ -1625,11 +1643,10 @@ test.describe('Compliance area (overview)', () => {
     // Visitor path: compliance dashboard → quick link → pending merges.
     await page.goto('/compliance');
     await page.waitForLoadState('networkidle');
+    // the gate proves the session by itself (the stand-in helper; a confirmation in the browser would start its prompt by
+    // itself as well): nothing to click
     const quickLinks = page.getByText('Quick links', { exact: true });
-    const confirm = page.getByRole('button', { name: 'Confirm with YubiKey' });
-    await expect(quickLinks.or(confirm)).toBeVisible({ timeout: 20000 });
-    if (await confirm.isVisible()) await confirm.click();
-    await expect(quickLinks).toBeVisible({ timeout: 20000 });
+    await expect(quickLinks).toBeVisible({ timeout: 40000 });
     await page.getByText('Pending Merges', { exact: true }).click();
 
     await expect(page).toHaveURL(/\/compliance\/pending-merges(\?|$)/);
