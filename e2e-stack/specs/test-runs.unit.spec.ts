@@ -28,7 +28,7 @@ test('every heavy test has its run, and every run its row in docs/test-results.c
       '--test-coverage-branches=100',
       '--test-coverage-functions=100',
       ...TESTED.map((name) => `--test-coverage-include=${path.join(SCRIPTS, `${name}.js`)}`),
-      ...[...TESTED, 'route-gate'].map((name) => path.join(SCRIPTS, `${name}.test.js`)),
+      ...[...TESTED, 'route-gate', 'healthy'].map((name) => path.join(SCRIPTS, `${name}.test.js`)),
     ],
     { encoding: 'utf8' },
   );

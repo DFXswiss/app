@@ -26,6 +26,12 @@ alone. In this repository:
 - `node scripts/test-runs/start.js --list` names the due test runs, without `--list` it starts them, and with names only
   those. A run made in a test VM, and the job of a partial run on GitHub ([Tests on demand](#tests-on-demand)), prints a
   line `test-run ...`; `--record <file>` enters it here.
+- The full-stack runs (`e2e/...`) of one call share one stack: it is built and brought up once, each run executes its
+  tests and its route gate against it, and it is torn down once at the end. The row of an `e2e` run holds the time of
+  its tests alone; the build, start, checks, resets of the result volumes and teardown of the stack are the row
+  `e2e/stack setup`, entered with every such call (alone: `node scripts/test-runs/start.js "e2e/stack setup"`). A stack
+  that a run left broken (a container of it not running or unhealthy) is brought down and up again before the next run,
+  as time of the setup.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
