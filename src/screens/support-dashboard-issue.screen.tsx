@@ -1,6 +1,6 @@
 import { Department, SupportIssueInternalState } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { LimitRequestDecisionForm } from 'src/components/compliance/limit-request-decision-form';
@@ -43,6 +43,11 @@ interface MessageCheck {
   placeholders: TemplatePlaceholder[];
   error?: string;
 }
+
+// The decisions on a reply suggestion that the API has not answered yet, by ticket, each with the screen it was taken
+// on. Leaving the ticket for the list or the customer profile unmounts that screen while the decision goes on, so a
+// screen opened for the ticket meanwhile finds it here.
+const decisionsInFlight = new Map<string, { screen: MutableRefObject<boolean>; end: Promise<void> }>();
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();
@@ -103,7 +108,13 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const [suggestion, setSuggestion] = useState<SupportReplySuggestion>();
   const [isDeciding, setIsDeciding] = useState(false);
   const suggestionLoadSeqRef = useRef(0);
-  const decidingIssueIdsRef = useRef(new Set<string>());
+  const isMountedRef = useRef(false);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Template state
   const [userDataDetail, setUserDataDetail] = useState<UserDataDetail>();
@@ -211,7 +222,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       });
   }, [issueData?.uid, issueData?.id, id, getIssueMessages]);
 
-  // Loads the suggestion that awaits a decision. Answers whether the server was read for the ticket still on screen.
+  // Loads the suggestion that awaits a decision. Answers whether the server was read for the ticket still on screen. A
+  // failure is named only while no other error is, so the poll never replaces one the clerk still has to read.
   const loadSuggestion = useCallback(async (): Promise<boolean> => {
     if (!id) return false;
     const seq = ++suggestionLoadSeqRef.current;
@@ -222,7 +234,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       return true;
     } catch (e: unknown) {
       if (suggestionLoadSeqRef.current === seq) {
-        setActionError(e instanceof Error ? e.message : 'Failed to load reply suggestion');
+        const message = e instanceof Error ? e.message : 'Failed to load reply suggestion';
+        setActionError((shown) => shown ?? message);
       }
       return false;
     }
@@ -239,7 +252,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   useEffect(() => {
     setIsSending(id != null && sendingIssueIdsRef.current.has(id));
     setIsUpdating(id != null && updatingIssueIdsRef.current.has(id));
-    setIsDeciding(id != null && decidingIssueIdsRef.current.has(id));
+    setIsDeciding(id != null && decisionsInFlight.has(id));
     setSuggestion(undefined);
     suggestionLoadSeqRef.current += 1;
     messageLoadSeqRef.current += 1;
@@ -279,6 +292,24 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     void loadSuggestion();
   }, [loadSuggestion]);
 
+  // A decision taken on a screen the clerk has left since: once it has ended, the composer takes over the draft it was
+  // written to, and the server is read again before the buttons open.
+  useEffect(() => {
+    const decision = id ? decisionsInFlight.get(id) : undefined;
+    if (!id || !decision || decision.screen === isMountedRef) return;
+    const gen = requestGenRef.current;
+    const isCurrent = (): boolean => isMountedRef.current && requestGenRef.current === gen;
+    void decision.end.then(async () => {
+      if (!isCurrent()) return;
+      const draft = readDraft(id);
+      if (draft) setMessageText(draft);
+      const isRead = await loadSuggestion();
+      if (!isCurrent()) return;
+      if (!isRead) setSuggestion(undefined);
+      setIsDeciding(false);
+    });
+  }, [id, loadSuggestion, setMessageText]);
+
   // Reset cached UserData when the issue (and thus the account) changes
   useEffect(() => {
     setUserDataDetail(undefined);
@@ -316,7 +347,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   useEffect(() => {
     const interval = setInterval(() => {
       pollForNewMessages();
-      if (id && !decidingIssueIdsRef.current.has(id)) void loadSuggestion();
+      if (id && !decisionsInFlight.has(id)) void loadSuggestion();
     }, 15000);
     return () => clearInterval(interval);
   }, [id, pollForNewMessages, loadSuggestion]);
@@ -352,37 +383,45 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   // Accept hands the text to the composer of its own ticket, also when the clerk has moved on; Discard only records
   // the decision. A refused decision may still have been stored, so the server is read again before the buttons open;
   // when that fails too, the panel goes, since what it shows can no longer be trusted.
-  async function decideSuggestion(ticketId: string, item: SupportReplySuggestion, accept: boolean): Promise<void> {
-    decidingIssueIdsRef.current.add(ticketId);
+  function decideSuggestion(ticketId: string, item: SupportReplySuggestion, accept: boolean): void {
     suggestionLoadSeqRef.current += 1;
     setIsDeciding(true);
     setActionError(undefined);
+    const end = recordDecision(ticketId, item, accept).finally(() => {
+      decisionsInFlight.delete(ticketId);
+      if (isTicketOnScreen(ticketId)) setIsDeciding(false);
+    });
+    decisionsInFlight.set(ticketId, { screen: isMountedRef, end });
+  }
+
+  function isTicketOnScreen(ticketId: string): boolean {
+    return isMountedRef.current && idRef.current === ticketId;
+  }
+
+  async function recordDecision(ticketId: string, item: SupportReplySuggestion, accept: boolean): Promise<void> {
     try {
       if (accept) {
         await acceptReplySuggestion(+ticketId, item.messageId);
         const append = (prev: string): string => (prev ? `${prev}\n${item.text}` : item.text);
-        if (idRef.current === ticketId) setMessageText(append);
+        if (isTicketOnScreen(ticketId)) setMessageText(append);
         else writeDraft(ticketId, append(readDraft(ticketId)));
       } else {
         await rejectReplySuggestion(+ticketId, item.messageId);
       }
-      if (idRef.current !== ticketId) return;
+      if (!isTicketOnScreen(ticketId)) return;
       suggestionLoadSeqRef.current += 1;
       setSuggestion(undefined);
     } catch (e: unknown) {
-      if (idRef.current !== ticketId) return;
+      if (!isTicketOnScreen(ticketId)) return;
       const isRead = await loadSuggestion();
-      if (idRef.current !== ticketId) return;
+      if (!isTicketOnScreen(ticketId)) return;
       if (!isRead) setSuggestion(undefined);
       setActionError(e instanceof Error ? e.message : 'Suggestion update failed');
-    } finally {
-      decidingIssueIdsRef.current.delete(ticketId);
-      if (idRef.current === ticketId) setIsDeciding(false);
     }
   }
 
   async function handleSendMessage(): Promise<void> {
-    if (!id || sendingIssueIdsRef.current.has(id) || decidingIssueIdsRef.current.has(id)) return;
+    if (!id || sendingIssueIdsRef.current.has(id) || isDeciding) return;
     if (insertsInFlightRef.current > 0) return;
     if (!messageText.trim() && selectedFiles.length === 0) return;
     // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
@@ -860,8 +899,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             <ReplySuggestionPanel
               suggestion={suggestion}
               isBusy={isDeciding || isSending}
-              onAccept={() => void decideSuggestion(id, suggestion, true)}
-              onDiscard={() => void decideSuggestion(id, suggestion, false)}
+              onAccept={() => decideSuggestion(id, suggestion, true)}
+              onDiscard={() => decideSuggestion(id, suggestion, false)}
             />
           )}
 

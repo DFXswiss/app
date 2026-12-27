@@ -349,6 +349,100 @@ describe('SupportDashboardIssueScreen reply suggestion', () => {
     expect(composer().value).toBe(SUGGESTION.text);
   });
 
+  // The list and the customer profile are other routes: the screen is unmounted and a new one opened on the way back.
+  it('shows the accepted text in the composer of a screen opened again while the decision was in flight', async () => {
+    const decision = deferred();
+    mockAcceptReplySuggestion.mockReturnValue(decision.promise);
+    const view = await renderScreen();
+    await click('Accept');
+    view.unmount();
+    await renderScreen();
+
+    expect(button('Accept')).toBeDisabled();
+    expect(button('Discard')).toBeDisabled();
+    fireEvent.change(composer(), { target: { value: 'Hi Max' } });
+    expect(button('Send')).toBeDisabled();
+
+    mockGetReplySuggestion.mockResolvedValue(undefined);
+    await act(async () => decision.resolve());
+    await settle();
+
+    expect(composer().value).toBe(`Hi Max\n${SUGGESTION.text}`);
+    expect(readDraft('1')).toBe(`Hi Max\n${SUGGESTION.text}`);
+    expect(panel()).not.toBeInTheDocument();
+    expect(button('Send')).toBeEnabled();
+  });
+
+  it('opens the buttons of that screen again after a refusal, once the server was read', async () => {
+    const decision = deferred();
+    const reload = deferred<SupportReplySuggestion>();
+    mockRejectReplySuggestion.mockReturnValue(decision.promise);
+    const view = await renderScreen();
+    await click('Discard');
+    view.unmount();
+    await renderScreen();
+
+    mockGetReplySuggestion.mockReturnValue(reload.promise);
+    await act(async () => decision.reject(new Error('decision boom')));
+    expect(button('Accept')).toBeDisabled();
+    await act(async () => reload.resolve(SUGGESTION));
+
+    expect(button('Accept')).toBeEnabled();
+    expect(composer().value).toBe('');
+  });
+
+  it('takes the panel off that screen when the server cannot be read after the decision', async () => {
+    const decision = deferred();
+    mockRejectReplySuggestion.mockReturnValue(decision.promise);
+    const view = await renderScreen();
+    await click('Discard');
+    view.unmount();
+    await renderScreen();
+
+    mockGetReplySuggestion.mockRejectedValue(new Error('reload boom'));
+    await act(async () => decision.resolve());
+    await settle();
+
+    expect(panel()).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('reload boom');
+  });
+
+  it.each([
+    ['before the decision ended', false],
+    ['while the server was read again', true],
+  ])('leaves another ticket alone when the clerk moved on %s', async (_name, isReading) => {
+    const decision = deferred();
+    const reload = deferred<SupportReplySuggestion>();
+    mockAcceptReplySuggestion.mockReturnValue(decision.promise);
+    const first = await renderScreen();
+    await click('Accept');
+    first.unmount();
+    const view = await renderScreen();
+    if (isReading) {
+      mockGetReplySuggestion.mockReturnValueOnce(reload.promise);
+      await act(async () => decision.resolve());
+    }
+    await openTicket(view, '2');
+    await act(async () => (isReading ? reload.reject(new Error('reload boom')) : decision.resolve()));
+
+    expect(composer().value).toBe('');
+    expect(button('Accept')).toBeEnabled();
+    expect(readDraft('1')).toBe(SUGGESTION.text);
+    expect(readDraft('2')).toBe('');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('keeps an error the clerk still has to read when the poll cannot load the suggestion', async () => {
+    mockSendMessage.mockRejectedValue(new Error('send boom'));
+    await renderScreen();
+    fireEvent.change(composer(), { target: { value: 'Hi Max' } });
+    await click('Send');
+    mockGetReplySuggestion.mockRejectedValue(new Error('load boom'));
+    await poll();
+
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('send boom');
+  });
+
   it.each([
     [new Error('load boom'), 'load boom'],
     [{}, 'Failed to load reply suggestion'],
