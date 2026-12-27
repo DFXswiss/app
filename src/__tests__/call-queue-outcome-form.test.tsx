@@ -523,6 +523,18 @@ describe('CallQueueOutcomeForm in-flight guards', () => {
 describe('CallQueueOutcomeForm missing log entry', () => {
   const missingLog = { userDataId: 1, comment: 'Services - ManualCheckPhone; Editor: JR; result: x; comment: called' };
   const onSaved = jest.fn();
+  let view: ReturnType<typeof render>;
+
+  // Keyed as on the detail screen: another account, or the same one again, gets a form of its own.
+  const form = (key: string) => (
+    <CallQueueOutcomeForm
+      key={key}
+      context={PLAIN_PHONE_TX_CONTEXT}
+      availableOutcomes={OUTCOMES}
+      onSaved={onSaved}
+      title="Save Outcome"
+    />
+  );
 
   beforeEach(async () => {
     mockStaffName.name = 'JR';
@@ -537,14 +549,7 @@ describe('CallQueueOutcomeForm missing log entry', () => {
       completedSteps: ['transaction', 'userData'],
       missingLog,
     });
-    render(
-      <CallQueueOutcomeForm
-        context={PLAIN_PHONE_TX_CONTEXT}
-        availableOutcomes={OUTCOMES}
-        onSaved={onSaved}
-        title="Save Outcome"
-      />,
-    );
+    view = render(form('A'));
     fillAndSubmit(CallOutcome.UNAVAILABLE, 'Fail');
     await screen.findByRole('button', { name: 'Write only the log entry again' });
   });
@@ -588,6 +593,24 @@ describe('CallQueueOutcomeForm missing log entry', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(mockCreateKycLog).toHaveBeenCalledTimes(2);
     expect(mockSaveCallOutcome).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['another account', ['B']],
+    ['the same account again', ['B', 'A']],
+  ])('takes nobody away from %s when the answer comes late', async (_name, opened) => {
+    let written: () => void = () => undefined;
+    mockCreateKycLog.mockReturnValueOnce(new Promise<void>((resolve) => (written = resolve)));
+    fireEvent.click(retry());
+    await waitFor(() => expect(mockCreateKycLog).toHaveBeenCalledTimes(1));
+
+    opened.forEach((key) => view.rerender(form(key)));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'a new draft' } });
+    await act(async () => written());
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox')).toHaveValue('a new draft');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
   });
 
   it('writes the entry once for two clicks in the same tick', async () => {

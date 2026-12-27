@@ -103,7 +103,9 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
 
   // Only reachable through the Save button, which canSubmit disables until signature and outcome are set.
   async function handleSubmit() {
-    await save(() => {
+    // The owner learns of the saved outcome also when the form is gone, so a save that finishes after the screen was left
+    // still leaves the queue.
+    await save(onSaved, () => {
       setResult(undefined);
       return saveCallOutcome(context, outcome as CallOutcome, {
         signature: signature as string,
@@ -116,7 +118,12 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
 
   // Writes the entry the saved outcome is missing, and nothing else.
   async function writeMissingLog(saved: CallOutcomeResult, log: { userDataId: number; comment: string }) {
-    await save(async () => {
+    // Each account and transaction has a form of its own (key of the detail screen): once this one is gone, a late answer
+    // must not take the clerk away from what is open now, also when that is the same account again.
+    const leave = () => {
+      if (mountedRef.current) onSaved();
+    };
+    await save(leave, async () => {
       try {
         await createKycLog(log.userDataId, log.comment);
         return { success: true, completedSteps: [...saved.completedSteps, 'log'] };
@@ -126,19 +133,18 @@ export function CallQueueOutcomeForm({ context, availableOutcomes, onSaved, titl
     });
   }
 
-  async function save(run: () => Promise<CallOutcomeResult>) {
+  async function save(onSuccess: () => void, run: () => Promise<CallOutcomeResult>) {
     if (savingRef.current) return;
     savingRef.current = true;
     setIsSaving(true);
     const res = await run();
     savingRef.current = false;
-    // The form's own state only while it is still shown; the owner learns of the saved outcome either
-    // way, so a save that finishes after the screen was left still leaves the queue.
+    // The form's own state only while it is still shown.
     if (mountedRef.current) {
       setIsSaving(false);
       setResult(res);
     }
-    if (res.success) onSaved();
+    if (res.success) onSuccess();
   }
 
   return (
