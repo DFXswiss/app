@@ -6,6 +6,7 @@ import { CallQueueUserInfo } from 'src/components/compliance/call-queue/call-que
 import type { KycStepInfo, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
 
 jest.mock('src/util/compliance-helpers', () => ({
+  findLatestStep: jest.requireActual('src/util/compliance-helpers').findLatestStep,
   formatBirthday: (value: string) => `b:${value}`,
   formatDateTime: (value: string) => `dt:${value}`,
 }));
@@ -134,6 +135,31 @@ describe('CallQueueUserInfo', () => {
       />,
     );
     expect(value('Referrer (Ref Werber)')).toBe('-');
+  });
+
+  // The same step order as the KYC review (findLatestStep): an open review first, then the newest row
+  it('reads result and recommender of the newest Recommendation step, not the first in the list', () => {
+    const kycSteps = [
+      step({ id: 1, sequenceNumber: 0, status: 'Failed', result: 'Old', recommender: { id: 7, firstname: 'Old' } }),
+      step({ id: 3, sequenceNumber: 2, status: 'Completed', result: 'Newest' }),
+      step({ id: 2, sequenceNumber: 1, status: 'Completed', result: 'Mid', recommender: { id: 8, firstname: 'New' } }),
+    ];
+
+    render(<CallQueueUserInfo title="Customer" userData={{} as UserDataDetail} kycSteps={kycSteps} />);
+
+    expect(value('Recommendation Step Result')).toBe('Newest');
+    expect(value('Referrer (Ref Werber)')).toBe('New');
+  });
+
+  it('reads the open Recommendation review before a newer completed step', () => {
+    const kycSteps = [
+      step({ id: 5, sequenceNumber: 1, status: 'Completed', result: 'Done' }),
+      step({ id: 4, sequenceNumber: 0, status: 'ManualReview', result: 'Open' }),
+    ];
+
+    render(<CallQueueUserInfo title="Customer" userData={{} as UserDataDetail} kycSteps={kycSteps} />);
+
+    expect(value('Recommendation Step Result')).toBe('Open');
   });
 
   it('highlights the requested check date and shows a dash when it is not set', () => {

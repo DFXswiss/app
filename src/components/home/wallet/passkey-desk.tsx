@@ -210,7 +210,7 @@ import {
 import PasskeyTestnetAssets from './passkey-testnet-assets';
 
 // The switches of the wallet pages as this build has them: the KYC page never returns to a page that is switched off.
-const walletSwitchOn: WalletSwitchOn = (name) => (FeatureFlags as Record<string, boolean | undefined>)[name] === true;
+const walletSwitchOn: WalletSwitchOn = (name) => FeatureFlags[name] === true;
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {

@@ -62,6 +62,30 @@ function ibanTextPattern(iban: string): RegExp {
   return new RegExp(`^${iban.replace(/\s+/g, '').split('').join('\\s*')}$`, 'i');
 }
 
+/**
+ * The note of an AML decision is in the customer's KYC log exactly once: written by the API where it says that it stores
+ * the note (canSendAmlNote), else by the app.
+ */
+async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<void> {
+  const sql = `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`;
+  const holdsNote = (row: { comment: string | null }): boolean => (decryptPii(row.comment) ?? '').includes(note);
+  await waitForMatchingRow<{ id: number; comment: string | null }>(sql, [userDataId], holdsNote, 15000);
+  const rows = await queryRows<{ id: number; comment: string | null }>(sql, [userDataId]);
+  expect(rows.filter(holdsNote)).toHaveLength(1);
+}
+
+/**
+ * Sets the asset the API takes from the buy route when it creates a buy_crypto; the seeded pending row has none. The API
+ * reads it after a manual Fail, and without it that request answers 500 although the decision is saved.
+ */
+async function setOutputAssetOfRoute(buyCryptoId: number | undefined): Promise<void> {
+  const rows = await queryRows<{ id: number }>(
+    `UPDATE buy_crypto bc SET "outputAssetId" = b."assetId" FROM buy b WHERE bc.id = $1 AND b.id = bc."buyId" RETURNING bc.id`,
+    [buyCryptoId],
+  );
+  expect(rows, `buy_crypto ${buyCryptoId} should have a buy route`).toHaveLength(1);
+}
+
 test.describe.configure({ mode: 'serial' });
 
 // ---------------------------------------------------------------------------
@@ -411,6 +435,9 @@ test.describe('Compliance area (cases)', () => {
     const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
     await expect(card.getByText(/AML Fail · HighRiskKycNeeded/)).toBeVisible();
     const resetButton = card.getByRole('button', { name: 'AML-Check zurücksetzen' });
+    const note = 'E2E sell reset: documents received';
+    await expect(resetButton).toBeDisabled();
+    await card.getByLabel('Notiz *').fill(note);
     await expect(resetButton).toBeEnabled();
     page.once('dialog', (d) => {
       expect(d.message()).toContain(`AML-Check für BuyFiat ${tx.buyFiatId} wirklich zurücksetzen?`);
@@ -419,13 +446,107 @@ test.describe('Compliance area (cases)', () => {
     await resetButton.click();
 
     await waitForRow(`SELECT id FROM buy_fiat WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyFiatId], 20000);
-    await waitForMatchingRow<{ id: number; comment: string | null }>(
-      `SELECT id, comment FROM kyc_log WHERE "userDataId" = $1`,
-      [customer.userDataId],
-      (row) => (decryptPii(row.comment) ?? '').includes('result: buyFiat-amlCheck-Reset'),
-      15000,
-    );
+    // the entry leaves with the reload, after every request of the save
     await expect(heading).toHaveCount(0);
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    const after = await queryOne<{ comment: string | null }>(`SELECT comment FROM buy_fiat WHERE id = $1`, [
+      tx.buyFiatId,
+    ]);
+    expect(after?.comment ?? '').not.toContain(note);
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — BuyCrypto AML reset and decision via UI, each with its note + DB and KYC log proof
+  // -------------------------------------------------------------------------
+
+  test('/compliance/user/:id/kyc resets a failed BuyCrypto AML check with a note via UI and logs it', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bc-reset', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bc-reset',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Fail',
+      amlReason: 'HighRiskKycNeeded',
+    });
+    expect(tx.buyCryptoId).toBeDefined();
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    const heading = page.getByRole('heading', { name: `BuyCrypto ${tx.buyCryptoId}`, exact: true });
+    await expect(heading).toBeVisible({ timeout: 20000 });
+    const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
+    const resetButton = card.getByRole('button', { name: 'AML-Check zurücksetzen' });
+    const note = 'E2E buy reset: documents received';
+    await card.getByLabel('Notiz *').fill('   ');
+    await expect(resetButton).toBeDisabled();
+    await card.getByLabel('Notiz *').fill(note);
+    await expect(resetButton).toBeEnabled();
+    page.once('dialog', (d) => void d.accept());
+    await resetButton.click();
+
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyCryptoId], 20000);
+    await expect(heading).toHaveCount(0);
+    await expectNoteLoggedOnce(customer.userDataId, note);
+  });
+
+  test('/compliance/user/:id/kyc fails a pending ManualCheck with a note via UI and logs it', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bc-decide', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bc-decide',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+    await setOutputAssetOfRoute(tx.buyCryptoId);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    // The decision form: after the Fail the transaction gets a reset card with a note field of its own on the same tab.
+    const form = page
+      .getByRole('heading', { name: 'Entscheid', exact: true })
+      .locator('xpath=ancestor::div[.//textarea][1]');
+    await expect(form).toBeVisible({ timeout: 20000 });
+    await form.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Fail');
+    await form
+      .getByText('AmlReason', { exact: true })
+      .locator('xpath=following-sibling::select')
+      .selectOption('HighRiskKycNeeded');
+    const save = form.getByRole('button', { name: 'Speichern', exact: true });
+    const note = 'E2E decision: source of funds not proven';
+    await expect(save).toBeDisabled();
+    await form.getByLabel('Notiz *').fill(note);
+    await expect(save).toBeEnabled();
+    const answer = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/buyCrypto/${tx.buyCryptoId}`,
+    );
+    await save.click();
+    expect((await answer).status()).toBe(200);
+    // the form leaves with the reload, after every request of the save
+    await expect(form).toHaveCount(0);
+
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'HighRiskKycNeeded'`,
+      [tx.buyCryptoId],
+      20000,
+    );
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    // the comment column carries the AML errors the release matches on, never the note
+    const after = await queryOne<{ comment: string | null }>(`SELECT comment FROM buy_crypto WHERE id = $1`, [
+      tx.buyCryptoId,
+    ]);
+    expect(after?.comment ?? '').not.toContain(note);
   });
 
   // -------------------------------------------------------------------------
@@ -728,6 +849,56 @@ test.describe('Compliance area (cases)', () => {
       20000,
     );
     expect(decryptPii(after.comment)).toBe('Falsches Dokument');
+  });
+
+  // -------------------------------------------------------------------------
+  // /compliance/user/:id/kyc — a new video ident in ManualReview beside an older completed auto ident
+  // -------------------------------------------------------------------------
+
+  // The API counts the sequence number per account, name and type, so a new SumsubVideo ident starts at 0 while the
+  // older SumsubAuto ident has 1. The review must show the open video ident and let the clerk accept it (#2435).
+  test('/compliance/user/:id/kyc accepts a new video ident in ManualReview beside a completed auto ident', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+
+    const customer = await createUser({ tag: 'cmp-kyc-video-ident', kycLevel: 30, language: 'EN' });
+    const auto = await createKycStep(customer.userDataId, {
+      name: 'Ident',
+      type: 'SumsubAuto',
+      status: 'Completed',
+      sequenceNumber: 1,
+    });
+    const video = await createKycStep(customer.userDataId, {
+      name: 'Ident',
+      type: 'SumsubVideo',
+      status: 'ManualReview',
+      sequenceNumber: 0,
+    });
+    expect(video.kycStepId).toBeGreaterThan(auto.kycStepId);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+
+    // The tab speaks about the open video ident: not green, with the yellow dot of an open step
+    const identTab = page.getByRole('button', { name: /^Ident/ });
+    await expect(identTab).toBeVisible({ timeout: 15000 });
+    await expect(identTab).not.toHaveClass(/bg-dfxGreen-100\/20/);
+    await expect(identTab.locator('span.bg-dfxYellow-500')).toHaveCount(1);
+    await identTab.click();
+
+    const decision = page.getByText('Identifikation wird:', { exact: true }).locator('xpath=following-sibling::select');
+    await expect(decision).toBeVisible({ timeout: 15000 });
+    await decision.selectOption('Akzeptiert');
+
+    const saveBtn = page.getByRole('button', { name: 'Speichern', exact: true });
+    await expect(saveBtn).toBeEnabled({ timeout: 5000 });
+    await saveBtn.click();
+
+    await waitForRow(`SELECT id FROM kyc_step WHERE id = $1 AND status = 'Completed'`, [video.kycStepId], 20000);
+    const untouched = await queryOne<{ status: string }>(`SELECT status FROM kyc_step WHERE id = $1`, [auto.kycStepId]);
+    expect(untouched?.status).toBe('Completed');
   });
 
   // -------------------------------------------------------------------------
@@ -1590,6 +1761,54 @@ test.describe('Compliance area (cases)', () => {
       20000,
     );
     expect(ud.phoneCallStatus).toBe('Completed');
+  });
+
+  test('/compliance/call-queues/:queue/:userDataId fails the AML check with the note of the call', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId, 'CallClerk');
+    const customer = await createUser({ tag: 'cmp-callq-aml', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-callq-aml',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheckPhone',
+    });
+    await setOutputAssetOfRoute(tx.buyCryptoId);
+
+    await openScreen(
+      page,
+      `/compliance/call-queues/ManualCheckPhone/${customer.userDataId}?txId=${tx.transactionId}`,
+      jwt,
+    );
+    await expect(page.getByText('User Info', { exact: true })).toBeVisible({ timeout: 20000 });
+    const outcome = page.getByText('Outcome', { exact: true }).locator('xpath=following-sibling::select');
+    await outcome.selectOption('Unavailable');
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Fail');
+    const save = page.getByRole('button', { name: 'Save Outcome', exact: true });
+    const note = 'E2E call: nobody reached, payment refused';
+    await expect(save).toBeDisabled();
+    await page.locator('textarea').fill(note);
+    await expect(save).toBeEnabled({ timeout: 5000 });
+    await save.click();
+    // A refused save stays on the page and names its step: show that message instead of the unchanged path.
+    const failure = page.getByText(/^Failed at step/);
+    await expect
+      .poll(
+        async () =>
+          (await failure.count()) ? await failure.first().innerText() : normPath(new URL(page.url()).pathname),
+        { timeout: 20000 },
+      )
+      .toBe('/compliance/call-queues/ManualCheckPhone');
+
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'ManualCheckPhoneFailed'`,
+      [tx.buyCryptoId],
+      20000,
+    );
+    await expectNoteLoggedOnce(customer.userDataId, note);
   });
 
   // -------------------------------------------------------------------------

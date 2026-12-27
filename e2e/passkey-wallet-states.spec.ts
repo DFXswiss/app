@@ -621,6 +621,9 @@ test.describe('Passkey trade page states', () => {
     await expect(sell.getByTestId('passkey-trade-dfx')).toBeVisible();
     const retry = sell.getByRole('button', { name: 'Try again' });
     await expect(retry).toBeEnabled();
+    // In the sale's frame Try again stands at the foot, where the pointer may still rest: the image and the colours
+    // below are of the button at rest, never of its hover state.
+    await page.mouse.move(0, 0);
     await shot(page, 'passkey-trade-sell-dfx-error.png');
     await expectPrimaryLook(retry, true);
     // Disabled while the desk is busy or a payment is being submitted (passkey-desk.tsx), a state no fixture holds
