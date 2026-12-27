@@ -3195,6 +3195,30 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The wallet sell flow visuals answer the DFX API and wallet-api themselves.** `e2e/wallet-sell-flow.spec.ts` opens
+  the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers the DFX API of `/wallet/sell` with the synthetic
+  fixtures of `e2e/helpers/wallet-sell-fixtures.ts`: the DFX sign-in as for the wallet buy (or a `503` for the sign-in
+  case), `GET /v2/user` (KYC level 50, or 10 for the verification case and the case of the screening notice, with the
+  `capabilities` the API derives from that level, which the wallet reads instead of the level), `GET /v1/asset` with
+  one BitcoinRegtest BTC (not sellable for the case of the chain DFX sells nothing on), `GET /v1/fiat` (CHF and EUR),
+  `GET /v1/bankAccount` with two accounts of placeholder IBANs of zeros (or none, or a `503`),
+  `PUT /v1/bankAccount/:id`, `/v1/sell/address-check`, `PUT /v1/sell/paymentInfos` with a quote whose deposit is the
+  fixture wallet's payment destination (or `AmountTooLow`, `KycRequired`, `LimitExceeded`, a `400`, a `503`, or no
+  answer at all) and `POST /v1/log/clientError`; any other call outside `/v1/wallet/` gets `404` and fails the test.
+  wallet-api is the fixture wallet's: it prepares a payment of 0.0005 BTC the device verifies, confirms it with the
+  desk passkey and accepts its submit (or refuses it, or leaves it without a definite answer for the kept payment), and
+  after the submit its account answer names the payment as broadcast. A green run proves that every step and state of
+  the sale fits the ten sizes of the wallet buy without scrolling, that on its eleven low sizes the content area may
+  scroll and nothing is cut off, that the open account menu lies inside the window, and how the screens look. It does
+  not prove a quote, a fee, a bank account or a payment of the real API and wallet-api, nor that DFX books the sale; a
+  refused DFX login (`401`) is no state of the page here, since the app ends the session, and
+  `src/__tests__/wallet-sell-flow.test.tsx` covers its notice. The real tests are the sell cases of
+  `e2e-stack/specs/passkey-wallet.spec.ts` and `e2e-stack/specs/passkey-transaction-confirmation.spec.ts`, which quote
+  against the real API and pay the quoted deposit address from a real regtest wallet; no real bank payout is part of
+  either. The cases of the app's sell form in the wallet page (`e2e/wallet-sell-bank-account-dialog.spec.ts`, the sell
+  case of `e2e/wallet-trade-unavailable.spec.ts` and the failed sign-in of `e2e/passkey-wallet-states.spec.ts`) set
+  `window.__dfxWalletSellFlowOff` before the page loads (`switchSellFlowOff`), so they show `/wallet/sell` as a build
+  with the switch `walletSellFlow` off has it.
 - **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
   wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
   `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above (for the
@@ -3798,7 +3822,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
-  renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
+  renewal. It also proves that a renewal whose token another tab replaced by a new proven token (the test's auth state
+  sets that token) ends to the open screen without a further prompt while it checks or reads its status, waits for the
+  page to come in front, loads its login options or verifies a touch, that its open prompt is aborted (the stubbed
+  prompt's `AbortSignal`) without a cancelled screen, and that a signature of the helper and a WebAuthn registration of
+  a renewal run on. It does not prove the API's answers, the helper's behaviour, how a real browser shares a token
+  between tabs or the browser's access to the loopback port.
   The outdated helper is a stubbed status without `namespaces` and a stubbed refusal with the code `namespace_refused`;
   a green run proves which path and which screens follow from those answers, not that a real outdated helper gives
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including

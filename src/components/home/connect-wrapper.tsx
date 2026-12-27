@@ -123,7 +123,6 @@ export function ConnectWrapper(props: ConnectProps): JSX.Element {
     case WalletType.CLI_ZANO:
     case WalletType.CLI_ICP:
     case WalletType.CLI_ADA:
-    case WalletType.CLI_AR:
     case WalletType.CLI_SOL:
     case WalletType.CLI_TRX:
       return <ConnectCli {...props} />;

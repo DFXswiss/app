@@ -30,7 +30,11 @@ alone. In this repository:
   its tests alone; the build, start, checks, resets of the result volumes and teardown of the stack are the row
   `e2e/stack setup`, entered with every such call (alone: `node scripts/test-runs/start.js "e2e/stack setup"`). A stack
   that a run left broken (a container of it not running or unhealthy) is brought down and up again before the next run,
-  as time of the setup.
+  as time of the setup. A test VM of 4 cores with 8 GiB cannot build the stack: the build of the frontend image runs out
+  of memory there (tr-2d117dcde31a: JavaScript heap out of memory at about 2 GB; tr-3750fa34ebf9 with a 3 GB build heap:
+  the kernel's out-of-memory killer ends the build), so a call with `e2e` runs needs a larger test VM (16 cores with
+  32 GiB built and ran it, tr-16b986bf0bfd). On a smaller one the call ends with every run as no test ran and a red
+  `e2e/stack setup` line, never with a green row.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
   run belongs to; code in no topic is only named.
@@ -342,7 +346,7 @@ In this app the model covers the switches in the files; a feature that depends o
 feature switch exists only once](#a-feature-switch-exists-only-once)).
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-seven runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+eight runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
@@ -353,9 +357,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 `window.__dfxWalletPasskeyTilePromptOff` (`passkeyTilePromptOn` in `src/components/home/wallet/passkey-login-start.ts`)
 switches `walletPasskeyTilePrompt` off under the same condition; `window.__dfxWalletExpertModeOff` (`expertModeOn`
 in `src/components/home/wallet/passkey-network-mode.ts`) switches `walletExpertMode` off under the same condition;
-and `window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
+`window.__dfxWalletSupportOff` (`walletSupportEntryOn` in `src/components/home/wallet/passkey-support-switch.ts`)
 takes the settings entry of `walletSupport` away under the same condition, so the visual gate shows the settings as a
-build with the switch off has them; the routes of the support pages follow the switch alone.
+build with the switch off has them; the routes of the support pages follow the switch alone;
+and `window.__dfxWalletSellFlowOff` (`walletSellFlowOn` in `src/components/home/wallet/passkey-sell-switch.ts`)
+switches `walletSellFlow` off under the same condition, so the visual gate and a full-stack case run `/wallet/sell` as a
+build with the switch off has it.
 `window.__dfxHandbookSpark` (see Spark below) shows a given Spark session and switches nothing.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
@@ -580,6 +587,29 @@ build with the switch off has them; the routes of the support pages follow the s
   and its exact price), the estimate of `buyPriceEstimate` (`PUT /v1/buy/quote`) and the confirmation
   (`PUT /v1/buy/paymentInfos/:id/confirm`). `src/__tests__/wallet-trade.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
+- `walletSellFlow` (only together with `walletTradePages`): when it is on, `/wallet/sell` shows the wallet's own bank
+  sale (`src/components/home/wallet-sell/`) in two steps and a confirmation: the amount with what the wallet can spend,
+  the payout currency, the payout account, whose menu opens at its row, and the exchange rate, whose details open in
+  place; then the review of the sale with "Sell now", the one action that pays it from the wallet; then the
+  confirmation, whose title is the payment's state at wallet-api. A signed payment whose submit got no answer is kept
+  and shows only its order and "Try again", as on the app's sell form. The page fills the screen without scrolling
+  (`FitScreen` of `src/components/home/wallet-trade-kit/`, checked by `e2e/wallet-sell-flow.spec.ts` on the ten sizes
+  of the wallet buy); where even the compact density step does not fit, the content area scrolls instead of cutting
+  anything off, which the spec checks for every state on the eleven low sizes of the wallet buy. Verification, a
+  limit, missing data and the restrictions of the account show a notice without a button, and none of them opens a
+  page of the app. The notice of the name screening on the review comes from the capability `screeningNoticeRequired`
+  of `GET /v2/user`, never from a KYC level (a missing value: no notice), and the confirmation promises a mail only
+  where that user has an e-mail address. The code of the page loads as soon as `/wallet/sell` is the page
+  (`WalletBuyPreload` of `src/components/home/wallet-trade.tsx`, which loads the code of either page). When it is off, `/wallet/sell` frames the app's
+  sell form as before. Both positions run the same logic (`src/hooks/sell-shared.hook.ts`: the lists, the quote with
+  its exact price, what an answer means, the balance and the payment from the wallet), and neither has a route of its
+  own: both ask the DFX API's sell quote (`PUT /v1/sell/paymentInfos` and its exact price) and the account's bank
+  accounts, and pay through wallet-api. The one request only the position on sends is the confirmation's read of the
+  payment's state at wallet-api (`loadPasskeyPaymentStatus`, the read of the wallet's transaction page); a payment it
+  names as refused, not sent or cancelled shows that state alone, without the payout. `window.__dfxWalletSellFlowOff` switches it off at runtime,
+  never on (above). `src/__tests__/wallet-trade.test.tsx` and `src/__tests__/wallet-trade-sell-switch.test.ts` test
+  both positions; `e2e/wallet-sell-bank-account-dialog.spec.ts`, `e2e/wallet-trade-unavailable.spec.ts` and the
+  full-stack cases named "switch walletSellFlow off" run the position off with that override.
 - `ultra`: when it is off, `/wallet/ultra` answers 404 like an undeclared path (`featureRoute` in `src/App.tsx`) and the
   wallet settings show no DFX Ultra entry; `src/__tests__/app-routes.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions.
@@ -1089,7 +1119,13 @@ cover API data with and without the feature.
   sends carry the password gate instead (`emailTransactionGate`, see
   [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin)), on the same
   state of the switch; a new rail asks it for its password with the package's `emailPasswordConfirmer` or, for a
-  confirmation that is not a payment, `confirmWithPassword`.
+  confirmation that is not a payment, `confirmWithPassword`. Every such `BitcoinSend` also carries the app's check
+  between that confirmation and the signature (`beforeSign` of DFXswiss/packages#405, `openSessionCheck` of
+  `wallet-client.ts`): it signs only while the session the send was built for is still open in this tab and its key
+  ring is not wiped. It asks wallet-api nothing; the package re-checks the prepare itself (`prepare-expired`,
+  `prepare-changed`). A new flow that signs through a `BitcoinSend` of `wallet-client.ts` gets both, and shows the texts
+  of `sign-check-refused`, `prepare-expired` and `prepare-changed` (`passkey-error-text.ts`, or its own words as Cancel
+  payment does).
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
@@ -2766,6 +2802,14 @@ Continue to transfer; it offers no collection IBAN of its own (REVIEW.md, "The a
 A buy at DFX is not binding: a buy that gets no transfer drops out after the API's waiting days (7,
 `txRequestWaitingExpiryDays`). So no text of the wallet buy calls a step or the confirmation binding or "not binding
 yet": no sentence under "Continue to transfer", "I have transferred" or "Check again".
+With the switch `walletSellFlow` on, `/wallet/sell` shows the wallet's own bank sale instead
+(`src/components/home/wallet-sell/`, also outside the wallet folder). It keeps none of these exceptions either (owner
+decision of 2026-12-17): verification, a limit, missing data and the restrictions of the account show a notice without
+a button, by the quote's own code and never by a KYC level, and the button of the step stays off; a refused DFX login
+shows "Back to wallet", and the wallet signs in again; "Add bank account" opens a dialog on the page with the IBAN
+form (`AddBankAccount` with `withoutExits`), whose refusals of a multi-account IBAN and of an account without a wallet
+name their cause without the link to the support issue or to `/connect`. A refusal that is no coded reason shows the
+API's message as it came, except where DFX could not be reached, as for the wallet buy.
 The same decision keeps the fees out of the line under the exchange rate (only the opened details list them, with their
 total) and shows the recipient of the transfer in five lines that are copied one by one (recipient, address, postal
 code, city, country; a line without a value is left out).

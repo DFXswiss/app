@@ -1,5 +1,5 @@
 import { StyledButton, StyledButtonColor, StyledButtonWidth, StyledVerticalStack } from '@dfx.swiss/react-components';
-import { PropsWithChildren, useState } from 'react';
+import { PropsWithChildren, useState, type JSX } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import {
   getPendingUrlLogin,
@@ -19,7 +19,6 @@ const ADDRESS_SHAPES = [
   /^[A-Z]{1,10}1[02-9AC-HJ-NP-Z]{6,110}$/, // the same in upper case
   /^[1-9A-HJ-NP-Za-km-z]{25,110}$/, // base58: Bitcoin legacy, Solana, Tron, Monero, Zano, Firo
   /^[a-z2-7]{5}(-[a-z2-7]{5}){1,10}(-[a-z2-7]{1,5})?$/, // Internet Computer principal
-  /^[A-Za-z0-9_-]{43}$/, // Arweave
 ];
 
 export function isAddressShape(address: string): boolean {
