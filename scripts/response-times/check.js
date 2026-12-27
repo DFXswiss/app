@@ -1,7 +1,8 @@
 'use strict';
 
 /*
- * Judges docs/response-times.csv for the release (CONTRIBUTING.md, "Heavy tests and response times") from the file and
+ * Judges the list of docs/response-times.csv, with its entries (scripts/test-runs/entries.js), for the release
+ * (CONTRIBUTING.md, "Heavy tests and response times") from it and
  * the routes in the code; it measures nothing. The light checks of develop judge it the same way.
  *
  *   node scripts/response-times/check.js [--root <directory with docs/response-times.csv and src/App.tsx>]
@@ -17,11 +18,13 @@
  * page left the code are only named.
  *
  * The first line of the output is the verdict in one sentence made of counts only (the release gate posts it as its
- * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the routes cannot be read).
+ * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the routes or an entry cannot
+ * be read).
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { TIMES, readList } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, baseOf, ignoreState, isHeldByChange, optionsOf } = require('../test-runs/list');
 const { listEndpoints } = require('./routes');
 const { BOUND_MS, HEADER, OLD_HEADER, ROOT, ROW, byPath } = require('./update');
@@ -164,13 +167,16 @@ function reportOf(result) {
     ...section('Rows without a page in the code (not red, update.js removes them)', gone.map(printable)),
     ...(isPassed
       ? []
-      : ['', 'Measure what is due and commit the file: node scripts/response-times/measure.js (CONTRIBUTING.md).']),
+      : [
+          '',
+          'Measure what is due and commit the new entries: node scripts/response-times/measure.js (CONTRIBUTING.md).',
+        ]),
   ];
 }
 
 function readFile(root) {
   const file = path.join(root, 'docs', 'response-times.csv');
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  return fs.existsSync(file) ? readList(TIMES, file) : null;
 }
 
 function main(args, { log = console.log, now = Date.now() } = {}) {
@@ -191,12 +197,21 @@ function main(args, { log = console.log, now = Date.now() } = {}) {
     return 2;
   }
 
-  const result = judge(readFile(root), endpoints, now);
+  let text;
+  try {
+    text = readFile(root);
+  } catch (error) {
+    log('Not judged: an entry in docs/response-times cannot be read');
+    log(`- ${printable(error.message)}`);
+    return 2;
+  }
+  const result = judge(text, endpoints, now);
   reportOf(result).forEach((line) => log(line));
   if (result.isPassed) return 0;
   if (!base) return 1;
-  const { text, isListsOnly } = baseOf(root, base, 'docs/response-times.csv');
-  return isHeldByChange(result, judge(text, endpoints, now), { isListsOnly, log }) ? 1 : 0;
+  const before = baseOf(root, base, 'docs/response-times.csv', TIMES);
+  const { isListsOnly } = before;
+  return isHeldByChange(result, judge(before.text, endpoints, now), { isListsOnly, log }) ? 1 : 0;
 }
 
 module.exports = { MAX_AGE_HOURS, REASONS, judge, main, verdictOf };

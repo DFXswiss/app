@@ -1,13 +1,17 @@
 'use strict';
 
 /*
- * The list of the heavy test runs, docs/test-results.csv: one row per run with the result of its last real run.
+ * The list of the heavy test runs: docs/test-results.csv with the entries in docs/test-results/ on top (entries.js), one
+ * row per run with the result of its last real run. Every change here adds an entry, so two branches never conflict.
  *
  *   node scripts/test-runs/list.js              give every run its row and drop the row of a run that is gone
  *   node scripts/test-runs/list.js --check      fail unless the runs, the list and the code agree
  *   node scripts/test-runs/list.js --commands   print every run with the command that starts it alone
  *   node scripts/test-runs/list.js --ignore <run> <time>   ignore the row of the run until then (2027-01-10T00:00:00Z)
  *   node scripts/test-runs/list.js --unignore <run>        end that
+ *   node scripts/test-runs/list.js --show       print the list with its entries
+ *   node scripts/test-runs/list.js --new        for the nightly measuring run alone (fold.js): give the CSV file a row for
+ *                                               each only an entry has
  *
  * runs.json beside this file is the one definition: the name of a run, and either its spec files, which its group (the
  * name up to the `/`) starts with the command of that group, or a command of its own. A run of a workflow names it; its
@@ -45,10 +49,12 @@
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { TESTS, csvLineOf, folderOf, listAt, readList, write } = require('./entries');
 
 const ROOT = path.resolve(__dirname, '../..');
 const DEFINITION = 'scripts/test-runs/runs.json';
 const LIST = 'docs/test-results.csv';
+const ENTRIES = folderOf(LIST);
 const OLD_HEADER = 'test,last_run,duration_seconds,cpu_cores,result';
 const HEADER = `${OLD_HEADER},ignored_until`;
 const NEVER = '0,0,0,,';
@@ -209,12 +215,22 @@ function formatList(runs, rows) {
 
 function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   const [option, name, until] = args;
-  const lengths = { '--check': 1, '--commands': 1, '--ignore': 3, '--unignore': 2 };
+  const lengths = { '--check': 1, '--commands': 1, '--ignore': 3, '--new': 1, '--show': 1, '--unignore': 2 };
   if (args.length && lengths[option] !== args.length) {
-    log('usage: list.js [--check | --commands | --ignore <run> <time> | --unignore <run>]');
+    log('usage: list.js [--check | --commands | --show | --new | --ignore <run> <time> | --unignore <run>]');
     return 2;
   }
 
+  const file = path.join(root, LIST);
+  if (option === '--show') {
+    log(readList(TESTS, file).trimEnd());
+    return 0;
+  }
+  if (option === '--new') {
+    // Not at the top: the release gate has this file without fold.js.
+    require('./fold').giveLines(TESTS, file);
+    return 0;
+  }
   const { commands, runs, topics } = loadDefinition(root);
   if (option === '--commands') {
     for (const run of runs) log(`${run.name}: ${commandOf(run, commands, root)}`);
@@ -228,9 +244,7 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
     return 1;
   }
 
-  const file = path.join(root, LIST);
-  const before = fs.existsSync(file) ? read(root, LIST) : `${HEADER}\n`;
-  const rowsBefore = parseList(before);
+  const rowsBefore = parseList(readList(TESTS, file));
   if (name !== undefined) {
     const refusal = runs.some((run) => run.name === name)
       ? option === '--ignore' && refusalOf(until, now)
@@ -248,23 +262,24 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   const ignored = inState('ignored');
   log(`${runs.length} runs, ${ignored.length} ignored`);
   for (const [run, values] of ignored) log(`- ${run}: ignored until ${untilOf(values)}, ${resultOf(values)}`);
-  if (option !== '--check') fs.writeFileSync(file, after);
+  if (option !== '--check') write(TESTS, file, after, now);
 
   const wrong = Object.keys(IGNORE_PROBLEMS).flatMap((state) => inState(state).map(([run]) => [run, state]));
   for (const [run, state] of wrong) log(`- ${run}: ${IGNORE_PROBLEMS[state]}`);
-  // Only the order and the names: a row without the last column is current.
-  const isCurrent = [...rows.keys()].join() === [...rowsBefore.keys()].join();
+  // Only the names: a row without the last column is current, and an entry gives a new row no place.
+  const isCurrent = [...rows.keys()].join() === [...rowsBefore.keys()].sort().join();
   if (option === '--check' && !isCurrent) log(`${LIST} is not current: run node scripts/test-runs/list.js`);
   return wrong.length || (option === '--check' && !isCurrent) ? 1 : 0;
 }
 
-// The newest row of each name the branch itself entered into the list `file` since it left `base`: a row newer than the
+// The newest row of each name the branch itself entered into the list `file` of `form` since it left `base`: a row newer than the
 // one of every parent of its commit, and none the base ever had. A merge of the base keeps the newer row of the two, so
 // a branch that renewed a row before it took a newer one in has renewed it all the same. `timeAt` is the column of the
 // time and `git` runs a command of git in the repository.
-function ownRows(git, { base, head = 'HEAD', file, timeAt }) {
+function ownRows(git, { form, base, head = 'HEAD', file, timeAt }) {
+  const lists = [file, folderOf(file)];
   const commits = (...args) =>
-    git('log', '--full-history', '--format=%H %P', ...args, '--', file)
+    git('log', '--full-history', '--format=%H %P', ...args, '--', ...lists)
       .split('\n')
       .filter(Boolean)
       .map((line) => line.trim().split(' '));
@@ -272,8 +287,9 @@ function ownRows(git, { base, head = 'HEAD', file, timeAt }) {
   const tables = new Map();
   const rowsAt = (commit) => {
     if (!tables.has(commit)) {
-      const text = git('ls-tree', commit, '--', file) ? git('show', `${commit}:${file}`) : '';
-      const rows = text.split('\n').filter((row) => /^\d/.test(timeOf(row)));
+      const rows = listAt(form, git, commit, file)
+        .split('\n')
+        .filter((row) => /^\d/.test(timeOf(row)));
       tables.set(commit, new Map(rows.map((row) => [row.split(',')[0], row])));
     }
     return tables.get(commit);
@@ -291,12 +307,18 @@ function ownRows(git, { base, head = 'HEAD', file, timeAt }) {
   entered.sort((a, b) => (timeOf(a.row) < timeOf(b.row) ? -1 : 1));
   // No commit from before the oldest of these times can hold one of them.
   const since = `--since=${timeOf(entered[0].row).slice(0, 19)}Z`;
-  const ofBase = commits(since, base).map(([commit]) => rowsAt(commit));
-  const isOfBase = ({ name, row }) => ofBase.some((rows) => timeOf(rows.get(name)) === timeOf(row));
+  // Every line a commit of the base added to the file or in an entry, also one a newer entry hides.
+  const diff = ['-m', '-p', '--unified=0', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames'];
+  const added = git('log', '--full-history', ...diff, '--format=', since, base, '--', ...lists)
+    .split('\n')
+    .filter((line) => line.startsWith('+'))
+    .map((line) => csvLineOf(form, line.slice(1)));
+  const ofBase = new Set(added.map((row) => `${row.split(',')[0]},${timeOf(row)}`));
+  const isOfBase = ({ name, row }) => ofBase.has(`${name},${timeOf(row)}`);
   return new Map(entered.filter((entry) => !isOfBase(entry)).map(({ name, row }) => [name, row]));
 }
 
-// The two lists, also with a folder of entries beside each.
+// The two lists, each a file and a folder of entries.
 const RESULTS = /^docs\/(test-results|response-times)(\.csv$|\/)/;
 
 // The options `--name value` of a check of a list, or null for any other call.
@@ -310,13 +332,14 @@ function optionsOf(args, names) {
   return options;
 }
 
-// What a check of a list compares a pull request with: the text of the list at the commit the branch left its base at
-// (null when it had none), and whether the change is one of the two lists alone, as that of a measuring run is.
-function baseOf(root, commit, file) {
+// What a check of a list compares a pull request with: the text of the list `file` of `form`, with its entries, at the
+// commit the branch left its base at (null when it had none), and whether the change is one of the two lists alone, as
+// that of a measuring run is.
+function baseOf(root, commit, file, form) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
   const changed = git('diff', '--no-renames', '--name-only', '-z', commit).split('\0').filter(Boolean);
   return {
-    text: git('ls-tree', commit, '--', file) ? git('show', `${commit}:${file}`) : null,
+    text: listAt(form, git, commit, file) || null,
     isListsOnly: changed.every((name) => RESULTS.test(name)),
   };
 }
@@ -341,6 +364,7 @@ function isHeldByChange(result, before, { isListsOnly, log }) {
 
 module.exports = {
   DEFINITION,
+  ENTRIES,
   HEADER,
   IGNORE_PROBLEMS,
   LIST,

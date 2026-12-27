@@ -17,13 +17,17 @@ const ROUTER = "export const Routes = [{ path: '/a', element: <A /> }, { path: '
 const A = `/a,12.3,${hoursAgo(1)}`;
 
 // Judges a router and a file (none: no such file) in a directory of their own.
-function run({ text, router = ROUTER, args }) {
+function run({ text, router = ROUTER, args, entries = {} }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'response-times-check-'));
   try {
     fs.mkdirSync(path.join(root, 'src'));
     fs.mkdirSync(path.join(root, 'docs'));
     if (router !== undefined) fs.writeFileSync(path.join(root, 'src', 'App.tsx'), router);
     if (text !== undefined) fs.writeFileSync(path.join(root, 'docs', 'response-times.csv'), text);
+    fs.mkdirSync(path.join(root, 'docs', 'response-times'));
+    for (const [name, line] of Object.entries(entries)) {
+      fs.writeFileSync(path.join(root, 'docs', 'response-times', name), line);
+    }
     const output = [];
     const code = main(args ?? ['--root', root], { log: (line) => output.push(line), now: NOW });
     return { code, verdict: output[0], report: output.join('\n') };
@@ -232,6 +236,27 @@ describe('a pull request', () => {
     const { code, output } = judgeChange(csv(A, old), csv(A, old, '/c,0,0'), router);
     assert.equal(code, 1);
     assert.deepEqual(output.slice(-3), ['## Brought by this change', '', '- /c: unmeasured']);
+  });
+});
+
+describe('an entry beside the file', () => {
+  const name = `${hoursAgo(1).slice(0, 19).replace(/[-:]/g, '')}Z-0a1b2c3d.csv`;
+  const text = csv(A, `/b/{id},45.0,${hoursAgo(80)}`);
+
+  test('renews its row', () => {
+    assert.equal(run({ text }).code, 1);
+    const line = `0a1b2c3d,${hoursAgo(1)},45.0,,/b/{id}\n`;
+    const { code, verdict } = run({ text, entries: { [name]: line } });
+
+    assert.equal(code, 0);
+    assert.equal(verdict, 'All 2 pages measured within 72 h, 0 over 100 ms, 0 ignored');
+  });
+
+  test('that cannot be read ends with exit code 2', () => {
+    const { code, verdict } = run({ text, entries: { [name]: 'x\n' } });
+
+    assert.equal(code, 2);
+    assert.equal(verdict, 'Not judged: an entry in docs/response-times cannot be read');
   });
 });
 
