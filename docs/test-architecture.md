@@ -115,7 +115,7 @@ Adding a route therefore means adding a claim in `e2e-stack/specs/registry/` and
 there.
 
 The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
-runs it with the light checks (CI start rule in `CONTRIBUTING.md`) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
+runs it with the light checks ([their start](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks)) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
 fails before the stack is up. The same run loads every spec file of the harness that `e2e-stack/test-environments.json`
 sets `"ci": true` (`playwright test --list` over every project, with the two synthetic IBANs the fixtures need), so a
@@ -817,7 +817,8 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   info banner, and `GET /v2/user` with a synthetic account. A green run proves the
   outcome form renders that clerk name as a read-only signature and does not request a
   clerks list, not that the API returns those records or the logged-in staff member's
-  `verifiedName`. The session is a synthetic unsigned JWT, so a green run also does not
+  `verifiedName`. The full-page snapshot is the same synthetic dossier. The session is a
+  synthetic unsigned JWT, so a green run also does not
   prove login or token verification.
 - **The call-queue list spec answers the queue items itself.**
   `e2e/compliance-call-queue-list.spec.ts` fulfils
@@ -875,6 +876,14 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   with `Only transactions with passed AML check can be resumed`; `-34` intercepts
   `POST /v1/transaction/admin/:id/stop` and answers HTTP 400 with `Transaction is already stopped`. A green
   run proves how the dialogs render the refusal, not that the API refuses the stop or the resume.
+  `e2e/compliance-stop-resume-dialog.spec.ts` answers both calls the same way on a synthetic dossier and withdraws
+  `canPerformTransactionActions` in the reloaded one; a green run proves how the dialogs name the refusal and the
+  withdrawn permission, not that the API withdraws that permission. No full-stack case covers that combination:
+  the API derives `canPerformTransactionActions` from the role in the token of the session, and a running session
+  keeps that role. A role changed in the database does not reach it, the API refuses to renew its YubiKey proof
+  for another role (`HardwareKeySessionMismatch`), and a new sign-in leaves the screen with its open dialog. Only
+  a replaced session would bring both together, and that is no proof. The full-stack cases prove the two halves:
+  the API's refusal inside the dialog, and that Support is offered no route change.
 - **The full-stack route change, resume and chargeback specs SQL-seed a pending buy and batch it by SQL.**
   `e2e-stack/specs/compliance-cases.spec.ts` (the `/compliance/user/:id` route change cases, the
   stop-and-resume case and the transactions-tab chargeback case) writes, through `createTransaction` with
@@ -884,9 +893,11 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   change; the refusal case then sets that `buy_crypto.status` to `Batched` by SQL while the dialog is open, the
   stop-refusal case sets it to `Stopped` by SQL while the Stop dialog is open (another clerk's stop), and the
   payout-batch case inserts a `buy_crypto_batch` row and links the buy to it with status `PendingLiquidity` by
-  SQL before the screen opens. A green run does **not** prove that the bank-tx cron creates such a buy, that the
-  AML pipeline passes or holds it, that the payout pipeline batches it, that the customer mail is sent again
-  after a route change, or any payout or refund transfer, because those processes are off during the run.
+  SQL before the screen opens. The tab-switch case holds the browser's `PUT /v1/buyCrypto/:id` until the
+  screen has been checked and then lets it reach the API; the API itself is not slow there. A green run does
+  **not** prove that the bank-tx cron creates such a buy, that the AML pipeline passes or holds it, that the
+  payout pipeline batches it, that the customer mail is sent again after a route change, or any payout or
+  refund transfer, because those processes are off during the run.
 - **The full-stack AML note specs SQL-seed the purchase.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`resets a failed BuyCrypto AML check with a note via UI and logs it`,
@@ -1619,22 +1630,24 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   The tile shots replace WebAuthn: an available report resolves `PublicKeyCredential.getClientCapabilities` with `extension:prf`, a missing report removes `PublicKeyCredential` or `credentials.create` and `credentials.get`, and the preparing shot leaves `getClientCapabilities` pending; a green run does not prove real passkey support, behaviour when the browser reports `extension:prf` as `false`, or that the platform check eventually finishes.
 - **`e2e/passkey-login.spec.ts`: dismissed prompt.**
   The first `credentials.get` rejects with `NotAllowedError` and later calls succeed; a green run does not prove a real dismissal.
-- **`e2e/passkey-login.spec.ts`, "the Passkey tile of /login", and `e2e/login-wallets.spec.ts`: the prompt the tile
-  opens.**
-  With the switch `walletPasskeyTilePrompt` the Passkey tile of `/login`, without a fresh sign-in target (also with an
-  expired one), has `/wallet` open the passkey prompt without a click on Log in (product owner order of 2026-12-17);
+- **`e2e/passkey-login.spec.ts`, "/wallet opened directly" and "the Passkey tile of /login", and
+  `e2e/login-wallets.spec.ts`: the prompt `/wallet` opens by itself.**
+  `/wallet`, opened directly or by the Passkey tile of `/login` without a fresh sign-in target (also with an expired
+  one), opens the passkey prompt without a click on Log in (owner decision of 2026-12-26);
   with a fresh target it signs in on `/login` itself (`e2e/partner-onboarding-fee-login-return.spec.ts`, #2183,
   #2189). These cases run with the switch as the test switch set of `src/config/features/` holds it; its position off
   is covered by `src/__tests__/home-screen.test.tsx` and the full-stack case named below. The cases of
   `e2e/passkey-login.spec.ts` answer `credentials.get` with the in-page authenticator of the shots (or hold it open, or
-  reject it once), count its calls in `sessionStorage` across a reload, and note every login card a `MutationObserver`
-  sees added (`watchPasskeyPrompts` of `e2e/helpers/passkey-spec.ts`). A green run of them proves that the click opens
-  exactly one prompt without a Log in, that no login card is added between the click and the prompt, and that Cancel, a
-  dismissed prompt, a reload, Back and Forward after the wallet screen loaded open no second one. The tile case of
+  reject the first of each document), count its calls in `sessionStorage` across a reload, and note every login card a `MutationObserver`
+  sees added (`watchPasskeyPrompts` of `e2e/helpers/passkey-spec.ts`). A green run of them proves that the opening opens
+  exactly one prompt without a Log in, that no login card is added, that Cancel and a dismissed prompt end on the
+  choice, that they, Back and Forward open no second one, and that a reload opens one more. Every other spec with that
+  authenticator runs in a page that refuses a prompt before its first click (`answersWithoutClick` of
+  `e2e/passkey-desk-authenticator.ts`), so it starts on the choice. The tile case of
   `e2e/login-wallets.spec.ts` holds the prompt open and counts its calls in `window.__passkeyPrompts`, which a reload
   resets; it has no observer and checks single moments: the query is kept, the preparing view with Cancel shows, the
   login card, its Log in and the heading of `/login` do not, and one prompt opened. Its neighbour checks that `/wallet`
-  opened directly shows the login card without a prompt. A green run of that file proves no more than those moments: not
+  opened directly opens the prompt the same way. A green run of that file proves no more than those moments: not
   that no login card showed in between, and nothing across a reload, Back or Forward. Neither file proves a reload while
   the wallet screen is still loading, nor
   that a real browser keeps the click's user activation until the prompt (the restore of a kept session, the platform
@@ -1647,6 +1660,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   switch set): a green run does not prove a build whose file holds the switch off; the unit tests of
   `src/__tests__/home-screen.test.tsx` (the tile sends no request), `src/__tests__/connect-passkey.test.tsx` (the
   wallet reads none) and `src/__tests__/passkey-login-start.test.ts` (the accessor) cover that position of the file.
+  Every other full-stack spec refuses a prompt before the first click of the page (`refusePromptBeforeClick` of
+  `e2e-stack/specs/passkey-virtual-authenticator.ts`), as some browsers do, and signs in from the choice.
   In the full-stack cases the prompt fails in two ways, both refusals of the virtual authenticator
   (`NotAllowedError`), not a real cancelled dialog: the cases of a returning customer whose prompt is refused
   (PW-LG-007, PW-LG-022, through `signedOutReturningCustomer`) call `device.setUserVerified(false)`, and in the first
@@ -2684,7 +2699,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   opens `http://localhost:3001` through the forwarder, because the relying party is
   `localhost` and the stack hostname is not that host. The init script forces
   `extension:prf` when the browser reports false and reports user activation as active.
-  A green run proves the heading `Log in with your passkey` and the Log in button are
+  The page refuses the prompt `/wallet` opens by itself before the first click.
+  A green run proves the choice `Do you already have a DFX Web Wallet?` and its Log in with existing wallet are
   visible, the email field is absent, the address stays `/wallet`, and the login heading
   is absent. It does not prove a completed ceremony, a
   hardware authenticator, the production relying party, a real user activation, authenticator
@@ -2827,7 +2843,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   hidden; that the home Wallet tile stays hidden on the STG host without the flag; and that the home tile
   and the selection tile navigate to `/wallet` with the query kept (`?feature=Passkey…`) or with no query
   at all on the STG host, where the passkey stub then opens. Whether the wallet opens the passkey prompt
-  itself (only after the passkey login tile of `/login`, with the switch `walletPasskeyTilePrompt`) is not
+  itself is not
   part of it: `src/__tests__/home-screen.test.tsx` and `src/__tests__/connect-passkey.test.tsx` cover that.
   It does not prove a real browser address bar, a real session, the real passkey form or ceremony, the
   published SDK, or the menu entry (covered by `src/__tests__/navigation.test.tsx` and
@@ -2927,8 +2943,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   shot: the bundled `DFX` image of the standalone design, or the remote `logo` image without it. The home tiles are not rendered while the passkey form is open. The wallet card background
   comes from the app file `/images/berge.jpg`; every other picture of another host comes from its copy in `e2e/fixtures/external/` (`e2e/visual/fixtures.ts`). A green run does not prove that the public host
   serves those bytes. A green
-  run proves `/wallet` renders the spinner, the idle card (`Log in with your passkey` and
-  Log in), the blocked card (`This browser has no passkey support` and Close), the signed-in
+  run proves `/wallet` renders the spinner, the choice after a refused prompt (`Do you already have a DFX Web Wallet?` and
+  Log in with existing wallet), the blocked card (`This browser has no passkey support` and Close), the signed-in
   wallet without a lock card from those fixtures, and that the address
   stays `/wallet`. It does not
   prove a real browser report, a real session, a real passkey ceremony, a real API, or that
@@ -2969,9 +2985,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   proves how these states look; it does not prove that the DFX API offers the login, issues such a challenge, checks a
   signature or refuses one. `e2e-stack/specs/auth.spec.ts` tests the login against the real API.
 - **The key pair login unit test replaces the SDK and the app contexts.** `src/__tests__/connect-key-pair.test.tsx`
-  stubs `useApi`, `useSessionContext` and the settings and wallet contexts (translation returns the key) and answers the
-  three calls itself. A green run proves the requests the page sends, its messages and that a left page changes nothing,
-  against that harness. It does not prove the API's answers, a real signature or a real session.
+  stubs `useAuth`, `useSessionContext` and the settings and wallet contexts (translation returns the key) and answers the
+  three calls itself. A green run proves what the page passes to the calls, its messages and that a left page changes
+  nothing, against that harness. It does not prove the requests the SDK sends, the API's answers, a real signature or a
+  real session.
 - **The login wallet selection visual spec answers the bootstrap itself and runs on a test host.**
   `e2e/login-wallets.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with fixtures
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test

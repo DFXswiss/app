@@ -846,10 +846,12 @@ describe('TransactionsTable stop and resume', () => {
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
   });
 
-  it.each([
+  const stopAndResume = [
     { action: 'Stop', state: 'Processing', title: 'Transaktion stoppen', call: mockStopTransaction },
     { action: 'Resume', state: 'Stopped', title: 'Transaktion fortsetzen', call: mockResumeTransaction },
-  ])(
+  ];
+
+  it.each(stopAndResume)(
     'no longer confirms an open $action once the permission is withdrawn, and says why',
     async ({ action, state, title, call }) => {
       const notice = 'Du darfst auf diesem Konto keine Transaktionen mehr bearbeiten.';
@@ -872,6 +874,62 @@ describe('TransactionsTable stop and resume', () => {
       expect(screen.queryByText(title)).not.toBeInTheDocument();
     },
   );
+
+  it.each(stopAndResume)(
+    'names the withdrawn permission besides the API message when the reload of a refused $action withdraws it',
+    async ({ action, state, title, call }) => {
+      const notice = 'Du darfst auf diesem Konto keine Transaktionen mehr bearbeiten.';
+      let withdraw: () => void = () => undefined;
+      call.mockRejectedValue(new Error('Transaction action refused'));
+      mockGetTransactionByUid.mockResolvedValue(detail(state));
+      const { withdrawActions } = renderTable({ transactions: [tx()], onStatusChanged: () => withdraw() });
+      withdraw = withdrawActions;
+
+      await click(screen.getByText('T-TAB-100'));
+      await click(await screen.findByRole('button', { name: action }));
+      const dialog = within(dialogPanel(title));
+      await click(dialog.getByRole('button', { name: action }));
+
+      expect(await dialog.findByText('Transaction action refused')).toBeInTheDocument();
+      expect(dialog.getByText(notice)).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: action })).toBeDisabled();
+      expect(call).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  // A safeguard: a locked dialog covers the rows, but a click sent by script still reaches them, as here.
+  it.each(
+    stopAndResume.flatMap((row) => [
+      { ...row, outcome: 'succeeds', settle: (d: ReturnType<typeof deferred<void>>) => d.resolve() },
+      {
+        ...row,
+        outcome: 'is refused',
+        settle: (d: ReturnType<typeof deferred<void>>) => d.reject(new Error('Refused for the first')),
+      },
+    ]),
+  )('leaves the $action dialog of another transaction alone when the first one $outcome', async (row) => {
+    const { action, state, title, call, settle } = row;
+    const first = deferred<void>();
+    call.mockReturnValue(first.promise);
+    mockGetTransactionByUid.mockResolvedValue(detail(state));
+    renderTable({ transactions: [tx(), tx({ id: 101, uid: 'T-TAB-101' })], onStatusChanged: jest.fn() });
+
+    await click(screen.getByText('T-TAB-100'));
+    await click(await screen.findByRole('button', { name: action }));
+    await click(within(dialogPanel(title)).getByRole('button', { name: action }));
+    expect(call).toHaveBeenCalledWith(100);
+
+    await click(screen.getByText('T-TAB-101'));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: action })).toHaveLength(2));
+    await click(screen.getAllByRole('button', { name: action })[0]);
+    expect(within(dialogPanel(title)).getByRole('button', { name: action })).toBeEnabled();
+
+    await act(async () => {
+      settle(first);
+    });
+    expect(within(dialogPanel(title)).getByRole('button', { name: action })).toBeEnabled();
+    expect(screen.queryByText('Refused for the first')).not.toBeInTheDocument();
+  });
 
   it('cancels the stop dialog', async () => {
     renderTable({ transactions: [tx()] });

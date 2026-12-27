@@ -1,5 +1,5 @@
 import { ApexOptions } from 'apexcharts';
-import { ComponentProps, useEffect, useMemo, useState } from 'react';
+import { ComponentProps, type JSX, useEffect, useMemo, useState } from 'react';
 import Chart from 'react-apexcharts';
 
 type ChartProps = ComponentProps<typeof Chart>;
@@ -64,9 +64,14 @@ export default function LazyChart(props: ChartProps): JSX.Element {
     return () => observer.disconnect();
   }, [placeholder]);
 
+  // A height in percent counts from the element around the chart, so that element takes it too; a height in pixels is
+  // the chart's own.
   if (visible)
     return (
-      <div data-drawing={drawn ? undefined : ''}>
+      <div
+        data-drawing={drawn ? undefined : ''}
+        style={typeof props.height === 'string' ? { height: props.height } : undefined}
+      >
         <Chart {...props} options={options} />
       </div>
     );

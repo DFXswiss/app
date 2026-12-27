@@ -66,10 +66,9 @@ describe('feature configuration files', () => {
     expect(text).toBe(`${JSON.stringify(JSON.parse(text), null, 2)}\n`);
   });
 
-  // Owner decision of 2026-12-14: the feature switches of Staging and Production are always identical, and a difference
-  // is a bug (CONTRIBUTING.md, "Staging and Production have identical feature switches"). No switch is excepted, and
-  // this test has no allowlist and no skip. An activation or deactivation changes the line of the switch in stg.json and
-  // in prd.json in the same pull request, one line per environment. The check compares the two files, never a value
+  // Holds stg.json and prd.json to the A38 method
+  // (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches). No switch is excepted, and
+  // this test has no allowlist and no skip. The check compares the two files, never a value
   // with a copy; loc.json and test.json are not part of it.
   it('keeps the feature switches of Staging and Production identical', () => {
     const differences = stagingProductionDifferences(
