@@ -2709,7 +2709,9 @@ describe('HardwareKeyGate', () => {
       await act(async () => undefined);
       expect(screen.getByTestId('hardware-key-gate-touch')).toBeInTheDocument();
 
-      await act(async () => credential.resolve({ credentialId: 'cred', clientDataJSON: 'cd', attestationObject: 'ao' }));
+      await act(async () =>
+        credential.resolve({ credentialId: 'cred', clientDataJSON: 'cd', attestationObject: 'ao' }),
+      );
       await waitFor(() => expect(mockSetToken).toHaveBeenCalledTimes(1));
       expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
       expect(screen.getByText('staff tool 1')).toBeVisible();
