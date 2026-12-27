@@ -1,3 +1,5 @@
+import type { Feature } from '../../../config/feature-flags';
+
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
@@ -90,8 +92,10 @@ export function walletKycPath(from: WalletPage): string {
 }
 
 // The switch of each wallet page that has one (src/config/features/): App.tsx answers 404 for the page while it is off.
-// This file names the switches only and reads no configuration, so scripts can load it without the app's build.
-export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, string>> = {
+// This file names the switches only and reads no configuration, so scripts can load it without the app's build (the
+// import of the switch names is a type only, which Node and the build drop). The names are typed against the switch
+// list (Feature of feature-flags.ts), so a renamed or removed switch fails the type check instead of counting as off.
+export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, Feature>> = {
   ultra: 'ultra',
   referral: 'walletReferral',
   support: 'walletSupport',
@@ -101,7 +105,7 @@ export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, string>> = {
 };
 
 // Whether a switch is on; the app passes its feature configuration (passkey-desk.tsx), the default counts every one on.
-export type WalletSwitchOn = (name: string) => boolean;
+export type WalletSwitchOn = (name: Feature) => boolean;
 const everySwitchOn: WalletSwitchOn = () => true;
 
 // The return target of /wallet/kyc from its search: a wallet page other than the KYC page itself whose switch is on,

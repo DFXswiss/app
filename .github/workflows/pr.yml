@@ -203,6 +203,12 @@ jobs:
           node scripts/checks/visual-image.mjs
           node scripts/checks/passkey-visual-catalog.mjs
 
+      # In a job with `container:` a `run` step defaults to sh, not Bash: Bash-only syntax there needs the Bash shell.
+      - name: Check the shell of container jobs
+        run: |
+          node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/container-shell.mjs' scripts/checks/container-shell.test.mjs
+          node scripts/checks/container-shell.mjs
+
       # SEC-085: every deploy job that reads a secret runs only on its branch and in its GitHub environment.
       - name: Check the deploy environments
         run: node --test scripts/checks/deploy-environments.test.mjs
