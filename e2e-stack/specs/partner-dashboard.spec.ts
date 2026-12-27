@@ -92,7 +92,8 @@ test.describe('WalletPartner dashboard without the API signal', () => {
     expect(body.capabilities?.canViewPaymentSummary).not.toBe(true);
 
     await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible();
-    await expect(page).toHaveURL(/\/partner-dashboard\?lang=en$/u);
+    // the app takes `lang` out of the address bar once it has read it; the path stays
+    await expect(page).toHaveURL(/\/partner-dashboard$/u);
     await expect(page.getByTestId('wallet-partner-dashboard-root')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
