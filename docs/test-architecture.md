@@ -3814,7 +3814,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `src/__tests__/hardware-key-gate.test.tsx` runs the real gate and its hook against a small React auth state, a
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
-  renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
+  renewal. It also proves that a renewal whose token another tab replaced by a new proven token (the test's auth state
+  sets that token) ends to the open screen without a further prompt while it checks or reads its status, waits for the
+  page to come in front, loads its login options or verifies a touch, that its open prompt is aborted (the stubbed
+  prompt's `AbortSignal`) without a cancelled screen, and that a signature of the helper and a WebAuthn registration of
+  a renewal run on. It does not prove the API's answers, the helper's behaviour, how a real browser shares a token
+  between tabs or the browser's access to the loopback port.
   The outdated helper is a stubbed status without `namespaces` and a stubbed refusal with the code `namespace_refused`;
   a green run proves which path and which screens follow from those answers, not that a real outdated helper gives
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
