@@ -815,7 +815,7 @@ async function makeTradeReady(page: Page, address: string): Promise<void> {
 /**
  * Reloads the wallet's sell page and waits for it up to the action that pays the sale (saleReady). Where the harness's
  * wallet-api has `sessionReloadSecret` on, the reload opens the wallet again by itself (CONTRIBUTING.md, "Reload of the
- * passkey wallet"); where the page asks for the passkey instead, the person signs in with it.
+ * DFX Web Wallet"); where the page asks for the passkey instead, the person signs in with it.
  */
 async function reloadSell(page: Page): Promise<void> {
   await page.reload();

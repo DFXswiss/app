@@ -1,10 +1,15 @@
-import { Buy, FiatPaymentMethod, PersonalIbanProvider, VirtualIban } from '@dfx.swiss/react';
+import {
+  Buy,
+  FiatPaymentMethod,
+  PersonalIbanProvider,
+  VirtualIban,
+  isUnrecognizedPersonalIbanSelector,
+} from '@dfx.swiss/react';
 import {
   deriveEffectivePersonalIbanProvider,
   getYapealAlternative,
   isExplicitPersonalIbanRequest,
   isPersonalIbanApplicable,
-  isUnrecognizedPersonalIbanSelector,
   isVerifiedFrickPersonalIbanResponse,
   isVerifiedYapealPersonalIbanResponse,
 } from './personal-iban';

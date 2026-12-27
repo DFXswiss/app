@@ -47,5 +47,6 @@
   "walletReferral": false,
   "complianceBankDataReReview": true,
   "walletSupport": false,
-  "walletKyc": false
+  "walletKyc": false,
+  "sparPlaceDetails": false
 }

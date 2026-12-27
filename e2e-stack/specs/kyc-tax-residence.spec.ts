@@ -41,7 +41,8 @@
  * form by its placeholder (`0.00`) and the target asset of the swap by the picker's text (`Select...`).
  * The quote gate is checked on /buy, /buy/info, /sell, /sell/info and /swap, on the passkey wallet's own pages
  * /wallet/buy and /wallet/sell (a wallet the case registers with a virtual passkey, as passkey-wallet.spec.ts does; they
- * follow the app switch walletTradePages), and in the order forms of the Safe (deposit, withdrawal, swap). Four of
+ * follow the app switch walletTradePages, and /wallet/buy also walletBuyFlow: the wallet's own purchase names the missing
+ * tax residence without a way into the step), and in the order forms of the Safe (deposit, withdrawal, swap). Four of
  * these cases need more than the harness supplies, ask the API first and are skipped with the reason it gave:
  * - /swap needs the swap routes mounted (feature flag `swap`) and the process Swap on (`!Swap` in
  *   DISABLED_PROCESSES): the case asks PUT /v1/swap/paymentInfos and is skipped on the unmounted-route answer (404)
@@ -93,6 +94,7 @@ import {
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { testEmail } from './fixtures/test-data';
+import { walletBuyFlowOn } from './fixtures/wallet-buy';
 import {
   setWalletApiReachable,
   waitForAccountSynced,
@@ -1686,7 +1688,8 @@ test.describe('KYC step TaxResidence', () => {
       expect(step.status).toBe('InProgress');
     }
 
-    // The passkey wallet's own pages /wallet/buy and /wallet/sell hold the same buy and sell forms (wallet-trade.tsx).
+    // The passkey wallet's own pages /wallet/buy and /wallet/sell hold the same buy and sell forms (wallet-trade.tsx);
+    // with the switch walletBuyFlow on, /wallet/buy shows the wallet's own purchase instead (wallet-buy-flow.tsx).
     // The wallet is registered with a virtual passkey and signs in to the DFX API with its own address, as in
     // passkey-wallet.spec.ts; its DFX account is then made ready for trading by SQL, without a TaxResidence step.
 
@@ -1750,10 +1753,14 @@ test.describe('KYC step TaxResidence', () => {
       return { address, userDataId: user.userDataId, device };
     }
 
-    test('/wallet/buy without the self-certification shows the hint, and Declare tax residence opens the step', async ({
+    // Follows the switch walletBuyFlow of the test switch set. On: the wallet's own purchase has no way into the main app,
+    // it names the missing tax residence in a notice without a button and keeps its main button off. Off: the page holds
+    // the app's buy form, whose hint opens the KYC step.
+    test('/wallet/buy without the self-certification names the missing tax residence, and only the app form opens the step', async ({
       page,
     }) => {
       test.setTimeout(420_000);
+      const ownPurchase = walletBuyFlowOn();
       const wallet = await tradeReadyWallet(page, 'E2E tax buy wallet');
       if (!wallet) return;
 
@@ -1766,7 +1773,19 @@ test.describe('KYC step TaxResidence', () => {
           message: `PUT /v1/buy/paymentInfos of /wallet/buy must be answered with ${TAX_RESIDENCE_REQUIRED}`,
         })
         .toContain(TAX_RESIDENCE_REQUIRED);
-      await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+      const buy = walletPage(page, 'Buy');
+      if (ownPurchase) {
+        const notice = buy.getByTestId('wallet-buy-kyc');
+        await expect(notice).toContainText('This purchase needs your tax residence. The wallet cannot record it yet.', {
+          timeout: 30_000,
+        });
+        await expect(notice.getByRole('button')).toHaveCount(0);
+        await expect(notice.getByRole('link')).toHaveCount(0);
+        await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+        await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/);
+        return;
+      }
+      await expect(buy.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
       await expectHintOpensStep(page, wallet.userDataId);
     });
 
