@@ -248,9 +248,13 @@ test.describe('Compliance user: files and reload', () => {
     const dialog = page.getByRole('dialog', { name: 'Transaktion stoppen' });
     await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
 
-    await expect(page.getByText(`Reload failed: ${RELOAD_REFUSED}`, { exact: true })).toBeVisible();
+    const message = page.getByText(`Reload failed: ${RELOAD_REFUSED}`, { exact: true });
+    await expect(message).toBeVisible();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText(KYC_FILE.name, { exact: true })).toBeVisible();
+    // the transaction is at the end of the page, the message at its top
+    await message.scrollIntoViewIfNeeded();
+    await expect(message).toBeInViewport({ ratio: 1 });
     await page.mouse.move(0, 0);
     await shoot(page, 'reload-failed');
     expect(unexpected).toEqual([]);

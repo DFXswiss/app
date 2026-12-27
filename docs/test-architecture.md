@@ -301,13 +301,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   those transactions. The template cases of that spec hold a request to `POST /v1/support/template/resolve` or
   `POST /v1/support/template/placeholders` until the screen's waiting state is checked and then pass it on unchanged
   to the real API; they answer nothing themselves.
-- **The reply-suggestion tests add the signal the API does not send yet.**
-  `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id … a suggested reply`) submits the
-  suggestion through the real `POST /v1/support/issue/:id/suggestion` and decides it on the screen through the real API,
-  but adds `capabilities.canHandleReplySuggestions` to the real answer of `GET /v2/user`: the API of the stack has the
-  endpoints and not the signal, and without it the screen never asks for a suggestion. A green run proves that the
-  screen shows the stored suggestion, hands an accepted text to the composer and that the API records both decisions,
-  not that the API offers the feature to a Support session.
+- **The reply-suggestion tests follow the position of the API of the stack.**
+  `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id … a suggested reply …`) reads
+  `capabilities.canHandleReplySuggestions` from the real `GET /v2/user`, records it (annotation `switch`,
+  `dfx-api:replySuggestions=on|off`) and submits the suggestion through the real
+  `POST /v1/support/issue/:id/suggestion`. While the API does not send the capability, a green run proves that the
+  screen shows no stored suggestion and never asks for one, and the cases Accept and Discard are skipped with that
+  reason: it does not prove that a decision reaches the API.
 - **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
   itself.** `e2e-stack/specs/compliance.spec.ts`
   (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,
