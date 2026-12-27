@@ -1069,6 +1069,13 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `e2e-stack/specs/compliance.spec.ts` inserts a `kyc_step` named `Recommendation` in status
   `InternalReview`, on a synthetic account at KYC level 30 with completed personal data. A green run
   does **not** prove that the customer KYC flow creates that open step.
+- **The full-stack case of a Recommendation step in review SQL-writes the recommender and the open step.**
+  `e2e-stack/specs/kyc.spec.ts` (the case of `/kyc?step=Recommendation` in review) writes into a factory account at
+  KYC level 50 a ref code generated for the run, `tradeApprovalDate` and `buyVolume`, as `fixtures/invitation.ts` writes a referrer, and inserts for the customer a `kyc_step` named
+  `Recommendation` in status `InProgress` by SQL (the harness has `TradeApprovalDate` off, so no flow opens it). The
+  customer enters the ref code through the screen and the real `PUT /v2/kyc/data/recommendation/:id`. A green run does
+  **not** prove that the customer KYC flow opens that step, and with `KycRecommendationReview` off it does not prove what
+  the screen shows after the API's review job has run.
 - **Full-stack file-opening specs SQL-insert the open upload step (SEC-073).**
   `e2e-stack/specs/kyc.spec.ts` (`uploadRealAdditionalDocument`, used by the `/file/:id` tests) and
   `e2e-stack/specs/compliance.spec.ts` (`uploadPngAndSvg`, used by the SEC-073 file preview tests)
@@ -2985,9 +2992,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   proves how these states look; it does not prove that the DFX API offers the login, issues such a challenge, checks a
   signature or refuses one. `e2e-stack/specs/auth.spec.ts` tests the login against the real API.
 - **The key pair login unit test replaces the SDK and the app contexts.** `src/__tests__/connect-key-pair.test.tsx`
-  stubs `useApi`, `useSessionContext` and the settings and wallet contexts (translation returns the key) and answers the
-  three calls itself. A green run proves the requests the page sends, its messages and that a left page changes nothing,
-  against that harness. It does not prove the API's answers, a real signature or a real session.
+  stubs `useAuth`, `useSessionContext` and the settings and wallet contexts (translation returns the key) and answers the
+  three calls itself. A green run proves what the page passes to the calls, its messages and that a left page changes
+  nothing, against that harness. It does not prove the requests the SDK sends, the API's answers, a real signature or a
+  real session.
 - **The login wallet selection visual spec answers the bootstrap itself and runs on a test host.**
   `e2e/login-wallets.spec.ts` fulfils geolocation-db with `CH`, the bootstrap GETs with fixtures
   and every `/v2/**` call with 401, so `/login/wallet` stays signed out. The navigation test
