@@ -18,9 +18,14 @@ export interface StaffSessionCapabilities {
   canOpenSupportStaffArea: boolean;
   canUseDebugQuery: boolean;
   canManuallySetAmlPass: boolean;
+  // Whether the API takes the clerk's note with a manual AML decision or reset and writes it into the customer's KYC log
+  // itself; without it the app sends no note and writes the log entry, so the note is never lost
+  canSendAmlNote: boolean;
   canTransferMessageFileToKycFile: boolean;
   canAssignBankTxToBuy: boolean;
   canAssignBankTx: boolean;
+  // The reply suggestions of a support issue: GET support/issue/:id/suggestion and its accept and reject
+  canHandleReplySuggestions: boolean;
   // The support departments whose issues the session may list and handle
   supportDepartments: Department[];
   // The departments the session chooses from when it files a note; empty when the API picks the session's own
@@ -67,9 +72,11 @@ export function staffSessionCapabilities(user: object | undefined): StaffSession
     canOpenSupportStaffArea: capabilities?.canOpenSupportStaffArea === true,
     canUseDebugQuery: capabilities?.canUseDebugQuery === true,
     canManuallySetAmlPass: capabilities?.canManuallySetAmlPass === true,
+    canSendAmlNote: capabilities?.canSendAmlNote === true,
     canTransferMessageFileToKycFile: capabilities?.canTransferMessageFileToKycFile === true,
     canAssignBankTxToBuy: capabilities?.canAssignBankTxToBuy === true,
     canAssignBankTx: capabilities?.canAssignBankTx === true,
+    canHandleReplySuggestions: capabilities?.canHandleReplySuggestions === true,
     supportDepartments: departments(capabilities?.supportDepartments),
     supportNoteDepartments: departments(capabilities?.supportNoteDepartments),
   };

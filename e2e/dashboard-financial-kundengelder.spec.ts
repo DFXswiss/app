@@ -8,7 +8,9 @@ import { withStaffCapabilities } from './helpers/staff-capabilities';
  * booked-diff table, and the bookings subpage for one statement line.
  *
  * Auth is a synthetic Admin JWT. Shell reads and the extract are mocked, the same way as
- * the Log Validity spec. Figures and account numbers are fictional. The buy-crypto
+ * the Log Validity spec. The extract is mocked as the server sends it since DFXswiss/backend#7034:
+ * the empty bank already as an empty sheet, the diffs with their account and position names;
+ * the screen requests no bank list (GET /v1/bank) any more. Figures and account numbers are fictional. The buy-crypto
  * bookings page has 4023 fictional rows dated in the fixture year. A green run does not prove
  * production auth or that the API returns this extract.
  *
@@ -45,10 +47,20 @@ async function json(route: Route, body: unknown): Promise<void> {
   await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
+// The extract as the server answers it (DFXswiss/backend#7034): every DFX bank account is listed, a bank without
+// movements as an empty account and an empty sheet named after the bank, and every diff names its account and
+// position. The screen requests nothing else.
 const EXTRACT = {
   year: 2026,
   eurRate: 0.95,
   accounts: [
+    {
+      key: `${QUIET_IBAN}|EUR`,
+      name: 'Quiet Bank EUR',
+      iban: QUIET_IBAN,
+      currency: 'EUR',
+      lines: [],
+    },
     {
       key: SAMPLE_IBAN,
       name: 'Sample Bank CHF',
@@ -69,8 +81,17 @@ const EXTRACT = {
       live: BUY_CRYPTO_AFTER_FEE,
       booked: BUY_CRYPTO_AFTER_FEE,
       delta: 0,
+      account: 'Sample Bank CHF',
+      position: 'BuyCrypto after Fee',
     },
-    { key: 'CheckoutLtdCHF|Checkout', live: 40, booked: 40, delta: 0 },
+    {
+      key: 'CheckoutLtdCHF|Checkout',
+      live: 40,
+      booked: 40,
+      delta: 0,
+      account: 'Checkout CHF',
+      position: 'Checkout',
+    },
   ],
   sheets: [
     {
@@ -149,13 +170,24 @@ const EXTRACT = {
       closingBalance: 40,
       openingCheck: 'unchecked',
     },
+    {
+      key: `${QUIET_IBAN}|EUR`,
+      name: 'Quiet Bank EUR',
+      iban: QUIET_IBAN,
+      currency: 'EUR',
+      periodStart: '2026-01-01',
+      periodEnd: '2026-12-31',
+      soll: [],
+      haben: [],
+      rows: [],
+      sollSum: 0,
+      habenSum: 0,
+      control: 0,
+      closingBalance: 0,
+      openingCheck: 'unchecked',
+    },
   ],
 };
-
-const BANKS = [
-  { name: 'Quiet Bank', iban: QUIET_IBAN, currency: 'EUR' },
-  { name: 'Sample Bank', iban: SAMPLE_IBAN, currency: 'CHF' },
-];
 
 const LINES = {
   year: 2026,
@@ -177,7 +209,7 @@ const LINES = {
   }),
 };
 
-async function installRoutes(page: Page, extract: unknown = EXTRACT, banks: unknown = BANKS): Promise<void> {
+async function installRoutes(page: Page, extract: unknown = EXTRACT): Promise<void> {
   await page.route('**/v1/**', async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -188,7 +220,6 @@ async function installRoutes(page: Page, extract: unknown = EXTRACT, banks: unkn
       return json(route, []);
     }
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return json(route, null);
-    if (request.method() === 'GET' && path === '/v1/bank') return json(route, banks);
     if (request.method() === 'GET' && path.startsWith('/v1/dashboard/financial/kundengelder/lines')) {
       return json(route, LINES);
     }
@@ -231,9 +262,18 @@ test.describe('Kundengelder year extract', () => {
     await page.clock.install({ time: new Date('2026-10-02T12:00:00Z') });
     await page.clock.resume();
     await installRoutes(page);
+    const bankListRequests: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/v1/bank') bankListRequests.push(request.url());
+    });
     await page.goto(`/dashboard/financial/kundengelder?session=${encodeURIComponent(jwt())}&lang=de`);
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: 'Kundengelder' })).toBeVisible();
+    const comparison = page.locator('table', { has: page.locator('thead').getByText('Gebucht', { exact: true }) });
+    await expect(comparison.getByRole('cell', { name: 'Checkout CHF', exact: true })).toBeVisible();
+    await expect(comparison.getByRole('cell', { name: 'Checkout', exact: true })).toBeVisible();
+    await expect(comparison.getByRole('cell', { name: 'CheckoutLtdCHF|Checkout' })).toHaveCount(0);
+    expect(bankListRequests).toEqual([]);
     await expect(page.getByRole('heading', { name: 'Sample Bank CHF' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Checkout CHF' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Quiet Bank EUR' })).toHaveCount(0);
@@ -270,7 +310,7 @@ test.describe('Kundengelder year extract', () => {
     const extract = {
       year: 2026,
       eurRate: 0.95,
-      accounts: [],
+      accounts: [{ key: `${iban}|EUR`, name: 'Sample Mismatch EUR', iban, currency: 'EUR', lines: [] }],
       diffs: [],
       sheets: [
         {
@@ -298,7 +338,7 @@ test.describe('Kundengelder year extract', () => {
     await page.setViewportSize({ width: 1440, height: 1520 });
     await page.clock.install({ time: new Date('2026-10-02T12:00:00Z') });
     await page.clock.resume();
-    await installRoutes(page, extract, [{ name: 'Sample Mismatch', iban, currency: 'EUR' }]);
+    await installRoutes(page, extract);
     await page.goto(`/dashboard/financial/kundengelder?session=${encodeURIComponent(jwt())}&lang=de`);
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('heading', { name: 'Sample Mismatch EUR' })).toBeVisible();

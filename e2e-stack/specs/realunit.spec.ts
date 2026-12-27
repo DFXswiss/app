@@ -13,10 +13,10 @@
  * the RealUnit account view, bank buy (with legal and client policy), receipt and customer referral controllers and
  * the staff controllers of the dashboard (admin quotes, transactions and holders, stats, support, compliance, the staff
  * referral controller, insiders, prize-wallet alerts, buy limit), but not RealUnitController (transfer, swap, pay, the
- * public holders and tokenInfo), which answers 404. The staff routes, reads and changes, serve DFX internal staff and
- * the RealUnit role; confirm-payment, manual-prize and payout retry refuse the RealUnit role with 403, and every staff
- * route refuses a plain User with 403. See the RealUnit entries of
- * docs/test-architecture.md for what a green run does not prove.
+ * public holders and tokenInfo) or RealUnitTransferCostLimitController (the transfer cost limits), which answer 404.
+ * The staff routes, reads and changes, serve DFX internal staff and the RealUnit role; confirm-payment, manual-prize and
+ * payout retry refuse the RealUnit role with 403, and every staff route refuses a plain User with 403. See the RealUnit
+ * entries of docs/test-architecture.md for what a green run does not prove.
  *
  * Subgraph-backed surfaces (admin holders / holder count / account history) answer 503 here, because the e2e API has
  * no RealUnit graph URL; Aktionariat price is mocked.
@@ -174,6 +174,20 @@ async function clearedRealUnitJwt(): Promise<string> {
   if (userRow?.userDataId == null) throw new Error(`RealUnit: no userDataId for RealUnit wallet ${wallet.address}`);
   await ensureStaffKycClearance(userRow.userDataId, 'RealUnit');
   return jwt;
+}
+
+const TRANSFER_COST_LIMIT = 'realunit/admin/transfer-cost-limit';
+
+/**
+ * Whether the API serves the transfer cost limits: it mounts their routes only with its switch realUnit on and answers
+ * 404 otherwise. Records the position on the case.
+ */
+async function followTransferCostLimits(jwt: string): Promise<boolean> {
+  let status: number | undefined;
+  await apiGet(TRANSFER_COST_LIMIT, { jwt, expectOk: false, onStatus: (s) => (status = s) });
+  expect([200, 404], 'GET admin/transfer-cost-limit is served or not mounted').toContain(status);
+  test.info().annotations.push({ type: 'switch', description: `dfx-api:realUnit=${status === 200 ? 'on' : 'off'}` });
+  return status === 200;
 }
 
 /** Opens the navigation menu of the current page and returns it once an entry shows. */
@@ -632,6 +646,72 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
+  // The transfer cost limits come from RealUnitTransferCostLimitController, which the API mounts only with realUnit on.
+  // The panel follows the answer of the real API: with 404 both limits are not available, without a form; with 200 the
+  // form shows. Neither shows an error hint. It does not prove saving the limits (the next case).
+  test('/realunit/treasury: the panel of the transfer cost limits follows whether the API serves them', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Compliance');
+    const isServed = await followTransferCostLimits(jwt);
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`,
+    );
+
+    await openScreen(page, '/realunit/treasury', jwt);
+
+    expect((await answered).status(), 'the page gets the same answer').toBe(isServed ? 200 : 404);
+    const panel = page.getByTestId('transfer-cost-limit-panel');
+    await expect(panel.getByRole('heading', { name: 'Max ETH per transfer' })).toBeVisible();
+    await expect(panel.getByRole('heading', { name: 'Max CHF per customer per month' })).toBeVisible();
+    await expect(panel.getByText('Not available')).toHaveCount(isServed ? 0 : 2);
+    await expect(panel.getByRole('textbox')).toHaveCount(isServed ? 2 : 0);
+    await expect(panel.getByRole('button', { name: 'Save' })).toHaveCount(isServed ? 1 : 0);
+    await expect(panel.getByText(ERROR_HINT)).toHaveCount(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // Staff save both limits, typed with thousands separators, and read them back after a reload; the API holds the same
+  // values. Skipped while the API does not serve the limits. Every save adds a row and the newest one counts
+  // (realunit-transfer-cost-limit.service.ts of DFXswiss/backend), so removing the new rows restores the limits.
+  test('/realunit/treasury: saved transfer cost limits are still there after a reload', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    test.skip(!(await followTransferCostLimits(jwt)), 'the API does not serve the transfer cost limits');
+    const newest = await queryOne<{ id: number }>('SELECT max(id) AS id FROM real_unit_transfer_cost_limit');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    try {
+      await openScreen(page, '/realunit/treasury', jwt);
+      const panel = page.getByTestId('transfer-cost-limit-panel');
+      const eth = panel.getByRole('textbox', { name: 'Max ETH per transfer' });
+      const chf = panel.getByRole('textbox', { name: 'Max CHF per customer per month' });
+      await expect(eth).toBeEnabled();
+      await eth.fill('0.0375');
+      await chf.fill("1'234.50");
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' && new URL(response.url()).pathname === `/v1/${TRANSFER_COST_LIMIT}`,
+      );
+      await panel.getByRole('button', { name: 'Save' }).click();
+      expect((await saved).status(), 'PUT admin/transfer-cost-limit answered 200').toBe(200);
+
+      await openScreen(page, '/realunit/treasury', jwt);
+      await expect(eth).toHaveValue('0.0375');
+      await expect(chf).toHaveValue('1234.50');
+      expect(await apiGet(TRANSFER_COST_LIMIT, { jwt })).toMatchObject({
+        maxEthPerTransfer: '0.037500000000000000',
+        maxChfPerCustomerMonth: '1234.50',
+      });
+    } finally {
+      await queryRows('DELETE FROM real_unit_transfer_cost_limit WHERE id > $1', [newest?.id ?? 0]);
+    }
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
   // GET /v1/realunit/admin/holders is mounted (RealUnitAdminController) but needs the RealUnit graph, which the e2e
   // API has no URL for, so it answers 503 and the screen shows the failure sentence.
   test('/realunit/holders shows the failure sentence while the RealUnit graph is not configured', async ({ page }) => {
@@ -1003,6 +1083,34 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
+  // A RealUnit customer (the `RealUnit` service provider on the account, the API's scope of the RealUnit support list)
+  // opens a ticket as the RealUnit app does (X-Client `realunit-app`). The non-empty list shows it without the App
+  // column of the DFX dashboard: the RealUnit support screen does not show that column, whatever source a ticket has.
+  test('/realunit/support lists a RealUnit ticket without the App column', async ({ page }) => {
+    const customer = await createUser({ tag: 'ru-support-source' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    const name = `E2E RealUnit list ticket ${customer.userDataId}`;
+    await createSupportIssue(customer.jwt, { type: 'GenericIssue', name, client: 'realunit-app' });
+
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/support', jwt);
+    await page.getByPlaceholder('Search by ID, UID, name, clerk, message...').fill(name);
+
+    const row = page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
+    await expect(row).toBeVisible({ timeout: 15000 });
+    // The header row is there with the columns this screen shows, so the thead lookup can match a header at all; among
+    // them there is no App.
+    for (const label of ['Type', 'Name', 'Clerk', 'State']) {
+      await expect(tableHeader(page, label)).toBeVisible();
+    }
+    await expect(tableHeader(page, 'App')).toHaveCount(0);
+    await expect(row.getByRole('cell', { name: 'RealUnit', exact: true })).toHaveCount(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
   test('/realunit/support/issue/:id with implausible id shows clean ErrorHint', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
@@ -1163,11 +1271,12 @@ test.describe('RealUnit area', () => {
     };
     const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
 
+    // the processes the setting lists already (scripts/up.sh) stay off
     await withDb((client) =>
       client.query(
         `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [JSON.stringify(['RealUnitCustomerExport'])],
+        [JSON.stringify([...((before ? JSON.parse(before.value) : []) as string[]), 'RealUnitCustomerExport'])],
       ),
     );
     try {

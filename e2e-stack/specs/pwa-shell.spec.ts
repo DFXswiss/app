@@ -174,7 +174,8 @@ test.describe('Installable wallet', () => {
         .poll(() => viewportContent(phonePage), { timeout: 20000 })
         .toMatch(/^width=device-width, ?initial-scale=1, maximum-scale=1$/);
     } finally {
-      await phone.close();
+      // A close that fails (the browser is gone already) must not replace the error of the case itself.
+      await phone.close().catch(() => undefined);
     }
   });
 });

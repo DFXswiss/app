@@ -19,7 +19,6 @@ jest.mock('@dfx.swiss/react', () => ({
   Blockchain: {
     ARBITRUM: 'Arbitrum',
     ARKADE: 'Arkade',
-    ARWEAVE: 'Arweave',
     BASE: 'Base',
     BINANCE_SMART_CHAIN: 'Bsc',
     BITCOIN: 'Bitcoin',
@@ -401,16 +400,15 @@ describe('FeatureTree', () => {
     const agent = login?.tiles.find((tile) => tile.id === 'login-with-agent');
     expect(agent).toEqual({
       id: 'login-with-agent',
-      title: 'AI agent',
+      title: 'Key pair (suitable for AI agents)',
       img: '/images/wallets/ai-agent.svg',
       feature: 'agent',
       openOnTestNetwork: true,
-      wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
-      blockchains: [Blockchain.ETHEREUM],
+      link: '/login/key-pair',
     });
   });
 
-  it('makes the login-with-passkey tile a link to /wallet like the other entries of the passkey wallet', () => {
+  it('gives the login-with-passkey tile the link /wallet and no wallet of its own', () => {
     const login = FeatureTree.find((page) => page.id === 'login');
     const passkey = login?.tiles.find((tile) => tile.id === 'login-with-passkey');
     expect(passkey).toEqual({
@@ -421,7 +419,8 @@ describe('FeatureTree', () => {
       walletType: WalletType.PASSKEY,
       blockchains: [Blockchain.BITCOIN],
     });
-    // No wallet of its own: the tile opens no sign-in in place on /login.
+    // No wallet of its own: without a fresh sign-in target the tile is a link to /wallet; with one, handleNext of
+    // home.screen.tsx signs in on /login through the passkey wallet (#2183), not through a wallet of this entry.
     expect(passkey && 'wallet' in passkey).toBe(false);
   });
 
@@ -442,7 +441,7 @@ describe('FeatureTree', () => {
     expect(wallets?.tiles[0]).toEqual({
       id: 'dfx-passkey-wallet',
       img: '/images/wallet.jpg',
-      title: 'DFX Wallet',
+      title: 'DFX Web Wallet',
       feature: 'passkey',
       openOnTestNetwork: true,
       link: '/wallet',

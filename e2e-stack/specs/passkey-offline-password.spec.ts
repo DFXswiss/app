@@ -40,7 +40,7 @@
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  */
 
-import type { BrowserContext, Page, Request } from '@playwright/test';
+import type { BrowserContext, CDPSession, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
@@ -114,6 +114,23 @@ async function noDisplayCopy(page: Page): Promise<number | undefined> {
 }
 
 /**
+ * Records in every document of `page` the moment the browser's latest offline event arrived (`__e2eOfflineAt`, wall
+ * clock). The listener is registered before the app's code loads, so it runs before the app's own offline listeners on
+ * window and the effects they start: for an event dispatched on window itself, Chromium runs the listeners in the order
+ * they were registered, capture or not.
+ */
+async function recordOfflineAt(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.addEventListener(
+      'offline',
+      () =>
+        ((window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt =
+          performance.timeOrigin + performance.now()),
+    );
+  });
+}
+
+/**
  * The open wallet keeps its last state in memory: while the browser is offline it shows read-only with the time of
  * its sync, Send opens nothing, and no request goes to wallet-api; back online the desk loads again. `whileOffline` runs
  * once the offline view shows, before the browser is back online.
@@ -123,20 +140,35 @@ async function expectOfflineFromMemory(
   context: BrowserContext,
   whileOffline?: () => Promise<void>,
 ): Promise<void> {
-  let sent = 0;
-  const count = (request: Request) => {
-    if (new URL(request.url()).pathname.includes('/v1/wallet/')) sent += 1;
-  };
-  page.on('request', count);
+  // Counted from the page's own offline event on, which covers every reaction of the app to going offline (a retry, a
+  // poll, a reconnect) and the Send click. A load the page started before that event (the desk's refresh after Reload
+  // data, for example) is no request of the offline view. Both moments are taken in the browser on the wall clock: the
+  // start of each request as the network stack records it (wallTime of Network.requestWillBeSent, also for a request
+  // that fails offline, where Playwright's request timing stays empty) and the offline event in the page (recordOfflineAt),
+  // so the time a request reaches this test plays no part.
+  const requests: { name: string; at: number }[] = [];
+  const cdp: CDPSession = await context.newCDPSession(page);
+  cdp.on('Network.requestWillBeSent', ({ request, wallTime }) => {
+    const { pathname } = new URL(request.url);
+    if (pathname.includes('/v1/wallet/')) requests.push({ name: `${request.method} ${pathname}`, at: wallTime * 1000 });
+  });
+  await cdp.send('Network.enable');
+  // Only the offline event of this call counts.
+  await page.evaluate(() => delete (window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt);
   await context.setOffline(true);
   const notice = page.getByTestId('passkey-offline');
   await expect(notice).toBeVisible({ timeout: 30_000 });
   await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   expect(new URL(page.url()).pathname).toBe('/wallet');
-  expect(sent).toBe(0);
+  const offlineAt = await page.evaluate(() => (window as unknown as { __e2eOfflineAt?: number }).__e2eOfflineAt);
+  if (offlineAt === undefined) throw new Error('the page got no offline event');
+  const sent = requests.filter((request) => request.at >= offlineAt).map((request) => request.name);
+  expect(sent, `requests to wallet-api since the page went offline: ${sent.join(', ')}`).toEqual([]);
   if (whileOffline) await whileOffline();
-  page.off('request', count);
+  // Never detached: once a second CDP session of the page is detached, Chromium's virtual authenticator no longer offers
+  // its stored passkeys, and the next passkey login fails with NotSupportedError.
+  await cdp.send('Network.disable');
   await context.setOffline(false);
   await expect(notice).toHaveCount(0, { timeout: 30_000 });
   await expectDesk(page);
@@ -153,7 +185,8 @@ async function reloadData(page: Page): Promise<void> {
 }
 
 test.describe('Offline view of a password wallet', () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ page }) => {
+    await recordOfflineAt(page);
     await setWalletApiReachable(true, ENV);
   });
 

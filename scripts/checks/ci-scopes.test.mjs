@@ -194,7 +194,8 @@ test('type-check: a tsc that did not finish fails, also after errors only in tes
   }
   const heap = 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n';
   assert.equal(typeCheck(`${inTests}${heap}`, 134), 1);
-  const uncaught = 'Error: Debug Failure.\n    at Object.f (/x/node_modules/typescript/lib/_tsc.js:1:2)\n\nNode.js v24.0.0\n';
+  const uncaught =
+    'Error: Debug Failure.\n    at Object.f (/x/node_modules/typescript/lib/_tsc.js:1:2)\n\nNode.js v24.0.0\n';
   assert.equal(typeCheck(`${inTests}${uncaught}`, 1), 1);
   assert.equal(typeCheck(`${inTests}${uncaught}`, 2), 1);
 });

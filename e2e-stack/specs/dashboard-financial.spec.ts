@@ -251,6 +251,50 @@ test.describe('Financial dashboard', () => {
     await expect(page.getByRole('heading', { name: 'Net Total (cumulative)' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Total Balance vs BTC Price' })).toBeVisible();
 
+    // A chart is drawn once it comes near the visible area: the last one holds its place until it is scrolled to.
+    const lastChart = page.getByRole('heading', { name: 'Net Balance by Type' }).locator('xpath=..');
+    await expect(lastChart.getByTestId('lazy-chart-placeholder')).toHaveCount(1);
+    await lastChart.scrollIntoViewIfNeeded();
+    await expect(lastChart.getByTestId('lazy-chart-placeholder')).toHaveCount(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The 200 px of LazyChart count from the layout's own scrolling element (src/components/layout.tsx), not from the
+  // window: a chart further below stays a placeholder, one closer is drawn before it scrolls into view.
+  test('/dashboard/financial/history draws a chart 200 px before it scrolls into the layout', async ({ page }) => {
+    const { jwt } = await loginAs('Admin');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    await page.setViewportSize({ width: 1280, height: 600 });
+
+    await openScreen(page, '/dashboard/financial/history', jwt);
+    const lastChart = page.getByRole('heading', { name: 'Net Balance by Type' }).locator('xpath=..');
+    const placeholder = lastChart.getByTestId('lazy-chart-placeholder');
+    await expect(placeholder).toHaveCount(1);
+
+    // How far the top of the chart's place is below the visible end of the scrolling element, in pixels.
+    const scroller = page.locator('.dfx-wallet-scroll');
+    const below = () =>
+      lastChart.evaluate((heading) => {
+        const box = heading.closest('.dfx-wallet-scroll')?.getBoundingClientRect();
+        const place = heading.querySelector(
+          '[data-testid="lazy-chart-placeholder"], [data-drawing], .apexcharts-canvas',
+        );
+        return (place?.getBoundingClientRect().top ?? 0) - (box?.bottom ?? 0);
+      });
+    const scrollBy = (pixels: number) => scroller.evaluate((element, by) => element.scrollBy(0, by), pixels);
+
+    const start = await below();
+    expect(start, 'the chart starts more than 300 px below the visible area').toBeGreaterThan(300);
+
+    await scrollBy(start - 300);
+    await page.waitForTimeout(300);
+    await expect(placeholder, '300 px below: still a placeholder').toHaveCount(1);
+
+    await scrollBy(200);
+    await expect(placeholder, '100 px below: drawn before it scrolls in').toHaveCount(0);
+    expect(await below(), 'still below the visible area').toBeGreaterThan(0);
+
     assertNoErrors(pageErrors, consoleErrors);
   });
 
@@ -377,6 +421,55 @@ test.describe('Financial dashboard', () => {
       );
     } finally {
       await queryRows(`DELETE FROM bank WHERE id = $1`, [bank.id]);
+    }
+  });
+
+  // The API names the account and position of every booked difference (DFXswiss/backend#7034); the screen shows the
+  // names as they come. The booked side of 2024 is a constant of the API (BOOKED_KUNDENGELDER), so the difference
+  // exists without a movement; the SQL starting state is the bank row of its IBAN, which gives the API a Kontenblatt
+  // to name the difference after. Without that row, or with an API that does not name the differences, the row shows
+  // the bare key instead.
+  test('/dashboard/financial/kundengelder names a booked difference after its account and position', async ({
+    page,
+  }) => {
+    const { jwt } = await loginAs('Admin');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    const iban = 'CH3408573177975200001'; // the Maerki Baumann CHF account of the API's 2024 booked figures
+    const existing = await queryRows<{ id: number }>(`SELECT id FROM bank WHERE iban = $1 AND currency = 'CHF'`, [
+      iban,
+    ]);
+    // Inert: the bank neither receives nor sends, so no route or payout picks it.
+    const inserted =
+      existing.length > 0
+        ? []
+        : await queryRows<{ id: number }>(
+            `INSERT INTO bank (name, iban, bic, currency, receive, send, "amlEnabled")
+             VALUES ($1, $2, 'E2EKGXXX', 'CHF', false, false, false) RETURNING id`,
+            [`e2e-kg-diff-${randomUUID().slice(0, 8)}`, iban],
+          );
+    try {
+      await openScreen(page, '/dashboard/financial/kundengelder?year=2024', jwt);
+      await expect(page.getByRole('heading', { name: 'Abweichung zur Buchhaltung' })).toBeVisible({ timeout: 20000 });
+      const comparison = page.locator('table', { has: page.locator('thead').getByText('Gebucht', { exact: true }) });
+
+      const row = (account: string, position: string): Locator =>
+        comparison
+          .locator('tbody tr')
+          .filter({ has: page.getByRole('cell', { name: account, exact: true }) })
+          .filter({ has: page.getByRole('cell', { name: position, exact: true }) });
+
+      // The account is the API's sheet title of the IBAN, the position the ledger line; the bare key is not shown.
+      await expect(row('Maerki Baumann CHF', 'BuyCrypto after Fee')).toHaveCount(1);
+      await expect(row('Maerki Baumann CHF', 'BuyCrypto Fee')).toHaveCount(1);
+      await expect(comparison.getByRole('cell', { name: `${iban}|BuyCrypto after Fee` })).toHaveCount(0);
+      // A difference without a sheet keeps its account key as the API names it; CryptoCrypto is no Konto option.
+      await expect(row('CryptoCrypto', 'BuyCrypto after Fee')).toHaveCount(1);
+      await expect(page.locator('#kundengelder-account option', { hasText: 'CryptoCrypto' })).toHaveCount(0);
+
+      assertNoErrors(pageErrors, consoleErrors);
+    } finally {
+      for (const { id } of inserted) await queryRows(`DELETE FROM bank WHERE id = $1`, [id]);
     }
   });
 

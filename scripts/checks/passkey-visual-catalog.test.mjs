@@ -115,7 +115,7 @@ function repository({ complete = true } = {}) {
 test('main passes on a complete repository', async () => {
   const lines = [];
   assert.equal(await main({ root: repository(), log: (line) => lines.push(line), error: assert.fail }), 0);
-  assert.deepEqual(lines, ['Every passkey wallet state has its baseline (2 states).']);
+  assert.deepEqual(lines, ['Every DFX Web Wallet state has its baseline (2 states).']);
 });
 
 test('main fails and lists the problems', async () => {
@@ -127,7 +127,7 @@ test('main fails and lists the problems', async () => {
   });
   assert.equal(code, 1);
   assert.deepEqual(lines, [
-    'The passkey wallet catalog is incomplete (1):',
+    'The DFX Web Wallet catalog is incomplete (1):',
     `  - route /wallet has no state in ${CATALOG_FILE}`,
     'See "Visual regression tests (Playwright)" in CONTRIBUTING.md.',
   ]);
@@ -138,7 +138,7 @@ test('main reads a catalog without specs', async () => {
   fs.writeFileSync(path.join(root, CATALOG_FILE), JSON.stringify({ states: [] }));
   const lines = [];
   assert.equal(await main({ root, log: assert.fail, error: (line) => lines.push(line) }), 1);
-  assert.equal(lines[0], 'The passkey wallet catalog is incomplete (2):');
+  assert.equal(lines[0], 'The DFX Web Wallet catalog is incomplete (2):');
 });
 
 test('main defaults to the repository and the console', async () => {

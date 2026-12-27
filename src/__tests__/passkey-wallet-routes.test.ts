@@ -3,8 +3,11 @@ import {
   isWalletPath,
   isWalletTxPath,
   openedFromParent,
+  walletKycPath,
+  walletKycReturn,
   walletPage,
   WALLET_NEW,
+  walletParent,
   WALLET_PARENT,
   WALLET_PATHS,
   WALLET_ROUTES,
@@ -24,6 +27,10 @@ describe('passkey wallet routes', () => {
       sell: '/wallet/sell',
       ultra: '/wallet/ultra',
       referral: '/wallet/referral',
+      support: '/wallet/support',
+      'support-new': '/wallet/support/new',
+      'support-ticket': '/wallet/support/ticket',
+      kyc: '/wallet/kyc',
     });
     expect(new Set(Object.values(WALLET_PATHS)).size).toBe(Object.keys(WALLET_PATHS).length);
   });
@@ -39,9 +46,18 @@ describe('passkey wallet routes', () => {
       ultra: 'home',
       // The referral page opens from the settings; Back returns to the wallet, as from DFX Ultra.
       referral: 'home',
+      support: 'home',
+      'support-new': 'support',
+      'support-ticket': 'support',
+      kyc: 'home',
     });
     expect(WALLET_TITLES.ultra).toBe('DFX Ultra');
     expect(WALLET_TITLES.referral).toBe('Recommendations');
+    // The support pages: the list, a new ticket, and the chat (named after its ticket once loaded).
+    expect(WALLET_TITLES.support).toBe('Support');
+    expect(WALLET_TITLES['support-new']).toBe('Create ticket');
+    expect(WALLET_TITLES['support-ticket']).toBe('Support ticket');
+    expect(WALLET_TITLES.kyc).toBe('Verify identity');
     expect(
       new Set([
         WALLET_TITLES.receive,
@@ -125,6 +141,49 @@ describe('passkey wallet routes', () => {
     expect(openedFromParent(null, 'send')).toBe(false);
     expect(openedFromParent(undefined, 'send')).toBe(false);
     expect(openedFromParent('/wallet', 'send')).toBe(false);
+  });
+
+  it('opens the KYC page with the page that opened it as its return target', () => {
+    expect(walletKycPath('buy')).toBe('/wallet/kyc?return=buy');
+    expect(walletKycPath('sell')).toBe('/wallet/kyc?return=sell');
+    expect(walletKycPath('home')).toBe('/wallet/kyc?return=home');
+    // the KYC page is no return target of its own
+    expect(walletKycPath('kyc')).toBe('/wallet/kyc?return=home');
+  });
+
+  it('reads the return target of the KYC page only from the names of the wallet pages', () => {
+    expect(walletKycReturn('?return=buy')).toBe('buy');
+    expect(walletKycReturn('?return=sell&session=x')).toBe('sell');
+    expect(walletKycReturn('?return=send-address')).toBe('send-address');
+    expect(walletKycReturn('')).toBe('home');
+    expect(walletKycReturn('?return=kyc')).toBe('home');
+    expect(walletKycReturn('?return=/kyc')).toBe('home');
+    expect(walletKycReturn('?return=https%3A%2F%2Fexample.com')).toBe('home');
+    expect(walletKycReturn('?return=constructor')).toBe('home');
+    expect(walletKycReturn('?return=BUY')).toBe('home');
+  });
+
+  it('never returns from the KYC page to a wallet page whose switch is off', () => {
+    const on = (names: string[]) => (name: string) => names.includes(name);
+    expect(walletKycReturn('?return=ultra', on([]))).toBe('home');
+    expect(walletKycReturn('?return=ultra', on(['ultra']))).toBe('ultra');
+    expect(walletKycReturn('?return=referral', on(['ultra']))).toBe('home');
+    expect(walletKycReturn('?return=support-new', on([]))).toBe('home');
+    expect(walletKycReturn('?return=support-new', on(['walletSupport']))).toBe('support-new');
+    // pages without a switch are no matter of the switches
+    expect(walletKycReturn('?return=buy', on([]))).toBe('buy');
+    expect(walletParent('kyc', '?return=ultra', on([]))).toBe('home');
+    expect(openedFromParent({ walletParent: '/wallet' }, 'kyc', '?return=ultra', on([]))).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/ultra' }, 'kyc', '?return=ultra', on([]))).toBe(false);
+  });
+
+  it('returns the KYC page to its return target and every other page to its parent', () => {
+    expect(walletParent('kyc', '?return=buy')).toBe('buy');
+    expect(walletParent('kyc', '')).toBe('home');
+    expect(walletParent('buy', '?return=sell')).toBe('receive');
+    expect(openedFromParent({ walletParent: '/wallet/buy' }, 'kyc', '?return=buy')).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/sell' }, 'kyc', '?return=buy')).toBe(false);
+    expect(openedFromParent({ walletParent: '/wallet' }, 'kyc')).toBe(true);
   });
 
   it('does not recognize the removed pay page', () => {

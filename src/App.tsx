@@ -150,6 +150,7 @@ const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen
 const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
+const WalletPartnerDashboardScreen = lazyScreen(() => import('./screens/wallet-partner-dashboard.screen'));
 
 setupLanguages();
 
@@ -193,6 +194,10 @@ export const Routes = [
       },
       {
         path: 'login/wallet',
+        element: <HomeScreen />,
+      },
+      {
+        path: 'login/key-pair',
         element: <HomeScreen />,
       },
       {
@@ -242,6 +247,30 @@ export const Routes = [
         // unknown path.
         path: 'wallet/referral',
         loader: () => featureRoute('walletReferral'),
+        element: <HomeScreen />,
+      },
+      {
+        // Support tickets of the wallet's DFX account. With the switch `walletSupport` off they answer like an
+        // unknown path.
+        path: 'wallet/support',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/support/new',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/support/ticket',
+        loader: () => featureRoute('walletSupport'),
+        element: <HomeScreen />,
+      },
+      {
+        // Identity verification inside the wallet (the app's KYC flow framed by the wallet). With the switch
+        // `walletKyc` off it answers like an unknown path.
+        path: 'wallet/kyc',
+        loader: () => featureRoute('walletKyc'),
         element: <HomeScreen />,
       },
       {
@@ -626,6 +655,12 @@ export const Routes = [
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
+      },
+      {
+        path: 'partner-dashboard',
+        // no app switch: the statistics open only on the API's signal of the company sign-in, and without it the screen
+        // answers like an unknown path (src/screens/wallet-partner-dashboard.screen.tsx)
+        element: withSuspense(<WalletPartnerDashboardScreen />),
       },
       {
         path: 'sitemap',

@@ -11,7 +11,14 @@ import {
   FeatureEnvironment,
   featureEnvironment,
   FeatureFlags,
+  type FeatureFlagSet,
+  walletBuyFlowOn,
 } from 'src/config/feature-flags';
+
+// A complete switch set built from FEATURE_FLAG_NAMES, each value chosen by its position.
+function syntheticFlags(value: (index: number) => boolean): FeatureFlagSet {
+  return Object.fromEntries(FEATURE_FLAG_NAMES.map((name, index) => [name, value(index)])) as FeatureFlagSet;
+}
 
 const ROOT = join(__dirname, '..', '..');
 const FEATURES_DIR = join(ROOT, 'src', 'config', 'features');
@@ -169,145 +176,22 @@ describe('featureEnvironment', () => {
 // the file on, and checkedFeatureFlags below refuses such a file.
 describe('exactFeatureFlags', () => {
   it('returns the configuration it checks', () => {
-    const config = {
-      serviceNotice: true,
-      passwordWallet: false,
-      walletManagement: false,
-      walletBusinessHistory: false,
-      debugQuery: false,
-      pwaAppShell: false,
-      ultra: false,
-      walletExit: false,
-      hardwareWallets: false,
-      walletCreateOnError: true,
-      walletReload: true,
-      walletPasskeyOnOpen: false,
-      realunitCustomerExport: false,
-      walletTradePages: false,
-      walletFiatValues: true,
-      walletCustomFee: false,
-      walletUltraFee: true,
-      walletBtcAmount: true,
-      walletFiatAmount: false,
-      languageFromAccount: false,
-      walletBitcoinCancel: false,
-      walletDataCentral: true,
-      walletSeedImport: false,
-      walletOfflineView: true,
-      walletOpaqueTxIds: true,
-      lastPasskeyWarning: false,
-      optionalMails: true,
-      complianceCustomerBankData: true,
-      walletEntryPoints: false,
-      walletLiveUpdates: false,
-      buyPriceEstimate: true,
-      walletPullToRefresh: true,
-      walletAssetIcons: false,
-      walletOnchainIcon: false,
-      walletSettingsGroups: true,
-      rootLoginRedirect: false,
-    };
+    // Every switch of FEATURE_FLAG_NAMES with a synthetic value, so a new switch needs no change here.
+    const config = syntheticFlags((index) => index % 3 === 0);
 
+    expect(Object.keys(config)).toContain('walletPasskeyTilePrompt');
     expect(exactFeatureFlags(config)).toBe(config);
   });
 });
 
 describe('checkedFeatureFlags', () => {
   it('returns a copy of a complete configuration', () => {
-    const config = {
-      serviceNotice: false,
-      passwordWallet: true,
-      walletManagement: true,
-      walletBusinessHistory: true,
-      debugQuery: false,
-      pwaAppShell: true,
-      ultra: true,
-      walletExit: true,
-      hardwareWallets: true,
-      walletCreateOnError: false,
-      walletReload: true,
-      walletPasskeyOnOpen: true,
-      realunitCustomerExport: true,
-      walletTradePages: true,
-      walletFiatValues: false,
-      walletCustomFee: true,
-      walletUltraFee: false,
-      walletBtcAmount: false,
-      walletFiatAmount: true,
-      languageFromAccount: true,
-      walletBitcoinCancel: true,
-      walletDataCentral: false,
-      walletSeedImport: true,
-      walletOfflineView: false,
-      walletOpaqueTxIds: false,
-      lastPasskeyWarning: true,
-      optionalMails: true,
-      complianceCustomerBankData: false,
-      walletEntryPoints: true,
-      walletLiveUpdates: true,
-      buyPriceEstimate: false,
-      walletPullToRefresh: false,
-      walletAssetIcons: true,
-      walletOnchainIcon: true,
-      walletSettingsGroups: false,
-      rootLoginRedirect: true,
-      walletLoginResilience: true,
-      walletLoginMetrics: false,
-      walletNewEntry: true,
-      agentWalletLogin: false,
-      walletLoginCreate: false,
-      walletExpertMode: false,
-      walletReferral: true,
-      complianceBankDataReReview: false,
-    };
+    const config = syntheticFlags((index) => index % 2 === 1);
     const flags = checkedFeatureFlags('test', config);
 
-    expect(flags).toEqual({
-      serviceNotice: false,
-      passwordWallet: true,
-      walletManagement: true,
-      walletBusinessHistory: true,
-      debugQuery: false,
-      pwaAppShell: true,
-      ultra: true,
-      walletExit: true,
-      hardwareWallets: true,
-      walletCreateOnError: false,
-      walletReload: true,
-      walletPasskeyOnOpen: true,
-      realunitCustomerExport: true,
-      walletTradePages: true,
-      walletFiatValues: false,
-      walletCustomFee: true,
-      walletUltraFee: false,
-      walletBtcAmount: false,
-      walletFiatAmount: true,
-      languageFromAccount: true,
-      walletBitcoinCancel: true,
-      walletDataCentral: false,
-      walletSeedImport: true,
-      walletOfflineView: false,
-      walletOpaqueTxIds: false,
-      lastPasskeyWarning: true,
-      optionalMails: true,
-      complianceCustomerBankData: false,
-      walletEntryPoints: true,
-      walletLiveUpdates: true,
-      buyPriceEstimate: false,
-      walletPullToRefresh: false,
-      walletAssetIcons: true,
-      walletOnchainIcon: true,
-      walletSettingsGroups: false,
-      rootLoginRedirect: true,
-      walletLoginResilience: true,
-      walletLoginMetrics: false,
-      walletNewEntry: true,
-      agentWalletLogin: false,
-      walletLoginCreate: false,
-      walletExpertMode: false,
-      walletReferral: true,
-      complianceBankDataReReview: false,
-    });
+    expect(flags).toEqual(syntheticFlags((index) => index % 2 === 1));
+    expect(Object.keys(flags)).toContain('walletPasskeyTilePrompt');
+    expect(flags.walletPasskeyTilePrompt).toBe(config.walletPasskeyTilePrompt);
     expect(flags).not.toBe(config);
   });
 
@@ -678,6 +562,65 @@ describe('FeatureFlags', () => {
     loaded.FeatureFlags.serviceNotice = !loaded.FeatureFlags.serviceNotice;
 
     expect(loaded.FEATURE_CONFIG.prd).toEqual(readConfigFile('prd'));
+  });
+});
+
+// /wallet/buy is the wallet's own bank purchase only with both switches; the runtime override takes it away for the
+// tests, never adds it, and no shipped build reads it. Every case sets the switches it needs itself.
+describe('walletBuyFlowOn', () => {
+  const configured = { pages: FeatureFlags.walletTradePages, flow: FeatureFlags.walletBuyFlow };
+
+  function setSwitches(pages: boolean, flow: boolean): void {
+    FeatureFlags.walletTradePages = pages;
+    FeatureFlags.walletBuyFlow = flow;
+  }
+
+  afterEach(() => {
+    setSwitches(configured.pages, configured.flow);
+    delete window.__dfxWalletBuyFlowOff;
+  });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+    [false, false, false],
+  ])('with walletTradePages %p and walletBuyFlow %p is %p in every build', (pages, flow, on) => {
+    setSwitches(pages, flow);
+
+    expect(walletBuyFlowOn('production', 'prd')).toBe(on);
+    expect(walletBuyFlowOn('production', 'test')).toBe(on);
+    expect(walletBuyFlowOn('development', 'loc')).toBe(on);
+    expect(walletBuyFlowOn()).toBe(on);
+  });
+
+  it('reads the override only in a development build or a build of the test switch set', () => {
+    setSwitches(true, true);
+    window.__dfxWalletBuyFlowOff = true;
+
+    expect(walletBuyFlowOn('development', 'loc')).toBe(false);
+    expect(walletBuyFlowOn('test', 'loc')).toBe(false);
+    expect(walletBuyFlowOn('production', 'test')).toBe(false);
+    expect(walletBuyFlowOn()).toBe(false);
+    // A shipped build ignores it.
+    expect(walletBuyFlowOn('production', 'prd')).toBe(true);
+    expect(walletBuyFlowOn('production', 'stg')).toBe(true);
+    expect(walletBuyFlowOn('production', 'dev')).toBe(true);
+  });
+
+  it('takes only true as the override', () => {
+    setSwitches(true, true);
+    (window as unknown as { __dfxWalletBuyFlowOff: unknown }).__dfxWalletBuyFlowOff = 'true';
+
+    expect(walletBuyFlowOn('development', 'loc')).toBe(true);
+  });
+
+  it('never switches the flow on: the override cannot turn a switch that is off on', () => {
+    window.__dfxWalletBuyFlowOff = false;
+    setSwitches(true, false);
+    expect(walletBuyFlowOn('development', 'test')).toBe(false);
+    setSwitches(false, true);
+    expect(walletBuyFlowOn('development', 'test')).toBe(false);
   });
 });
 

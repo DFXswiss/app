@@ -13,6 +13,7 @@ const mockMetaMask = {
 const mockPolling = { init: jest.fn(), stop: jest.fn() };
 
 jest.mock('@dfx.swiss/react', () => ({
+  hasPaymentQuote: jest.requireActual('@dfx.swiss/react').hasPaymentQuote,
   Blockchain: { ETHEREUM: 'Ethereum', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: { PENDING: 'Pending', COMPLETED: 'Completed' },
   PaymentStandardType: {
@@ -20,10 +21,16 @@ jest.mock('@dfx.swiss/react', () => ({
     LIGHTNING_BOLT11: 'LightningBolt11',
     PAY_TO_ADDRESS: 'PayToAddress',
   },
-  usePaymentRoutes: () => ({ assignPaymentLink: jest.fn(), getPaymentMerchantInfo: jest.fn() }),
+  usePaymentRoutes: () => ({
+    assignPaymentLink: jest.fn(),
+    getPaymentMerchantInfo: jest.fn(),
+    getPaymentStandards: async () => [],
+  }),
 }));
 
 jest.mock('react-router-dom', () => ({
+  // rendered outside a router: never the assign route
+  useMatch: () => null,
   useSearchParams: () => [new URLSearchParams(), jest.fn()],
 }));
 
@@ -106,8 +113,6 @@ function renderProvider(): { current: () => ContextValue } {
 }
 
 describe('PaymentLinkProvider MetaMask asset order', () => {
-  const originalFetch = global.fetch;
-
   beforeEach(() => {
     jest.clearAllMocks();
     mockStoreGet.mockReturnValue(PAY_URL);
@@ -116,11 +121,6 @@ describe('PaymentLinkProvider MetaMask asset order', () => {
     mockMetaMask.onWalletChange.mockReturnValue(jest.fn());
     mockMetaMask.requestAccount.mockResolvedValue('0xabc');
     mockMetaMask.requestChainId.mockResolvedValue(1);
-    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => [] }) as unknown as typeof fetch;
-  });
-
-  afterEach(() => {
-    global.fetch = originalFetch;
   });
 
   it.each([

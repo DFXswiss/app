@@ -37,7 +37,6 @@ export enum WalletType {
   CLI_ICP = 'CliIcp',
   CLI_ETH = 'CliEth',
   CLI_ADA = 'CliAda',
-  CLI_AR = 'CliAr',
   CLI_LN = 'CliLn',
   CLI_SOL = 'CliSol',
   CLI_TRX = 'CliTrx',
@@ -96,7 +95,6 @@ export const WalletBlockchains: { [w in WalletType]?: Blockchain[] } = {
     Blockchain.SEPOLIA,
   ],
   [WalletType.CLI_ADA]: [Blockchain.CARDANO],
-  [WalletType.CLI_AR]: [Blockchain.ARWEAVE],
   [WalletType.CLI_SOL]: [Blockchain.SOLANA],
   [WalletType.CLI_TRX]: [Blockchain.TRON],
   [WalletType.DFX_TARO]: [Blockchain.LIGHTNING],
@@ -162,7 +160,6 @@ const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.CLI_ICP]: AuthWalletType.CLI,
   [WalletType.CLI_ETH]: AuthWalletType.CLI,
   [WalletType.CLI_ADA]: AuthWalletType.CLI,
-  [WalletType.CLI_AR]: AuthWalletType.CLI,
   [WalletType.CLI_SOL]: AuthWalletType.CLI,
   [WalletType.CLI_TRX]: AuthWalletType.CLI,
   [WalletType.DFX_TARO]: AuthWalletType.DFX_TARO,
@@ -202,6 +199,12 @@ interface WalletInterface {
     /** The sign-in replaces a session in one flow: it sends only this page load's own invitation (SEC-275). */
     replacesSession?: boolean,
     steps?: LoginSteps,
+    /**
+     * The sign-in goes without the current DFX session from the start: the passkey wallet's sign-in that replaces
+     * another account's session or renews its own after a merge, so the DFX API never adds the address to that session's
+     * account (passkey-dfx-account.ts).
+     */
+    withoutSession?: boolean,
   ) => Promise<void>;
   setSession: (session: string, wallet?: WalletType, blockchain?: Blockchain) => Promise<void>;
   setWallet: (wallet?: WalletType) => void;
@@ -391,6 +394,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     signInfo?: SignInfo,
     replacesSession?: boolean,
     steps?: LoginSteps,
+    withoutSession?: boolean,
   ): Promise<void> {
     const previousSession = wallet === WalletType.PASSKEY ? storageGet('localStorage', SESSION_KEY) : undefined;
     const step = <T,>(phase: WalletLoginPhase, task: () => Promise<T>): Promise<T> =>
@@ -406,7 +410,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       const challenge = wallet === WalletType.PASSKEY || signsStaticMessage(address) ? undefined : info.challenge;
       const signature = await step(WalletLoginPhase.SIGNING, () => onSignMessage(address, challenge ?? info.message));
       await step(WalletLoginPhase.AUTH, () =>
-        createSession(address, signature, key, wallet, challenge, replacesSession, steps),
+        createSession(address, signature, key, wallet, challenge, replacesSession, steps, withoutSession),
       );
     } catch (e) {
       // An attempt that already ended (a cancel, a retry, a deadline) leaves the session as it is now: a logout here
@@ -451,6 +455,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     challenge?: string,
     replacesSession?: boolean,
     steps?: LoginSteps,
+    withoutSession?: boolean,
   ): Promise<string> {
     let authWallet = wallet && WalletTypeMap[wallet];
 
@@ -488,9 +493,10 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
     // A guarded login (`steps`) takes the app's own call, which writes no session itself, so the session of an attempt
-    // that ended before the API answered is never written.
+    // that ended before the API answered is never written. A sign-in `withoutSession` takes it too: the SDK's sign-in
+    // always sends the current session.
     let session: string;
-    if (!challenge && !sentInviteKey && !steps) {
+    if (!challenge && !sentInviteKey && !steps && !withoutSession) {
       session = await api.authenticate(
         address,
         signature,
@@ -515,6 +521,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         browserLanguage,
         challenge,
         sentInviteKey,
+        withoutSession,
       );
       if (!steps || steps.isCurrent()) updateSession(session);
     }

@@ -43,6 +43,7 @@ test('KYC wallet mismatch names the requested address and shows Logout', async (
         },
         tradingLimit: { limit: 0, period: 'Year' },
         kyc: { hash: 'handbook', level: 0, dataComplete: false, preferredPhoneTimes: [] },
+        capabilities: { screeningNoticeRequired: true },
         volumes: {
           buy: { total: 0, annual: 0 },
           sell: { total: 0, annual: 0 },

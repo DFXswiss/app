@@ -1,8 +1,35 @@
-# Passkey-Wallet
+# DFX Web Wallet
 
 ## Wallet öffnen
 
 Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
+
+Mit dem Schalter `walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet die Wallet
+nach dem Klick auf **Passkey** die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst,
+ohne weiteren Klick auf **Log in**. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
+geht es weiter wie nach **Log in**: Die Wallet ist offen; bei einem Konto mit Passwort öffnet sie der auf dem Gerät
+gemerkte Schlüssel („Keep the wallet unlocked on this device“), sonst folgt zuerst sein Passwortschritt.
+Keine Abfrage öffnet sich von selbst, wenn die Wallet in diesem Tab schon offen ist oder sich beim
+Laden von selbst öffnet, wenn sie nach dem Passwort fragt, offline ihren letzten Stand zeigt, ihre Fehlerkarte zeigt,
+weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in einem anderen Tab offen ist, dieser Browser
+oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
+(dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
+wird). In zwei Fällen zeigt die Wallet danach ihre Anmeldekarte mit **Log in**, nicht die Auswahl **Do
+you already have a DFX Web Wallet?** und keine Fehlerkarte: wenn der Browser die Abfrage mit `NotAllowedError` zurückweist
+(du lehnst sie ab, oder Safari blockiert sie), und wenn die Wallet meldet, dass dein Klick zu lange zurückliegt
+(`user-activation-missing`; sie prüft das selbst in jedem Browser, der es meldet). Bei einem anderen Abbruch (etwa
+`AbortError`) erscheint wie nach **Log in** die Auswahl; scheitert die Abfrage (etwa ohne Verbindung oder mit einem
+unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder die Karte zum unbekannten Passkey. Mit
+**Cancel** zeigt die Wallet ihre Anmeldekarte. Eine zweite Abfrage öffnet sich in keinem dieser Fälle von selbst, auch
+nicht nach dem Neuladen oder mit **Zurück** und **Vorwärts** im Browser, sobald die Wallet-Seite geladen war. Ohne den
+Schalter, und über `/wallet`, die Wallet-Kachel der Startseite oder den Menüpunkt Wallet, zeigt die Wallet ihre
+Anmeldekarte mit **Log in**, ebenso über **DFX Web Wallet** einer Wallet-Auswahl, die diese Kachel führt (etwa
+`/connect`, `/?mode=wallets`, Kaufen und Verkaufen → Bitcoin; die Wallet-Auswahl des Logins führt sie nicht), solange
+kein frisches Ziel wartet (siehe nächster Satz). Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung
+geschickt (heute nur `/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt,
+meldet dich **Passkey** direkt in `/login` an und **DFX Web Wallet** an Ort und Stelle auf der Wallet-Auswahl, auf
+der die Kachel steht, mit oder ohne den Schalter: Die Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung
+kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
@@ -47,7 +74,7 @@ Seite, nach **Use another passkey** und nach **Block passkey** bietet die Karte 
 immer sofort die Passkey-Anfrage.
 
 Lehnst du die Passkey-Anfrage ab, zeigt die Auswahl oben dieselbe Wallet-Karte ohne Namen und fragt **Do you already
-have a DFX wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
+have a DFX Web Wallet?**. Mit **Log in with existing wallet** meldest du dich mit dem Passkey einer bestehenden Wallet an.
 Für eine neue Wallet wählst du **Create a new wallet**, gibst einen Namen ein und bestätigst **Create wallet**.
 
 ![Willkommensschritt mit Wallet-Vorschau, Namensfeld und Schaltfläche Create wallet](../screenshots/baseline/passkey-login.spec.ts-passkey-login-welcome-chromium-linux.png)
@@ -175,7 +202,7 @@ und **Sign out**; Passkey-Einträge wie **Use another passkey** und **Block pass
 ![Entsperren nach dem Neuladen der Seite](../screenshots/baseline/passkey-email.spec.ts-passkey-email-reload-unlock-chromium-linux.png)
 
 Wo eine Wallet mit Passkey jede Zahlung mit ihrem Passkey bestätigt (Senden, Senden aus einer importierten Wallet,
-Verkaufen und Stornieren einer Zahlung), bestätigt eine Wallet mit E-Mail und Passwort mit ihrem Passwort; nach einem
+Verkaufen, Stornieren und Beschleunigen einer Zahlung), bestätigt eine Wallet mit E-Mail und Passwort mit ihrem Passwort; nach einem
 Passkey fragt sie nie. Das gilt nur, solange der Wallet-Server die Bestätigung von Zahlungen anbietet (seine Funktion
 `transactionPasskeyConfirmation`). Ohne sie geht die Zahlung wie bisher ohne Abfrage hinaus. Kann die Wallet gerade
 nicht lesen, ob der Server die Bestätigung verlangt, sendet sie nichts und zeigt **The payment cannot be confirmed right
@@ -385,6 +412,236 @@ Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Se
 
 ![Vom Netzwerk abgelehnte Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-failed-chromium-linux.png)
 
+### Transaktion beschleunigen
+
+Diese Funktion folgt dem Schalter `bitcoinSpeedUp` von wallet-api (`features` von `GET /v1/wallet/config`); die App hat
+keinen eigenen Schalter dafür. Ist er aus, fehlt er, ist die Konfiguration nicht gelesen oder schlug das Lesen fehl,
+bietet die App nichts davon an. Was wallet-api zu einer Zahlung schon gemeldet hat (eine schnellere Version, eine
+Transaktion, die eine eingehende Zahlung beschleunigt), liest sie aus der Zahlung selbst: ein späteres Lesen der
+Konfiguration ändert nicht, wie eine angezeigte Zahlung heisst. Ist der Schalter bei wallet-api aus, meldet wallet-api
+davon nichts, und alles sieht aus wie ohne diese Funktion.
+Eine Transaktion, die noch in keinem Block ist, kannst du
+beschleunigen, für eine Passkey-Wallet, eine Passwort-Wallet und eine Wallet mit E-Mail und Passwort gleich:
+
+- **Eigene ausgehende Zahlung:** Die Wallet sendet die Zahlung noch einmal mit höherer Netzwerkgebühr
+  (Replace-by-Fee). Empfänger und Betrag bleiben gleich; nur eine der beiden Transaktionen kann bestätigt werden.
+- **Eingehende Zahlung:** Die Wallet sendet den unbestätigten Betrag an sich selbst weiter, mit einer Gebühr, die auch
+  die eingehende Zahlung bezahlt (Child Pays for Parent), so dass beide früher bestätigt werden. Die Prüfung sagt dazu:
+  **An unconfirmed incoming amount does not have to be sped up to be used. The wallet can usually send it on while it
+  is unconfirmed, and Send shows whether that is possible right now.** (deutsch: Ein unbestätigter Eingang muss nicht
+  beschleunigt werden, damit du ihn verwenden kannst. Die Wallet kann ihn meist schon unbestätigt weitersenden, und
+  Senden zeigt, ob das gerade möglich ist.) Der Hinweis verspricht kein Weitersenden: Ein vorbereitetes Weitersenden an
+  die Wallet zeigt nur, dass wallet-api die Ausgänge dieser einen Zahlung ausgeben kann. Das gewöhnliche Senden wählt
+  Coins aus der ganzen Wallet (zuerst bestätigte, dann die grössten unbestätigten) und prüft die Grenzen der
+  unbestätigten Vorgänger aller gewählten Coins zusammen; es kann deshalb abgelehnt werden, wo das Weitersenden
+  vorbereitet wird. Ob es gerade geht, sagt **Send**: Es zeigt die Ablehnung von wallet-api, zum Beispiel **This payment
+  would depend on too many unconfirmed payments. Please wait for a confirmation and try again.**, bevor etwas signiert
+  ist. Der Hinweis steht erst, wenn wallet-api in dieser Prüfung ein Weitersenden vorbereitet hat, und von da an in
+  jedem Schritt der Prüfung; solange die Prüfung vorbereitet, und wenn wallet-api schon die erste Rate ablehnt, steht er
+  nicht, ebenso nicht, während die Beschleunigung gesendet wird, und nicht nach einem Einreichen, das fehlschlug oder
+  ohne Antwort blieb.
+
+Die Prüfung gilt nur, solange die neueste Antwort von wallet-api, die die Seite liest (auch bei einem Live-Ereignis
+während der Prüfung), die Beschleunigung anbietet. Bietet sie sie nicht mehr an (der Absender hat die Zahlung ersetzt,
+ihr Betrag ist schon verwendet, eine Version ist bestätigt, `speedUp.possible` ist falsch) oder schlug das Lesen fehl,
+so dass unbekannt ist, ob sie noch angeboten wird, endet eine Prüfung, in der nichts signiert ist: Sie gibt die
+vorbereitete Beschleunigung frei, bereitet nichts mehr vor und bestätigt nichts mehr. Nach einem fehlgeschlagenen Lesen
+steht **The latest state of this transaction could not be loaded, so the speed-up was stopped. Nothing was sent.**;
+sonst nennt die Seite den Grund der Zeile, wo sie einen zeigt, und sonst **This transaction cannot be sped up right
+now. Nothing was sent.** Eine signierte Beschleunigung (sie wird gesendet, oder **Try again** nach einem Einreichen)
+bleibt. Steht die Zahlung gar nicht mehr in der Antwort, sagt die Seite, dass die Transaktion nicht gefunden wird, und
+die Prüfung schliesst sich wie mit **Keep as it is**. Das gilt schon für die Antwort, die die Prüfung beim Öffnen selbst
+liest: Sie ist die neueste, die Seite zeigt sie und prüft sie nach derselben Regel wie ihren Knopf, bevor etwas
+vorbereitet wird. Bietet sie die Beschleunigung nicht mehr an, endet die Prüfung ohne jede Vorbereitung auf demselben
+Weg (der Grund der Zeile oder **This transaction cannot be sped up right now. Nothing was sent.**), auch wenn eine ältere
+Antwort der Seite im selben Moment ankommt, und ohne die Transaktion schliesst sie sich; schlägt dieses Lesen fehl, endet
+sie ohne Vorbereitung mit dem Satz von wallet-api zum Fehler. Ein Lesen der Seite, das vor dem Klick auf **Speed up**
+begann, ändert nach dieser Antwort nichts mehr, auch wenn es später ankommt.
+
+Für jeden Satz, mit dem eine Prüfung endet, gilt dieselbe Regel, damit keiner je falsch dasteht: Ein Satz, der berichtet,
+was geschah (die Ablehnung von wallet-api auf den Klick, das fehlgeschlagene Lesen, nichts gesendet), bleibt bis zum
+nächsten Klick auf **Speed up** oder **Cancel payment**. Ein Satz, mit dem die Prüfung auf den Klick endete, kann vom
+Zustand der Transaktion beim Klick sprechen (etwa **Another payment already spends part of this transaction, so it
+cannot be sped up now.**, bis eine Reservierung freigegeben ist); bietet ein Lesen nach dem Ende **Speed up** wieder an,
+steht er deshalb unter **Your last attempt to speed up this transaction ended with this message:** (deutsch: Dein
+letzter Versuch, diese Transaktion zu beschleunigen, endete mit dieser Meldung:), bis zum nächsten Klick, auch wenn ein
+späteres Lesen den Knopf wieder zurücknimmt. **The latest state of this transaction could not be loaded, so the speed-up
+was stopped. Nothing was sent.** berichtet selbst in der Vergangenheit und braucht diese Zeile nicht. Ein Satz, der von
+jetzt spricht (**This transaction cannot be sped up right now. Nothing was sent.** und **Speeding up is not available
+right now. Nothing was sent.**), steht nur, bis die Seite **Speed up** wieder anbietet, und verschwindet dann; der
+Grund der Zeile folgt ohnehin der neuesten Antwort. Ist eine signierte Beschleunigung beim Einreichen abgelaufen, steht
+**This speed-up has expired. Nothing was sent.**; **Speed up prepares a new one.** steht darunter nur, solange die Seite
+den Knopf zeigt (nicht offline, nicht während sie neu liest und nicht, wenn die neueste Antwort ihn nicht mehr anbietet).
+
+Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
+**Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
+werden, steht der Grund statt des Knopfs (ausser die Seite sagt ihn schon selbst: bestätigt, storniert, eine Stornierung
+oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **Another payment already
+spends part of this transaction, so it cannot be sped up now.** für eine Zahlung, deren Betrag eine andere Zahlung schon
+weitersendet (auch eine Zahlung des Empfängers), oder **The amount of this transaction is already used by another payment, so it cannot be
+sped up now.** Weiss wallet-api über eine eingehende Transaktion oder die unbestätigten Transaktionen, von denen sie
+abhängt, noch nicht genug (wallet-api develop seit wallet-api#204), steht **Not everything about this transaction or
+the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.**; hängt
+sie von zu vielen unbestätigten Transaktionen ab (ebenso seit wallet-api#204), steht
+**This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.**; einen Grund, den die App
+nicht kennt, nennt sie mit **This transaction cannot be sped up.**, nie mit nichts. Andere Gründe nennt wallet-api erst,
+wenn die Prüfung die Beschleunigung vorbereitet, zum Beispiel für
+eine Zahlung, die alles gesendet hat, bei der gewählten Rate über dem Feld der Rate: **At 3 sat/vB this payment cannot be
+sped up: it sent everything, and the wallet has no further confirmed coins worth more than their own network fee at this
+rate.** Nur der Klick öffnet die Prüfung;
+kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
+
+**Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
+**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie oder eine Rate, die du eingibst,
+unter dem, was ein Ersatz mindestens zahlen muss, steht die nächste Rate, die wallet-api nennt (`min` von
+`FeeRateTooLow`: auf wallet-api develop seit wallet-api#204 die erste mögliche Rate von der gewählten an aufwärts, eine
+tiefere kann auch gehen; vor wallet-api#204 die eine Untergrenze), im Feld der Rate, mit **At 2 sat/vB this speed-up is not possible. The
+next fee rate to try is 2.1 sat/vB.**; die Prüfung bereitet sie nicht von selbst vor, erst **Apply** fragt wallet-api
+bei dieser Rate (CONTRIBUTING.md, «Where the logic lives»). Liegt diese Rate über der höchsten, die
+das Feld annimmt, endet die Prüfung mit **At 10 sat/vB this speed-up is not possible, and the next fee rate to try,
+150 sat/vB, is above 100 sat/vB, the highest fee rate offered here.** **New fee rate** zeigt die Rate der vorbereiteten Gebühr, die
+wallet-api auf ganze Satoshis aufrundet; sie kann deshalb einen Schritt über der gewählten Rate liegen. Zahlt die
+Zahlung für unbestätigte Vorgänger mit, ist **Current fee rate** die Rate, zu der ein Miner die laufende Version mit
+ihnen nimmt, und **New fee rate** dieselbe Rate der Beschleunigung (`packageFeeRate`, seit wallet-api#204), nicht die viel
+höhere eigene Rate der Beschleunigung, die das Gerät prüft; sendet wallet-api das Feld auch für eine eingehende
+Zahlung, steht es dort ebenso; ohne dieses Feld steht wie bisher die Rate, die wallet-api sendet. Lehnt wallet-api die
+Rate einer eingehenden Zahlung mit `ParentFeeSufficient` ab (auf wallet-api develop seit wallet-api#204: die Rate liegt
+nicht über ihrer aktuellen Rate, auf 0,1 sat/vB aufgerundet, die Zahlung kann also etwas weniger zahlen; vor
+wallet-api#204: die Zahlung zahlte mit ihren unbestätigten Vorgängern die Rate schon), bleibt die Prüfung mit dem Feld der Rate offen: **At 3
+sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.**, und erst eine höhere Rate bereitet
+etwas vor; gilt das sogar für die höchste Rate des Felds, endet die Prüfung mit **No fee rate up to 100 sat/vB can
+speed up this transaction.** (mit der höchsten Rate, nach der entschieden wurde). Die Grenzen des Felds sind auch für
+ein Kind die von wallet-api; eine untere Grenze aus seiner aktuellen Rate leitet die App nicht ab, wallet-api
+entscheidet. Es gilt das neueste Wort von wallet-api zu den Grenzen: die `feeRateLimits` einer Vorbereitung oder
+`min` und `max` einer Ablehnung `FeeRateOutOfRange`, was zuletzt kam, vor `GET fees` beim Öffnen, auch im Feld nach
+einer Ablehnung und für die höchste Rate), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+**Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Mit dem Schalter
+`walletFiatValues` stehen die neue Gesamtgebühr und der Betrag auch in der Anzeigewährung, aber nur, wenn die Werte von
+wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Ist ein Kurs nicht aktuell (`stale`
+der Vorbereitung), steht unter jedem dieser Werte **Prices are not current.**, wie bei **Check the payment** (DFXswiss/app#2106);
+ändert sich das zwischen der gezeigten Vorbereitung und der beim Bestätigen, zeigt die Prüfung es zuerst neu. Bereitet wallet-api beim Bestätigen
+etwas anderes vor als gezeigt (irgendeine der gezeigten Zahlen, aber auch nur der Hinweis zum Testwert oder die Marke
+eines nicht aktuellen Kurses), zeigt die Prüfung zuerst die neuen Angaben. Die Rate lässt sich in
+den angezeigten Grenzen ändern (**Apply** bereitet neu vor); eine hohe Gebühr muss eigens bestätigt werden. **Speed up**
+signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr als die angezeigte Gebühr, und bereitet
+wallet-api inzwischen andere Angaben vor (auch eine höhere Gebühr) oder lehnt das Gerät die Vorbereitung ab
+(`speed-up-mismatch`), zeigt die Prüfung die neue Vorbereitung zuerst an (**The details of the speed-up changed. Check
+them and confirm again.**; der Satz nennt keine Zahl und stimmt deshalb auch, wenn sich nur die Marke geändert hat). Solange wallet-api sein Merkmal `transactionPasskeyConfirmation` eingeschaltet hat,
+bestätigst du die Beschleunigung nach **Speed up** und vor dem Signieren mit deinem Passkey, genau wie eine Zahlung oder
+eine Stornierung, bei einer Passwort-Wallet ebenso mit dem Passkey allein; eine Wallet mit E-Mail und Passwort hat keinen
+Passkey und bestätigt mit ihrem Passwort (**Enter the password of your wallet to confirm this payment.**, wie oben). Die
+Vorbereitungen der Prüfung fragen nie nach einer Bestätigung. Brichst du die Passkey-Abfrage ab, steht **Not confirmed
+with your passkey. Nothing was sent.** an der Stelle der Prüfung, kann der Passkey nicht bestätigen, **Your passkey could
+not confirm this. Nothing was sent. Please try again.**; brichst du die Passwortabfrage ab, steht **The payment was not
+confirmed. Nothing was sent.**, wird die Bestätigung mit dem Passwort abgelehnt, **The payment could not be confirmed.
+Nothing was sent. Please try again.**; in allen Fällen ist die vorbereitete Beschleunigung freigegeben und nichts
+signiert. **Try again** nach einem
+Einreichen ohne Antwort reicht dieselbe signierte Beschleunigung mit derselben Bestätigung ein, ohne neue Abfrage.
+**Keep as it is** schliesst die Prüfung und gibt die vorbereitete Beschleunigung frei; ebenso,
+wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The speed-up may have been sent. Try again
+submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht,
+und **Keep as it is**. Lehnt wallet-api die Beschleunigung bei der gewählten Rate ab und kann eine andere Rate helfen
+(zu wenig bestätigte Coins, zu viele Coins für eine Transaktion, bei einer ausgehenden Zahlung zu viele unbestätigte
+Vorgänger, zu wenig vom eingehenden Betrag nach der Gebühr, eine Rate unter dem Minimum oder ausserhalb der Grenzen, eine Rate, die
+schon bezahlt ist), bleibt die Prüfung mit dem Feld der Rate offen und
+nennt die Ablehnung für diese Rate, zum Beispiel **At 3 sat/vB the higher network fee cannot be paid from the confirmed
+coins of this wallet. A lower fee rate, still above the current one, may be payable.** Zu viele unbestätigte Vorgänger
+hängen bei einer ausgehenden Zahlung von der Rate ab, weil wallet-api die Grenzen der Vorgänger für jeden weiteren
+Coin prüft, den die Gebühr bei dieser Rate braucht: **At 10 sat/vB the speed-up would depend on too many unconfirmed
+transactions. A lower fee rate may fit.** Bei einer eingehenden Zahlung hängt die Grösse des Weitersendens nicht von der
+Rate ab; dort beendet diese Ablehnung die Prüfung. Bei der Rate, die
+wallet-api genannt hat, rät kein Satz zu einer tieferen: **At 2.1 sat/vB the higher network fee cannot be paid from the
+confirmed coins of this wallet.** Jede andere Ablehnung beendet die
+Prüfung, und die Seite zeigt den Satz an ihrer Stelle; einen Button «Close» unten gibt es nicht, der Weg zurück ist oben
+links.
+
+Bittet wallet-api nur zu warten (die Adressen der Wallet sind noch nicht gelesen, `AccountSyncPending`, oder die Kette,
+die Gebühren oder eine andere Vorbereitung der Wallet brauchen einen Moment), steht über dem Feld der Rate, das die Rate
+behält, **The data is being updated. Please try again in a minute.** (Adressen, Kette oder Gebühren) oder **Another
+payment of this wallet is being prepared. Please try again in a moment.** (eine andere Vorbereitung der Wallet,
+`SpendLockBusy`), mit **Keep as it is**; **Apply** fragt erneut, ohne die Prüfung neu zu öffnen. Nach einer solchen
+Bitte fragt die Prüfung nie von selbst noch einmal (CONTRIBUTING.md, «Where the logic lives»). Wie oft sie wallet-api
+um eine Vorbereitung bittet, folgt allein den Klicks: eine beim Klick auf **Speed up** der Seite (das Öffnen), eine je
+**Apply**, und beim Bestätigen (**Speed up** der Prüfung) die eigene Vorbereitung des Wallet-Pakets und nur dann eine
+weitere, wenn deren Angaben von den gezeigten abweichen oder das Gerät sie ablehnt (`speed-up-mismatch`, oder
+`prepare-changed`, siehe «Prüfung vor der Signatur»); diese zeigt die
+neuen Angaben zur erneuten Bestätigung und ist keine Wiederholung nach einer Bitte zu warten. Bei einer eingehenden
+Zahlung steht der Hinweis, dass der Betrag nicht beschleunigt werden muss, um verwendet zu werden, erst, wenn wallet-api ein Weitersenden vorbereitet hat
+(siehe oben), und nur, solange er wahr ist: nicht mehr, während die Beschleunigung gesendet wird, und nicht nach einem
+Einreichen ohne Antwort oder einem, das sich wiederholen lässt; zahlt die Zahlung die vorgeschlagene Rate schon und
+erscheint nur das Feld der Rate, steht er noch nicht.
+
+Offline fragt die Prüfung nichts: **Apply**, **Speed up** und **Try again** sind gesperrt, und darunter steht **You are
+offline. Sending, receiving and changes need a connection.**; **Keep as it is** bleibt. Liest die App die Konfiguration
+von wallet-api neu und ist `bitcoinSpeedUp` danach aus (oder schlägt das Lesen fehl), endet eine offene Prüfung, in der
+noch nichts signiert ist, mit **Speeding up is not available right now. Nothing was sent.** (bis die Seite **Speed up**
+wieder anbietet, siehe die Regel oben), und ihre Vorbereitung wird freigegeben; eine Bestätigung, die gerade vorbereitet wird, lehnt das Gerät vor der Passkey- oder Passwortabfrage ab.
+Während der Abfrage liest das Gerät den Schalter nicht mehr, bevor es signiert (zwischen der Abfrage und der Signatur
+prüft das Gerät nur die Vorbereitung selbst und ob die Sitzung noch offen ist, siehe «Prüfung vor der Signatur»);
+wallet-api lehnt das Einreichen dann ab, solange `bitcoinSpeedUp` aus ist (`WalletFeatureDisabled`), und
+es steht **The speed-up was not sent. Nothing changed for this transaction.** Eine schon signierte und eingereichte
+Beschleunigung behält **Try again**.
+
+![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
+
+![Prüfung der Beschleunigung einer ausgehenden Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-review-chromium-linux.png)
+
+![Prüfung der Beschleunigung einer eingehenden Zahlung mit dem Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review-chromium-linux.png)
+
+![Eingehende Zahlung, die die vorgeschlagene Rate schon zahlt: nur das Feld der Rate, noch ohne den Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate-chromium-linux.png)
+
+![Hohe Gebühr: Speed up erst nach der Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee-chromium-linux.png)
+
+![Von wallet-api bei dieser Rate abgelehnte Beschleunigung, mit dem Feld der Rate](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-error-chromium-linux.png)
+
+![Grund statt Speed up](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-reason-chromium-linux.png)
+
+Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet, mit beiden Transaktionen: die schnellere wird
+gesendet (**Speeding up…**), sie ist bestätigt (**This payment was confirmed with the higher network fee.**), die
+ursprüngliche wurde zuerst bestätigt (**Confirmed, without the speed-up**), oder das Netzwerk hat die schnellere
+abgelehnt (**The Bitcoin network refused the faster transaction. The original one is still waiting for
+confirmation.**) oder wallet-api konnte sie nicht senden (**The faster transaction could not be sent. The original one is
+still waiting for confirmation.**). Bei einer eingehenden Zahlung sagt die Seite, was beide Transaktionen getan haben:
+im selben Block (**This payment was confirmed together with the transaction that sped it up.**), oder die eingehende
+Zahlung war schon vorher in einem Block, weil ihre eigene Gebühr reichte (**This payment was confirmed before the
+transaction that was meant to speed it up. It was confirmed without the speed-up.**); fehlt eine Blockhöhe, sagt sie nur,
+dass beide bestätigt sind. Die Seite der Überweisung an dich selbst sagt dann **The incoming payment was confirmed
+without this transfer. This transfer now only moves the amount within your wallet and waits for confirmation.** Diese
+Überweisung ist für wallet-api eine Zahlung wie jede andere: ihre Seite bietet **Speed up** und **Cancel payment** an,
+solange wallet-api es erlaubt. Sobald eine Version einer Zahlung in einem Block ist, bietet die Seite nichts mehr an,
+auch wenn wallet-api sie noch sendet. Nach einer Beschleunigung bietet die Seite **Cancel payment** weiter an, solange
+wallet-api es erlaubt: bei eingeschaltetem Schalter storniert der Klick die laufende Version (`currentTxid`); nennt
+wallet-api beim Stornieren eine neuere Version (`replacedBy`), storniert der nächste Klick diese. Ist der Schalter danach
+aus (so gelesen, nicht nur ungelesen), nennen die Zeilen keine laufende Version, und nur ein wallet-api, das `replacedBy`
+weitergibt (wallet-api develop seit wallet-api#204), nennt sie; ein älteres nicht, dann steht
+**A faster version of this transaction takes its place. This payment cannot be cancelled here now.**;
+nach einer Stornierung keine Beschleunigung. Der Verlauf zeigt die Zahlung einmal: solange die schnellere Transaktion
+wartet, als **Speeding up…**, danach mit der wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an
+dich selbst, die nur ihre Gebühr kostet. Wird eine beschleunigte Zahlung storniert, zeigen die Seite der Zahlung und die
+Seite der Stornierung (im Verlauf eine Überweisung an dich selbst) dieselben zwei Transaktionen mit demselben Stand:
+zuerst die schnellere Version, die wartet oder bestätigt wurde, mit ihrer eigenen Gebühr, dann die Stornierung.
+
+Ein Verkauf an DFX bleibt auch beschleunigt ein Verkauf (wallet-api gibt der schnelleren Transaktion denselben Verkauf
+mit): die Seite heisst in jedem Stand **Sale of Bitcoin**, die Prüfung **Speed up this sale?** ohne Empfänger, solange die
+schnellere Transaktion wartet, steht **Sale is being sped up…** (auch im Verlauf, als eine Zeile **Sold**), danach **Sale
+confirmed, DFX is processing it** (oder **Sale confirmed without the speed-up, DFX is processing it**), und die Sätze
+und die beiden Transaktionen sprechen vom Verkauf. Einen Verkauf beschleunigt keine Überweisung an dich selbst: die gibt
+es nur für eine eingehende Zahlung.
+
+![Verkauf, dessen schnellere Transaktion bestätigt ist](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sped-up-sale-chromium-linux.png)
+
+![Beschleunigung wird gesendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent-chromium-linux.png)
+
+![Mit der höheren Gebühr bestätigt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sped-up-chromium-linux.png)
+
+![Ohne die Beschleunigung bestätigt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmed-first-chromium-linux.png)
+
+![Vom Netzwerk abgelehnte Beschleunigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-failed-chromium-linux.png)
+
+![Eingehende Zahlung, die beschleunigt wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-pending-chromium-linux.png)
+
+![Startseite mit einer Zahlung, die beschleunigt wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-speeding-up-chromium-linux.png)
+
 Ohne bisherige Transaktionen zeigt der Verlauf **No transactions yet.**
 
 ![Leerer Transaktionsverlauf](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-empty-chromium-linux.png)
@@ -590,7 +847,7 @@ Einträgen. Kann wallet-api ältere Zahlungen haben, lädt **Show more** die nä
 lädt). Läuft die Spark-Sitzung nicht und wurde noch nichts gelesen, fehlt der Abschnitt; die Zeile **Lightning
 (Spark)** nennt dann den Grund. Die Bilder heissen `passkey-spark-history-*`.
 
-Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «Passkey-Wallet: alle Zustände»)
+Die Bilder dieser Zustände (`passkey-spark-home-*`, `passkey-spark-receive-*` unter «DFX Web Wallet: alle Zustände»)
 entstehen mit einer festen Spark-Sitzung des Handbuchs, nicht mit einer Sitzung des Geräts.
 
 ## Bitcoin senden oder auf das Bankkonto verkaufen
@@ -1121,7 +1378,51 @@ Vorbereitung wie bei **Check the payment**, bei einem Testwert mit **Test value 
 Während die eigene Anfrage dieses Tabs für eine bestätigte Zahlung läuft, bleiben auf der Startseite **Settings**,
 **Receive** und **Send** gesperrt. **Bank purchase** und **To bank** sind dann ebenfalls deaktiviert; ein Verkauf an
 die Bank wird in dieser Zeit mit dem Satz abgelehnt, den wallet-api dafür verwendet. Danach entscheidet wallet-api. Ein Swap wird mit der
-Passkey-Wallet nicht bezahlt.
+DFX Web Wallet nicht bezahlt.
+
+### Prüfung vor der Signatur
+
+Zwischen deiner Bestätigung (der Prüfung und, mit `transactionPasskeyConfirmation`, dem Passkey oder dem Passwort) und
+der Signatur prüft das Gerät die vorbereitete Transaktion noch einmal (`@dfx.swiss/wallet` 2.0.0-beta.10,
+DFXswiss/packages#405): nach der Prüfung und erneut unmittelbar vor der Signatur. Das gilt für jede Bitcoin-Transaktion
+der Wallet: eine Zahlung vom Desk, einen Verkauf an DFX (auch auf der Seite **/sell-info**), eine Zahlung einer
+importierten Wallet, die Stornierung einer Zahlung und ihre Beschleunigung, für eine PRF- und eine Passwort-Wallet
+gleich. Signiert wird nichts, und die vorbereitete Transaktion wird
+bei wallet-api freigegeben oder läuft mit ihrer Gültigkeit ab, wenn
+
+- ihre Gültigkeit nach der Uhr des Geräts abgelaufen ist: **This payment has expired. Nothing was sent. Please start it
+  again.** Geht die Uhr des Geräts der von wallet-api um mehr als die Gültigkeit einer Vorbereitung voraus, endet so
+  jede Zahlung, bis die Uhr stimmt;
+- sie sich nach deiner Prüfung geändert hat: **The payment no longer matches what you confirmed. Nothing was sent.
+  Please start the payment again.**;
+- die Prüfung der App ablehnt: Die App fragt nichts bei wallet-api nach und entscheidet nichts von wallet-api. Sie
+  prüft nur, was das Gerät selbst weiss: dass die Sitzung, für die die Zahlung gebaut wurde, in diesem Tab noch offen
+  ist und ihr Schlüsselbund nicht gelöscht wurde. Wurde die Wallet während der Passkey-Abfrage gesperrt oder
+  abgemeldet, zeigt die Wallet ihre Anmeldung statt des Desks; eine Seite, die dann noch offen ist (die Aufträge der
+  EUR- und CHF-Guthaben, die Seite **/sell-info** eines Verkaufs), sagt **This payment can no longer be signed. Nothing
+  was sent. Please start it again.**
+
+Der Satz von `@dfx.swiss/wallet` selbst erscheint nie: Desk, **/wallet/sell**, **/sell-info**, die importierte Wallet
+und die Aufträge der EUR- und CHF-Guthaben zeigen den übersetzten Satz der App (die Aufträge der Guthaben für eine in der
+Zwischenzeit freigegebene Zahlung **The payment was cancelled. Nothing was sent.**). Auf **/sell-info** steht er unter
+dem Button, der Auftrag und sein Kurs bleiben; ein neuer Klick bereitet eine neue Zahlung vor. Blieb das Einreichen
+einer signierten Zahlung dort ohne Antwort, steht **The payment may have been sent.**, und der Button bleibt weg, damit
+keine zweite Zahlung entsteht, und der Auftrag bleibt ohne neuen Kurs; kommt die Zahlung bei DFX an, zeigt die Seite den
+Abschluss. Eine andere Wallet als die DFX Web Wallet zeigt dort nach einem Fehler **Transaction failed. Click Retry to
+see the deposit address for manual transfer.** mit **Retry**, wie **/sell**.
+
+Bei **Cancel payment** stehen dieselben Fälle in den Worten der Stornierung: **This cancellation has expired. Nothing
+was sent. Cancel payment prepares a new one.**, **This cancellation no longer matches what you confirmed. Nothing was
+sent. Cancel payment prepares a new one.** und **The cancellation was not sent. The payment is still waiting for
+confirmation.**; bei einem Verkauf mit **Cancel sale** statt **Cancel payment** und **The sale is still waiting for
+confirmation.** In keinem dieser Fälle gibt es **Try again**: nichts wurde signiert.
+
+Bei **Speed up** stehen sie in den Worten der Beschleunigung: Ist die Vorbereitung abgelaufen, endet die Prüfung mit
+**This speed-up has expired. Nothing was sent.** (darunter **Speed up prepares a new one.**, solange die Seite **Speed
+up** anbietet); hat sie sich geändert, bereitet die Prüfung die Beschleunigung zur selben Rate neu vor und zeigt sie mit
+**The details of the speed-up changed. Check them and confirm again.**, signiert wird erst nach deiner neuen Bestätigung;
+lehnt die Prüfung der App ab, steht **This speed-up can no longer be signed. Nothing was sent, and this transaction stays
+as it is. Please start the speed-up again.** Auch hier gibt es kein **Try again**.
 
 ## Waystone (nur DEV)
 
@@ -1140,7 +1441,12 @@ Waystone ausserdem die bestehende Freigabe `waystoneRegtest` der API und den pas
 für `BitcoinRegtest` und `BitcoinMutinynet` sind unabhängig davon. Auf Mainnet liest die Wallet keine
 Waystone-Daten. Die frühere Offline-Demo und die separate Seite `/wallet/waystone` sind entfallen.
 
-Auf Testnet steht Waystone als Zeile **Waystone** in der einen Anlagenliste. Sie liest zuerst das Konto bei wallet-api.
+Die Anlage auf Waystone ist Bitcoin; Waystone ist nur ihr Netz (Entscheid des Owners vom 2026-12-21). Auf Testnet steht
+sie deshalb als Zeile **Bitcoin** mit dem Bitcoin-Symbol und **Waystone** als Netzzeile darunter in der einen
+Anlagenliste, so wie die Zeile **Bitcoin** mit **Bitcoin Testnet (Mutinynet)** darunter; die Netzzeile unterscheidet die
+beiden. Im gemeinsamen Verlauf steht vor dem Datum jeder Waystone-Zeile **Bitcoin (Waystone)**, so wie dort **Bitcoin
+Testnet (Mutinynet)** steht. Nur wo die Wallet ein Netz nennt (Netzwahl und Netzname von **Receive** und **Send**, die
+Adresse der aufgeklappten Zeile, die Sätze zum Netz), steht Waystone allein. Die Zeile liest zuerst das Konto bei wallet-api.
 Erst wenn die Antwort den gemeinsamen Modus nennt (`mode: 'shared'`), registriert die Wallet ihre feste Waystone-Adresse
 und die Zeile ist bereit (Guthaben, aufklappbar zur Adresse mit Copy); in jedem anderen Modus, ohne Modus, gesperrt und
 ohne Internet ist sie nicht verfügbar. Das Wort Regtest steht auf keinem Waystone-Text.
@@ -1230,7 +1536,7 @@ wallet-api sie baut): eine bewusste Ausnahme von der Regel, dass die App dieses 
 kommt als Abhängigkeit von `@dfx.swiss/wallet` aus der Lock-Datei und bleibt ausserhalb von `package.json`. Der Katalog
 `e2e/visual/passkey-catalog.json` führt die Zustände des Expertenmodus (Startseite von Testnet mit der Waystone-Zeile,
 aufgeklappt, Verlauf, Wahl auf Receive, Einzahlungsansicht, Senden, Prüfung und Ergebnis) mit ihren Baselines, das
-Handbuch die Gruppe «Passkey-Wallet: Expertenmodus mit Mainnet und Testnet». Die Abschnitt-, Fenster- und
+Handbuch die Gruppe «DFX Web Wallet: Expertenmodus mit Mainnet und Testnet». Die Abschnitt-, Fenster- und
 Netzwahl-Zustände der früheren `e2e/passkey-waystone.spec.ts` gibt es mit DFXswiss/app#2315 nicht mehr.
 
 CONTRIBUTING.md beschreibt an drei Stellen noch die alte Seite: die Ausnahme der Zahlungsbestätigung für die
@@ -1260,6 +1566,14 @@ Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Kaufen bzw. Verkaufe
 Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into this wallet is not available yet.** bzw.
 **Selling from this wallet is not available yet.**
 
+Für **Buy** gilt dieser Abschnitt, solange der Schalter `walletBuyFlow` aus ist. Ist er an, ist /wallet/buy der eigene
+Ablauf der Wallet, beschrieben unter [Buy mit dem Schalter walletBuyFlow](#buy-mit-dem-schalter-walletbuyflow). Seine
+Stellung je Umgebung steht in `src/config/features/`.
+
+Für **Sell** gilt dasselbe mit dem Schalter `walletSellFlow`: Solange er aus ist, gilt dieser Abschnitt; ist er an, ist
+/wallet/sell der eigene Ablauf der Wallet, beschrieben unter
+[Sell mit dem Schalter walletSellFlow](#sell-mit-dem-schalter-walletsellflow).
+
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen
   DFX-Anmeldeadresse bei DFX an; an diese Adresse zahlt DFX den Kauf aus. Es gibt keine Adressauswahl und keine
@@ -1275,12 +1589,101 @@ Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into thi
   nach dem Verlassen und erneuten Öffnen der Seite, solange die Wallet offen bleibt. **Close** auf dem Abschluss führt
   zurück zur Wallet-Startseite.
 
-Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die Passkey-Wallet mit
+### Buy mit dem Schalter walletBuyFlow
+
+Mit `walletBuyFlow` an ist /wallet/buy nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
+einer Bestätigung (`src/components/home/wallet-buy/`). Er öffnet keine Seite der App: kein KYC, kein Profil, kein
+Support. Der einzige Weg zurück ist der Pfeil oben links in der Kopfzeile.
+
+- **Schritt 1, der Betrag:** der Betrag in einer der Währungen, die die DFX API für den Kauf anbietet (Auswahl unter
+  dem Betrag, zum Beispiel CHF, EUR und GBP), darunter die geschätzte Menge
+  Bitcoin und die Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. **Continue to
+  transfer** ist erst frei, wenn das Angebot gültig ist. Unter dem Minimum oder über dem Maximum nennt die Seite die
+  Grenze. Braucht der Kauf eine Identifizierung, Personendaten, ein höheres Limit oder Ähnliches, erklärt ein Hinweis
+  das ohne Knopf, und **Continue to transfer** bleibt gesperrt. Antwortet DFX auf eine Anfrage nach einem Angebot nicht
+  innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Die eine Ausnahme ist die Schätzung,
+  die ein Angebot zeigt, das erst nach einer Identifizierung möglich ist: kommt sie nicht innert dieser Frist, bleibt der
+  Hinweis zur Identifizierung ohne Kurs und Gebühren stehen, ohne **DFX could not be reached**. Ohne Betrag steht in der
+  Kurszeile **Enter an amount**, und **Continue to transfer** bleibt gesperrt.
+- **Schritt 2, die Überweisung:** Betrag, Verwendungszweck, IBAN und BIC und der Empfänger in fünf Zeilen (Name,
+  Strasse und Nummer, Postleitzahl, Ort, Land), jede Zeile einzeln kopierbar. Die Zeile **Remittance info** und der
+  Hinweis **The remittance info is important.** stehen nur, wenn das Angebot einen Verwendungszweck nennt. Eine
+  Überweisung auf eine persönliche IBAN kann ohne Verwendungszweck kommen, weil die IBAN die Zahlung selbst zuordnet;
+  dann fehlt diese Zeile, und der Hinweis sagt, dass für diese IBAN kein Verwendungszweck nötig ist (**This IBAN is
+  unique to this asset, no remittance info is required.**). Ohne Verwendungszweck zahlbar ist ein Angebot nur, wenn die
+  API es ausdrücklich als persönliche IBAN kennzeichnet. Hat das Konto die Berechtigung der API für Bank Frick, fragt
+  der Kauf Bank Frick nur in den Währungen an, für die `GET /v1/fiat` `personalIbanAvailable` meldet, wie die Kaufseite
+  der App (`personalIbanCurrencies`). Lehnt die API das trotzdem ab, fragt der Kauf einmal ohne persönliche IBAN; der Hinweis **Your personal IBAN cannot be used for this purchase
+  right now** steht nur, wenn diese Antwort keine persönliche IBAN ist. Statt
+  der Angaben zeigt **QR Code** die Swiss-QR-Rechnung (CHF) bzw. den GiroCode (EUR und jede andere Währung) mit dem Betrag, so wie die DFX API
+  ihn zum Angebot liefert. **I have
+  transferred** bestätigt den Kauf. Kommt darauf keine eindeutige Antwort (keine Antwort in der Frist, die Antwort eines
+  Gateways oder die Antwort der API, dass sie nichts geändert hat), steht dort **Result unknown** mit **Check again**, bis
+  DFX für dieses Angebot eindeutig antwortet. Bis dahin zeigt Schritt 1 nach Zurück genau diese Überweisung: ihren
+  Betrag, ihre Währung, ihr Asset und ihre Kurszeile, die Eingaben gesperrt, dazu den Hinweis **The result of your
+  confirmation is not known yet. Continue to check it on the transfer.** und als einzigen Knopf **Continue to
+  transfer**, der diese Überweisung mit derselben IBAN wieder öffnet. Ein neues Angebot, sein Fehler oder eine Grenze
+  erscheinen in dieser Zeit nicht; einen neuen Kauf beginnt erst, wer die Seite mit dem Pfeil oben links verlässt.
+  Kommt die Antwort auf eine Bestätigung erst nach der Frist, zählt sie trotzdem: eine Bestätigung führt zu **Purchase
+  confirmed** bzw. **Purchase confirmed before**, auf Schritt 2 wie auf Schritt 1 nach Zurück; ein nicht mehr gültiges
+  Angebot zeigt auf Schritt 2 seinen Hinweis mit **New offer** und gibt auf Schritt 1 den gewöhnlichen Schritt 1 frei.
+  Läuft gerade **Check again**, wartet die Seite dessen Ende ab und zeigt dann die zuerst eingegangene eindeutige
+  Antwort; **To the wallet** erscheint nie, solange eine Bestätigung läuft. Ein Angebot mit eindeutigem Ergebnis öffnet
+  nie wieder eine Überweisung.
+- **Bestätigung:** **Purchase confirmed** (der Auftrag wartet auf den Zahlungseingang) bzw. **Purchase confirmed
+  before**.
+
+Der Ablauf scrollt nicht. Nur wo selbst die dichteste Darstellung nicht passt, scrollt der Inhaltsbereich, bei jeder
+Fenstergrösse und Ausrichtung; Kopfzeile und Hauptknopf bleiben sichtbar, die Seite selbst scrollt nie.
+
+Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die DFX Web Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
 Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
 Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
-moment.** und **Try again**. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
+moment.** und **Try again**. Konnte die Wallet ihre Konfiguration nicht laden, steht im selben Rahmen **This wallet
+could not be loaded. Please try again.** mit **Try again** als Hauptknopf. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und
 **Back** ist gesperrt; danach meldet sie sich von selbst an.
+
+### Sell mit dem Schalter walletSellFlow
+
+Mit `walletSellFlow` an ist /wallet/sell nicht das Formular der App, sondern ein eigener Ablauf in zwei Schritten und
+einer Bestätigung (`src/components/home/wallet-sell/`), mit denselben Bausteinen wie der Kauf
+(`src/components/home/wallet-trade-kit/`). Der Schalter zählt nur zusammen mit `walletTradePages`. Der Ablauf öffnet
+keine Seite der App: kein KYC, kein Profil, kein Support. Der einzige Weg zurück ist der Pfeil oben links in der
+Kopfzeile. Angebot, Zahlung und der behaltene Auftrag kommen aus derselben Logik wie im Formular der App
+(`src/hooks/sell-shared.hook.ts`).
+
+- **Schritt 1, der Betrag (Sell):** der Betrag in Bitcoin unter **You sell**, darunter **You get about** mit dem
+  geschätzten Erlös in der Auszahlungswährung, die die DFX API für den Verkauf anbietet, das Auszahlungskonto und die
+  Kurszeile; ihre Details klappen an Ort und Stelle auf und zeigen die Gebühren. Ohne verkaufbaren Betrag steht in
+  der Kurszeile **Enter an amount**. Das Betragsfeld nimmt nur Ziffern mit
+  einem Dezimalpunkt oder Komma und höchstens acht Nachkommastellen. Unter dem Betrag steht das verfügbare Guthaben
+  (**Available … BTC**); ein Betrag über dem Guthaben (**More than your balance of … BTC**) oder unter dem Minimum
+  sperrt **Continue to review**. Das Auszahlungskonto (**Payout to**) wählt eine Liste an Ort und Stelle (**Payout
+  account**), die ein Klick daneben oder Escape schliesst; sie zeigt nur die Bankkonten des eigenen DFX-Kontos der
+  Wallet. **Add bank account** fügt eine IBAN hinzu, ohne die Seite zu verlassen. Ohne Bankkonto steht dort **No bank
+  account yet** mit **Add bank account**. Braucht der Verkauf eine Identifizierung, Personendaten, ein höheres Limit
+  oder Ähnliches, erklärt ein Hinweis das ohne Knopf, und **Continue to review** bleibt gesperrt. Antwortet DFX auf
+  eine Anfrage nach einem Angebot nicht innert 30 Sekunden, steht dort **DFX could not be reached** mit **Try again**. Ist die
+  DFX-Anmeldung abgelaufen, steht dort **Your login has expired. Please sign in again.** mit **Back to wallet**.
+- **Schritt 2, die Prüfung (Check the sale):** was die Wallet an DFX sendet, das Auszahlungskonto, der Kurs, die
+  Gebühren, die DFX vom Erlös abzieht (**Total fee** mit ihren Teilen), und getrennt davon die Netzwerkgebühr der
+  eigenen Zahlung (**Network fee of your wallet**), die die Wallet zusätzlich zahlt. **Sell now** zahlt aus der Wallet über dieselbe
+  Zahlungsstrecke wie ein Senden, bestätigt mit dem Passkey bzw. dem Passwort der Wallet. Schlägt die Zahlung fehl,
+  steht der Grund auf diesem Schritt; eine manuelle Überweisung, eine Einzahlungsadresse oder einen QR-Code zeigt der
+  Ablauf nie. Scheitert eine schon unterschriebene Zahlung beim Einreichen, zeigt die Seite nur noch diesen Auftrag
+  (**You send to DFX**) mit **The payment may have been sent.** bzw. **The payment was refused.** und **Try again**,
+  das genau diese Zahlung erneut einreicht; das gilt auch nach dem Verlassen und erneuten Öffnen der Seite, solange
+  die Wallet offen bleibt.
+- **Bestätigung:** der Titel nennt den Stand der Zahlung bei wallet-api, darunter der geschätzte Erlös, **Payout in
+  preparation** und der Satz, dass DFX nach dem Eingang auf das gewählte Konto auszahlt. Der Hinweis auf eine
+  Benachrichtigung per E-Mail steht nur, wenn das Konto eine E-Mail-Adresse hat. Meldet wallet-api die Zahlung als
+  abgelehnt, nicht gesendet oder storniert, steht nur dieser Stand dort, ohne Haken, Erlös und Auszahlungssatz. **To
+  the wallet** führt zurück zur Wallet-Startseite.
+
+Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Verkaufen an, steht dort wie ohne den Schalter **Selling
+from this wallet is not available yet.** Für das Scrollen, die Anmeldung bei DFX beim direkten Öffnen der Seite und
+eine nicht geladene Konfiguration gilt dasselbe wie beim Kauf.
 
 Die Aufnahmen von Kamera, Betrag, Prüfung, Abschluss und Empfangen stehen bei 1280×720 und 390×844, dieselben
 Schritte zusätzlich bei 390×667 und 390×560.
@@ -1301,9 +1704,12 @@ angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläch
 
 **Export** und **Danger zone** sind bei jedem Öffnen der Einstellungen geschlossen: Tippe auf ihre Überschrift, um sie
 zu öffnen, und noch einmal, um sie zu schließen. Mit dem Schalter `walletSettingsGroups` (Werte je Umgebung in
-`src/config/features/`) sind auch **Security** und **Help** so geschlossen, und bei Fragen öffnet **Support for your
-questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
-neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
+`src/config/features/`) sind auch **Security** und **Help** so geschlossen; ohne den Schalter sind sie offen. Mit dem
+Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) steht direkt unter **Display** und **Wallets**
+in beiden Stellungen von `walletSettingsGroups` die Gruppe **Support** mit **Contact support** (**Write us a ticket**):
+sie öffnet die Support-Tickets der Wallet unter `/wallet/support`. Ohne `walletSupport` öffnet dort, nur mit
+`walletSettingsGroups`, **Support for your questions** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
+neuen Tab; ohne beide Schalter gibt es keine Support-Zeile. **Security** zeigt
 sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
 Ultra** oder **Hardware wallets**.
 
@@ -1331,7 +1737,7 @@ die Wiederherstellungsphrase und gegebenenfalls die CSV-Exporte.
 Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
 Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
 das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
-wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
+wieder die Passkey-Anmeldung mit **The DFX Web Wallet was revoked.**
 Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.
 
 ![Sperrdialog mit bestätigtem Kontrollkästchen und Fehlermeldung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-revoke-active-chromium-linux.png)
@@ -1408,6 +1814,79 @@ zur Wallet zurück, wie bei DFX Ultra. Auf dem Telefon hält die Titelleiste in 
 oberen Rand, wie die Banküberweisung beim Kauf. Die Seite speichert nichts auf dem Gerät.
 
 ![Empfehlungen in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-referral-page-chromium-linux.png)
+
+### Support-Tickets
+
+Mit dem Schalter `walletSupport` (Werte je Umgebung in `src/config/features/`) öffnet **Contact support** in der Gruppe
+**Support** der Einstellungen (Bild `passkey-support-settings`) die Support-Tickets des DFX-Kontos der Wallet, auf drei
+Seiten der Wallet. Ohne den Schalter gibt es die drei Seiten nicht (sie antworten wie ein unbekannter Pfad), und mit
+`walletSettingsGroups` steht in der Gruppe **Support** wieder die FAQ-Zeile (Bild `passkey-support-off-settings`). Jede
+Support-Seite meldet sich beim Öffnen wie Kaufen und Verkaufen mit der eigenen DFX-Anmeldung der Wallet an: solange
+steht **Connecting to your DFX account…** (Bild `passkey-support-connecting`), scheitert sie, **DFX could not be
+reached** mit **Try again** (Bild `passkey-support-dfx-error`), und über der DFX-Sitzung eines anderen Kontos fragt sie
+zuerst (**Switch your DFX login?**; **Cancel** führt zur Wallet). Die Seiten speichern nichts auf dem Gerät; welches
+Ticket der Chat zeigt, hält nur der Speicher der Seite. Lädt der Code der Support-Seiten nicht (etwa bei einer
+unterbrochenen Verbindung), steht in der Seite der Wallet, deren Titel und **Back** bleiben, **The support could not be
+loaded.** mit **Try again**, das den Code erneut lädt. Für diesen Zustand gibt es kein Bild (eine erklärte Abweichung),
+ebenso nicht (erklärte Abweichungen) für den Ladekreis, solange der Code der Support-Seiten lädt; die Seite eines neuen
+Tickets, solange sie das Konto liest; ihr Hinweis **This account cannot get an e-mail address, so no ticket can be sent
+from here.**; **That did not work. Please try again.** in den Schritten der E-Mail-Adresse und
+diese Schritte, solange die Adresse gespeichert oder die Zusammenführungs-Mail geprüft wird; und im Chat eine gewählte
+Datei in der Eingabezeile, eine abgelehnte Datei, einen Anhang beim Laden, nach **Download failed** und geladen, eine
+Nachricht auf dem Weg, die Eingabezeile, solange die Datei einer Nachricht gelesen wird, sowie **That did not work. Your
+message is still here, please try again.** nach einer Datei, die sich nicht lesen ließ; die Eingabezeile des Chats mit
+getipptem Text (**Send** aktiv); ein geschlossenes Ticket, das eine Nachricht des Kunden wieder geöffnet hat (das
+Abzeichen wird **Open**, der Hinweis des geschlossenen Tickets geht); jede Support-Seite ab 640 px Breite (die
+zentrierte Spalte von 560 px von `main.passkey-support-main`); **Open your DFX Web Wallet first.** auf einer
+Support-Seite; und die Einstellungen ohne `walletSettingsGroups` mit der Zeile **Contact support**. Geht der Browser offline (mit `walletOfflineView`), bleibt eine Support-Seite, die gerade
+ihr **Back** hält, statt der Offline-Ansicht stehen und zeigt ihr Ergebnis, bis sie verlassen wird; eine Support-Seite,
+die nichts hält, macht der Offline-Ansicht Platz.
+
+- **Liste (`/wallet/support`):** oben **Create ticket** und **Frequently asked questions** (die FAQ von DFX auf
+  docs.dfx.swiss in deiner Sprache, in einem neuen Tab), darunter **Your tickets**, das neueste zuerst, mit Art,
+  Erstelldatum und **Open** oder **Completed** (auch ein abgebrochenes Ticket zeigt **Completed**; Bilder
+  `passkey-support-list` auf 390×844 und `passkey-support-list-small` auf 320×568). Die Liste wird bei jedem Besuch
+  gelesen: während sie lädt, stehen ruhige Platzhalter (Bild `passkey-support-loading`), ohne Tickets
+  **No tickets yet. …** (Bild `passkey-support-empty`), und lädt sie nicht, **Your tickets could not be loaded.** mit
+  **Try again** (Bild `passkey-support-load-error`). **Back** öffnet die Einstellungen wieder, wenn die Liste aus ihnen
+  geöffnet wurde, sonst führt es zur Wallet.
+- **Neues Ticket (`/wallet/support/new`):** Die Seite liest beim Öffnen das Konto und seine Tickets nebeneinander.
+  Lädt das Konto nicht, steht **Your account could not be loaded.** mit **Try again** (Bild
+  `passkey-support-account-error`). Was folgt, entscheidet die DFX API in derselben Antwort des Kontos
+  (`capabilities.createSupportTicket` und `capabilities.canEditMail`), nicht die Seite: nimmt sie ein Ticket an, steht
+  das Formular; fehlt ihr dafür die E-Mail-Adresse, fragt die Seite zuerst danach, denn die Antwort des Supports kommt
+  per Mail; darf das Konto keine Adresse setzen, steht statt der Schritte **This account cannot get an e-mail address,
+  so no ticket can be sent from here.**; jede andere Antwort gilt als nicht geladenes Konto. Der Schritt der Adresse: das
+  Feld **E-mail address** (Bild `passkey-support-mail`), eine ungültige Adresse
+  (Bild `passkey-support-mail-invalid`), die Prüfung **Is this email address correct?** mit **Change** und **Confirm**
+  (Bild `passkey-support-mail-check`); gehört die Adresse einem anderen DFX-Konto, der Schritt **Confirm e-mail** mit der
+  Zusammenführungs-Mail und **I have confirmed** (Bild `passkey-support-mail-merge`), vor der Bestätigung **Your e-mail
+  address is not confirmed yet. …** (Bild `passkey-support-mail-unconfirmed`), und kann die DFX API die Konten nicht
+  zusammenführen, **This address belongs to another DFX account. Please use another address.** (Bild
+  `passkey-support-mail-taken`). Innerhalb von etwa 10 s nach der Bestätigung der Zusammenführung gibt die DFX API
+  (ihr Cache der Anmeldung) **I have confirmed** noch die Sitzung des zusammengeführten Kontos: die Wallet sperrt
+  dann, und nach dem Passkey folgt das Formular. **Back** führt vom Adressfeld zur Liste und von jedem späteren Schritt zum Schritt
+  davor. Danach das Formular: die Art (**Generic issue**, **Bug report**, **KYC issue**) als eine Auswahl, **Your
+  message** (höchstens 4000 Zeichen) mit dem Hinweis, nie die 12 Wörter zu schreiben, und **Attach file** für ein PDF,
+  JPG oder PNG (Bilder `passkey-support-new`, `passkey-support-new-small` und ausgefüllt `passkey-support-filled`). Hat
+  das Konto ein Ticket derselben Art ohne Transaktion, sagt die Seite, dass die Nachricht dazukommt (Bild
+  `passkey-support-join`); eine andere Datei lehnt sie ab (Bild `passkey-support-file-type`). Während das Ticket
+  gesendet wird, warten Knopf, Formular und **Back** (Bild `passkey-support-sending-small`); scheitert es, bleiben Text
+  und Datei mit **That did not work. Your message is still here, please try again.** (Bild
+  `passkey-support-send-error`).
+- **Chat (`/wallet/support/ticket`):** der Chat des gewählten Tickets, im Titel nach seiner Art benannt, mit **Open**
+  oder **Completed**. Gleich nach dem Senden sagt er, dass die Nachricht angekommen ist und an welche Adresse die Antwort
+  geht (Bild `passkey-support-sent`); sonst zeigt er das Gespräch nach Tagen, mit **Support** über den Antworten und den
+  Anhängen zum Laden (Bilder `passkey-support-chat` und `passkey-support-chat-small`). Ein geschlossenes Ticket sagt,
+  dass es mit der nächsten Nachricht wieder aufgeht (Bild `passkey-support-closed`); eine Nachricht, die die DFX API
+  ablehnt, steht als **Not sent** mit **Try again** (Bild `passkey-support-not-sent`). Während die Datei einer Nachricht
+  gelesen wird, warten Eingabefeld, **Attach file** und **Send**; lässt sie sich nicht mehr lesen, bleiben Text und Datei
+  mit **That did not work. Your message is still here, please try again.**. Während das Ticket lädt, stehen
+  Platzhalter (Bild `passkey-support-chat-loading`), lädt es nicht, **The ticket could not be loaded.** mit **Try
+  again** (Bild `passkey-support-chat-error`). Nach dem Neuladen der Seite kennt die Wallet das Ticket nicht mehr, und
+  die Liste tritt an seine Stelle. **Back** führt zur Liste.
+
+![Support-Tickets in der Wallet auf dem Telefon](../screenshots/baseline/passkey-wallet-support.spec.ts-passkey-support-list-chromium-linux.png)
 
 ## Expertenmodus: Mainnet und Testnet
 
@@ -1487,7 +1966,19 @@ bietet nur im anderen Modus Netze an (unten, «Welche Netze angeboten werden»).
   jedes Netz außer Spark (dessen Lightning-Empfang von wallet-api, oben): der Name des Netzes, der QR-Code genau des Textes, den
   **Copy** und **Share** weitergeben (bei einer Lightning-Adresse stattdessen der https-Zahlungslink ihrer LNURL,
   `https://<App-Host>/pl?lightning=LNURL1…`, während Text, Copy und Share die Adresse selbst behalten), dieser Text
-  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
+  (eine Adresse in Vierergruppen, eine Lightning-Adresse am Stück), Copy, Share und der Weg zurück oben links. Ein
+  Lightning-Wallet liest aus diesem Link den Parameter `lightning`; eine gewöhnliche Handykamera öffnet die Seite `/pl`,
+  die dann die Adresse `name@domain` zeigt, mit **Open in a Lightning wallet** (die URI `lightning:` der LNURL),
+  **Copy address** und dem Satz, die Adresse in einem Lightning-Wallet zu öffnen oder einzufügen, wo der Betrag
+  eingegeben wird. Das gilt nur, wenn die LNURL genau `https://<Adress-Domain>/.well-known/lnurlp/<Name>` ergibt: https,
+  genau die Lightning-Adress-Domain dieses Builds (`LIGHTNING_ADDRESS_DOMAINS` von `@dfx.swiss/wallet` für die
+  Umgebung des Seiten-Hosts, dieselbe Quelle wie Receive; `dfx.swiss` auf PRD, `dev.dfx.swiss` auf DEV), ohne Port,
+  Zugangsdaten, Query oder Fragment, und ein Name aus 16 Hex-Zeichen wie bei einer registrierten Adresse. Die Seite
+  fragt die Adress-Domain nichts, prüft nicht, ob die Adresse existiert, lädt keinen Zahlungslink und schreibt nichts in
+  den Sitzungsspeicher der Zahlungslinks; ein dort gespeicherter älterer Zahlungslink erscheint nicht an ihrer Stelle.
+  Jeder andere fremde oder fehlerhafte Link und jeder solche Link auf einem Build ohne Adress-Domain (STG, lokal) endet
+  wie bisher in «Invalid payment link», ohne geladen zu werden (`isDfxPaymentUrl` bleibt unverändert). Betrag,
+  Rechnung und Bezahlen aus der DFX Web Wallet gibt es auf dieser Seite nicht. Laden, Nicht verfügbar und Fehler mit **Try again** sehen für jedes Netz
   gleich aus. Mainnet bietet zusätzlich **Bank purchase**, wo wallet-api Bitcoin Onchain anbietet (nicht auf einer
   Testkette eines ausgelieferten Builds), Testnet nicht. Ein Link mit `?network=` wählt das Netz gleich,
   aber nur, wenn wallet-api es im gezeigten Modus anbietet; sonst sagt die Seite, dass es nicht verfügbar ist. **Send**

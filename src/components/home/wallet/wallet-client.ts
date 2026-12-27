@@ -33,6 +33,7 @@ import {
   walletApiBitcoinNetwork,
   WalletManagement,
   type KeyValueStore,
+  type BeforeSignCheck,
   type BitcoinSendKeyOptions,
   type ConfirmableBitcoinPayment,
   type OpenedImportedWallet,
@@ -208,6 +209,25 @@ export function createWalletApi(): WalletApi {
   return new WalletApi(walletHttp());
 }
 
+// The wallet-api of the Spark session (sparkSession): while the browser is offline every call fails here, like a
+// request DfxHttpClient could not send (`statusCode` 0, `Network error: …`), and nothing leaves the device. Going
+// offline shows the desk's offline view, which unmounts the Spark scope; its `disconnect`, like the package's own pause
+// for offline, ends the session at wallet-api (`DELETE /v1/wallet/spark/session`), which the offline view must not send.
+// The end fails here, the package takes that as done, and wallet-api ends a session it no longer sees by itself; online
+// again the scope announces a new session.
+export function offlineGuardedApi(api: WalletApi, online: () => boolean = () => navigator.onLine !== false): WalletApi {
+  return new Proxy(api, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) =>
+        online()
+          ? value.apply(target, args)
+          : Promise.reject(Object.assign(new Error('Network error: the device is offline'), { statusCode: 0 }));
+    },
+  });
+}
+
 // The display currency of the account (wallet-api feature walletSettings): CHF, EUR or USD, CHF until it is changed.
 // With the switch walletExpertMode also the account's Expert mode and its network mode (DFXswiss/wallet-api#232); an older
 // wallet-api answers neither, which counts as Expert mode off and Mainnet (passkey-network-mode.ts).
@@ -307,6 +327,19 @@ const MUTINYNET_UNAVAILABLE: readonly string[] = [
   'WalletNetworkDisabled',
 ];
 
+// The app's check between the passkey confirmation and the signature (`beforeSign` of BitcoinSend, DFXswiss/packages#405):
+// the package awaits it after the review and the passkey ceremony and signs only when it answers exactly `true`; anything
+// else signs nothing, releases the prepared transaction and throws `sign-check-refused`. The ceremony can take long, and
+// meanwhile the wallet can be locked (a lock that holds no payment off, such as the one of a page the browser keeps in
+// its back/forward cache, or the idle lock during a cancellation), signed out, or another session opened. That is what
+// this device knows without a request and without deciding anything of wallet-api's: the check answers `true` only
+// while the session the send was built for is still the open one of this tab and the key ring that signs is not wiped.
+// Whether the prepare itself expired or changed the package checks on its own (`prepare-expired`, `prepare-changed`), and
+// whether wallet-api still takes the payment wallet-api decides at submit.
+function openSessionCheck(session: OpenPasskey, keys: KeyRing): BeforeSignCheck {
+  return () => !keys.wiped && sameSession(getOpenPasskey(), session);
+}
+
 export function createWalletClient() {
   const env = walletEnvForHost(window.location.hostname);
   const api = createWalletApi();
@@ -338,7 +371,22 @@ export function createWalletClient() {
   // on they are dropped without a copy.
   dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
-  const ceremonies = new PasskeyCeremonies(env);
+  // Given up for good by cancelCeremony: from then on this client opens no passkey prompt, also not one whose
+  // wallet-api request (the challenge) or whose create() of a registration was still running then. The ceremonies get
+  // the browser's navigator.credentials through this gate; a browser without it keeps the package's own fallback.
+  let givenUp = false;
+  const browserCredentials: CredentialsContainer | undefined = window.navigator.credentials;
+  const refuseGivenUp = (): Promise<never> =>
+    Promise.reject(new DOMException('The passkey ceremony was given up', 'AbortError'));
+  const ceremonies =
+    typeof browserCredentials?.create === 'function' && typeof browserCredentials?.get === 'function'
+      ? new PasskeyCeremonies(env, {
+          create: (options) =>
+            givenUp ? refuseGivenUp() : (browserCredentials.create(options) as Promise<PublicKeyCredential | null>),
+          get: (options) =>
+            givenUp ? refuseGivenUp() : (browserCredentials.get(options) as Promise<PublicKeyCredential | null>),
+        })
+      : new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
 
@@ -404,11 +452,17 @@ export function createWalletClient() {
   // Every BitcoinSend of a session carries the gate. A submit wallet-api refuses with TransactionConfirmationRequired
   // was signed while this tab took the feature for off: the state is forgotten, so the next payment reads the config
   // again and confirms. Nothing was queued (the package released the payment); the refusal stands for this one.
+  // It carries the app's check before the signature as well (openSessionCheck), for a send of the desk, a sale, the
+  // cancellation of a payment and a send of an imported wallet alike.
   function gatedSend(
     session: OpenPasskey,
-    options: Omit<BitcoinSendKeyOptions, 'confirmTransaction'>,
+    options: Omit<BitcoinSendKeyOptions, 'confirmTransaction' | 'beforeSign'>,
   ): WalletBitcoinSend {
-    const send = new BitcoinSend<WalletSubmitConfirmation>({ ...options, ...transactionGate(session) });
+    const send = new BitcoinSend<WalletSubmitConfirmation>({
+      ...options,
+      ...transactionGate(session),
+      beforeSign: openSessionCheck(session, options.keys),
+    });
     const submit = send.submit.bind(send);
     send.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
       try {
@@ -878,6 +932,14 @@ export function createWalletClient() {
     // (seedProtection "password") and comes back locked, without keys: the customer then sets the password.
     register: async (walletName: string, allowPassword = false): Promise<OpenPasskey> =>
       open(await auth.register(allowPassword ? { walletName, allowPassword: true } : { walletName })),
+    // Gives the passkey ceremony of this client up for good (login, or create() and the confirming get() of register):
+    // a running navigator.credentials call is aborted by the package (CeremonySupersededError), and no later one opens,
+    // also not after a wallet-api request that was still running. On iOS and iPadOS the package passes no abort signal,
+    // so a system prompt that is already open stays open there.
+    cancelCeremony: (): void => {
+      givenUp = true;
+      ceremonies.cancel();
+    },
     // GET /v1/wallet/seed of the session's account; the next device unlock of the session reuses the answer.
     seedState: readSeedState,
     // A new password account: the package draws the seed, encrypts it under the password and stores the ciphertext.
@@ -1009,7 +1071,8 @@ export function createWalletClient() {
           : undefined;
       return new SparkDeviceSession({
         enabled: config.families.spark === true,
-        api,
+        // No call of the session's wallet api leaves the device while the browser is offline (offlineGuardedApi).
+        api: offlineGuardedApi(api),
         token: session.token,
         accountId: session.accountId,
         network: sparkNetworkOf(config, { env }),

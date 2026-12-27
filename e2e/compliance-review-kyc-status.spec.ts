@@ -120,7 +120,8 @@ interface BankDataFixture {
   alternatives?: { id: number; userDataId: number; name?: string; verifiedName?: string; type?: string }[];
 }
 
-// Fixtures may drop the account type, carry KYC steps, bank data or AML comments, which the base fixture does not
+// Fixtures may drop the account type, carry KYC steps, bank data or AML comments with their holds, which the base
+// fixture does not
 type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' | 'transactions' | 'bankDatas'> & {
   userData: Omit<typeof complianceFixture.userData, 'accountType'> & { accountType?: string };
   kycSteps: KycStepFixture[];
@@ -136,6 +137,7 @@ type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' 
   > &
     Partial<(typeof complianceFixture.transactions)[number]> & {
       comment?: string;
+      amlHolds?: string[];
       buyFiatId?: number;
       buyFiatReviewResetBlocked?: boolean;
     })[];
@@ -298,6 +300,8 @@ test.describe('Compliance review KYC and AML actions', () => {
     await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
     await expect(page.getByRole('heading', { name: 'BuyFiat 90001' })).toBeVisible();
     await expect(page.getByText('Transaction 326400 · AML Fail · HighRiskKycNeeded')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
+    await page.getByLabel('Notiz *').fill('Unterlagen geprüft');
     await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
     await expect(page).toHaveScreenshot('compliance-review-aml-pending-buy-fiat-reset.png', {
       fullPage: true,
@@ -317,6 +321,8 @@ test.describe('Compliance review KYC and AML actions', () => {
     await expect(page.getByRole('button', { name: 'Auf Check setzen' })).toBeVisible();
     await expect(page.getByText('BuyCrypto 130504')).toBeVisible();
     await expect(page.getByText('Transaction 326324 · AML Pass · NA · Status MissingLiquidity')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeDisabled();
+    await page.getByLabel('Notiz *').fill('Unterlagen geprüft');
     await expect(page.getByRole('button', { name: 'AML-Check zurücksetzen' })).toBeEnabled();
     await expect(page.getByText(/KYC-Status auf Check/)).toHaveCount(0);
 
@@ -336,7 +342,7 @@ test.describe('Compliance review KYC and AML actions', () => {
       {
         method: 'PUT',
         path: '/v1/buyCrypto/130504/amlCheck/reviewReset',
-        body: { expectedAmlCheck: 'Pass', expectedAmlReason: 'NA' },
+        body: { expectedAmlCheck: 'Pass', expectedAmlReason: 'NA', note: 'Unterlagen geprüft' },
       },
     ]);
     expect(unexpectedRequests).toEqual([]);
@@ -367,6 +373,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-07-31T08:30:00.000Z',
         comment: 'InvalidKycStatusRefUser',
+        amlHolds: ['InvalidKycStatusRefUser'],
       },
     ];
 
@@ -431,6 +438,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-09-28T07:32:35.000Z',
         comment: 'ScorechainHighRisk',
+        amlHolds: ['ScorechainHighRisk'],
       },
     ];
 
@@ -489,6 +497,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-09-28T07:32:35.000Z',
         comment: 'MonthlyLimitReached',
+        amlHolds: ['MonthlyLimitReached'],
       },
     ];
 
@@ -550,6 +559,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-09-28T07:32:35.000Z',
         comment: 'ScorechainUnavailable',
+        amlHolds: ['ScorechainUnavailable'],
       },
     ];
 
@@ -598,6 +608,7 @@ test.describe('Compliance review KYC and AML actions', () => {
         buyCryptoReviewResetBlocked: false,
         created: '2026-10-01T09:00:00.000Z',
         comment: 'NameCheckUnavailable',
+        amlHolds: ['NameCheckUnavailable'],
       },
     ];
 

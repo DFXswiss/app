@@ -1,11 +1,12 @@
 import { Department, SupportIssueInternalState } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FilePreviewPanel } from 'src/components/compliance/file-preview-panel';
 import { LimitRequestDecisionForm } from 'src/components/compliance/limit-request-decision-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { InfoPanel, InfoRow, SupportMessageList } from 'src/components/support/info-panel';
+import { ReplySuggestionPanel } from 'src/components/support/reply-suggestion-panel';
 import { TicketNotePanel } from 'src/components/support/ticket-note-panel';
 import { TemplateArrayPickerModal } from 'src/components/support-templates/template-array-picker-modal';
 import { TemplatePickerModal } from 'src/components/support-templates/template-picker-modal';
@@ -20,19 +21,37 @@ import {
   ASSIGNABLE_DEPARTMENTS,
   SupportIssueInternalData,
   SupportMessageInfo,
+  SupportReplySuggestion,
   useSupportDashboard,
 } from 'src/hooks/support-dashboard.hook';
 import { useSupportDraft } from 'src/hooks/support-draft.hook';
+import { TemplatePlaceholder, useTemplates } from 'src/hooks/support-templates.hook';
 import { STAFF_NAME_MISSING, staffNameLoadError } from 'src/components/compliance/staff-identity';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { formatDateTime, statusBadge } from 'src/util/compliance-helpers';
 import { isSendShortcut } from 'src/util/message-composer';
 import { reasonLabel, typeLabel } from 'src/util/support-helpers';
-import { writeDraft } from 'src/util/support-draft';
-import { detectPlaceholders, requiresArraySelection, resolvePlaceholders } from 'src/util/template-placeholders';
+import { readDraft, writeDraft } from 'src/util/support-draft';
 import { createFilePreview, FilePreviewSource } from 'src/util/safe-file-preview';
 import { saveBufferedFile, toBase64 } from 'src/util/utils';
 import { staffSessionCapabilities } from 'src/util/staff-action-capability.util';
+
+const PLACEHOLDER_CHECK_DEBOUNCE_MS = 300;
+
+interface MessageCheck {
+  text: string;
+  placeholders: TemplatePlaceholder[];
+  error?: string;
+}
+
+// The decisions on a reply suggestion that the API has not answered yet, by ticket, each with the screen it was taken
+// on. Leaving the ticket for the list or the customer profile unmounts that screen while the decision goes on, so a
+// screen opened for the ticket meanwhile finds it here. The end names the accepted text, if there is one.
+const decisionsInFlight = new Map<string, { screen: MutableRefObject<boolean>; end: Promise<string | undefined> }>();
+
+function appendText(prev: string, text: string): string {
+  return prev ? `${prev}\n${text}` : text;
+}
 
 export default function SupportDashboardIssueScreen(): JSX.Element {
   useSupportDashboardGuard();
@@ -40,9 +59,20 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const { id } = useParams();
   const { translate } = useSettingsContext();
   const { user: staffUser } = useSessionUser();
-  const canAccessCompliance = staffSessionCapabilities(staffUser).canOpenComplianceArea;
-  const { getIssueData, updateIssue, sendMessage, getIssueMessages, getMessageFile, getClerks } = useSupportDashboard();
+  const { canOpenComplianceArea: canAccessCompliance, canHandleReplySuggestions } = staffSessionCapabilities(staffUser);
+  const {
+    getIssueData,
+    updateIssue,
+    sendMessage,
+    getIssueMessages,
+    getMessageFile,
+    getClerks,
+    getReplySuggestion,
+    acceptReplySuggestion,
+    rejectReplySuggestion,
+  } = useSupportDashboard();
   const { getUserData } = useCompliance();
+  const { resolveTemplate, checkPlaceholders } = useTemplates();
   const { navigate } = useNavigation();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -78,12 +108,28 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Reply suggestion state. The sequence drops every answer that a later load or a decision has overtaken.
+  const [suggestion, setSuggestion] = useState<SupportReplySuggestion>();
+  const [isDeciding, setIsDeciding] = useState(false);
+  const suggestionLoadSeqRef = useRef(0);
+  const isMountedRef = useRef(false);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   // Template state
   const [userDataDetail, setUserDataDetail] = useState<UserDataDetail>();
   const [userTransactions, setUserTransactions] = useState<TransactionInfo[]>([]);
   const [isUserDataLoading, setIsUserDataLoading] = useState(false);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [pendingTemplateContent, setPendingTemplateContent] = useState<string>();
+  // Template inserts whose fill the API has not answered yet. Send waits for them, so a filled template never lands in
+  // a composer whose text is already on its way.
+  const insertsInFlightRef = useRef(0);
+  const [isInsertingTemplate, setIsInsertingTemplate] = useState(false);
 
   // File preview state
   const [filePreview, setFilePreview] = useState<FilePreviewSource & { name: string; messageId: number }>();
@@ -180,6 +226,29 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       });
   }, [issueData?.uid, issueData?.id, id, getIssueMessages]);
 
+  // Loads the suggestion that awaits a decision. Answers whether the server was read for the ticket still on screen. A
+  // failure is named only while no other error is, so the poll never replaces one the clerk still has to read. An API
+  // that does not offer suggestions (an older one, or one that refuses them to the session) is never asked for one.
+  const loadSuggestion = useCallback(async (): Promise<boolean> => {
+    if (!id || !canHandleReplySuggestions) return false;
+    const seq = ++suggestionLoadSeqRef.current;
+    try {
+      const loaded = await getReplySuggestion(+id);
+      if (suggestionLoadSeqRef.current !== seq) return false;
+      setSuggestion(loaded);
+      return true;
+    } catch (e: unknown) {
+      if (suggestionLoadSeqRef.current === seq) {
+        const message = e instanceof Error ? e.message : 'Failed to load reply suggestion';
+        setActionError((shown) => shown ?? message);
+      }
+      return false;
+    }
+  }, [id, canHandleReplySuggestions, getReplySuggestion]);
+  // For the effect below, which must not start over when the loader changes: it would add an accepted text twice.
+  const loadSuggestionRef = useRef(loadSuggestion);
+  loadSuggestionRef.current = loadSuggestion;
+
   // Clear send UI, an in-progress note draft, the previous ticket's messages, issueData, and
   // template-picker state when navigating to a different ticket. The screen does not remount on
   // :id change; leaving `messages` in place would paint ticket A's thread on route B until
@@ -191,6 +260,9 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   useEffect(() => {
     setIsSending(id != null && sendingIssueIdsRef.current.has(id));
     setIsUpdating(id != null && updatingIssueIdsRef.current.has(id));
+    setIsDeciding(id != null && decisionsInFlight.has(id));
+    setSuggestion(undefined);
+    suggestionLoadSeqRef.current += 1;
     messageLoadSeqRef.current += 1;
     issueLoadSeqRef.current += 1;
     filePreviewSeqRef.current += 1;
@@ -205,6 +277,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     setPendingCount(0);
     setTemplatePickerOpen(false);
     setPendingTemplateContent(undefined);
+    insertsInFlightRef.current = 0;
+    setIsInsertingTemplate(false);
     setIsUserDataLoading(false);
     setUserDataDetail(undefined);
     setUserTransactions([]);
@@ -221,6 +295,30 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
   useEffect(() => {
     loadMessages();
   }, [loadMessages]);
+
+  useEffect(() => {
+    void loadSuggestion();
+  }, [loadSuggestion]);
+
+  // A decision taken on a screen the clerk has left since: once it has ended, an accepted text goes below what the
+  // composer holds by now, and the server is read again before the buttons open. The composer counts, not the stored
+  // draft: when the browser refuses the storage, only the composer has the newest text.
+  useEffect(() => {
+    const decision = id ? decisionsInFlight.get(id) : undefined;
+    if (!decision || decision.screen === isMountedRef) return;
+    let isCurrent = true;
+    void decision.end.then(async (accepted) => {
+      if (!isCurrent) return;
+      if (accepted) setMessageText((prev) => appendText(prev, accepted));
+      const isRead = await loadSuggestionRef.current();
+      if (!isCurrent) return;
+      if (!isRead) setSuggestion(undefined);
+      setIsDeciding(false);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [id, setMessageText]);
 
   // Reset cached UserData when the issue (and thus the account) changes
   useEffect(() => {
@@ -254,11 +352,15 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     visibleIdsRef.current = new Set(messages.map((m) => m.id));
   }, [messages]);
 
-  // Polling for new messages (non-intrusive, sets pendingCount)
+  // Polling for new messages (non-intrusive, sets pendingCount) and for a suggestion that arrived meanwhile. While a
+  // decision on this ticket is in flight, its outcome decides what the panel shows.
   useEffect(() => {
-    const interval = setInterval(() => pollForNewMessages(), 15000);
+    const interval = setInterval(() => {
+      pollForNewMessages();
+      if (id && !decisionsInFlight.has(id)) void loadSuggestion();
+    }, 15000);
     return () => clearInterval(interval);
-  }, [pollForNewMessages]);
+  }, [id, pollForNewMessages, loadSuggestion]);
 
   // Scroll messages container to bottom when messages change (initial load, send, manual reload)
   useEffect(() => {
@@ -288,35 +390,108 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     }
   }
 
-  async function handleSendMessage(): Promise<void> {
-    if (!id || sendingIssueIdsRef.current.has(id)) return;
-    if (!messageText.trim() && selectedFiles.length === 0) return;
-    const remainingPlaceholders = detectPlaceholders(messageText);
-    if (remainingPlaceholders.length > 0) {
-      const keys = remainingPlaceholders.map((t) => `$${t.fullKey}`).join(', ');
-      setActionError(
-        `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
-      );
-      return;
+  // Accept hands the text to the composer of its own ticket, also when the clerk has moved on; Discard only records
+  // the decision. A refused decision may still have been stored, so the server is read again before the buttons open;
+  // when that fails too, the panel goes, since what it shows can no longer be trusted.
+  function decideSuggestion(ticketId: string, item: SupportReplySuggestion, accept: boolean): void {
+    suggestionLoadSeqRef.current += 1;
+    setIsDeciding(true);
+    setActionError(undefined);
+    const end = recordDecision(ticketId, item, accept).finally(() => {
+      decisionsInFlight.delete(ticketId);
+      if (isTicketOnScreen(ticketId)) setIsDeciding(false);
+    });
+    decisionsInFlight.set(ticketId, { screen: isMountedRef, end });
+  }
+
+  function isTicketOnScreen(ticketId: string): boolean {
+    return isMountedRef.current && idRef.current === ticketId;
+  }
+
+  // Answers the accepted text once the API has recorded it, undefined for every other outcome.
+  async function recordDecision(
+    ticketId: string,
+    item: SupportReplySuggestion,
+    accept: boolean,
+  ): Promise<string | undefined> {
+    try {
+      if (accept) {
+        await acceptReplySuggestion(+ticketId, item.messageId);
+        if (isTicketOnScreen(ticketId)) setMessageText((prev) => appendText(prev, item.text));
+        else writeDraft(ticketId, appendText(readDraft(ticketId), item.text));
+      } else {
+        await rejectReplySuggestion(+ticketId, item.messageId);
+      }
+      if (isTicketOnScreen(ticketId)) {
+        suggestionLoadSeqRef.current += 1;
+        setSuggestion(undefined);
+      }
+      return accept ? item.text : undefined;
+    } catch (e: unknown) {
+      if (!isTicketOnScreen(ticketId)) return undefined;
+      const isRead = await loadSuggestion();
+      if (!isTicketOnScreen(ticketId)) return undefined;
+      if (!isRead) setSuggestion(undefined);
+      setActionError(e instanceof Error ? e.message : 'Suggestion update failed');
+      return undefined;
     }
+  }
+
+  async function handleSendMessage(): Promise<void> {
+    if (!id || sendingIssueIdsRef.current.has(id) || isDeciding) return;
+    if (insertsInFlightRef.current > 0) return;
+    if (!messageText.trim() && selectedFiles.length === 0) return;
+    // The API decides whether the text still holds placeholders; nothing is sent before it answered for this text.
+    if (messageCheck && !messageCheck.error && blockedByPlaceholders(messageCheck.placeholders)) return;
     if (isLoadingAuthor) return;
     if (!messageAuthor) {
       setActionError(authorError ? staffNameLoadError(authorError) : STAFF_NAME_MISSING);
       return;
     }
-    sendingIssueIdsRef.current.add(id);
-    setIsSending(true);
-    setActionError(undefined);
-    // The draft is dropped before the request, so a detour during the send cannot bring back text
-    // that is already on its way. On failure, storage is always restored for this ticket; the
-    // composer and error are restored only if the clerk is still on it.
     const sendIssueId = id;
     const draft = messageText;
     const files = selectedFiles;
+    const author = messageAuthor;
+    // The send is in flight from here on, also during a check again: a second Send or shortcut does nothing, and the
+    // composer is disabled, so the text that is checked is exactly the text that is sent. Every early return below
+    // releases the send for this ticket.
+    sendingIssueIdsRef.current.add(sendIssueId);
+    setIsSending(true);
+    setActionError(undefined);
+    const releaseSend = (): void => {
+      sendingIssueIdsRef.current.delete(sendIssueId);
+      if (idRef.current === sendIssueId) setIsSending(false);
+    };
+    // While the composer check is still pending (Send or the shortcut right after typing) and after a failed check, the
+    // send checks exactly this text itself; a ticket switch during that check sends nothing.
+    if (!messageCheck || messageCheck.error) {
+      let placeholders: TemplatePlaceholder[];
+      try {
+        placeholders = await checkPlaceholders(draft);
+      } catch (e: unknown) {
+        releaseSend();
+        if (idRef.current !== sendIssueId) return;
+        const error = e instanceof Error ? e.message : 'Placeholder check failed';
+        setCheckedMessage({ text: draft, placeholders: [], error });
+        setActionError(error);
+        return;
+      }
+      if (idRef.current !== sendIssueId) {
+        releaseSend();
+        return;
+      }
+      setCheckedMessage({ text: draft, placeholders });
+      if (blockedByPlaceholders(placeholders)) {
+        releaseSend();
+        return;
+      }
+    }
+    // The draft is dropped before the request, so a detour during the send cannot bring back text
+    // that is already on its way. On failure, storage is always restored for this ticket; the
+    // composer and error are restored only if the clerk is still on it.
     clearDraft();
     let sent = 0;
     try {
-      const author = messageAuthor;
       const text = draft.trim() || undefined;
 
       if (files.length > 0) {
@@ -346,9 +521,18 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       setMessageText(draft);
       setActionError(e instanceof Error ? e.message : 'Send failed');
     } finally {
-      sendingIssueIdsRef.current.delete(sendIssueId);
-      if (idRef.current === sendIssueId) setIsSending(false);
+      releaseSend();
     }
+  }
+
+  // Names the placeholders the API found and blocks the send while there are any.
+  function blockedByPlaceholders(placeholders: TemplatePlaceholder[]): boolean {
+    if (placeholders.length === 0) return false;
+    const keys = placeholders.map((t) => `$${t.key}`).join(', ');
+    setActionError(
+      `Senden nicht möglich – der Text enthält noch unausgefüllte Platzhalter: ${keys}. Bitte manuell korrigieren.`,
+    );
+    return true;
   }
 
   // Lets the same file be chosen again. The input is gone when a send finishes after the screen unmounted.
@@ -356,20 +540,36 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
-  function handleTemplateInsert(content: string): void {
-    const ctx = { userData: userDataDetail, transactions: userTransactions, issue: issueData };
-    if (requiresArraySelection(content, ctx)) {
-      setPendingTemplateContent(content);
+  // The API fills the template for this issue; when it needs a transaction of the customer, the clerk chooses one
+  // first. A late answer for a ticket the clerk has left is dropped. While a send of this ticket is under way nothing
+  // is inserted, and while an insert is under way Send waits, so a filled template is never lost behind a send.
+  async function insertTemplate(ticketId: string, content: string, transactionId?: number): Promise<void> {
+    const gen = requestGenRef.current;
+    const issueId = +ticketId;
+    setPendingTemplateContent(undefined);
+    if (sendingIssueIdsRef.current.has(ticketId)) {
+      setActionError('Vorlage nicht eingefügt – die Nachricht wird gerade gesendet. Bitte danach erneut einfügen.');
       return;
     }
-    insertTemplate(content, {});
-  }
-
-  function insertTemplate(content: string, selections: { transactionId?: number }): void {
-    setPendingTemplateContent(undefined);
-    const ctx = { userData: userDataDetail, transactions: userTransactions, issue: issueData };
-    const resolved = resolvePlaceholders(content, ctx, selections);
-    setMessageText((prev) => (prev ? `${prev}\n${resolved}` : resolved));
+    insertsInFlightRef.current += 1;
+    setIsInsertingTemplate(true);
+    try {
+      const resolved = await resolveTemplate(content, { issueId }, transactionId);
+      if (requestGenRef.current !== gen) return;
+      if (resolved.requiresTransactionSelection) {
+        setPendingTemplateContent(content);
+        return;
+      }
+      setMessageText((prev) => (prev ? `${prev}\n${resolved.content}` : resolved.content));
+    } catch (e: unknown) {
+      if (requestGenRef.current !== gen) return;
+      setActionError(e instanceof Error ? e.message : 'Failed to fill template');
+    } finally {
+      if (requestGenRef.current === gen) {
+        insertsInFlightRef.current -= 1;
+        setIsInsertingTemplate(insertsInFlightRef.current > 0);
+      }
+    }
   }
 
   async function openFile(uid: string, msg: SupportMessageInfo): Promise<void> {
@@ -418,7 +618,37 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
     };
   }, [filePreview]);
 
-  const unresolvedInMessage = useMemo(() => detectPlaceholders(messageText), [messageText]);
+  // The placeholders the API finds in the composer text, checked after a short pause for every text the clerk could
+  // send. A blank text sends no message text, so there is nothing to check; a send while the check of the current text
+  // is pending checks that text itself before it sends.
+  const [checkedMessage, setCheckedMessage] = useState<MessageCheck>();
+  useEffect(() => {
+    if (!messageText.trim()) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      checkPlaceholders(messageText)
+        .then((placeholders) => current && setCheckedMessage({ text: messageText, placeholders }))
+        .catch(
+          (e: unknown) =>
+            current &&
+            setCheckedMessage({
+              text: messageText,
+              placeholders: [],
+              error: e instanceof Error ? e.message : 'Placeholder check failed',
+            }),
+        );
+    }, PLACEHOLDER_CHECK_DEBOUNCE_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [messageText, checkPlaceholders]);
+  const messageCheck: MessageCheck | undefined = !messageText.trim()
+    ? { text: messageText, placeholders: [] }
+    : checkedMessage?.text === messageText
+      ? checkedMessage
+      : undefined;
+  const unresolvedInMessage = messageCheck?.placeholders ?? [];
 
   if (id && issueData && issueData.id !== +id) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
   if (loadError && loadErrorTicketIdRef.current === id) return <ErrorHint message={loadError} />;
@@ -682,6 +912,15 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             />
           </div>
 
+          {id && canHandleReplySuggestions && suggestion && (
+            <ReplySuggestionPanel
+              suggestion={suggestion}
+              isBusy={isDeciding || isSending}
+              onAccept={() => decideSuggestion(id, suggestion, true)}
+              onDiscard={() => decideSuggestion(id, suggestion, false)}
+            />
+          )}
+
           {/* Message Input */}
           {selectedFiles.length > 0 && (
             <div className="flex flex-wrap gap-1">
@@ -726,7 +965,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             <button
               className="px-2 py-2 text-dfxGray-700 hover:text-dfxBlue-800 transition-colors disabled:opacity-30"
               onClick={() => void openTemplatePicker(issueData.account.id)}
-              disabled={isUserDataLoading}
+              disabled={isUserDataLoading || isSending}
               title={isUserDataLoading ? 'Lade Userdaten...' : 'Vorlage einfügen'}
             >
               <svg
@@ -767,6 +1006,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               onClick={() => handleSendMessage()}
               disabled={
                 isSending ||
+                isDeciding ||
+                isInsertingTemplate ||
                 isLoadingAuthor ||
                 !messageAuthor ||
                 (!messageText.trim() && selectedFiles.length === 0) ||
@@ -774,7 +1015,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
               }
               title={
                 unresolvedInMessage.length > 0
-                  ? `Text enthält noch Platzhalter: ${unresolvedInMessage.map((t) => `$${t.fullKey}`).join(', ')} – bitte manuell korrigieren.`
+                  ? `Text enthält noch Platzhalter: ${unresolvedInMessage.map((t) => `$${t.key}`).join(', ')} – bitte manuell korrigieren.`
                   : undefined
               }
             >
@@ -785,8 +1026,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
             <div className="text-xs text-dfxRed-150 mt-1">
               Der Text enthält noch Platzhalter:{' '}
               {unresolvedInMessage.map((t) => (
-                <span key={t.fullKey} className="font-mono">
-                  ${t.fullKey}{' '}
+                <span key={t.key} className="font-mono">
+                  ${t.key}{' '}
                 </span>
               ))}
               – bitte mit konkreten Werten ersetzen, bevor du sendest.
@@ -819,16 +1060,20 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
       <TemplatePickerModal
         isOpen={templatePickerOpen}
-        context={{ userData: userDataDetail, transactions: userTransactions, issue: issueData }}
+        context={{
+          target: { issueId: issueData.id },
+          transactions: userTransactions,
+          languageSymbol: issueData.account.language?.symbol,
+        }}
         onClose={() => setTemplatePickerOpen(false)}
-        onInsert={handleTemplateInsert}
+        onInsert={(content) => void insertTemplate(id, content)}
       />
 
       <TemplateArrayPickerModal
         isOpen={pendingTemplateContent != null}
         transactions={userTransactions}
         onSelect={(transactionId) =>
-          pendingTemplateContent != null && insertTemplate(pendingTemplateContent, { transactionId })
+          pendingTemplateContent != null && void insertTemplate(id, pendingTemplateContent, transactionId)
         }
         onCancel={() => setPendingTemplateContent(undefined)}
       />

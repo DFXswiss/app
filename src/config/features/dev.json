@@ -13,6 +13,8 @@
   "walletPasskeyOnOpen": true,
   "realunitCustomerExport": true,
   "walletTradePages": true,
+  "walletBuyFlow": true,
+  "walletSellFlow": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
   "walletUltraFee": true,
@@ -34,6 +36,7 @@
   "walletPullToRefresh": true,
   "walletAssetIcons": true,
   "walletOnchainIcon": true,
+  "walletPasskeyTilePrompt": true,
   "rootLoginRedirect": true,
   "walletLoginResilience": true,
   "walletLoginMetrics": true,
@@ -42,5 +45,8 @@
   "walletLoginCreate": true,
   "walletExpertMode": true,
   "walletReferral": true,
-  "complianceBankDataReReview": true
+  "complianceBankDataReReview": true,
+  "walletSupport": true,
+  "walletKyc": true,
+  "sparPlaceDetails": true
 }

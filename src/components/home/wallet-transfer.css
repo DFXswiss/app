@@ -152,6 +152,68 @@
     }
   }
 
+  /* A wallet page that fills the screen and never scrolls (the bank purchase of the switch walletBuyFlow): the height
+     of the receive page, its title bar below the notch or Dynamic Island, the content fitted by FitScreen
+     (wallet-trade-kit). */
+  main.passkey-fit-main {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 560px;
+    min-height: 0;
+    height: calc(100dvh - 24px);
+    margin-left: auto;
+    margin-right: auto;
+    overflow: hidden;
+    /* Space above the title bar: the notch or Dynamic Island plus a margin. It stays the same on every density step but
+       the densest (wtk-trade-kit), so the title never jumps when the details open. */
+    padding-top: calc(env(safe-area-inset-top, 0px) + clamp(8px, 2.6dvh, 28px));
+    font-family: var(--passkey-font);
+  }
+
+  main.passkey-fit-main:has(.wtk-fit[data-density='3']),
+  main.passkey-fit-main:has(.wtk-fit[data-density='4']) {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 4px);
+  }
+
+  /* The title bar of the page (PasskeyWalletPage): as high as the screen allows, between 44 and 60px. */
+  main.passkey-fit-main > section > div:first-child {
+    height: clamp(44px, 6.5dvh, 60px);
+    min-height: clamp(44px, 6.5dvh, 60px);
+  }
+
+  /* The page padding below the page would let the app's scroll container scroll by its height (the selector outweighs
+     the padding of wallet-design.css). */
+  .dfx-wallet-shell .dfx-wallet-content.dfx-layout-content[data-dfx-padding]:has(main.passkey-fit-main) {
+    padding-bottom: 0;
+  }
+
+  main.passkey-fit-main #passkey-wallet-page-title {
+    font-family: var(--passkey-font);
+  }
+
+  @media (min-width: 640px) {
+    main.passkey-fit-main {
+      margin-top: calc(24px - var(--dfx-page-padding-top, 20px));
+    }
+  }
+
+  @media (max-width: 639px) {
+    main.passkey-fit-main {
+      height: 100dvh;
+    }
+  }
+
+  /* A phone held across: as wide as the screen, for the two columns, and as high, without the page padding above. */
+  @media (max-height: 500px) and (min-aspect-ratio: 4/3) {
+    main.passkey-fit-main {
+      max-width: 920px;
+      height: 100dvh;
+      margin-top: calc(-1 * var(--dfx-page-padding-top, 20px));
+    }
+  }
+
   /* Distance of a wallet page's title bar from the top edge on a phone, where the frame cancels the page padding: the
      same rule as the bank purchase page (main.passkey-fit-main). The safe area keeps the bar clear of a notch or
      Dynamic Island once the browser reports one; today the safe areas stay with the browser and only the clamp counts.
@@ -542,6 +604,52 @@
     button.passkey-receive-tile {
       padding-top: 4px;
       padding-bottom: 4px;
+    }
+  }
+
+  /* The support pages of the wallet (/wallet/support and below) fill the screen like Receive: the page bar stays on top,
+     the content scrolls, and the main button or the chat's input line stays visible at the bottom, on every height. The
+     dynamic viewport height follows the browser bars and, where the browser resizes the page for it, the on-screen
+     keyboard. */
+  main.passkey-support-main {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+    height: calc(100dvh - 24px);
+    font-family: var(--passkey-font);
+  }
+
+  /* Inside the wallet shell every control's focus ring sits 3px outside it (wallet-design.css), above the support
+     pages' own ring. A row of a support card would lose it to the card's clipped edges (overflow-hidden), so there the
+     ring, in the wallet's colour, sits inside the row. */
+  .dfx-wallet-shell
+    .dfx-wallet-content
+    main.passkey-support-main
+    .passkey-support-card
+    :where(button, input, select, textarea, a, [role='button']):focus-visible {
+    outline-offset: -3px;
+  }
+
+  @media (min-width: 640px) {
+    main.passkey-support-main {
+      margin-top: calc(24px - var(--dfx-page-padding-top, 20px));
+    }
+  }
+
+  /* On a phone the support page reaches the screen edges, as in the approved design: it cancels the layout's inline
+     page padding, so the page bar (8px), the content and the main button (20px) and the chat's input line (12px) keep
+     the design's own distances from the edge. From 640px it stays the wallet's centred column. */
+  @media (max-width: 639px) {
+    main.passkey-support-main {
+      height: 100dvh;
+      width: calc(100% + 2 * var(--dfx-page-padding-inline, 1.25rem));
+      max-width: none;
+      margin-left: calc(-1 * var(--dfx-page-padding-inline, 1.25rem));
+      margin-right: calc(-1 * var(--dfx-page-padding-inline, 1.25rem));
     }
   }
 }

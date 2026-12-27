@@ -47,6 +47,7 @@ import {
   maskedPayoutAccount,
   SALE_CANCEL,
   SALE_CANCEL_HINT,
+  SALE_CANCEL_CHANGED,
   SALE_CANCEL_EXPIRED,
   SALE_CANCEL_KEEP,
   SALE_CANCEL_NOT_SENT,
@@ -55,12 +56,18 @@ import {
   SALE_CANCELLATION_TEXTS,
   SALE_CANCELLING,
   SALE_CONFIRMED,
+  SALE_CONFIRMED_WITHOUT_SPEED_UP,
   SALE_OUTGOING_TITLES,
   SALE_PAYOUT_ACCOUNT,
   SALE_PROCEEDS,
   SALE_PROCEEDS_ABOUT,
   SALE_ROW_TITLE,
   SALE_SOLD,
+  SALE_SPEED_UP_RATE_EVERYTHING,
+  SALE_SPEED_UP_REVIEW_BODY,
+  SALE_SPEED_UP_REVIEW_TITLE,
+  SALE_SPEED_UP_TEXTS,
+  SALE_SPEEDING_UP,
   SALE_STATES,
   SALE_TITLE,
   SALE_UNCONFIRMED,
@@ -316,6 +323,30 @@ describe('the transaction page of a sale', () => {
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
     await settle();
     expect(screen.getByRole('alert')).toHaveTextContent(text);
+  });
+
+  // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing was
+  // signed, and the cancellation of a sale is named in the words of a sale.
+  it.each<[string, string]>([
+    ['prepare-expired', SALE_CANCEL_EXPIRED],
+    ['prepare-changed', SALE_CANCEL_CHANGED],
+    ['sign-check-refused', SALE_CANCEL_NOT_SENT],
+  ])('answers the refusal %s of the device before signing the cancellation of a sale', async (code, text) => {
+    mockPrepare.mockResolvedValue({
+      blockchain: 'Bitcoin',
+      prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
+      summary: CANCEL_SUMMARY,
+    });
+    mockSend.mockRejectedValue(Object.assign(new Error(`internal detail of ${code}`), { code }));
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(SALE_CANCEL_CHANGED).toBe(
+      'This cancellation no longer matches what you confirmed. Nothing was sent. Cancel sale prepares a new one.',
+    );
   });
 
   it('shows a sale without a payout account with its proceeds and without the payout account fact', async () => {
@@ -587,7 +618,15 @@ describe('the texts of a sale', () => {
     SALE_CANCEL_KEEP,
     ...Object.values(SALE_CANCELLATION_TEXTS),
     SALE_CANCEL_EXPIRED,
+    SALE_CANCEL_CHANGED,
     SALE_CANCEL_NOT_SENT,
+    // A sale sped up.
+    SALE_SPEEDING_UP,
+    SALE_CONFIRMED_WITHOUT_SPEED_UP,
+    ...Object.values(SALE_SPEED_UP_TEXTS),
+    SALE_SPEED_UP_RATE_EVERYTHING,
+    SALE_SPEED_UP_REVIEW_TITLE,
+    SALE_SPEED_UP_REVIEW_BODY,
   ];
 
   it.each([

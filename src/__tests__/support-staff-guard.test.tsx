@@ -68,7 +68,6 @@ import {
   useAdminGuard,
   useComplianceGuard,
   useDebugQueryGuard,
-  useKycLevelGuard,
   usePartnerOnboardingFeeGuard,
   useSupportDashboardGuard,
   useSupportStaffGuard,
@@ -447,40 +446,6 @@ describe('guard.hook', () => {
     it('does not navigate while it is inactive', async () => {
       renderPartnerGuard('/', false);
       await answer(0, withCapability(false));
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('useKycLevelGuard', () => {
-    it('does not navigate when the user is at or above the minimum level', () => {
-      mockUser = { kyc: { level: 50 } };
-      renderHook(() => useKycLevelGuard(40));
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('navigates when the user is below the minimum level', () => {
-      mockUser = { kyc: { level: 20 } };
-      renderHook(() => useKycLevelGuard(40, '/kyc'));
-      expect(mockNavigate).toHaveBeenCalledWith('/kyc', { setRedirect: true });
-    });
-
-    it('does not navigate while the user is still loading', () => {
-      mockIsUserLoading = true;
-      mockUser = { kyc: { level: 0 } };
-      renderHook(() => useKycLevelGuard(40));
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('does not navigate when no user is loaded yet', () => {
-      mockUser = undefined;
-      renderHook(() => useKycLevelGuard(40));
-      expect(mockNavigate).not.toHaveBeenCalled();
-    });
-
-    it('does not navigate when the wallet is not initialised yet', () => {
-      mockIsInitialized = false;
-      mockUser = { kyc: { level: 0 } };
-      renderHook(() => useKycLevelGuard(40));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });

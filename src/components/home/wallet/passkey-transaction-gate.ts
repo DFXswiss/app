@@ -8,8 +8,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // Its only switch is wallet-api's feature transactionPasskeyConfirmation (owner rule of 2026-12-15: a feature switch
 // never exists twice; the app has no switch of its own for it and follows wallet-api). It is the one gate of the
 // wallet: `@dfx.swiss/wallet`'s BitcoinSend runs it (`confirmTransaction`) after the customer confirmed the final review
-// and before anything is signed, for every payment it signs: a send from the desk or an imported wallet, a sale to DFX
-// and the replacement that cancels a payment. While this tab reads the feature as on, nothing is signed without the
+// and before anything is signed, for every payment it signs: a send from the desk or an imported wallet, a sale to DFX,
+// the replacement that cancels a payment, and the speed-up of wallet-api's bitcoinSpeedUp (the faster version of a
+// payment and the child that pays for an incoming payment, passkey-speed-up.tsx). While this tab reads the feature as on, nothing is signed without the
 // gate's success for exactly that prepared payment, and BitcoinSend releases the prepared payment when it fails. While
 // it reads it as off, the gate answers no confirmation and the payment is signed and submitted as before. If that
 // reading is stale (wallet-api switched the feature on since), the device signs without a ceremony and only wallet-api's

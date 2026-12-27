@@ -17,6 +17,7 @@ const VISUAL_USER = {
   language: LANGUAGES[1],
   currency: { id: 1, name: 'CHF', buyable: true, sellable: true },
   kyc: { hash: '', level: 20, status: 'Completed', dataComplete: true },
+  capabilities: { screeningNoticeRequired: true },
   tradingLimit: { limit: 50000, period: 'Month' },
   volumes: {
     buy: { total: 0, annual: 0 },

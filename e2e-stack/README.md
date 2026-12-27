@@ -17,13 +17,14 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
 - front-api ([DFXswiss/front-api](https://github.com/DFXswiss/front-api)), the one HTTP entry of the browser:
   it answers its own routes (version, the public GET cache, and `/v1/country` and `/v1/language` from the API's
   database, listed in `FRONT_API_DB_ROUTES` and read with the login `front_api_e2e`, which has `SELECT` on those
-  two tables only and is created by `scripts/up.sh`; pending DFXswiss/front-api#86: until it is merged, front-api's
-  develop forwards these requests to the API, and the kyc case that checks them is `test.fixme`), forwards
-  `/v1/wallet/*` to wallet-api and every other request to the API
-- wallet-api, the passkey wallet's backend, with its own Postgres (the real migration chain runs there) and
+  two tables only and is created by `scripts/up.sh`). front-api's country read selects the four TIN columns the
+  API's schema has since DFXswiss/backend#6927; with an API from before it, `/v1/country` answers `503` here. The
+  kyc case `/kyc without session loads countries and languages from front-api database routes` checks both routes.
+  front-api forwards `/v1/wallet/*` to wallet-api and every other request to the API
+- wallet-api, the DFX Web Wallet's backend, with its own Postgres (the real migration chain runs there) and
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
-  sends to; regtest is the network the passkey wallet uses on the `localhost` relying party
+  sends to; regtest is the network the DFX Web Wallet uses on the `localhost` relying party
 
 **Mocked**
 
@@ -71,6 +72,15 @@ One-shot run (bring the stack up, run the tests, tear everything down):
 ```bash
 npm run e2e:stack
 ```
+
+`scripts/run.sh` takes the machine's lock, runs `scripts/up.sh` (which also starts `frontend-widget` and waits for it),
+`scripts/reset.sh` (it empties the `e2e-test-results` and `e2e-playwright-report` volumes, so the route gate reads this
+run's navigations alone), then `scripts/tests.sh` (the tests and, after whole spec files, the route gate) and
+`scripts/down.sh`. The runs of `docs/test-results.csv` started together with `node scripts/test-runs/start.js` share one
+stack instead: it takes the same lock, runs `up.sh` once; before each run it checks every container of the stack with
+`scripts/healthy.sh` (one that is not running or is unhealthy brings the stack down and up again) and runs `reset.sh`,
+then `tests.sh`; and it runs `down.sh` once at the end. The time of a run is that of its `tests.sh` alone; every up,
+check, reset and down is the row `e2e/stack setup` (CONTRIBUTING.md, "Heavy tests and response times").
 
 Manual exploration (leave the stack up, poke around, then tear down):
 
@@ -179,7 +189,7 @@ Rejected carry none.
 
 ## api-dev-login
 
-The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
+The DEV build's DFX Web Wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
 login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
 `POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fifth process of the same image on the same database
 (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
@@ -190,9 +200,82 @@ variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `
 Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
 processes of the API image it is not in `public-log-services.txt`.
 
+## The payment chain: api-payments on db-payments
+
+`specs/buy-payment-chain.spec.ts` runs one complete buy and `specs/sell-payment-chain.spec.ts` one complete sell in
+which the API's own jobs move the transaction from the external payment to the payout. They are two files so that
+`--shard` gives each to a shard of its own; their shared helpers and time limits (20.5 minutes for the buy, 24.5 for
+the sell, each the sum of the waits of its steps, among them up to 150 seconds until the stand-in's routes admit the
+Admin session: the API's staff KYC clearance arrives asynchronously, within a minute's job and a 30-second reload; and
+up to 3 minutes until `BlockchainFeeUpdate` refreshes a stored network fee whose grid tick fell into the restart of
+`api-payments`) are in `specs/fixtures/payment-chain.ts`. Every other API process of this harness shares the database `db`,
+runs with every job off (`DISABLED_PROCESSES=*,…` without a job) and the other specs insert transaction states there
+with SQL: a job running on `db` would pick those rows up, and the rows of a running job would meet the SQL of the other
+specs. So the payment cases have an API of their own:
+
+- `db-payments`: a Postgres of its own (volume `e2e-db-payments`, alias `sql-dfx-api-loc-payments`, which the API's
+  loc seed requires of its host), fresh at every `scripts/up.sh`. No other spec writes there; only
+  `specs/fixtures/payments.ts` reads it.
+- `bitcoind-payments`: a regtest node of its own (Bitcoin Core, the image of `bitcoind`; volume `e2e-bitcoind-payments`),
+  fresh at every `scripts/up.sh`, used only by `api-payments` and the two payment specs. The API prices the network fee
+  with the node's fee estimate (`estimatesmartfee 1`) and only without one with its regtest fallback of 1 sat/vB;
+  Bitcoin Core gives an estimate once it has seen enough payments confirm, which the wallet specs can cause on the
+  shared `bitcoind`. On this node `scripts/up.sh` funds the wallets with coinbase outputs only, so the estimator sees
+  just the few payments of the payment cases and has no estimate; `scripts/up.sh` and the cases check that
+  (`expectNoNodeFeeEstimate` in `specs/fixtures/payment-chain.ts`: before the quote, after the buy's payout, after the
+  sell's deposit block and at the end of each case), and a node with an estimate fails there with the rate the API would send with. It runs with
+  `-txindex=1`: the API's pay-in job reads a deposit's sender addresses with `getrawtransaction <txid> 2`
+  (`compose.yml` says why; `scripts/up.sh` waits until the index is synced).
+- `api-payments`: the same image and loc environment (`env/api.env`) with the overrides of `env/api-payments.env`: its
+  own database, `CRON_ROLE=all` as the only process there, and a `DISABLED_PROCESSES` that turns on only the processes
+  of one BitcoinRegtest buy and one BitcoinRegtest sell (the file lists the reason of each). It pays out and receives
+  on `bitcoind-payments` with two wallets of its own, `dfx-payments-in` (deposit addresses, sell pay-ins) and
+  `dfx-payments-out` (liquidity and buy payouts, a mined 50 BTC coinbase), which `scripts/up.sh` creates; the sell spec
+  pays its deposit from `e2e-payments-funding` on the same node.
+- `front-api-payments`: front-api in front of `api-payments`. The payment cases send their page's API requests there
+  (`usePaymentsApi`, the same `page.route` rewrite of `localhost:3000` as the switch-off cases use); the page itself is
+  the normal `frontend`.
+
+`scripts/up.sh` starts `bitcoind-payments` right after `bitcoind` (both fresh, see above, with `db-payments`), and
+`db-payments` and `api-payments` with the stack, so the first boot of `api-payments` (schema and
+seed) runs in parallel with the api service's. Once both are healthy and the further API processes are starting, it
+writes the starting rows (the stand-in bank's CHF account, bank 9002, linked to its own bank asset 412, the seed's
+Frick/CHF asset, with a liquidity balance of 100000 CHF on it; a constant price on every price rule, without check or sell sources, so no lookup asks a
+price provider: BTC at 100000 USDT, CHF and Frick/CHF at 0.8 CHF, EUR at 0.85 EUR and USD at 1 USD per USDT, every other
+rule at its seed price, checked by the script; the
+`transaction_specification` minimums of a CHF and a BitcoinRegtest BTC deposit; country CH open for the payout bank; the
+stored network fee of BitcoinRegtest BTC, a fresh `blockchain_fee` row of asset 424 at 0.168 CHF, the fee at the
+fallback rate of 1.5 sat/vB of a node without estimate, which the quote reads while the jobs compute the same fee live,
+and which `BlockchainFeeUpdate` keeps fresh; each case checks before its quote that the node has no estimate and that
+the row holds that fee and stays valid for the whole case, waiting up to 3 minutes for the job's next run when it is
+too old for that) and restarts `api-payments` while the further API processes boot. Then the read-only login of front-api, then
+`front-api-payments`. The `tests` container
+waits for both to be healthy (`compose.tests.yml`) and gets `E2E_PAYMENTS_API_URL`, `E2E_PAYMENTS_FRONT_API_URL`,
+`E2E_PAYMENTS_PG_HOST` and `E2E_PAYMENTS_BITCOIND_RPC_URL`.
+
+The existing specs are not affected: none of them names `api-payments`, `front-api-payments`, `db-payments` or
+`bitcoind-payments`, the api service and `db` are unchanged (same `DISABLED_PROCESSES`, same seed), and the shared
+`bitcoind` is as before: the payment cases neither pay nor mine there. The logs of `api-payments` and `db-payments`
+are never published (not in `public-log-services.txt`); `front-api-payments` is listed like `front-api`, and
+`bitcoind-payments` (upstream Bitcoin Core, play money) like `bitcoind`.
+
+The bank is the loc stand-in of the bank's API inside `api-payments` (DFXswiss/backend#7162): `env/api-payments.env`
+points the API's bank client at the bank's test address, which the loc environment answers in-process, so no request
+leaves the stack; its signing key is a throwaway RSA key `scripts/up.sh` generates per run (`E2E_PAYMENTS_FRICK_PRIVATE_KEY`
+in the generated env file, never committed). The buy's external payment is the customer's credit booked at the stand-in
+(`POST /v1/bank/frick/loc/bookedTransactions`, an Admin session of a test account on `db-payments`); the API's BankTx job
+imports it. The sell's payout is the payment order the API's fiat-output jobs send and approve; the stand-in executes it
+itself, and the case only reads it (`GET /v1/bank/frick/loc/paymentOrders`) until it is `BOOKED`, then waits for the
+API to import the debit and complete the sale.
+
+The stand-in (DFXswiss/backend#7162) and its three loc switches (DFXswiss/backend#7168) are merged into the backend's
+`develop`, so the API image the Full-stack E2E workflow builds from backend `develop` by default carries both (locally:
+build `E2E_API_IMAGE` from backend `develop`). With an API image without the stand-in or the switches, both cases fail at
+the bank step.
+
 ## wallet-api
 
-The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
+The DFX Web Wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
 `<api>/v1/wallet/` (`src/components/home/wallet/wallet-client.ts`). The harness runs it the way it runs in
 the deployed environments, with every outside party replaced inside the `sandbox` network:
 
@@ -249,25 +332,29 @@ so:
 - the cases that ran on the DEV build only for wallet-api's switches in DEV, most of them funding or paying on the
   regtest chain, run with the same assertions on the **isolated loc build** of DEV's profile (`frontend-locdev`, the
   app built for the local API `http://localhost:3015`, so BitcoinRegtest, on `http://localhost:3005`, against
-  `wallet-api-locdev` on DEV's database and sync service): `specs/passkey-portfolio.spec.ts`,
-  `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`,
+  `wallet-api-locdev` on DEV's database and sync service): `specs/passkey-portfolio.spec.ts` (its Spark case; its
+  cases of the total need an account without a Spark holding and run on the loc pair), `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`,
   `specs/passkey-wallets.spec.ts`, `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`,
   `specs/passkey-password-once.spec.ts`, `specs/passkey-password-manager.spec.ts`,
   `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-custom-fee-entry.spec.ts`,
   `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`, `specs/passkey-cancel.spec.ts`,
   `specs/passkey-cancel-fee-limit.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
-  `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+  `specs/passkey-password-functions.spec.ts` (except its receive case, which runs on the loc pair),
+  `specs/passkey-reload-pages.spec.ts`,
   `specs/passkey-load-reload-pages.spec.ts`, `specs/passkey-business-history.spec.ts`,
   `specs/passkey-business-history-cases.spec.ts`, `specs/passkey-offline-kept.spec.ts`,
   `specs/passkey-offline-password.spec.ts`, the link case of `specs/passkey-fiat-balances.spec.ts`,
   `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`, `specs/passkey-transaction-confirmation.spec.ts`,
   `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
   and `specs/passkey-cancel-cases.spec.ts` (their send flow is `specs/fixtures/passkey-send-flow.ts`), the password
-  case of `specs/passkey-spark-identity-proof.spec.ts` and the password wallet cases of
-  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts` (the password wallet's helpers are in
-  `specs/fixtures/password-wallet.ts`);
-- the one onchain case that needs STG's switches (`transactionPasskeyConfirmation` off, in
-  `specs/passkey-transaction-confirmation.spec.ts`) runs on the isolated loc build of STG's profile (`frontend-locstg`
+  case of `specs/passkey-spark-identity-proof.spec.ts`, the password wallet cases of
+  `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`, and the password wallet case of
+  `specs/wallet-entry-points.spec.ts` (the password wallet's helpers are in `specs/fixtures/password-wallet.ts`),
+  `specs/passkey-unconfirmed-forward.spec.ts`, the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
+  `-incoming` and `-history` and the on position of `specs/passkey-speed-up-switch.spec.ts`;
+- the two onchain cases that need STG's switches (`transactionPasskeyConfirmation` off, in
+  `specs/passkey-transaction-confirmation.spec.ts`, and `bitcoinSpeedUp` off, in
+  `specs/passkey-speed-up-switch.spec.ts`) run on the isolated loc build of STG's profile (`frontend-locstg`
   on `http://localhost:3006`, API `http://localhost:3016`, `wallet-api-locstg` on STG's database).
 
 | Service                                  | What it is                                                                                                                                                                         |
@@ -276,10 +363,10 @@ so:
 | `wallet-sync-stg`, `wallet-sync-dev`     | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                                                     |
 | `wallet-db-stg`, `wallet-db-dev`         | their databases (`images/wallet-db`)                                                                                                                                               |
 | `front-api-stg`, `front-api-dev`         | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                                                |
-| `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)                             |
+| `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off                                                                                |
 | `frontend-stg`, `frontend-dev`           | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json`                            |
 | `wallet-api-locdev`, `wallet-api-locstg` | wallet-api with `ENVIRONMENT=loc` and the profile `dev` / `stg` on DEV's / STG's database, `localhost` on `http://localhost:3005` / `:3006`                                        |
-| `wallet-link-locdev`                     | passes front-api-locdev's wallet requests to `wallet-api-locdev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)                       |
+| `wallet-link-locdev`                     | passes front-api-locdev's wallet requests to `wallet-api-locdev`; its control port switches that link off                                                                          |
 | `front-api-locdev`, `front-api-locstg`   | front-api of the isolated loc builds: the harness's `api` (the `loc` login text) and their wallet-api                                                                              |
 | `frontend-locdev`, `frontend-locstg`     | the app built for the local API `http://localhost:3015` / `:3016` (BitcoinRegtest), served on `http://localhost:3005` / `:3006`; test switch set                                   |
 | `tls-edge`                               | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                                                  |
@@ -363,7 +450,9 @@ every host outside the stack with an empty 200 (`isolateFromExternalHosts`); `al
 the four hosted names through, since they resolve to `tls-edge`. `up.sh` builds both app images
 from the checkout every time; there is no prebuilt image of them.
 
-### Writing passkey wallet tests
+<a id="writing-passkey-wallet-tests"></a>
+
+### Writing DFX Web Wallet tests
 
 - `fixtures/passkey-wallet.ts`: `installPrfAuthenticator(page)` adds the virtual authenticator (a
   platform authenticator with resident keys, user verification and PRF; with `{ prf: false }` a passkey without PRF,
@@ -433,9 +522,9 @@ with `E2E_WALLET_NETWORK_PROFILE`, and removes the stack and the images at the e
 
 ### Lightning and Spark on the Spark simulator
 
-`specs/spark-lightning.spec.ts` runs Lightning and Spark of the passkey wallet on the DEV pair, whose sync service runs
-wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets, the camera
-of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
+`specs/spark-lightning.spec.ts` runs Lightning and Spark of the DFX Web Wallet on the DEV pair, whose sync service runs
+wallet-api's Spark simulator ("Spark in DEV" above): the DEV build on `http://localhost:3003`, two wallets
+(and a third for the wrong key of the passkey confirmation), the camera of Chromium playing a QR code rendered as an image, and play money from the simulator's faucet (an invoice the visitor
 describes `faucet`). The harness adds no service for it. A Lightning address or LNURL-pay of a third-party server is a
 route of the browser (`specs/fixtures/third-party.ts`), as the harness answers every external host. The spec is part of
 the default project, so every run of the suite runs it; alone:
@@ -446,7 +535,7 @@ out is in the reality declaration of `docs/test-architecture.md`.
 
 ### The Waystone acceptance on DEV (opt-in only)
 
-`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the passkey wallet with two real wallets on the
+`specs/waystone-dev.acceptance.ts` accepts the Waystone network of the DFX Web Wallet with two real wallets on the
 official public test network of waystone.info.
 
 It runs against the deployed app on `https://dev-app.dfx.swiss`, with wallet-api of DEV in the shared mode
@@ -484,7 +573,7 @@ Because it reaches a public service, it belongs to no default run and to no CI j
 
 What the run does:
 
-1. It creates two fresh passkey wallets, each in its own browser context with its own virtual authenticator.
+1. It creates two fresh DFX Web Wallets, each in its own browser context with its own virtual authenticator.
    Each turns on Settings → Expert mode and chooses Testnet (switch `walletExpertMode`, DFXswiss/app#2315), where
    Waystone is a network; wallet-api stores the choice, and every reload below checks that the wallet opens on Testnet
    again. Waystone is a row of the one asset list; Receive and Send are the desk's own buttons; Receive is followed by
@@ -619,11 +708,38 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
 (`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
 `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
 
+### Tax self-certification: permitted, off at runtime
+
+The request side of the tax self-certification (the KYC step `TaxResidence` in the ladder, its data routes under
+`/v2/kyc/data/tax` and the quote gate `TaxResidenceRequired`) runs only while the API's switch `kycTaxResidence` is on
+(the backend's `loc` configuration) and its process `KycTaxResidence` is on. `compose.yml` permits the process
+(`!KycTaxResidence` in `DISABLED_PROCESSES` of the api service), and `scripts/up.sh` switches it off again at runtime:
+before the API restart it lists `KycTaxResidence` in the setting `disabledProcess`, the API's own list of switched-off
+processes, which it reads every 30 seconds. So no spec meets the step in the KYC ladder
+(`kyc-continue-race.spec.ts`, for one, expects `FinancialData` after the ident), with or without an API that has the
+step. `kyc-tax-residence.spec.ts` takes the name out of the setting before its cases, waits until the API serves the
+data route of an open step, and writes the setting back afterwards. A spec that writes the setting for a case of its
+own (`sell-swap.spec.ts`, `support-debug.spec.ts`, `realunit.spec.ts`) adds its process to the list and keeps the
+names it found. The hourly job of the self-certification (`KycTaxResidenceInvitation`), its review job (`Kyc`) and its
+mails (`KycMail`) stay off.
+
+Four cases of `kyc-tax-residence.spec.ts` need more than this stack supplies and are skipped with the reason the API
+gave; a skipped case checks nothing. The hint on `/swap` needs the feature flag `swap` and `!Swap`. The three order
+forms of the Safe need the feature flag `custody` (the custody routes), the feature flag `custodyWalletLogin` and
+`!CustodyWalletLogin` (the token of the custody user the Safe sends its orders with), and the swap of the Safe `swap`
+and `!Swap` as well. The flags are the backend's (`src/config/feature-flags.ts`, `src/config/environments/`); a flag
+that is off keeps its processes off whatever `DISABLED_PROCESSES` says. They are not switched on here: other specs
+assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec.ts`).
+
 ### Switches
 
 - The API reads its feature flags and service switches from its own `loc` environment configuration,
-  not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Switch it on in
-  the backend's `loc` configuration through the backend companion pull request. Do not add a
+  not from `env/api.env`; a route switched off there answers HTTP 404 in the stack. Only a pull
+  request of the backend switches it on, in the backend's `loc` configuration. No app pull request
+  and no spec waits for that one: a spec is green against the backend's current `develop` and
+  covers the position it finds there (see
+  [No app pull request waits for the backend](../CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend)).
+  Do not add a
   variable for it to `env/api.env`: the API ignores it, and the test then runs against the switched-off
   route (#1685, #1686). A route whose backend guard also checks a process additionally needs
   `!<Process>` in `DISABLED_PROCESSES` here. The status code does not tell the two apart: the
@@ -631,18 +747,202 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
-  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`; the comment there names
-  each with its reason). When you change it,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
+  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`) and `KycTaxResidence`
+  for the request side of the tax self-certification, which `scripts/up.sh` switches off again at runtime (section
+  above; the comment there names each with its reason). When you change it,
   update in the same pull request every place that names the enabled processes: its comment there, the same list in
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
   `DISABLED_PROCESSES` and the process names). A stale list there claims a coverage the run does
-  not have (#1684).
+  not have (#1684). `api-payments` has a list of its own in `env/api-payments.env` (the processes of one BitcoinRegtest
+  buy and one sell, see "The payment chain"); when you change it, update the same pull request's reality-declaration
+  entry "The payment chain runs on an API of its own" in `docs/test-architecture.md`, which names every one of them.
 - A test reaches the outcome it asserts under the switches the stack actually runs with. A test that
   ends at a paused or switched-off answer does not test what its title says: move it to a path that
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
   the allowed values, take them from that endpoint instead of a hard-coded value (#1686).
+
+## Measuring the load time of a page
+
+`specs/response-times.spec.ts` measures only for `node scripts/response-times/measure.js` (run it from the repository
+root); in every other run its cases are skipped. `specs/fixtures/page-visits.json` holds one entry per page; a page
+without one cannot be measured, and the command names it:
+
+- `as`: who opens the page: a new `customer`, a `guest` (signed out), a new open passkey `wallet` or a staff role;
+- `text`: the exact text of an element of the page, such as its title, that does not show on the page before; the time
+  ends once it shows, no answer is open and nothing on the page says that it still loads;
+- `data`: the function of `specs/fixtures/page-visit-data.ts` that makes the synthetic starting state and gives the
+  values of the placeholders, for a page that needs one;
+- `path`: the address to open, where it is more than the pattern of the page with those values;
+- `before`: an address the customer comes from, for a page that shows what another one left;
+- `found`: the key in the session storage under which the page finds what the page before it left (`found` of the data);
+- `first`: the `path` and `text` of the visit before the measured one, for a page whose work can be done only once (the
+  other visits open the page twice, so its code is loaded);
+- `lands`: the path at the end, for a page that always leads on to another one;
+- `loads`: the same for a page that leads on by loading the app again; the time counts until that page shows `text`;
+- `refused`: the status of the one request the API always refuses there, or the error of the one that always fails. Any
+  other refused or failed answer ends the measurement;
+- `keeps`: how a status message begins that the loaded page keeps showing.
+
+`measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, wallet-api, the
+app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start, or takes the build
+`PAGE_STACK_BUILD` names (`page-stack.sh prepare <directory>`), which stays for the next start. Then each page
+gets a stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not
+meet (only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves
+off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
+`page-stack-bank.js` for the bank that issues personal IBANs: its IBANs have a bank code no bank has, and no real one is
+ever asked. The time a stand-in saves against the real service is not in the measured time. The Docker stack is one per
+machine: a second `scripts/run.sh` or `scripts/test-runs/start.js` waits for the lock `/tmp/dfx-e2e-stack.lock`. `page-stack.sh`
+needs Linux, root, Node.js 24, PostgreSQL 16, the packages of this repository and a checkout of the DFX API, of front-api
+and of wallet-api, beside this repository or named by `E2E_API_REPO`, `E2E_FRONT_API_REPO` and `E2E_WALLET_API_REPO`:
+
+```bash
+npm ci --ignore-scripts
+node scripts/response-times/measure.js /buy
+```
+
+`/realunit/insights` needs a test VM of 4 GiB: with 2 GiB the kernel ends a process of the stack for lack of memory, and
+the page is not measured. Put `taskset -c 0` before the command there, so the page still gets one core like every other.
+
+The last lines of the output are the records of the run. When the run was made elsewhere (a test VM is deleted
+afterwards), write them to a file and enter them with `node scripts/response-times/update.js <file>`. wallet-api
+runs without its sync service, a chain and a price source: `specs/fixtures/page-visit-wallet.ts` writes the rows that
+service would, all synthetic.
+
+## Where a test runs: ci, dev, stg, prd
+
+Why, when a test may run on dev, stg or prd, and what is planned: [docs/test-environments.md](../docs/test-environments.md).
+This section is the technical reference.
+
+Every spec file exists once. `test-environments.json` says for each `*.spec.ts` of `specs/` where it runs, one line
+with four places, each `true` or `false`:
+
+```
+"new-case.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+```
+
+- `ci` is this test stack with its synthetic data (`playwright.config.ts`, the Full-stack E2E workflow): it runs
+  exactly the files with `"ci": true`.
+- `dev`, `stg` and `prd` are the running systems (`playwright.environments.config.ts`). A run there takes exactly the
+  files with `true` for it, the app and API addresses `scripts/build.sh` builds that environment with, and the
+  feature switches of its own file (`src/config/features/dev.json`, `stg.json`, `prd.json`).
+
+A new spec file needs its line, in the order of the file names (`"ci": true`, the others `false`): the light check
+(`specs/test-environments.unit.spec.ts`) fails without it and names the line to add. A run (either config) takes a
+file without its line as `ci` only, never dev, stg or prd, and prints a notice on stderr naming it and the line; a
+line without its file, a missing or unknown key, a value other than `true` or `false`, a duplicate or malformed line
+and lines out of order stop every run. Switching a file on for an environment is one reviewed line.
+
+Shared and ci-only files (the rule and why: [docs/test-environments.md](../docs/test-environments.md#shared-and-ci-only-spec-files)):
+the shared files are `specs/shared/*.spec.ts` (`SHARED_DIR`). Loading either config refuses a file outside
+`specs/shared/` that is `true` for dev, stg or prd (`checkTestEnvironments`), and runs the check below on every file of
+`specs/shared/`, also while all its values are `false` (`environmentCheckedSpecs`). A shared file imports its fixtures
+as `../fixtures/...`; route coverage names it `shared/<file>` in `specs/registry/`.
+
+Topics (the rule: [docs/test-environments.md](../docs/test-environments.md#topics-of-the-shared-tests)): the catalogue
+is `live-topics.json`, and every test of `specs/shared/` carries the annotations `topic-group` (`<Area> / <Group>`) and
+`topic-label` as plain texts in its declaration. `checkLiveTopics` in `specs/fixtures/live-topics.ts` reads them from
+the code (no run) and refuses a test declared in a loop or a function, or with a computed title or details; its unit
+tests are `specs/live-topics.unit.spec.ts` (light checks). The environment reporter writes `topic` into each test line
+of the log (`null` outside `specs/shared/`; a topic the check does not know fails the run), and
+`specs/shared-run-mode.spec.ts` asserts it for every shared file.
+
+Loading the config refuses a file of `specs/shared/` or one that is `true` for dev, stg or prd
+(`checkEnvironmentSpecs` in `specs/fixtures/test-environments.ts`) when:
+
+- it, or anything it imports, imports a local module outside a fixed list of modules that only read
+  (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
+  `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page); so no database helpers,
+  test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know yet), or takes
+  from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
+- the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
+  `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
+  module (the listed modules may also use `fs` and `typescript` to read files);
+- the spec calls `route`/`unroute`, opens a new context, page or browser, or sets `serviceWorkers` or `storageState`;
+- the spec uses code the check cannot follow: `eval`, `Function`, `globalThis`/`global`, `Reflect`,
+  `process.getBuiltinModule` or `process.binding`, a member whose key is not a fixed name (`x[name]`,
+  `x['constr' + 'uctor']`, also taken out of an object), `constructor`, `prototype` or `__proto__`, `require` as a
+  value, `Error.prepareStackTrace` and the other stack hooks;
+- the spec uses a name starting with `_` in any form (`x._innerFetch`, `x['_channel']`, `const { _connection } = x`,
+  `'_channel' in x`, a fixture named `_contextFactory`; only `__dirname` and `__filename` pass), or the reflection that
+  lists or describes members (`Object.getOwnPropertyNames`/`Symbols`/`Descriptor(s)`, `Object.defineProperty`/`ies`);
+- its first import is not `fixtures/environment` (`./fixtures/environment`, or `../fixtures/environment` in
+  `specs/shared/`).
+
+The check reads the code; it does not prove a spec harmless. The guard below stops at run time what the check misses,
+and the rest is the review: switching a spec on is one reviewed line, and the spec, its line and the lists go through
+a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `specs/test-environments.unit.spec.ts`
+(light checks) and `specs/environment-run.spec.ts` (browser).
+
+To add a test to an environment:
+
+1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data. Take `test`,
+   `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`, and give it its
+   topic annotations.
+2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
+   reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
+   there. The list of dev may also name the writes of the passkey wallet (`WRITING_ENVIRONMENTS`,
+   [docs/test-environments.md](../docs/test-environments.md#the-passkey-wallet-on-dev)), each as an entry whose reason
+   says so. A test that needs a passkey asks for the fixture `virtualPasskey`.
+3. Set the environment to `true` in its line of `test-environments.json`.
+
+`price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
+public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
+mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet). Its run-mode path is proven against the local stand-in only.
+
+`specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
+mode, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
+address that passes on reads only (`startAppStandIn`), the stack's front-api at `http://localhost:3000`, and the dev
+list of `allowed-requests.json` carried onto both (`standInListOf`). Reads of other hosts on that list (the pictures on
+`dfx.swiss`) are answered by the guard with an empty 200 and never sent (`answeredByGuard`, test-only configurations
+only, reads only), as `fixtures/external-hosts.ts` answers them in `ci`. A pass shows that the file runs under the
+guard and sends nothing the dev list lacks; whether dev itself passes shows only a run there.
+
+Run it, from `e2e-stack/`, with the environment named (there is no default; a missing or unknown name stops the run):
+
+```
+E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
+```
+
+- No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
+  storage, service workers blocked.
+- Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
+  before it leaves, and the run fails naming it. Every WebSocket is blocked. A request of the request fixtures with
+  `maxRetries` is refused the same way: Playwright would send it again after a reset connection, and the log would
+  show one request for two.
+- A spec gets `playwright`, `browser`, `context`, `page` and `request` behind a shield (`SURFACE` in
+  `specs/fixtures/environment.ts`): it reaches only the members listed there, and an object of a class listed there
+  that a listed member returns (a page, frame, locator, response, `page.request`, ...) is shielded the same way; an
+  object of another class, such as the element and JS handles of `waitForSelector` or `waitForFunction`, is handed out
+  as it is. Every other member throws and is logged as blocked: Playwright's internals
+  (`_innerFetch`, `_channel`, ...) and the public members that are not listed, among them routing, HAR, CDP,
+  `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
+  keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A
+  new context or request context made through a listed member gets the guard too.
+- The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
+  every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
+  is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
+  with the final answer only, so no intermediate answer or its cookies reach the browser. Each hop is one log line
+  with the guard's times; at most 10 redirects.
+- The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
+  any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
+  connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless
+  the guard's own client or Playwright's code opens it. Playwright's code is the files below the `lib` directories of
+  `playwright-core` and `playwright` as they were when the guard was installed, by real path with inode, size and
+  modification time: a caller in a file added or changed there later is refused, and such a file is not loaded. So a
+  `fetch` or `WebSocket` a spec saved before the guard loaded, `http` reached through `process.getBuiltinModule`, and a
+  request at module level fail where they are made; in a worker, the test's log names each one (`source: "node"`)
+  and the run fails.
+- The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
+  duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
+  start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
+  above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
+  removed first. An incomplete log fails the run. A failed test keeps its screenshot in
+  `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
+  after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
+  reported (type, message, route and build, redacted; never the account or the stack).
+- When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
 
 ## Relation to the existing suite under `e2e/`
 
@@ -666,7 +966,7 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
 1. `Resolve heads` fixes one commit per repository for the whole run.
 2. `Build the API image` builds the API from the private API repository with the read-only deploy key
    `E2E_API_CHECKOUT_KEY` and hands it to the shards encrypted with that key. `Build image <name>` builds
-   the frontend, the widget, wallet-api, electrs and front-api side by side, one job each, with the GitHub
+   the frontend, the widget, wallet-api, electrs and front-api one after another, one job each, with the GitHub
    Actions cache.
 3. Each `Shard <n>` loads the images, brings the stack up with `scripts/up.sh`, checks through front-api's
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
@@ -676,6 +976,28 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
    summary and passes only when every part passed.
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.
+
+A partial run names spec files in the input `specs` (bare file names of `specs/`, or `shared/<name>` for a file of
+`specs/shared/`, separated by spaces or commas):
+
+```
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy-payment-chain.spec.ts sell-payment-chain.spec.ts'
+gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref <your branch> -f branch=develop -f app=<your branch> -f specs='buy.spec.ts shared/bank-transfer.spec.ts'
+```
+
+`Resolve heads` checks every name with `scripts/test-runs/specs.js` of the workflow's own commit (`github.workflow_sha`)
+against the spec files of the resolved app commit (a bare `*.spec.ts` name or `shared/` and such a name, no other
+folder, no deeper path, no `..`; a regular file of `specs/` or `specs/shared/`, no symlink; a spec of the `chromium`
+project) and fails before any image is built otherwise. Then one job `Partial run (<files>)` brings one stack up and
+runs only these files (`--project=chromium specs/<file>...`) within 75 minutes; no shard runs. After the tests it runs
+the route gate of each file against the navigations the job recorded (`E2E_ROUTES_OF=<file>`, as `scripts/tests.sh`
+checks it after a run of whole spec files), within the time of the tests. Its run name starts with
+`Full-stack E2E (partial: `, the job `Full-stack E2E` with the route gate over the whole suite is skipped, its report is
+the artifact `full-stack-e2e-partial-report`, and its job summary says that it is partial. It is no evidence of a full
+run: `scripts/test-runs/start.js` never reads a partial run as a run of the suite. The job prints one line `test-run …`
+for each run of `scripts/test-runs/runs.json` whose files all ran completely in it by Playwright's json report and whose
+route gates ran: fail when a test of its own files or the route gate of one of them failed, else pass. The line is
+entered with `start.js --record` (CONTRIBUTING.md, "Tests on demand").
 
 ## Relationship with the other repositories
 
@@ -726,7 +1048,7 @@ docker compose -p dfx-e2e-stack logs
 
 Playwright writes artifacts inside the `tests` container to `/work/test-results` and `/work/playwright-report`. Those paths are backed by named Docker volumes (`e2e-test-results`, `e2e-playwright-report` in `compose.tests.yml`). Bind mounts are not used and are not supported in the environments this harness must run in.
 
-`scripts/run.sh` starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes.
+`scripts/tests.sh` (called by `run.sh`) starts tests with `compose run --rm tests`, so the container is already gone when you want to copy artifacts. Read the named volumes instead (they outlive the `--rm` container). Do this **before** teardown: `down.sh` / the EXIT trap in `run.sh` run `docker compose down -v` and remove the volumes. The next run on the same stack empties them as well (`scripts/reset.sh`).
 
 Volume names include the Compose project prefix (`<project>_<name>`; default project `dfx-e2e-stack`). Confirm with `docker volume ls | grep e2e-` if unsure.
 

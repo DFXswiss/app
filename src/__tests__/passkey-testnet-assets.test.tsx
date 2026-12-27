@@ -16,6 +16,7 @@ jest.mock('../components/home/wallet/passkey-waystone', () => ({
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { FeatureFlags } from '../config/feature-flags';
 import { resetModeState } from '../components/home/wallet/passkey-network-mode';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTestnetAssets, {
@@ -40,7 +41,7 @@ const waystoneRow: PasskeyTx = {
   amount: '',
   direction: 'out',
   fiatValue: '',
-  network: 'Waystone',
+  network: 'Bitcoin (Waystone)',
   networkKey: 'waystone',
   href: `https://waystone.info/tx/${WAYSTONE_TX}`,
 };
@@ -339,10 +340,66 @@ describe('the same row as Mainnet', () => {
     );
   });
 
-  it('names Waystone with the short naming of every row: no subtitle of its own', async () => {
-    render(<PasskeyTestnetAssets networks={BOTH} open={SESSION} walletApi={{}} online />);
-    expect(row('waystone')).toHaveTextContent(/^Waystone/);
-    expect(screen.queryByText('Official public test network of waystone.info')).toBeNull();
+  // The asset held on Waystone is Bitcoin: the row names Bitcoin with the Bitcoin icon, and Waystone only as its network,
+  // the caption that tells it apart from Bitcoin on Bitcoin Testnet (Mutinynet).
+  it.each([true, false])(
+    'names the asset of Waystone Bitcoin, with Waystone as its network only (icons %s)',
+    async (icons) => {
+      const configured = FeatureFlags.walletAssetIcons;
+      FeatureFlags.walletAssetIcons = icons;
+      try {
+        render(
+          <PasskeyTestnetAssets
+            networks={BOTH}
+            open={SESSION}
+            walletApi={{}}
+            online
+            mutinynet={jest.fn().mockResolvedValue({ address: 'tb1qown', balanceSats: 1, history: [] })}
+            onCopyAddress={jest.fn()}
+          />,
+        );
+        await act(async () => undefined);
+        for (const [network, caption] of [
+          ['waystone', 'Waystone'],
+          ['mutinynet', 'Bitcoin Testnet (Mutinynet)'],
+        ]) {
+          const name = within(row(network)).getByTestId('passkey-asset-name');
+          expect(name.querySelector('b')).toHaveTextContent(/^Bitcoin$/);
+          expect(name).toHaveTextContent(new RegExp(`^Bitcoin${caption.replace(/[()]/g, '\\$&')}$`));
+        }
+        const waystone = row('waystone');
+        if (icons) {
+          expect(within(waystone).getByTestId('passkey-asset-icon')).toHaveAttribute('data-icon', 'BTC');
+          expect(within(waystone).queryByTestId('passkey-asset-icon-placeholder')).toBeNull();
+        } else {
+          expect(within(waystone).queryByTestId('passkey-asset-icon')).toBeNull();
+        }
+        // The expanded row names the network of its address: that is Waystone's own line.
+        fireEvent.click(within(waystone).getByRole('button', { expanded: false }));
+        expect(within(waystone).getByTestId('passkey-asset-address')).toHaveTextContent(/^Waystone/);
+        expect(screen.queryByText('Official public test network of waystone.info')).toBeNull();
+      } finally {
+        FeatureFlags.walletAssetIcons = configured;
+      }
+    },
+  );
+
+  // The row of the report of 2026-12-21: what reached the address, in block 8600 (passkey-waystone.test.tsx checks that
+  // waystoneHistory names every row so).
+  it('shows a received Waystone row as Bitcoin with Waystone as its network', async () => {
+    mockWaystoneNetwork.mockReturnValue({
+      status: 'ready',
+      address: WAYSTONE_ADDRESS,
+      confirmedSats: 5000,
+      unconfirmedSats: 0,
+      history: [{ ...waystoneRow, type: 'receive', direction: 'in', title: 'Received', date: 'Block 8600' }],
+    });
+    render(<PasskeyTestnetAssets networks={['waystone']} open={SESSION} walletApi={{}} online />);
+    await act(async () => undefined);
+    const link = screen.getByTestId('passkey-history-link');
+    expect(within(link).getByTestId('passkey-history-network')).toHaveTextContent('Bitcoin (Waystone) ·');
+    expect(link).toHaveTextContent('Bitcoin (Waystone) · Block 8600');
+    expect(link).not.toHaveTextContent(/(^|[^(])Waystone ·/);
   });
 });
 

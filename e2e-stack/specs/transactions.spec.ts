@@ -1,7 +1,9 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import {
   addSpecialExternalAccount,
+  apiGet,
+  apiPost,
   autofill,
   blockedBankIban,
   expect,
@@ -93,11 +95,7 @@ test.afterAll(async () => {
 // Access control (representative for all /tx* routes)
 // ---------------------------------------------------------------------------
 
-test('unauthenticated visit to /tx redirects to /login', async ({ page }) => {
-  await page.goto('/tx');
-  await expect(page).toHaveURL(/\/login/);
-  expect(new URL(page.url()).pathname).toBe('/login');
-});
+// /tx without a session: shared/account-signed-out.spec.ts.
 
 // ---------------------------------------------------------------------------
 // /tx — list view
@@ -1043,6 +1041,8 @@ test('refund form with invalid ZIP names the reason on submit and leaves buy_cry
   await page.locator('input[name="zip"]').fill('123456789'); // 9 chars > max 8
   await page.locator('input[name="city"]').fill('Zurich');
   await page.locator('input[name="country"]').fill('Switzerland');
+  // The country's search list stays open over the submit button until the visitor clicks elsewhere.
+  await page.getByText('Transaction refund', { exact: true }).click();
 
   const nameInput = page.locator('input[placeholder="John Doe"]');
   if ((await nameInput.count()) === 1) {
@@ -1188,4 +1188,121 @@ test('a failing guest refund link reports the error without the action secret', 
   const sent = response.request().postData() ?? '';
   expect(JSON.parse(sent).route).toBe(`/tx/${tx.uid}/:secret/refund`);
   expect(sent).not.toContain(ACTION_SECRET);
+});
+
+// ---------------------------------------------------------------------------
+// /tx — Cointracking: the history API keys of the account (the DFX API's switch historyApiKeyList)
+// ---------------------------------------------------------------------------
+
+// The app keeps no switch of its own for the key list: it follows the DFX API's switch historyApiKeyList, which
+// GET /v2/user reports as the capability canManageHistoryApiKeys (src/util/cointracking-key-list-capability.util.ts).
+// Each case reads that capability of its own session from the harness's API at run time, records it on the case and
+// runs only while the API reports it on; an API without the switch sends no capability, and the app then shows the
+// single key as before.
+async function skipUnlessKeyListOn(jwt: string): Promise<void> {
+  const user = await apiGet<{ capabilities?: { canManageHistoryApiKeys?: unknown } }>('user', { jwt, version: 'v2' });
+  const on = user.capabilities?.canManageHistoryApiKeys === true;
+  test.info().annotations.push({ type: 'switch', description: `dfx-api:historyApiKeyList=${on ? 'on' : 'off'}` });
+  test.skip(!on, 'the DFX API reports its switch historyApiKeyList off (capability canManageHistoryApiKeys)');
+}
+
+// An old key of a wallet address, as accounts from before 2022 hold one. No customer route creates such a key any more,
+// so it is the visitor's starting state, written into the row of the address. Filter 009: buy and referral rewards.
+async function seedWalletKey(userId: number): Promise<string> {
+  const key = randomBytes(32).toString('hex');
+  await queryRows(`UPDATE "user" SET "apiKeyCT" = $1, "apiFilterCT" = '009' WHERE id = $2`, [key, userId]);
+  return key;
+}
+
+async function storedKeys(userId: number, userDataId: number) {
+  const wallet = await queryOne<{ apiKeyCT: string | null }>(`SELECT "apiKeyCT" FROM "user" WHERE id = $1`, [userId]);
+  const account = await queryOne<{ apiKeyCT: string | null }>(`SELECT "apiKeyCT" FROM user_data WHERE id = $1`, [
+    userDataId,
+  ]);
+  return { wallet: wallet?.apiKeyCT ?? null, account: account?.apiKeyCT ?? null };
+}
+
+async function openCoinTracking(page: Page, jwt: string): Promise<void> {
+  await openScreen(page, '/tx', jwt);
+  await page.getByRole('button', { name: 'Cointracking', exact: true }).click();
+  await expect(page.getByText('Cointracking Link (read rights)', { exact: true })).toBeVisible();
+}
+
+// The delete of the key whose heading is `heading`, then the confirmation.
+async function deleteKey(page: Page, heading: string, message: RegExp): Promise<void> {
+  const block = page
+    .locator('div')
+    .filter({ has: page.getByText(heading, { exact: true }) })
+    .last();
+  await block.getByRole('button', { name: 'Delete API key' }).click();
+  await expect(page.getByText(message)).toBeVisible();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText(message)).toHaveCount(0);
+}
+
+test('Cointracking lists the account key and an old wallet key and deletes exactly the chosen one', async ({
+  page,
+}) => {
+  const user = await createUser({ tag: 'tx-ct-keys', kycLevel: 30, completePersonalData: true });
+  await skipUnlessKeyListOn(user.jwt);
+  const walletKey = await seedWalletKey(user.userId);
+  const accountKey = required(
+    (await apiPost<{ key: string; secret: string }>('user/apiKey/CT', undefined, { jwt: user.jwt })).key,
+    'POST user/apiKey/CT must return the new key',
+  );
+
+  await openCoinTracking(page, user.jwt);
+
+  await expect(page.getByText('API key of your account', { exact: true })).toBeVisible();
+  await expect(page.getByText('API key of a wallet', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      'Keys of a wallet are old keys from before 2022. You can view and delete them, but not change them.',
+    ),
+  ).toBeVisible();
+  await expect(page.getByText('Buy, Referral', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(2);
+  // the account has a key: nothing to generate
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toHaveCount(0);
+
+  await deleteKey(page, 'API key of a wallet', /delete the API key of the wallet/);
+
+  await expect(page.getByText('API key of a wallet', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('API key of your account', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(1);
+  // exactly the wallet key is gone; the account key is the one created before
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: null, account: accountKey });
+  expect(walletKey).not.toBe(accountKey);
+
+  await deleteKey(page, 'API key of your account', /delete the API key of your account/);
+
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toBeVisible();
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: null, account: null });
+});
+
+test('Cointracking generates the account key beside an old wallet key once the wallet key is deleted', async ({
+  page,
+}) => {
+  const user = await createUser({ tag: 'tx-ct-generate', kycLevel: 30, completePersonalData: true });
+  await skipUnlessKeyListOn(user.jwt);
+  await seedWalletKey(user.userId);
+
+  await openCoinTracking(page, user.jwt);
+
+  // the wallet key is the key of the signed-in address: no account key and nothing to generate yet
+  await expect(page.getByText('API key of a wallet', { exact: true })).toBeVisible();
+  await expect(page.getByText('API key of your account', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toHaveCount(0);
+
+  await deleteKey(page, 'API key of a wallet', /delete the API key of the wallet/);
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: null, account: null });
+
+  await page.getByRole('button', { name: 'Generate API key' }).click();
+
+  await expect(page.getByText('API key of your account', { exact: true })).toBeVisible();
+  await expect(page.getByText('API secret', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(1);
+  await expect.poll(async () => (await storedKeys(user.userId, user.userDataId)).account).not.toBeNull();
+  expect((await storedKeys(user.userId, user.userDataId)).wallet).toBeNull();
 });

@@ -127,6 +127,8 @@ const walletPaths = WALLET_ROUTES.map((route) => (route === WALLET_TX_ROUTE ? '/
 
 // Every case of the entry points sets the switch walletEntryPoints itself, whatever src/config/features/ holds.
 const configuredEntryPoints = FeatureFlags.walletEntryPoints;
+// The DFX Wallet tile of the wallet selection is checked on /connect: the login's selection never offers it
+// (home-screen.test.tsx).
 
 afterAll(() => {
   FeatureFlags.walletEntryPoints = configuredEntryPoints;
@@ -200,9 +202,11 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
   });
 
   it('shows the DFX Wallet tile first in the wallet selection on PRD without the flag, and it opens /wallet', () => {
-    renderAt(PRD_HOST, '/login/wallet');
+    renderAt(PRD_HOST, '/connect');
 
-    fireEvent.click(screen.getByAltText('DFX Wallet'));
+    const tile = screen.getByAltText('DFX Web Wallet');
+    expect(document.querySelector('[data-dfx-tile]')).toBe(tile);
+    fireEvent.click(tile);
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
@@ -215,7 +219,8 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
 
     fireEvent.click(tile as Element);
 
-    // A link like the other entries: the wallet opens on its own page, not as a sign-in in place on /login.
+    // Without a fresh sign-in target the tile leaves /login for /wallet; with walletPasskeyTilePrompt the wallet then
+    // opens the passkey prompt itself (connect-passkey.test.tsx), and with a fresh target it signs in on /login.
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet\?lang=en$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
@@ -227,8 +232,8 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
     expect(screen.queryByAltText('Wallet')).not.toBeInTheDocument();
     home.unmount();
 
-    const selection = renderAt(PRD_HOST, '/login/wallet');
-    expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+    const selection = renderAt(PRD_HOST, '/connect');
+    expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
     selection.unmount();
 
     renderAt(PRD_HOST, '/login');
@@ -258,8 +263,8 @@ describe('the wallet entry points keep the flag while the switch walletEntryPoin
     expect(document.querySelectorAll('.grid img')).toHaveLength(3);
     home.unmount();
 
-    const selection = renderAt(PRD_HOST, '/login/wallet', '?lang=en');
-    expect(screen.queryByAltText('DFX Wallet')).not.toBeInTheDocument();
+    const selection = renderAt(PRD_HOST, '/connect', '?lang=en');
+    expect(screen.queryByAltText('DFX Web Wallet')).not.toBeInTheDocument();
     expect(document.querySelector('img[src="/images/wallet.jpg"]')).toBeNull();
     selection.unmount();
 
@@ -284,18 +289,18 @@ describe('the wallet entry points keep the flag while the switch walletEntryPoin
   });
 
   it('opens /wallet from the DFX Wallet selection tile on PRD with the flag and keeps the query', () => {
-    renderAt(PRD_HOST, '/login/wallet', '?feature=Passkey');
+    renderAt(PRD_HOST, '/connect', '?feature=Passkey');
 
-    fireEvent.click(screen.getByAltText('DFX Wallet'));
+    fireEvent.click(screen.getByAltText('DFX Web Wallet'));
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet\?feature=Passkey$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
 
   it('opens /wallet from the DFX Wallet selection tile on a test network host without any query', () => {
-    renderAt(STG_HOST, '/login/wallet');
+    renderAt(STG_HOST, '/connect');
 
-    fireEvent.click(screen.getByAltText('DFX Wallet'));
+    fireEvent.click(screen.getByAltText('DFX Web Wallet'));
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');

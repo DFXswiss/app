@@ -55,9 +55,9 @@ export function mutinynetRow(state: MutinynetState | undefined, t: Translate): N
 
 // The asset row of Waystone from its adapter's state.
 export function waystoneRow(network: WaystoneNetwork, t: Translate): NetworkAssetItem {
-  // The same short naming: the asset and its network, both Waystone (the subtitle that only repeats the name is left
-  // out as on every row).
-  const base = { network: 'waystone', title: t(NETWORK_LABELS.waystone), subtitle: t(NETWORK_LABELS.waystone) };
+  // As every row names its asset and network: the asset held on Waystone is Bitcoin, with the Bitcoin icon; Waystone is
+  // only its network, the caption under the name that tells it apart from Bitcoin on Bitcoin Testnet (Mutinynet).
+  const base = { network: 'waystone', title: t('Bitcoin'), subtitle: t(NETWORK_LABELS.waystone), symbol: 'BTC' };
   const unavailable = t(NETWORK_UNAVAILABLE, { network: t(NETWORK_LABELS.waystone) });
   if (network.status === 'unavailable') return { ...base, state: 'unavailable', detail: unavailable };
   if (network.status === 'loading') return { ...base, state: 'loading' };

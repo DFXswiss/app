@@ -115,7 +115,7 @@ const NETWORK_MODULES: RegExp[] = [
  * Value imports the wallet code may use, by module. Type-only imports are free. Modules of this app are named by their
  * path below `src/` without extension; a module of the wallet folder itself is free when it is a wallet file. Every
  * other import of `@dfx.swiss/core`, `@dfx.swiss/react` or of this app outside the wallet folder fails: the app's
- * contexts and hooks wrap the DFX API (for example `hooks/blockchain-balance.hook` loads balances through `useApi`).
+ * contexts and hooks wrap the DFX API (for example `hooks/blockchain-balance.hook` loads balances through `useBlockchain`).
  */
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
@@ -187,8 +187,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // `https://<domain>/.well-known/lnurlp/<name>` into the app's own `/pl?lightning=` link; no request, no storage.
   'util/lnurl': new Set(['Lnurl']),
   // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
-  // switch-off of passkey-opening.ts, read only in a development build or a build of test.json); it reads no wallet data
-  // and calls no service.
+  // switch-offs of passkey-opening.ts, passkey-login-start.ts and passkey-network-mode.ts and the settings entry of
+  // walletSupport in passkey-support-switch.ts, read only in a development build or a build of test.json, for the hosted
+  // test chain of passkey-network-mode.ts, and for the Bitcoin Onchain label of a local chain in passkey-desk.tsx); it
+  // reads no wallet data and calls no service.
   'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
   // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that

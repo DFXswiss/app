@@ -23,9 +23,11 @@ src/__tests__/passkey-spark-device-store.test.ts
 src/__tests__/passkey-spark-open.test.tsx
 src/__tests__/passkey-wallet-api-only.test.ts
 src/__tests__/personal-iban.test.ts
+src/__tests__/response-times.test.ts
 src/__tests__/security-headers.test.ts
 src/__tests__/security-txt.test.ts
 src/__tests__/wallet-html.test.ts
 src/__tests__/wallet-no-main-app-links.test.ts
+src/__tests__/wallet-sell-styles.test.ts
 src/__tests__/waystone-hard-cut.test.ts
 src/__tests__/waystone-package-pins.test.ts

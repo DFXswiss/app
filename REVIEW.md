@@ -22,18 +22,39 @@ See [CONTRIBUTING.md](CONTRIBUTING.md#the-app-holds-no-authority).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#every-page-and-every-api-call-within-100-ms).
 
-- A pull request that adds or changes a page, or an API call the app makes, without figures that show it holds the
-  100 ms rule (and 50 ms for a request a page waits for) at a volume like production's is a defect; figures from an
-  empty or small database are no proof.
+- A pull request that adds or changes a page, or an API call the app makes, without figures measured at a volume like
+  production's is a defect, except as the provisional point below allows; figures from an empty or small database are
+  no proof. A value over the 100 ms rule (or 50
+  ms for a request a page waits for) is no defect when it is recorded in the known violations of
+  `docs/100-ms-inventory.md` with its cause.
+- While the owner holds the heavy runs, a missing figure that only such a run can deliver is no defect when the page or
+  call is entered as not measured in `docs/100-ms-inventory.md`, section "Not measured while the heavy runs are held",
+  with the reason and the run that will deliver the figure. A missing figure that a permitted run can deliver stays a
+  defect, and figures from an empty or small database stay no proof. This provision lapses when the owner releases the
+  heavy runs; the entries marked as not measured are then measured.
 - A page that waits for one request before it starts the next, or requests its code after its data, is a defect.
 - A higher bound, an exemption not decided by the owner, or a slow request explained with the test machine is a
   defect.
 
+## No app switch for a feature that depends on the backend
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#a-feature-switch-exists-only-once).
+
+- A new switch in `src/config/features/` for a feature that depends on the backend is a merge blocker. A feature without
+  any switch is no defect.
+
+## No app pull request waits for the backend
+
+See [CONTRIBUTING.md](CONTRIBUTING.md#no-app-pull-request-waits-for-the-backend).
+
+- A pull request that may be merged or deployed only once a backend pull request or deployment is ready is a merge
+  blocker: in its text ("Merge order: after DFXswiss/backend#1234", "backend first") or in fact (against the current
+  `develop` of the backend it fails a check, breaks a page or changes existing behaviour). The fix removes the
+  dependency; waiting for the backend is no fix.
+- A companion pull request named for information is no defect.
+
 ## Switching a feature on or off is a one-line change
 
-See [CONTRIBUTING.md](CONTRIBUTING.md#switching-a-feature-on-or-off-is-a-one-line-change). The configuration files are
-`src/config/features/<env>.json`.
-
-- An activation or deactivation pull request that changes more than the switch line of each environment it switches is
-  a defect.
-- A test that pins the shipped value of a real switch is a defect.
+See rule 6 of the [A38 quality rules](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#pull-request-quality-rules)
+and [CONTRIBUTING.md](CONTRIBUTING.md#switching-a-feature-on-or-off-is-a-one-line-change). Tests of this repository quote
+this sentence: A test that pins the shipped value of a real switch is a defect.

@@ -62,8 +62,10 @@ const SOURCE_PATTERNS = {
     /\b(?:kycLevel|kyc\??\.level)!?(?:\s+as\s+\w+)?(?:\s*(?:\?\?|\|\|)\s*(?:[\w.]+|'[^'\n]*'|"[^"\n]*"))?(?:\s*\))*\s*(?:>=|<=|[!=]==?|>|<)\s*(?!(?:null|undefined)\b)[\w?.[\]]+/g,
     // The mirrored form, optionally with opening parentheses or `Number(` before the level. An operand that closes a
     // type argument list (`useState<number>(kycLevel)`, `Map<string, number>(…)`) is no comparison: such a list opens
-    // with `<` directly after a name and holds only names, commas and single `|` on one line, never `||`.
-    /(?<![\w?.[\]])(?<!\w<(?:[\w.[\]]|[ \t]*,[ \t]*|[ \t]*\|(?!\|)[ \t]*)*)(?!(?:null|undefined)\b)[\w?.[\]]+\s*(?:>=|<=|[!=]==?|(?<![=-])>|<)\s*(?:\(\s*|Number\(\s*)*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
+    // with `<` directly after a name and holds only names, commas and single `|` on one line, never `||`. Blanks stand
+    // only next to a separator; a run of separators is one block that a name follows, so no text matches in two ways
+    // (no exponential backtracking).
+    /(?<![\w?.[\]])(?<!\w<[\w.[\]]*(?:[ \t]*(?:,|\|(?!\|))(?:[ \t]*(?:,|\|(?!\|)))*[ \t]*[\w.[\]]+)*(?:[ \t]*(?:,|\|(?!\|))(?:[ \t]*(?:,|\|(?!\|)))*[ \t]*)?)(?!(?:null|undefined)\b)[\w?.[\]]+\s*(?:>=|<=|[!=]==?|(?<![=-])>|<)\s*(?:\(\s*|Number\(\s*)*[\w?.]*\b(?:kycLevel|kyc\??\.level)\b/g,
     /\b(?:const|let|var)\s+(?<key>[A-Z0-9_]*KYC_LEVEL[A-Z0-9_]*)\s*(?::\s*number\s*)?=\s*\d/g,
   ],
   'error-text-control-flow': [

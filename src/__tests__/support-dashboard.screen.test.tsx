@@ -64,15 +64,21 @@ jest.mock('src/components/error-hint', () => ({
 jest.mock('src/components/support-templates/template-picker-modal', () => ({
   TemplatePickerModal: ({
     isOpen,
+    context,
     onClose,
     onInsert,
   }: {
     isOpen: boolean;
+    context: { target?: unknown; languageSymbol?: string };
     onClose: () => void;
     onInsert: (text: string) => void;
   }) =>
     isOpen ? (
-      <div data-testid="template-picker-modal">
+      <div
+        data-testid="template-picker-modal"
+        data-target={JSON.stringify(context.target)}
+        data-language={context.languageSymbol ?? ''}
+      >
         <button type="button" data-testid="template-insert" onClick={() => onInsert('template text')}>
           Insert
         </button>
@@ -178,6 +184,10 @@ function issue(partial: Partial<SupportIssueListItem> = {}): SupportIssueListIte
     name: 'Open ticket',
     created: '2026-08-30T10:00:00Z',
     messageCount: 1,
+    needsReply: true,
+    unassigned: true,
+    waitTiers: [],
+    escalated: false,
     ...partial,
   };
 }
@@ -291,6 +301,32 @@ describe('SupportDashboardScreen', () => {
 
     expect(filterSelect('Type')).toBeInTheDocument();
     expect(queryFilterSelect('Department')).toBeNull();
+  });
+
+  it('shows the App column with the ticket source on grouped and paged tabs, also for Support', async () => {
+    const rowOf = (name: string): HTMLElement => screen.getByText(name).closest('tr') as HTMLElement;
+    mockAuth.role = 'Support';
+    mockGetIssueCounts.mockResolvedValue({ OnHold: 1, Canceled: 0, Completed: 0 });
+    mockGetIssueList.mockImplementation(async (params?: { states?: string; type?: string }) => {
+      if (params?.type === 'LimitRequest') return { data: [], total: 0 };
+      if (params?.states === 'OnHold') {
+        return { data: [issue({ id: 100, state: 'OnHold', name: 'Held DFX', source: 'DFX' })], total: 1 };
+      }
+      return { data: [issue({ id: 1, name: 'From RealUnit', source: 'RealUnit' })], total: 1 };
+    });
+
+    render(<SupportDashboardScreen />);
+    await flushDebounce();
+
+    expect(screen.queryByRole('columnheader', { name: 'Dept' })).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'App' })).toBeInTheDocument();
+    expect(within(rowOf('From RealUnit')).getByText('RealUnit')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'OnHold (1)' }));
+    await flushDebounce();
+
+    expect(screen.getByRole('columnheader', { name: 'App' })).toBeInTheDocument();
+    expect(within(rowOf('Held DFX')).getByText('DFX')).toBeInTheDocument();
   });
 
   it('keeps Limit tab issues independent of the Open type filter', async () => {
@@ -828,6 +864,9 @@ describe('SupportDashboardScreen', () => {
     });
 
     expect(screen.getByTestId('template-picker-modal')).toBeInTheDocument();
+    // the API fills the template for this account; no language on the account
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-target', '{"userDataId":1}');
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-language', '');
 
     // Early-return while picker is already open.
     fireEvent.click(within(rowTwo).getByRole('button', { name: 'Template' }));
@@ -847,9 +886,11 @@ describe('SupportDashboardScreen', () => {
       expect(screen.getByTestId('error-hint')).toHaveTextContent('Failed to load user data for templates'),
     );
 
-    mockGetUserData.mockResolvedValueOnce({ userData: { id: 2 }, transactions: [] });
+    mockGetUserData.mockResolvedValueOnce({ userData: { id: 2, language: { symbol: 'EN' } }, transactions: [] });
     fireEvent.click(within(rowTwo).getByRole('button', { name: 'Template' }));
     await waitFor(() => expect(screen.getByTestId('template-picker-modal')).toBeInTheDocument());
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-target', '{"userDataId":2}');
+    expect(screen.getByTestId('template-picker-modal')).toHaveAttribute('data-language', 'EN');
     fireEvent.click(screen.getByTestId('template-close'));
     expect(screen.queryByTestId('template-picker-modal')).not.toBeInTheDocument();
   });

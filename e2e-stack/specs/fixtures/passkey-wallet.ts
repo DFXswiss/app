@@ -42,6 +42,11 @@ export type VirtualPasskeyDevice = {
    */
   setUserVerified(verified: boolean): Promise<void>;
   /**
+   * Whether the device answers a ceremony by itself (default true, `automaticPresenceSimulation`). Off, a ceremony
+   * waits for the user's presence, as an open passkey dialog does, and stays open until the page aborts it.
+   */
+  setPresence(present: boolean): Promise<void>;
+  /**
    * With `true` the device answers the next ceremonies with the user-verified flag cleared although it ran them: an
    * assertion a relying party that requires user verification refuses (a failed ceremony on the server's side).
    */
@@ -120,6 +125,9 @@ export async function installPrfAuthenticator(
     async setUserVerified(verified) {
       await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
     },
+    async setPresence(present) {
+      await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: present });
+    },
     async setBadUserVerification(bad) {
       await cdp.send('WebAuthn.setResponseOverrideBits', {
         authenticatorId,
@@ -156,10 +164,10 @@ export async function expectDesk(page: Page): Promise<void> {
  */
 export async function registerWallet(page: Page, walletName?: string): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible();
   if (walletName !== undefined) await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();
   await expectDesk(page);
@@ -177,7 +185,7 @@ export async function registerPasswordWallet(
   keepUnlocked = false,
 ): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(walletName);
   await page.getByRole('button', { name: 'Create wallet' }).click();

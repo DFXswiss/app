@@ -19,7 +19,12 @@ import {
   passkeyPasswordError,
   PasskeyPasswordUsername,
 } from './passkey-password';
-import { PASSKEY_APP_ERROR_TEXTS } from './passkey-error-text';
+import {
+  PASSKEY_APP_ERROR_TEXTS,
+  PASSKEY_ERROR_EXPIRED,
+  PASSKEY_ERROR_SIGN_CHECK_REFUSED,
+  PASSKEY_ERROR_SWAP_CHANGED,
+} from './passkey-error-text';
 import { holdWalletLock } from './passkey-guard';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
@@ -67,7 +72,7 @@ const MESSAGES: Record<string, string> = {
   'mnemonic-electrum': 'These are Electrum recovery words. Only BIP39 recovery words can be added.',
   'invalid-import-name': 'Give the wallet a name of 1 to 64 characters.',
   'import-duplicate': 'This wallet is already in your account.',
-  'import-registered-elsewhere': 'This wallet belongs to another DFX wallet. It cannot be added here.',
+  'import-registered-elsewhere': 'This wallet belongs to another DFX Web Wallet. It cannot be added here.',
   'import-limit-reached': 'You can add up to {{count}} wallets.',
   'import-unavailable-no-prf': 'This passkey cannot open imported wallets.',
   'import-not-found': 'This wallet is no longer there.',
@@ -84,6 +89,12 @@ const MESSAGES: Record<string, string> = {
   AccountSyncPending: 'The balance is being updated. Please try again in a moment.',
   'prepare-mismatch': PAYMENT_MISMATCH,
   'txid-mismatch': PAYMENT_MISMATCH,
+  // The device's re-check between the confirmation and the signature (@dfx.swiss/wallet 2.0.0-beta.10,
+  // DFXswiss/packages#405): the prepare expired or changed, or the app's check before the signature refused
+  // (wallet-client.ts openSessionCheck). Nothing was signed, and the package released the prepared payment.
+  'prepare-expired': PASSKEY_ERROR_EXPIRED,
+  'prepare-changed': PASSKEY_ERROR_SWAP_CHANGED,
+  'sign-check-refused': PASSKEY_ERROR_SIGN_CHECK_REFUSED,
 };
 
 function codeOf(error: unknown): string | undefined {
@@ -315,7 +326,7 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
     content = (
       <>
         <p className="mb-4 text-sm leading-[1.43] text-dfxGray-800">
-          {t('Add an existing Bitcoin wallet with its recovery words. It appears here next to your passkey wallet.')}
+          {t('Add an existing Bitcoin wallet with its recovery words. It appears here next to your DFX Web Wallet.')}
         </p>
         {entries && entries.length > 0 && (
           <div className={`${card} mb-4`}>

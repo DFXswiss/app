@@ -121,6 +121,7 @@ async function installSettingsRoutes(page: Page, kycOverride: KycOverride = {}):
         currency: { id: 1, name: 'CHF' },
         language: { id: 2, name: 'English', symbol: 'EN' },
         kyc: { level: 20, status: 'InProgress', ...kycOverride },
+        capabilities: { screeningNoticeRequired: true },
         disabledAddresses: [],
       });
     }

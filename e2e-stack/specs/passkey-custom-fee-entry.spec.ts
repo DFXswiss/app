@@ -44,6 +44,7 @@ import {
   customFeeOn,
   ENV,
   fillAmount,
+  fundedCoinRow,
   preparedReview,
   preselectedFee,
   reviewRates,
@@ -85,7 +86,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     await payTo(address, 200_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
+    await reloadUntilShown(page, fundedCoinRow(page, 200_000), 180_000);
     await waitForAccountSynced(accountId, 90_000, ENV);
 
     // The prepare requests of the page to wallet-api.

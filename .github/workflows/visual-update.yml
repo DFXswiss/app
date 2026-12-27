@@ -4,7 +4,7 @@
 # It is a heavy suite (18 render shards) and runs only on an explicit manual start (owner decision of
 # 2026-12-09: no label, no ready for review, no comment starts a heavy suite). Start it with
 # `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch>` (see CONTRIBUTING.md, "Visual
-# regression tests (Playwright)"). A dispatch renders the branch it runs on (no branch input): its code
+# regression tests (Playwright)"), or a partial run with the input `specs` (below). A dispatch renders the branch it runs on (no branch input): its code
 # then runs only in that branch's own cache scope, never in the default branch's, where the gate restores
 # the npm cache (cache poisoning).
 #
@@ -32,14 +32,45 @@
 # It moves the branch only from the exact commit the shards rendered (expectedHeadOid). The visual
 # regression runs on demand: `gh workflow run visual.yml --ref <branch>` compares the new head.
 #
-# Every job has a limit below 9 minutes; `resolve` (1) runs beside `render` (7), and `commit` (2)
-# follows both, so the longest chain is 9 minutes of runtime (runner queue time on top).
+# A partial run (the input `specs`: spec files of e2e/, separated by spaces or commas) renders only these
+# specs and writes, changes or removes only their baselines; every other baseline stays as it is:
+# `gh workflow run visual-update.yml --repo DFXswiss/app --ref <branch> -f specs='a.spec.ts b.spec.ts'`.
+# The input reaches a shell only through `env`. `resolve` checks it with scripts/visual/update-specs.mjs of
+# the run's own commit (a sparse checkout of that script, gate.cjs, the spec files directly under e2e/ and
+# e2e/visual/live-backend-specs.json, nothing executed but these two files): bare names of gate specs that
+# are regular files directly in e2e/, at most 15, each once. Its outputs are the only source of the names:
+# the `partial` parts (three specs each, one after another) check every name once more before it becomes
+# a Playwright argument, and delete, render and upload only the baselines of their specs; `commit` gets
+# the list from `resolve`, never from an upload, and refuses a file of a spec that was not named and a
+# named spec that rendered nothing. That protects a whole spec only: within a named spec that rendered at
+# least one screenshot, the baseline of a test that was skipped or failed to capture is removed like one no
+# test takes any more (as in the full run), so look at the partial run's commit as at a full run's. Each
+# name becomes the Playwright argument `/e2e/<name>$` with its dots escaped (Playwright reads a file
+# argument as a regular expression), so it selects exactly that file. More than 15 specs, or a change
+# outside the screens of the named specs, take the full run (no `specs`).
+#
+# A failed run is continued with "Re-run failed jobs" (`gh run rerun <run id> --failed`): the shards do not
+# stop each other (fail-fast: false), every green shard keeps its artifact (the artifacts of a run
+# survive a re-run of its failed jobs), a re-run shard replaces an artifact of its own earlier attempt
+# (overwrite), and `commit` then finds every shard. A push of the branch cancels the run instead
+# (heavy-cancel-visual-update.yml), and its re-run could not commit: the branch no longer is at the
+# rendered commit. The uploads are kept for seven days (retention-days: 7); after that a re-run of the
+# failed jobs finds no artifacts of the green shards, and a fresh run is needed.
+#
+# Every job has a limit below 9 minutes: `resolve` (2), each shard of `render` and each part of `partial`
+# (7) and `commit` (2). They run one after another; `commit` follows all of them.
 
 name: Visual baselines update
 
 # Manual start only: no pull_request trigger, so no label event even creates a run.
 on:
   workflow_dispatch:
+    inputs:
+      specs:
+        description: 'Partial run: only these spec files of e2e/ (bare names, at most 15), separated by spaces or commas; only their baselines change (empty: every baseline, in 18 shards)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -52,16 +83,27 @@ concurrency:
   group: heavy:visual-update:${{ github.ref_name }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
 jobs:
   # The branch and the exact commit to render and to write to, from the event itself; nothing of the
-  # branch runs here. The commit job writes only to this branch and only from this commit.
+  # branch runs here. The commit job writes only to this branch and only from this commit. In a partial
+  # run also the checked spec files (`specs`), their render parts (`parts`) and their number (`shards`);
+  # in the full run `specs` is empty and `shards` the 18 of the render matrix.
   resolve:
     name: Resolve the branch
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
+    timeout-minutes: 2
     outputs:
       branch: ${{ steps.resolve.outputs.branch }}
       sha: ${{ steps.resolve.outputs.sha }}
+      specs: ${{ steps.specs.outputs.specs }}
+      parts: ${{ steps.specs.outputs.parts || '[]' }}
+      shards: ${{ steps.specs.outputs.shards || '18' }}
     steps:
       - name: Resolve
         id: resolve
@@ -85,20 +127,56 @@ jobs:
           fi
           { echo "branch=$branch"; echo "sha=$sha"; } >> "$GITHUB_OUTPUT"
 
-  # Runs side by side with `resolve` (same event fields, same refusal), so the longest chain of jobs is
-  # render 7 + commit 2. Install and dev server take most of every job on the 4-core arm runner; eighteen
-  # shards keep the tests of each short (the commit job reads SHARDS below). Twelve shards no longer fit:
-  # with the wallet 1.x packages, render shard 4/12 ran out of its 7 minutes three times in a row.
+      # A partial run: the check script and what it reads, of the run's own commit, sparse and without
+      # credentials. Nothing of it is executed but scripts/visual/update-specs.mjs and gate.cjs.
+      - name: Checkout the spec check
+        if: inputs.specs != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: tools
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/visual/
+            /e2e/*.spec.ts
+            /e2e/visual/live-backend-specs.json
+
+      # The input reaches the check through the environment only, and only the checked names go on.
+      - name: Check the spec files of the partial run
+        id: specs
+        if: inputs.specs != ''
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: |
+          set -euo pipefail
+          checked="$(node tools/scripts/visual/update-specs.mjs --root tools "$SPECS")"
+          printf '%s\n' "$checked" >> "$GITHUB_OUTPUT"
+          echo "Partial run: ${checked%%$'\n'*}"
+
+  # Does not need the result of `resolve` (same event fields, same refusal). Install and dev server take
+  # most of every job on the 4-core arm runner; eighteen shards keep the tests of each short (the commit
+  # job reads SHARDS below). Twelve shards no longer fit: with the wallet 1.x packages, render shard 4/12
+  # ran out of its 7 minutes three times in a row. The full run only (no input `specs`). A failed shard
+  # stops none of the others (fail-fast: false), so one attempt shows every failing shard and keeps the
+  # artifact of every green one for "Re-run failed jobs". The price: a run that fails in every shard (for
+  # example a broken install) still runs all remaining shards, up to about 17 times 7 runner minutes;
+  # cancel it by hand (`gh run cancel <run id>`).
   render:
     name: Render shard ${{ matrix.shard }}/18
+    if: inputs.specs == ''
     runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 7
     container:
       # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
       image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
       options: --ipc=host
     strategy:
-      fail-fast: true
+      fail-fast: false
+      max-parallel: 1
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
@@ -116,7 +194,7 @@ jobs:
       # The same commit as `resolve` names: the run's own commit (no other commit is ever checked out in
       # the dispatch's cache scope).
       - name: Checkout the resolved commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -124,7 +202,7 @@ jobs:
       # Restore only: this job runs the branch's code, and a dispatch from the default branch would save
       # its cache where the gate and later updates restore it (cache poisoning). Only visual.yml saves.
       - name: Restore the npm cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.npm
           key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
@@ -163,41 +241,167 @@ jobs:
           while read -r name; do cp "e2e/screenshots/baseline/$name" /tmp/visual/files/; done < /tmp/visual/written.txt
           echo "Rendered $(wc -l < /tmp/visual/written.txt) screenshots."
 
+      # overwrite: a re-run of this shard replaces the artifact of its own earlier attempt, so the commit
+      # job never sees two of one name.
       - name: Upload the rendered files
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-baselines-${{ matrix.shard }}
           path: /tmp/visual/
           if-no-files-found: error
           retention-days: 7
+          overwrite: true
 
+  # A partial run (input `specs`): the parts `resolve` made of the checked names, three specs each, one
+  # after another, with the same image, checkout, cache and steps as a shard of `render`. Each part deletes,
+  # renders and uploads only the baselines of its own specs; a failed part stops none of the others.
+  partial:
+    name: Render part ${{ matrix.part }}/${{ needs.resolve.outputs.shards }} (${{ matrix.specs }})
+    needs: resolve
+    if: inputs.specs != ''
+    runs-on: ubuntu-24.04-arm
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
+    timeout-minutes: 7
+    container:
+      # The same image as visual.yml; scripts/checks/visual-image.mjs keeps both on one digest.
+      image: mcr.microsoft.com/playwright:v1.57.0-noble@sha256:3bed4b1a12f2338642f3d8cba28e291deef3c66bd4a964bbeb3e57bbff511dbd
+      options: --ipc=host
+    # In a container a `run` step defaults to sh; the steps below need bash (arrays, `read -a`, here-strings,
+    # `[[ =~ ]]`, pipefail). The image has bash; GitHub runs it as `bash --noprofile --norc -eo pipefail {0}`.
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.parts) }}
+    steps:
+      - name: Refuse a protected branch
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          case "$BRANCH" in
+            main | develop | staging)
+              echo "::error::Baselines of $BRANCH change only through a pull request."
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout the resolved commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # Restore only, as in `render`.
+      - name: Restore the npm cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.npm
+          key: visual-npm-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Only the names of `resolve` (this part's matrix entry), each checked once more with the pattern of
+      # scripts/visual/update-specs.mjs (a bare name, a regular file directly in e2e/, no symlink) before it
+      # becomes one argument /e2e/<name>$. Playwright reads that argument as a regular expression of the
+      # test file's path, so the dots are escaped and the end is anchored: it selects exactly that file. Only
+      # the baselines of these specs are deleted and rendered anew.
+      - name: Render every screenshot of the named specs
+        env:
+          CI: 'true'
+          SPECS: ${{ matrix.specs }}
+        run: |
+          set -euo pipefail
+          read -r -a names <<< "$SPECS"
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo '::error::No checked spec file came from Resolve the branch.'
+            exit 1
+          fi
+          args=()
+          mkdir -p /tmp/visual-committed
+          for name in "${names[@]}"; do
+            if ! [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,99}\.spec\.ts$ ]] || [ -L "e2e/${name}" ] || [ ! -f "e2e/${name}" ]; then
+              echo '::error::Refused spec file name from Resolve the branch.'
+              exit 1
+            fi
+            args+=("/e2e/${name//./\\.}\$")
+            find e2e/screenshots/baseline -maxdepth 1 -name "${name}-*-chromium-linux.png" -exec cp {} /tmp/visual-committed/ \;
+            find e2e/screenshots/baseline -maxdepth 1 -name "${name}-*-chromium-linux.png" -delete
+          done
+          npx playwright test --project=chromium --update-snapshots=all "${args[@]}"
+
+      # Compares only the files of /tmp/visual-committed, the baselines of the named specs.
+      - name: Keep the committed baselines that still match
+        env:
+          CI: 'true'
+          COMMITTED_DIR: /tmp/visual-committed
+          RENDERED_DIR: e2e/screenshots/baseline
+        run: npx playwright test --config scripts/visual/keep-matching.config.ts
+
+      - name: Collect the rendered files
+        env:
+          BRANCH: ${{ github.ref_name }}
+          SPECS: ${{ matrix.specs }}
+        run: |
+          set -euo pipefail
+          read -r -a names <<< "$SPECS"
+          mkdir -p /tmp/visual/files
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git rev-parse HEAD > /tmp/visual/sha.txt
+          printf '%s\n' "$BRANCH" > /tmp/visual/branch.txt
+          for name in "${names[@]}"; do
+            find e2e/screenshots/baseline -maxdepth 1 -name "${name}-*-chromium-linux.png" -printf '%f\n'
+          done | sort > /tmp/visual/written.txt
+          while read -r name; do cp "e2e/screenshots/baseline/$name" /tmp/visual/files/; done < /tmp/visual/written.txt
+          echo "Rendered $(wc -l < /tmp/visual/written.txt) screenshots of ${SPECS}."
+
+      - name: Upload the rendered files
+        uses: actions/upload-artifact@v7
+        with:
+          name: visual-baselines-${{ matrix.part }}
+          path: /tmp/visual/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # Runs after exactly one of `render` (full run) and `partial` (input `specs`) succeeded; the other is
+  # skipped by its condition. Not after a cancelled run.
   commit:
     name: Commit the baselines
-    needs: [resolve, render]
+    needs: [resolve, render, partial]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && ((needs.render.result == 'success' && needs.partial.result == 'skipped') || (needs.render.result == 'skipped' && needs.partial.result == 'success')) }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 2
     permissions:
       contents: write
     steps:
       - name: Download the rendered files
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: visual-baselines-*
           path: artifacts
 
       # Read only: the baselines of the resolved commit. Nothing of it is executed.
       - name: Checkout the rendered baselines
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           path: branch
           persist-credentials: false
           sparse-checkout: e2e/screenshots/baseline
 
-      # The commit script of the run's own commit. Only
+      # The commit script of the run's own commit (with update-specs.mjs, whose name pattern it shares). Only
       # people with write access to this repository can change it; no npm package or app code runs here.
       - name: Checkout the commit script
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           path: tools
@@ -211,5 +415,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           EXPECTED_SHA: ${{ needs.resolve.outputs.sha }}
           EXPECTED_BRANCH: ${{ needs.resolve.outputs.branch }}
-          SHARDS: '18'
+          # 18 render shards in the full run, the number of parts in a partial run (resolve). The named
+          # specs come from `resolve` only; PARTIAL from the event, and the script requires both to agree.
+          SHARDS: ${{ needs.resolve.outputs.shards }}
+          SPECS: ${{ needs.resolve.outputs.specs }}
+          PARTIAL: ${{ inputs.specs != '' }}
         run: node tools/scripts/visual/commit-baselines.mjs

@@ -6,7 +6,7 @@ import type { WalletManagement } from './passkey-wallet-management';
 // The open passkey lives in this tab's memory. It is not written to localStorage, sessionStorage or a cookie; keys,
 // the further wallets and any in-flight payment disappear when the tab closes. Only passkey-reload.ts keeps a copy for
 // the next load of this browser, in the wallet's IndexedDB store, for at most 12 hours: the session token and, for a
-// PRF wallet, its words encrypted (see "Reload of the passkey wallet" in CONTRIBUTING.md); /wallet restores it on mount.
+// PRF wallet, its words encrypted (see "Reload of the DFX Web Wallet" in CONTRIBUTING.md); /wallet restores it on mount.
 export interface OpenPasskey {
   // wallet-api session token. It is never the DFX customer session; that one lives in the SDK session.
   token: string;

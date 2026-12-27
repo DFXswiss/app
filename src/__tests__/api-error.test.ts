@@ -14,27 +14,46 @@ jest.mock('@dfx.swiss/react', () => ({
     PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
     IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
     AMOUNT_TOO_LOW: 'AmountTooLow',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
 }));
 
 import { TransactionError } from '@dfx.swiss/react';
-import { ApiErrorCode, getApiErrorCode, getKycErrorFromMessage, hasApiErrorCode } from '../util/api-error';
+import { ApiErrorCode, getApiErrorCode, getBuyQuoteErrorFromCode, hasApiErrorCode } from '../util/api-error';
 
-describe('getKycErrorFromMessage', () => {
-  it('does not map PersonalIbanCurrencyNotSupported (handled by getPersonalIbanErrorMessage)', () => {
-    expect(getKycErrorFromMessage('PersonalIbanCurrencyNotSupported')).toBeUndefined();
+describe('getBuyQuoteErrorFromCode', () => {
+  it.each([
+    ['EmailRequired', TransactionError.EMAIL_REQUIRED],
+    ['RecommendationRequired', TransactionError.RECOMMENDATION_REQUIRED],
+    ['KycRequired', TransactionError.KYC_REQUIRED],
+    ['PaymentMethodNotAllowed', TransactionError.PAYMENT_METHOD_NOT_ALLOWED],
+  ])('maps the code %s of a buy quote rejection to %s', (code, transactionError) => {
+    expect(getBuyQuoteErrorFromCode({ statusCode: 400, message: code, code })).toBe(transactionError);
   });
 
-  it('maps KycRequired to KYC_REQUIRED', () => {
-    expect(getKycErrorFromMessage('KycRequired')).toBe(TransactionError.KYC_REQUIRED);
+  it('reads no error from a rejection that carries the message without a code', () => {
+    expect(getBuyQuoteErrorFromCode({ statusCode: 400, message: 'KycRequired' })).toBeUndefined();
   });
 
-  it('maps KYC required to KYC_REQUIRED', () => {
-    expect(getKycErrorFromMessage('KYC required')).toBe(TransactionError.KYC_REQUIRED);
+  it.each(['PersonalIbanCurrencyNotSupported', 'TRANSACTION_REQUEST_ALREADY_CONFIRMED', 'constructor', 'toString'])(
+    'reads no error from the code %s',
+    (code) => {
+      expect(getBuyQuoteErrorFromCode({ statusCode: 400, message: code, code })).toBeUndefined();
+    },
+  );
+
+  // The API names a missing tax self-certification in the `error` field of the quote it answers (the screens read it
+  // there, with every other quote error), never as the code of a rejection: its closed list of rejection codes is the
+  // four above.
+  it('reads no error from TaxResidenceRequired, which the API sends in the quote and not as a rejection', () => {
+    expect(
+      getBuyQuoteErrorFromCode({ statusCode: 400, message: 'TaxResidenceRequired', code: 'TaxResidenceRequired' }),
+    ).toBeUndefined();
+    expect(getBuyQuoteErrorFromCode({ statusCode: 400, message: 'TaxResidenceRequired' })).toBeUndefined();
   });
 
-  it('returns undefined for undefined message', () => {
-    expect(getKycErrorFromMessage(undefined)).toBeUndefined();
+  it.each([undefined, null, 'KycRequired'])('reads no error from %p', (error) => {
+    expect(getBuyQuoteErrorFromCode(error)).toBeUndefined();
   });
 });
 

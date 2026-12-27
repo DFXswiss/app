@@ -1,6 +1,5 @@
 name: PR Review Bot
-# The run name says which pull request and base the run reviewed: the release gate into main (release-gate-main.yml)
-# counts only a run named `PR Review Bot #<release pull request> into main`.
+# The run name says which pull request and base the run reviewed.
 run-name: 'PR Review Bot #${{ inputs.pr_number }} into ${{ inputs.base_ref }}'
 
 # A heavy suite under the CI start rule (CONTRIBUTING.md, "CI start rule"): it starts only by hand,
@@ -26,6 +25,9 @@ concurrency:
   group: heavy:pr-review-bot:${{ github.ref_name }}
   cancel-in-progress: true
 
+# Every job below is also in the group `heavy-runner-<branch>`, which all heavy workflows share: one runner at a time per
+# pull request, the others wait in order (CONTRIBUTING.md, "CI start rule").
+
 # Least privilege by default. The job needs pull-requests: write only to post its comment; a
 # pull request from a fork gets a read-only token anyway and skips that step. No secrets are used.
 permissions:
@@ -34,6 +36,9 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
+    concurrency:
+      group: heavy-runner-${{ github.head_ref || github.ref_name }}
+      queue: max
     timeout-minutes: 9
     permissions:
       contents: read
@@ -42,15 +47,19 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
       BASE_REF: ${{ github.base_ref || inputs.base_ref }}
     steps:
-      - uses: actions/checkout@v4
+      # scripts/test-runs/start.js reads this line for the row of the run in docs/test-results.csv.
+      - name: Name the cores of the machine
+        run: 'echo "cpu cores: $(nproc)"'
+
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          # The install scripts of `npm ci` must not find the job's write token in .git/config. The
-          # later `git fetch` of the base needs no credentials in this public repository.
+          # The install scripts of `npm ci` must not find the job's write token on disk (checkout would keep it in a
+          # file below RUNNER_TEMP). The later `git fetch` of the base needs no credentials in this public repository.
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -60,7 +69,7 @@ jobs:
 
       - name: Check for unverified commits
         id: verify-commits
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
@@ -124,8 +133,8 @@ jobs:
           # The script writes status, high and critical to the step outputs, and the comment section to
           # audit-report.md: high and critical findings with their packages, minus the accepted
           # exceptions of .github/npm-audit-exceptions.json (see CONTRIBUTING.md, "npm audit findings").
-          # A report it cannot read is status=failed, never "clean". A pull request from a fork gets
-          # no comment, so the section also goes to the job summary.
+          # A report it cannot read is status=failed, never "clean". The section also goes to the job
+          # summary, which keeps it in full when the comment is cut.
           if ! node scripts/checks/npm-audit-report.mjs --audit audit-output.json --runtime audit-runtime.json --exceptions .github/npm-audit-exceptions.json --markdown audit-report.md --github-output "$GITHUB_OUTPUT"; then
             echo "::warning::npm audit produced no usable report"
             head -c 300 audit-stderr.txt audit-output.json 2>/dev/null || true
@@ -150,7 +159,7 @@ jobs:
         # The bot can only post on same-repo PRs; skip cleanly on forks instead of turning the check red.
         # workflow_dispatch is an in-repo manual run, so it must post.
         if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           UNVERIFIED: ${{ steps.verify-commits.outputs.unverified }}
           UNVERIFIED_COUNT: ${{ steps.verify-commits.outputs.unverified_count }}

@@ -115,6 +115,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { SELL: 'Sell' },
   SellAddressCheckResult: { OK: 'Ok', LIKELY_RETURN: 'LikelyReturn', UNKNOWN: 'Unknown' },
@@ -1033,6 +1034,18 @@ describe('SellScreen', () => {
       expect(screen.getByTestId('quote-error')).toHaveTextContent(error);
     },
   );
+
+  describe('the quote error TaxResidenceRequired (sent only while the API switch kycTaxResidence is on)', () => {
+    it.each([
+      ['TaxResidenceRequired', 1],
+      [undefined, 0],
+    ])('routes it through QuoteErrorHint only when the API sends it (%s)', async (error, hints) => {
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error }));
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);
+    });
+  });
 
   it('shows a balance error when the quote exceeds the wallet balance', async () => {
     mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
@@ -3157,6 +3170,23 @@ describe('SellScreen', () => {
           retryable: false,
         },
         'Your bitcoin is not enough for this payment.',
+      ],
+      // The device's refusals before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): nothing
+      // was signed, and the sale names each in its own words.
+      [
+        'the text of the expired prepare the device refused',
+        Object.assign(new Error('internal detail'), { code: 'prepare-expired' }),
+        'This payment has expired. Nothing was sent. Please start it again.',
+      ],
+      [
+        'the text of the changed prepare the device refused',
+        Object.assign(new Error('internal detail'), { code: 'prepare-changed' }),
+        'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+      ],
+      [
+        "the text of the app's refused check before the signature",
+        Object.assign(new Error('internal detail'), { code: 'sign-check-refused' }),
+        'This payment can no longer be signed. Nothing was sent. Please start it again.',
       ],
     ])(
       'names a payment wallet-api refused before signing with %s, not the general failure',

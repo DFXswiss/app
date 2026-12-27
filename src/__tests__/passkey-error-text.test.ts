@@ -161,6 +161,8 @@ describe('wallet-api codes', () => {
 describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wallet 1.0.0-beta.36', () => {
   const FAILED = 'Your passkey could not confirm this. Nothing was sent. Please try again.';
   const RATE = 'Too many attempts in a short time. Please wait a few minutes and try again.';
+  const NOT_POSSIBLE = 'This transaction cannot be sped up.';
+  const CONFIRMED = 'This transaction is already confirmed. It does not need to be sped up.';
   it.each<[string, string | null]>([
     ['confirmation-required', FAILED],
     ['confirmation-mismatch', FAILED],
@@ -171,7 +173,8 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
     ],
     ['wallet-name-not-supported', null],
     ['invalid-addresses', null],
-    ['speed-up-mismatch', null],
+    // Speed up (wallet-api's bitcoinSpeedUp) names the device's check of a prepared speed-up.
+    ['speed-up-mismatch', 'The prepared speed-up does not match this transaction. Nothing was signed.'],
   ])('wallet code %s', (code, text) => {
     expect(passkeyErrorText(new WalletError(code, `internal detail of ${code}`))).toBe(text ?? undefined);
     expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
@@ -183,25 +186,96 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
     ['WalletNameInvalid', 'This wallet name cannot be used. Please choose another name.'],
     ['WalletNameNotSupported', null],
     ['WalletSettingsRateLimited', RATE],
-    ['AncestryUnknown', null],
-    ['FeeRateTooLow', null],
-    ['OutputAlreadySpent', null],
-    ['OutputBelowCost', null],
-    ['OutputNotSpendable', null],
-    ['ParentConfirmed', null],
-    ['ParentFeeSufficient', null],
-    ['ParentIsOutgoingPayment', null],
-    ['ParentNotFound', null],
-    ['ParentReplaced', null],
-    ['PaymentAlreadyConfirmed', null],
-    ['PaymentNotReplaceable', null],
-    ['PaymentSpedUp', null],
-    ['PaymentSpentOnward', null],
-    ['SpeedUpNotPossible', null],
-    ['SpeedUpSendsEverything', null],
+    // The speed-up routes (wallet-api's bitcoinSpeedUp): the texts of Speed up, which the review and the page show.
+    [
+      'AncestryUnknown',
+      'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.',
+    ],
+    ['FeeRateTooLow', 'The new fee rate must be higher than the current one. Choose a higher fee rate.'],
+    [
+      'OutputAlreadySpent',
+      'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
+    ],
+    ['OutputBelowCost', 'Too little of this incoming amount would remain after the network fee at this fee rate.'],
+    ['OutputNotSpendable', NOT_POSSIBLE],
+    ['ParentConfirmed', CONFIRMED],
+    [
+      'ParentFeeSufficient',
+      'This transaction cannot be sped up at this fee rate. Only a higher fee rate can speed it up.',
+    ],
+    [
+      'ParentIsOutgoingPayment',
+      'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.',
+    ],
+    ['ParentNotFound', NOT_POSSIBLE],
+    [
+      'ParentReplaced',
+      'This transaction was replaced, or is being replaced, by another transaction, or the Bitcoin network dropped it. It cannot be sped up.',
+    ],
+    ['PaymentAlreadyConfirmed', CONFIRMED],
+    ['PaymentNotReplaceable', NOT_POSSIBLE],
+    ['PaymentSpedUp', 'A faster version of this transaction takes its place.'],
+    ['PaymentSpentOnward', 'Another payment already spends part of this transaction, so it cannot be sped up now.'],
+    ['SpeedUpNotPossible', NOT_POSSIBLE],
+    [
+      'SpeedUpSendsEverything',
+      'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
+    ],
   ])('wallet-api code %s', (code, text) => {
     expect(passkeyErrorText(apiError(code))).toBe(text ?? undefined);
     expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+
+  // The two sentences hold for every cause of their code on wallet-api develop (since DFXswiss/wallet-api#204) and on a
+  // wallet-api before #204: ParentReplaced also
+  // while the newer version of the transaction is only queued (so it may still wait in the mempool), AncestryUnknown also
+  // while only the transaction's own fee is not stored. Written out in every language.
+  it.each([
+    [
+      'ParentReplaced',
+      'Diese Transaktion wurde oder wird durch eine andere Transaktion ersetzt, oder das Bitcoin-Netzwerk hat sie verworfen. Sie kann nicht beschleunigt werden.',
+      'Cette transaction a été remplacée par une autre transaction ou est en cours de remplacement, ou le réseau Bitcoin l’a abandonnée. Elle ne peut pas être accélérée.',
+      'Questa transazione è stata sostituita da un’altra transazione o è in corso di sostituzione, oppure la rete Bitcoin l’ha scartata. Non può essere accelerata.',
+    ],
+    [
+      'AncestryUnknown',
+      'Über diese Transaktion oder die unbestätigten Transaktionen, von denen sie abhängt, ist noch nicht alles bekannt. Deshalb kann sie jetzt nicht beschleunigt werden. Bitte versuche es später noch einmal.',
+      'Tout n’est pas encore connu de cette transaction ou des transactions non confirmées dont elle dépend ; elle ne peut donc pas être accélérée maintenant. Veuillez réessayer plus tard.',
+      'Non tutto di questa transazione o delle transazioni non confermate da cui dipende è ancora noto, quindi ora non può essere accelerata. Riprova più tardi.',
+    ],
+  ])('wallet-api code %s in German, French and Italian', (code, german, french, italianText) => {
+    const text = passkeyErrorText(apiError(code)) as string;
+    const home = [de, fr, italian].map((catalog) => catalog['screens/home'] as Record<string, string>);
+    expect(home.map((messages) => messages[text])).toEqual([german, french, italianText]);
+  });
+});
+
+// @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): BitcoinSend re-checks the prepared transaction after the
+// review and again right before the signature, and runs the app's check between the passkey confirmation and the
+// signature (`beforeSign`). Each refusal signs nothing and releases the prepared transaction, so each text says that
+// nothing was sent, written out here: a change of the table fails.
+describe('the refusals of the re-check before the signature (wallet 2.0.0-beta.10)', () => {
+  it.each<[string, string]>([
+    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    [
+      'prepare-changed',
+      'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+    ],
+    ['sign-check-refused', 'This payment can no longer be signed. Nothing was sent. Please start it again.'],
+  ])('wallet code %s', (code, text) => {
+    expect(passkeyErrorText(new WalletError(code, `internal detail of ${code}`))).toBe(text);
+    expect(passkeyErrorMessage(new WalletError(code, `internal detail of ${code}`))).not.toBe(PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBeUndefined();
+    expect(passkeyErrorCode(new WalletError(code))).toBe(code);
+  });
+
+  it('keeps the code of a refusal whose check threw, and shows the text of the refusal, not of its cause', () => {
+    const thrown = new WalletError('sign-check-refused', 'The transaction could not be checked: nothing was signed', {
+      cause: new Error('session store unreadable'),
+    });
+    expect(passkeyErrorText(thrown)).toBe(
+      'This payment can no longer be signed. Nothing was sent. Please start it again.',
+    );
   });
 });
 
@@ -650,7 +724,7 @@ describe('texts', () => {
     [
       'passkey-payment.ts',
       [
-        'Open your passkey wallet first.',
+        'Open your DFX Web Wallet first.',
         'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
       ],
     ],

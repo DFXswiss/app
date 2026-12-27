@@ -92,6 +92,7 @@ import {
   GRANT_RETIRED_TEXT,
   GRANT_STATUS_TEXT,
   WAYSTONE_ERROR_TEXT,
+  WAYSTONE_HISTORY_NETWORK,
   WAYSTONE_POLL_MS,
   WAYSTONE_RECIPIENT_TEXTS,
   WAYSTONE_RETRY_AFTER_MAX_MS,
@@ -2497,10 +2498,15 @@ describe('Waystone as a network of the shared Testnet', () => {
       title: 'Starting test coins',
       amount: '+10000 sats',
       date: 'Block 101',
-      network: 'Waystone',
+      // The asset is Bitcoin; Waystone is only its network, in brackets.
+      network: 'Bitcoin (Waystone)',
       networkKey: 'waystone',
       href: `https://waystone.info/tx/${TX_A}`,
     });
+    expect(WAYSTONE_HISTORY_NETWORK).toBe('Bitcoin (Waystone)');
+    // Every row of Waystone names Bitcoin, never Waystone alone as if it were the asset.
+    expect(ready.history.length).toBeGreaterThan(0);
+    for (const tx of ready.history) expect(tx.network).toBe('Bitcoin (Waystone)');
     expect(byTx(TX_B)).toMatchObject({ pending: true, title: 'Received' });
     expect(byTx(TX_PAY)).toMatchObject({ type: 'send', title: 'Sent', href: `https://waystone.info/tx/${TX_PAY}` });
     expect(byTx(TX_C)).toMatchObject({ pending: true, pendingLabel: 'Pending' });
@@ -2760,7 +2766,14 @@ describe('Waystone as a network of the shared Testnet', () => {
 
     it('tells the Send page its step, its way back and that a running payment holds the page', async () => {
       let finish!: (value: WaystoneResult<never>) => void;
-      const step = { report: jest.fn(), setBack: jest.fn(), setBusy: jest.fn(), barHidden: false, formShown: false };
+      const step = {
+        report: jest.fn(),
+        setBack: jest.fn(),
+        setBusy: jest.fn(),
+        name: jest.fn(),
+        barHidden: false,
+        formShown: false,
+      };
       wallet.send = jest.fn(async () => {
         await confirm(PAYMENT);
         return new Promise<WaystoneResult<never>>((resolve) => {
@@ -2883,7 +2896,14 @@ describe('Waystone as a network of the shared Testnet', () => {
     });
 
     it("cancels the review with the page's way back: nothing is signed", async () => {
-      const step = { report: jest.fn(), setBack: jest.fn(), setBusy: jest.fn(), barHidden: false, formShown: false };
+      const step = {
+        report: jest.fn(),
+        setBack: jest.fn(),
+        setBusy: jest.fn(),
+        name: jest.fn(),
+        barHidden: false,
+        formShown: false,
+      };
       let outcome: unknown;
       wallet.send = jest.fn(async () => {
         try {

@@ -2,9 +2,8 @@
 # Whether a push to main carries the evidence that its tree was tested in full (.github/workflows/pr.yml), so its run
 # tests and builds nothing again. Yes only when one of these holds:
 # 1. HEAD is a merge whose tree equals the tree of its second parent, that parent is on staging, and either the newest
-#    commit status `release gate` of that parent is `success` set by GitHub Actions (the release gate passed, which
-#    requires `PR CI full` and every heavy suite on exactly that commit), or that parent has a successful `PR CI full`
-#    run;
+#    commit status `release gate` of that parent is `success` set by GitHub Actions (the release gate passed
+#    the list of the test runs), or that parent has a successful `PR CI full` run;
 # 2. HEAD itself has a successful `PR CI full` run (a run by hand on main, for example for the first release after
 #    this rule or a push that is no release merge).
 # A `PR CI full` run counts when it is a run of pr.yml started by hand (workflow_dispatch) in this repository on exactly

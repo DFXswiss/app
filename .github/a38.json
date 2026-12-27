@@ -77,12 +77,17 @@
     {
       "workflow": ".github/workflows/visual-update.yml",
       "job": "resolve",
-      "reason": "Resolves the branch and commit of a baseline update from the event. Housekeeping, not a code or test suite."
+      "reason": "Resolves the branch and commit of a baseline update from the event and checks the spec files of a partial run. Housekeeping, not a code or test suite."
     },
     {
       "workflow": ".github/workflows/visual-update.yml",
       "job": "render",
       "reason": "Renders the visual baselines of a same-repository branch in the pinned image on an explicit manual start (workflow_dispatch only). Baseline maintenance, not author CI."
+    },
+    {
+      "workflow": ".github/workflows/visual-update.yml",
+      "job": "partial",
+      "reason": "Renders the visual baselines of the named spec files only (input specs) in the pinned image on an explicit manual start (workflow_dispatch only). Baseline maintenance, not author CI."
     },
     {
       "workflow": ".github/workflows/visual-update.yml",
@@ -141,13 +146,8 @@
     },
     {
       "workflow": ".github/workflows/release-gate-main.yml",
-      "job": "resolve",
-      "reason": "Release gate into main: finds the open release pull request staging -> main through the API for the job evaluate. Checks out nothing; not a code or test suite."
-    },
-    {
-      "workflow": ".github/workflows/release-gate-main.yml",
       "job": "evaluate",
-      "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the heavy runs and the release records of the release pull request's head through the API and sets the commit statuses release gate and release gate / <item>; while the gate is pending its run publishes the pending statuses and ends normally. The verdict is the commit status release gate alone, never a green run of this job. Checks out nothing; not a code or test suite."
+      "reason": "Release gate into main (stage 3 of the A38 test and review protocol): reads the release records of the release pull request's head through the API and sets the commit statuses release gate and release gate / <item>; while the gate is pending its run publishes the pending statuses and ends normally. The verdict is the commit status release gate alone, never a green run of this job. Checks out nothing; judges docs/test-results.csv and docs/response-times.csv of the head with the scripts of the default branch; not a code or test suite."
     },
     {
       "workflow": ".github/workflows/auto-release-pr.yaml",

@@ -1,5 +1,6 @@
 import { expect, imagesLoaded, test, type Locator, type Page, type Route } from './visual/fixtures';
 import {
+  DESK_CONFIG,
   DESK_RECEIVED,
   DESK_SENT,
   DESK_UNCONFIRMED,
@@ -18,8 +19,10 @@ import {
   waitForPlatform,
   walletNetworks,
   WALLET_NETWORK_IDS,
+  WIDE_FEE_RATE_BOUNDS,
   type DeskHistoryRow,
   type DeskRouteOptions,
+  deskSpeedUpPaymentTxid,
   type WalletConfigFixture,
   type WalletNetworkFixtureId,
 } from './helpers/passkey-wallet';
@@ -27,6 +30,7 @@ import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import { DESK_ACCOUNT_ID } from './helpers/passkey-wallet';
 import { openCameraFixture } from './helpers/passkey-spec';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
+import { switchSellFlowOff } from './helpers/wallet-sell-fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
 // Baselines of the passkey wallet states that passkey-login.spec.ts, passkey-wallet.spec.ts and wallet-entry.spec.ts do
@@ -562,6 +566,9 @@ test.describe('Passkey trade page states', () => {
   });
 
   test('shows the sell page after the DFX sign-in failed', async ({ page }) => {
+    // The page frame as a build with the switch walletSellFlow off has it; with the switch on the state stands in the
+    // fitted screen of the wallet's own sale (wallet-sell-flow.spec.ts).
+    await switchSellFlowOff(page);
     await openWallet(page);
     await page.route('**/v1/auth/signMessage*', (route) =>
       fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
@@ -571,6 +578,9 @@ test.describe('Passkey trade page states', () => {
     await expect(sell.getByTestId('passkey-trade-dfx')).toBeVisible();
     const retry = sell.getByRole('button', { name: 'Try again' });
     await expect(retry).toBeEnabled();
+    // In the sale's frame Try again stands at the foot, where the pointer may still rest: the image and the colours
+    // below are of the button at rest, never of its hover state.
+    await page.mouse.move(0, 0);
     await shot(page, 'passkey-trade-sell-dfx-error.png');
     // Enabled, Try again has the wallet accent (src/wallet-design.css).
     await expect(retry).toHaveCSS('background-color', 'rgb(30, 110, 247)');
@@ -865,6 +875,20 @@ test.describe('Passkey receive and send states', () => {
       await shot(page, name);
     });
   }
+
+  // The device's re-check right before the signature (@dfx.swiss/wallet 2.0.0-beta.10, DFXswiss/packages#405): the
+  // prepared payment expired after the review, so the device signs nothing and releases it, and the page says so without
+  // Try again. The prepare-changed and sign-check-refused texts of the send have no state of their own: no visitor
+  // reaches them (e2e/visual/passkey-catalog.json names why).
+  test('shows a payment the device refused to sign because it expired', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, prepareExpired: true, submit: 'ok' });
+    await preparePayment(page);
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('This payment has expired. Nothing was sent. Please start it again.')).toBeVisible();
+    await expect(page.getByText('Payment sent', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await shot(page, 'passkey-send-prepare-expired.png');
+  });
 });
 
 // The next passkey ceremony is cancelled, as when the person closes the browser's passkey prompt.
@@ -2239,6 +2263,535 @@ test.describe('Passkey cancel payment', () => {
       await shot(page, name);
     });
   }
+});
+
+// Speed up (wallet-api's switch bitcoinSpeedUp, on in DESK_CONFIG, which every state of this block asks for; every other
+// state keeps the routes' default config without it, as on develop): wallet-api's `speedUp` of a payment or
+// an incoming transaction and its prepared replacement or child are fixtures (helpers/passkey-wallet.ts); the SDK
+// verifies and signs them. Every outgoing row and every unconfirmed history row carries the values wallet-api `develop`
+// answers in that state (`outgoingView`: `cancellable` from `cancelRefusal`, `speedUp` from `speedUpRefusal`,
+// `currentTxid` the live version; `historyWithSpeedUp` for the unconfirmed history rows), so no baseline pins a screen
+// production never shows. The account's confirmed receipt (DESK_RECEIVED) carries no `speedUp`, where wallet-api answers
+// `{ possible: false, reason: 'ParentConfirmed' }`; the page shows nothing of a speed-up for a confirmed row either way. These shots prove no wallet-api answer and no broadcast
+// (e2e-stack/specs/passkey-speed-up*.spec.ts do). The payment is the one the desk wallet signed in the fixture: the device
+// accepts a speed-up only of a version the wallet signed, starting at the txid the page names.
+test.describe('Passkey speed up', () => {
+  const TXID = deskSpeedUpPaymentTxid();
+  const FASTER = '6'.repeat(64);
+  const PARENT = '9'.repeat(64);
+  const CHILD = '8'.repeat(64);
+  const sent = (change: Record<string, unknown> = {}) => ({
+    ...deskOutgoing(TXID, 'broadcast'),
+    broadcastAt: '2026-11-28T10:00:01.000Z',
+    replacesTxid: null,
+    cancellable: true,
+    cancellation: null,
+    speedUp: { possible: true },
+    replacementKind: null,
+    currentTxid: TXID,
+    parentTxid: null,
+    ...change,
+  });
+  // A child of the incoming payment PARENT in an outbox status, with wallet-api's answer for it: a broadcast child is
+  // cancellable and can be sped up like any payment; a confirmed one answers PaymentAlreadyConfirmed, a refused one
+  // SpeedUpNotPossible, and neither is cancellable.
+  const childOf = (status: 'broadcast' | 'confirmed' | 'rejected') => ({
+    ...sent({ txid: CHILD, status, fee: 554, amount: 59_446, currentTxid: CHILD, parentTxid: PARENT }),
+    ...(status === 'confirmed' ? { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 } : {}),
+    cancellable: status === 'broadcast',
+    speedUp:
+      status === 'broadcast'
+        ? { possible: true }
+        : { possible: false, reason: status === 'confirmed' ? 'PaymentAlreadyConfirmed' : 'SpeedUpNotPossible' },
+  });
+  const faster = (status: string, change: Record<string, unknown> = {}) => ({
+    ...sent({ txid: FASTER, status, fee: 423, replacesTxid: TXID, replacementKind: 'speedUp', currentTxid: FASTER }),
+    prepareId: 'prep-faster',
+    createdAt: '2026-11-28T10:05:00.000Z',
+    // Its own broadcast, after the payment's; none while queued or when the node refused it or it was never sent (its card
+    // then shows its creation time).
+    broadcastAt: ['queued', 'rejected', 'failed'].includes(status) ? null : '2026-11-28T10:05:01.000Z',
+    cancellable: false,
+    speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
+    ...change,
+  });
+  const review = (page: Page) => page.getByTestId('passkey-speed-up');
+
+  // The page scrolls inside its container and the picture is the viewport: the review card is scrolled into view whole.
+  async function showSpeedUpCard(page: Page): Promise<void> {
+    const card = review(page);
+    await card.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    await expect(card).toBeInViewport({ ratio: 1 });
+  }
+
+  // Every speed-up state shows what its catalog entry (e2e/visual/passkey-catalog.json) says it is about, whole: `last`,
+  // the lowest of those elements, is scrolled to the bottom of the viewport, and it and every other one must lie in the
+  // viewport whole, so a picture that cuts the subject of its state cannot pass.
+  async function showWhole(last: Locator, ...others: Locator[]): Promise<void> {
+    await last.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    for (const element of [last, ...others]) await expect(element).toBeInViewport({ ratio: 1 });
+  }
+
+  // The sentence of a speed-up or child state and both transactions of its pair, whole, with the buttons named (in the
+  // order of the page: Cancel payment above Speed up).
+  async function showSpeedUpState(page: Page, ...buttons: string[]): Promise<void> {
+    const pair = page.getByTestId('passkey-speed-up-txs');
+    const named = buttons.map((name) => page.getByRole('button', { name, exact: true }));
+    await showWhole(
+      named.at(-1) ?? pair,
+      page.getByTestId('passkey-speed-up-state'),
+      pair,
+      pair.getByTestId('passkey-tx-original'),
+      pair.getByTestId('passkey-tx-replacement'),
+      ...named,
+    );
+  }
+
+  // The review's figures and choices that its catalog entry names, whole.
+  async function showReview(page: Page, ...labels: string[]): Promise<void> {
+    const keep = review(page).getByRole('button', { name: 'Keep as it is' });
+    await showWhole(keep, ...labels.map((label) => review(page).getByText(label, { exact: true })));
+  }
+
+  // The wallet with a second incoming payment in its history (two «Received Bitcoin» rows).
+  async function openWalletWithIncoming(page: Page, options: DeskRouteOptions): Promise<void> {
+    await openWallet(page, { config: DESK_CONFIG, ...options });
+    await expect(page.getByRole('button', { name: /Received Bitcoin/ })).toHaveCount(2);
+  }
+
+  // The line above a sentence the review ended with once Speed up is offered again (SPEED_UP_END_LEAD).
+  const END_LEAD = 'Your last attempt to speed up this transaction ended with this message:';
+
+  async function openPayment(page: Page, options: DeskRouteOptions): Promise<void> {
+    await openLoadedWallet(page, { config: DESK_CONFIG, account: { outgoing: [sent()] }, ...options });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
+  }
+
+  test('offers Speed up next to Cancel payment, shows the review and the payment being sped up', async ({ page }) => {
+    await openPayment(page, { speedUp: 'ok', submit: 'ok' });
+    const cancel = page.getByRole('button', { name: 'Cancel payment' });
+    await expect(cancel).toBeVisible();
+    await showWhole(page.getByRole('button', { name: 'Speed up', exact: true }), cancel);
+    await shot(page, 'passkey-tx-speed-up-offer.png');
+
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(review(page).getByText('New fee rate', { exact: true })).toBeVisible();
+    await expect(review(page).getByText(SEND_DESTINATION)).toBeVisible();
+    await showReview(
+      page,
+      'Current fee rate',
+      'New fee rate',
+      'Additional network fee',
+      'New total network fee',
+      'Recipient',
+      'Amount',
+      'Stays in your wallet',
+    );
+    await expect(review(page).getByText(SEND_DESTINATION)).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-speed-up-review.png');
+
+    await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+    const sentNote = page.getByText('The speed-up was sent. Its status is shown on this page.');
+    await expect(sentNote).toBeVisible();
+    await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
+      'A faster version of this payment is being sent. It waits for confirmation.',
+    );
+    await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
+    const pair = page.getByTestId('passkey-speed-up-txs');
+    await showWhole(
+      sentNote,
+      page.getByTestId('passkey-speed-up-state'),
+      pair.getByTestId('passkey-tx-original'),
+      pair.getByTestId('passkey-tx-replacement'),
+    );
+    await shot(page, 'passkey-tx-speed-up-sent.png');
+  });
+
+  test('shows the review while wallet-api prepares the speed-up', async ({ page }) => {
+    await openPayment(page, { speedUp: 'hold' });
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(page.getByText('Preparing the speed-up…', { exact: true })).toBeVisible();
+    await showSpeedUpCard(page);
+    await expect(page.getByText('Preparing the speed-up…', { exact: true })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-speed-up-preparing.png');
+  });
+
+  test('shows the review while the speed-up is sent', async ({ page }) => {
+    await openPayment(page, { speedUp: 'ok', submit: 'hold' });
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(page.getByText('Sending the speed-up…', { exact: true })).toBeVisible();
+    await showSpeedUpCard(page);
+    await expect(page.getByText('Sending the speed-up…', { exact: true })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-speed-up-sending.png');
+  });
+
+  test('asks for the confirmation of a high fee before the speed-up can be sent', async ({ page }) => {
+    await openPayment(page, { speedUp: 'ok' });
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    // wallet-api's highest rate for this config and these fees (feeRateLimits: 5 × fast 3, at least 10, so 15): far
+    // above the fast rate.
+    await review(page).getByLabel('Fee rate (sat/vB)').fill('15');
+    await review(page).getByRole('button', { name: 'Apply' }).click();
+    await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeVisible();
+    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeDisabled();
+    await showReview(page, 'New fee rate', 'New total network fee');
+    await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-speed-up-high-fee.png');
+  });
+
+  // A submit without an outcome keeps the review with Try again and Keep as it is (the two choices of a decision).
+  test('shows a speed-up whose submit may have gone out', async ({ page }) => {
+    await openPayment(page, { speedUp: 'ok', submit: 'other-txid' });
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(review(page).getByRole('alert')).toHaveText(
+      'The speed-up may have been sent. Try again submits this same speed-up again.',
+    );
+    await expect(review(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showReview(page);
+    await expect(review(page).getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Try again' })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-speed-up-may-be-sent.png');
+  });
+
+  // A final refusal of the submit ends the review: the page shows the sentence in its place, and no Close at the bottom
+  // (CONTRIBUTING.md, "Navigation: the way back"). The node's refusal is wallet-api's BroadcastRejected (422).
+  for (const [submit, name, text] of [
+    [
+      'broadcast-rejected',
+      'passkey-tx-speed-up-submit-refused.png',
+      'The speed-up was not sent. Nothing changed for this transaction.',
+    ],
+    ['expired', 'passkey-tx-speed-up-expired.png', 'This speed-up has expired. Nothing was sent.'],
+  ] as const) {
+    test(`shows a speed-up whose submit ended as ${submit}`, async ({ page }) => {
+      await openPayment(page, { speedUp: 'ok', submit });
+      await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+      await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+      const end = page.getByTestId('passkey-speed-up-end');
+      await expect(end).toHaveText(text);
+      await expect(review(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+      // The read after the end offers Speed up again (the fixture's answer is unchanged): the sentence stands below the
+      // lead-in that names it the answer to the last attempt (passkey-tx-detail.tsx, the rule of its end sentences).
+      const lead = page.getByTestId('passkey-speed-up-end-lead');
+      await expect(lead).toHaveText(END_LEAD);
+      await lead.scrollIntoViewIfNeeded();
+      await end.scrollIntoViewIfNeeded();
+      await expect(lead).toBeInViewport({ ratio: 1 });
+      await expect(end).toBeInViewport({ ratio: 1 });
+      // The expiry names the button that prepares a new speed-up only while it is shown, as here.
+      const again = page.getByTestId('passkey-speed-up-end-new');
+      if (submit === 'expired') {
+        await expect(again).toHaveText('Speed up prepares a new one.');
+        await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
+        await again.scrollIntoViewIfNeeded();
+        await expect(again).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(again).toHaveCount(0);
+      }
+      await shot(page, name);
+    });
+  }
+
+  // The speed-up is a transaction of its own and is confirmed with the passkey like a payment and a cancellation
+  // (wallet-api transactionPasskeyConfirmation, on in DESK_CONFIG): a cancelled ceremony, or one that could not start
+  // (wallet-api refused its begin), signs and sends nothing, and the review ends with the gate's sentence.
+  for (const [name, text, options] of [
+    ['passkey-tx-speed-up-not-confirmed.png', 'Not confirmed with your passkey. Nothing was sent.', {}],
+    [
+      'passkey-tx-speed-up-confirmation-failed.png',
+      'Your passkey could not confirm this. Nothing was sent. Please try again.',
+      { confirmBegin: { statusCode: 503, code: 'ChallengeLockBusy', message: 'ChallengeLockBusy' } },
+    ],
+  ] as const) {
+    test(`shows a speed-up the passkey did not confirm (${name})`, async ({ page }) => {
+      await openPayment(page, { speedUp: 'ok', submit: 'ok', ...options });
+      await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+      await expect(review(page).getByText('New fee rate', { exact: true })).toBeVisible();
+      if (name === 'passkey-tx-speed-up-not-confirmed.png') await cancelNextPasskey(page);
+      await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+      const end = page.getByTestId('passkey-speed-up-end');
+      await expect(end).toHaveText(text);
+      await expect(review(page)).toHaveCount(0);
+      // As above: Speed up is offered again, and the sentence stands below its lead-in.
+      const lead = page.getByTestId('passkey-speed-up-end-lead');
+      await expect(lead).toHaveText(END_LEAD);
+      await lead.scrollIntoViewIfNeeded();
+      await end.scrollIntoViewIfNeeded();
+      await expect(lead).toBeInViewport({ ratio: 1 });
+      await expect(end).toBeInViewport({ ratio: 1 });
+      await shot(page, name);
+    });
+  }
+
+  // The fixture payment has change: wallet-api's refusal for a fee neither the change nor further coins pay is
+  // InsufficientFunds (SpeedUpSendsEverything only comes for a payment without change). It depends on the rate: the
+  // review keeps the rate field with the refusal for the rate asked (the fast rate, 3 sat/vB). The refusal names no
+  // bounds, so the field takes `custom` of GET fees (wallet-api's customFeeRate on): without bounds of wallet-api the
+  // review would offer no rate field.
+  test('shows the refusal of wallet-api in the review', async ({ page }) => {
+    await openPayment(page, {
+      feeRateBounds: WIDE_FEE_RATE_BOUNDS,
+      speedUp: { statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds', retryable: false },
+    });
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(
+      review(page).getByText(
+        'At 3 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
+      ),
+    ).toBeVisible();
+    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toHaveValue('3');
+    await showReview(
+      page,
+      'At 3 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
+    );
+    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-speed-up-error.png');
+  });
+
+  test('names the reason instead of Speed up where it helps', async ({ page }) => {
+    // Another payment spends an output of it: wallet-api answers PaymentSpentOnward and, for cancel,
+    // PaymentHasDescendants, so it is not cancellable either.
+    const row = sent({ cancellable: false, speedUp: { possible: false, reason: 'PaymentSpentOnward' } });
+    await openLoadedWallet(page, { config: DESK_CONFIG, account: { outgoing: [row] } });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await expect(page.getByTestId('passkey-speed-up-reason')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(0);
+    await showWhole(page.getByTestId('passkey-speed-up-reason'));
+    await shot(page, 'passkey-tx-speed-up-reason.png');
+  });
+
+  // wallet-api answers ParentFeeSufficient for the suggested rate of an incoming payment: the review opens in its
+  // rate-only step (no figures), without the owner's hint, which shows only once a child is prepared. The field's
+  // bounds are `custom` of GET fees, as in the refusal above.
+  test('keeps the rate field of an incoming payment when wallet-api answers ParentFeeSufficient, without the hint', async ({
+    page,
+  }) => {
+    await openWalletWithIncoming(page, {
+      feeRateBounds: WIDE_FEE_RATE_BOUNDS,
+      incomingSpeedUp: { possible: true },
+      speedUp: { statusCode: 422, code: 'ParentFeeSufficient', message: 'ParentFeeSufficient', retryable: false },
+    });
+    const pending = page.getByRole('button', { name: /Received Bitcoin/ }).filter({ hasText: 'Unconfirmed' });
+    await pending.click();
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(
+      review(page).getByText('At 3 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.'),
+    ).toBeVisible();
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toHaveCount(0);
+    await expect(review(page).getByText('New fee rate', { exact: true })).toHaveCount(0);
+    await showReview(page, 'At 3 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.');
+    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('heading', { name: 'Speed up this incoming payment?' })).toBeInViewport({
+      ratio: 1,
+    });
+    await shot(page, 'passkey-tx-speed-up-incoming-rate.png');
+  });
+
+  test('speeds up an incoming payment by a child, with the hint', async ({ page }) => {
+    await openWalletWithIncoming(page, { incomingSpeedUp: { possible: true }, speedUp: 'ok', submit: 'ok' });
+    const pending = page.getByRole('button', { name: /Received Bitcoin/ }).filter({ hasText: 'Unconfirmed' });
+    await pending.click();
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeVisible();
+    await showReview(page, 'Current fee rate', 'New fee rate', 'New total network fee', 'Stays in your wallet');
+    await expect(review(page).getByTestId('passkey-speed-up-hint')).toBeInViewport({ ratio: 1 });
+    await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-speed-up-incoming-review.png');
+    await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
+      'A transaction that speeds up this payment is being sent. It waits for confirmation.',
+    );
+    await showSpeedUpState(page);
+    await shot(page, 'passkey-tx-speed-up-child-pending.png');
+  });
+
+  for (const [state, rows, name] of [
+    [
+      'spedUp',
+      [
+        sent({
+          status: 'replaced',
+          currentTxid: FASTER,
+          cancellable: false,
+          speedUp: { possible: false, reason: 'PaymentAlreadyConfirmed' },
+        }),
+        faster('confirmed', { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 }),
+      ],
+      'passkey-tx-sped-up.png',
+    ],
+    [
+      'confirmedFirst',
+      [
+        sent({
+          status: 'confirmed',
+          confirmedAt: '2026-11-28T10:10:00.000Z',
+          blockHeight: 412,
+          cancellable: false,
+          speedUp: { possible: false, reason: 'PaymentAlreadyConfirmed' },
+        }),
+        faster('rejected'),
+      ],
+      'passkey-tx-speed-up-confirmed-first.png',
+    ],
+    ['failed', [sent(), faster('rejected', { reason: 'insufficient fee' })], 'passkey-tx-speed-up-failed.png'],
+  ] as const) {
+    test(`shows the speed-up state ${state} on the transaction page`, async ({ page }) => {
+      await openLoadedWallet(page, { config: DESK_CONFIG, account: { outgoing: [...rows] } });
+      await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+      await expect(page.getByTestId('passkey-speed-up-state')).toBeVisible();
+      // In a block: neither Speed up nor Cancel payment; a refused faster version leaves both to the waiting payment.
+      const offered = state === 'failed' ? 1 : 0;
+      await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(offered);
+      await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(offered);
+      await showSpeedUpState(page, ...(state === 'failed' ? ['Cancel payment', 'Speed up'] : []));
+      await shot(page, name);
+    });
+  }
+
+  // A sale whose faster version is in a block (DFXswiss/app#2113): wallet-api names the sale on the payment and on its
+  // faster version, and the page stays the page of the sale: its title, the sale confirmed and processed by DFX, the
+  // sentence and the cards in the words of a sale, no recipient.
+  test('shows a sale whose faster version is in a block as the sale on the transaction page', async ({ page }) => {
+    const sale = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+    await openLoadedWallet(page, {
+      config: DESK_CONFIG,
+      account: {
+        outgoing: [
+          {
+            ...sent({
+              status: 'replaced',
+              currentTxid: FASTER,
+              cancellable: false,
+              speedUp: { possible: false, reason: 'PaymentAlreadyConfirmed' },
+            }),
+            sale,
+          },
+          { ...faster('confirmed', { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 }), sale },
+        ],
+      },
+    });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sale of Bitcoin' })).toBeVisible();
+    await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
+      'This sale was confirmed with the higher network fee. DFX is processing it.',
+    );
+    await expect(page.getByTestId('passkey-tx-replacement-status')).toHaveText('Sale confirmed, DFX is processing it');
+    await expect(page.getByText('Recipient', { exact: true })).toHaveCount(0);
+    // The sale's proceeds and payout account, its sentence and both cards in the words of a sale; the title above them
+    // does not fit the same viewport.
+    await showSpeedUpState(page);
+    await expect(page.getByText('Proceeds', { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('Payout account', { exact: true })).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-tx-sped-up-sale.png');
+  });
+
+  for (const [state, status, name] of [
+    ['confirmed', 'confirmed', 'passkey-tx-speed-up-child-confirmed.png'],
+    ['failed', 'rejected', 'passkey-tx-speed-up-child-failed.png'],
+  ] as const) {
+    test(`shows the child state ${state} on the incoming payment's page`, async ({ page }) => {
+      // wallet-api's `historyWithSpeedUp`: a confirmed incoming row answers ParentConfirmed; once its child was refused
+      // the output is free again and the incoming payment can be sped up anew.
+      const incoming: DeskHistoryRow = {
+        txid: PARENT,
+        confirmed: status === 'confirmed',
+        ...(status === 'confirmed' ? { height: 412, time: 1795860600 } : {}),
+        netAmount: 60_000,
+        direction: 'incoming',
+        speedUp: status === 'confirmed' ? { possible: false, reason: 'ParentConfirmed' } : { possible: true },
+      };
+      // A confirmed child is in the incoming payment's block: confirmed together.
+      await openWalletWithIncoming(page, {
+        account: { history: [incoming, DESK_RECEIVED], outgoing: [childOf(status)] },
+      });
+      await navigateInApp(page, `/wallet/tx/${PARENT}?feature=Passkey`);
+      await expect(page.getByTestId('passkey-speed-up-state')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(
+        status === 'rejected' ? 1 : 0,
+      );
+      await showSpeedUpState(page, ...(status === 'rejected' ? ['Speed up'] : []));
+      await shot(page, name);
+    });
+  }
+
+  // The incoming payment confirmed in a block before its child (its own fee was enough): both pages say so.
+  for (const [where, name, text] of [
+    [
+      'incoming',
+      'passkey-tx-speed-up-child-before.png',
+      'This payment was confirmed before the transaction that was meant to speed it up. It was confirmed without the speed-up.',
+    ],
+    [
+      'child',
+      'passkey-tx-speed-up-child-own-before.png',
+      'The incoming payment was confirmed without this transfer. This transfer now only moves the amount within your wallet and waits for confirmation.',
+    ],
+  ] as const) {
+    test(`shows an incoming payment confirmed before its child on the ${where} page`, async ({ page }) => {
+      const incoming: DeskHistoryRow = {
+        txid: PARENT,
+        confirmed: true,
+        height: 412,
+        time: 1795860600,
+        netAmount: 60_000,
+        direction: 'incoming',
+        speedUp: { possible: false, reason: 'ParentConfirmed' },
+      };
+      await openWalletWithIncoming(page, {
+        account: { history: [incoming, DESK_RECEIVED], outgoing: [childOf('broadcast')] },
+      });
+      await navigateInApp(page, `/wallet/tx/${where === 'incoming' ? PARENT : CHILD}?feature=Passkey`);
+      await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(text);
+      await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
+      // The child's own page offers what wallet-api offers for a broadcast child: Cancel payment and Speed up.
+      await showSpeedUpState(page, ...(where === 'child' ? ['Cancel payment', 'Speed up'] : []));
+      await shot(page, name);
+    });
+  }
+
+  test("says on the child's own page which incoming payment it speeds up", async ({ page }) => {
+    const incoming: DeskHistoryRow = {
+      txid: PARENT,
+      confirmed: false,
+      netAmount: 60_000,
+      direction: 'incoming',
+      speedUp: { possible: false, reason: 'OutputAlreadySpent' },
+    };
+    await openWalletWithIncoming(page, {
+      account: { history: [incoming, DESK_RECEIVED], outgoing: [childOf('broadcast')] },
+    });
+    await navigateInApp(page, `/wallet/tx/${CHILD}?feature=Passkey`);
+    await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
+      'This transfer to your wallet was made to speed up an incoming payment. It waits for confirmation.',
+    );
+    await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
+    // wallet-api offers both for a broadcast child, as for any payment of the account.
+    await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
+    await showSpeedUpState(page, 'Cancel payment', 'Speed up');
+    await shot(page, 'passkey-tx-speed-up-child-own.png');
+  });
+
+  test('shows a payment being sped up once in the history on the home page', async ({ page }) => {
+    await openLoadedWallet(page, {
+      config: DESK_CONFIG,
+      account: { outgoing: [sent({ currentTxid: FASTER }), faster('broadcast')] },
+    });
+    const history = page.getByRole('region', { name: 'History' });
+    const row = history.getByRole('button', { name: /Speeding up…/ });
+    await expect(row).toHaveCount(1);
+    // The faster version is no second row: the history holds the fixture's received payment and this payment.
+    await expect(history.getByRole('button')).toHaveCount(2);
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport({ ratio: 1 });
+    await shot(page, 'passkey-home-outgoing-speeding-up.png');
+  });
 });
 
 // A sale the wallet paid on the Sell page (wallet-api README "Sales"): wallet-api names it (`sale`) on the payment's
@@ -5197,3 +5750,197 @@ for (const [suffix, size] of [
     });
   });
 }
+
+// The wallet's own identity verification page /wallet/kyc (switch walletKyc, on in test.json): the frame while the wallet
+// signs in to DFX and after that sign-in failed, and the app's KYC flow inside it in each state a visitor sees there: the
+// status with Start, the contact step, the question whether the mail is right, the hint of the confirmation mail of an
+// account merge, the hint of a step that needs two-factor authentication, and the completed status with Continue. The
+// DFX API answers are synthetic fixtures (the sign-in, the user, the KYC info and session, the contact data and its
+// refusal); these shots prove no answer of the DFX API, e2e-stack/specs/passkey-kyc.spec.ts runs the page against it.
+type WalletKycState = 'overview' | 'complete' | 'tfa' | 'tfa-app';
+
+const KYC_MAIL = 'wallet.kyc@example.com';
+const KYC_LANGUAGE = { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true };
+
+function walletKycInfo(state: WalletKycState): Record<string, unknown> {
+  const done = state === 'complete';
+  return {
+    kycLevel: done ? 50 : 0,
+    tradingLimit: { limit: done ? 100000 : 1000, period: 'Year' },
+    language: KYC_LANGUAGE,
+    kycClients: [],
+    kycSteps: [
+      { name: 'ContactData', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: !done },
+      { name: 'PersonalData', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: false },
+      { name: 'NationalityData', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: false },
+      { name: 'Ident', status: done ? 'Completed' : 'NotStarted', sequenceNumber: 0, isCurrent: false },
+    ],
+  };
+}
+
+// The DFX sign-in of the KYC page and the KYC calls of its flow (x-kyc-code). `signIn`: how the login text answers
+// (`hold`: never, the page keeps connecting; `fail`: 503). Every other DFX API call answers 404 and is recorded.
+async function installWalletKyc(
+  page: Page,
+  state: WalletKycState,
+  signIn: 'ok' | 'hold' | 'fail' = 'ok',
+): Promise<string[]> {
+  const unexpected: string[] = [];
+  let address = '';
+  await page.route(/\/v[12]\//, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (path.startsWith('/v1/wallet/')) {
+      if (path.endsWith('/wallet/dfx-link'))
+        return fulfillJson(route, { state: 'active', linkedAt: null, lastSyncAt: null, lastError: null });
+      return route.fallback();
+    }
+    if (method === 'GET' && path === '/v1/auth/signMessage') {
+      if (signIn === 'hold') return;
+      if (signIn === 'fail') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
+      address = url.searchParams.get('address') ?? '';
+      return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
+    }
+    if (method === 'POST' && path === '/v1/auth') {
+      const body = (request.postDataJSON() ?? {}) as { address?: string };
+      return fulfillJson(route, { accessToken: unsignedDfxToken(body.address ?? address) }, 201);
+    }
+    if (method === 'GET' && path === '/v2/user') {
+      return fulfillJson(route, {
+        ...dfxUser(address),
+        mail: undefined,
+        kyc: { level: 0, status: 'NA', hash: 'WALLETKYC' },
+      });
+    }
+    if (method === 'POST' && path === '/v1/historyGrant') {
+      return fulfillJson(route, { id: 1, token: `dfxh_${'C'.repeat(43)}`, created: '2026-12-08T08:00:00.000Z' }, 201);
+    }
+    // What the app loads once a DFX session is open, as the trade-page fixture answers it.
+    if (method === 'GET' && path === '/v1/asset') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v2/kyc') return fulfillJson(route, walletKycInfo(state));
+    if (method === 'PUT' && path === '/v2/kyc') {
+      if (state === 'tfa' || state === 'tfa-app') {
+        return fulfillJson(route, { statusCode: 403, message: '2FA required', code: 'TFA_REQUIRED' }, 403);
+      }
+      return fulfillJson(route, {
+        ...walletKycInfo(state),
+        currentStep: {
+          name: 'ContactData',
+          status: 'InProgress',
+          sequenceNumber: 0,
+          isCurrent: true,
+          session: { url: `${url.origin}/v2/kyc/data/contact/1`, type: 'API' },
+        },
+      });
+    }
+    // The mail of a verified account: the API sends the merge mail and fails the step with AccountMergeRequested.
+    if (method === 'PUT' && path === '/v2/kyc/data/contact/1') {
+      return fulfillJson(route, {
+        name: 'ContactData',
+        status: 'Failed',
+        sequenceNumber: 0,
+        reason: 'AccountMergeRequested',
+      });
+    }
+    // The two-factor setup of the account: a mail code for a wallet account with a mail address, an authenticator app
+    // only for staff (the variant `tfa-app` shows the wallet's hint for it).
+    if (method === 'POST' && path === '/v2/kyc/2fa') {
+      return fulfillJson(
+        route,
+        state === 'tfa-app'
+          ? {
+              type: 'App',
+              secret: 'JBSWY3DPEHPK3PXP',
+              uri: 'otpauth://totp/DFX.swiss:placeholder?secret=JBSWY3DPEHPK3PXP',
+            }
+          : { type: 'Mail' },
+      );
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+    unexpected.push(`${method} ${path}`);
+    return fulfillJson(route, { statusCode: 404, message: 'Not found' }, 404);
+  });
+  return unexpected;
+}
+
+async function openWalletKyc(page: Page, state: WalletKycState, signIn: 'ok' | 'hold' | 'fail' = 'ok') {
+  await openWallet(page);
+  const unexpected = await installWalletKyc(page, state, signIn);
+  await navigateInApp(page, '/wallet/kyc?return=buy');
+  return { kyc: region(page, 'Verify identity'), unexpected };
+}
+
+test.describe('Passkey KYC page states', () => {
+  test('shows the KYC page while the wallet signs in to DFX', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'overview', 'hold');
+    await expect(kyc.getByTestId('passkey-trade-pending')).toBeVisible();
+    await shot(page, 'passkey-kyc-connecting.png');
+  });
+
+  test('shows the KYC page after the DFX sign-in failed', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'overview', 'fail');
+    await expect(kyc.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await shot(page, 'passkey-kyc-dfx-error.png');
+  });
+
+  test('shows the status, the contact step, the mail question and the merge mail hint', async ({ page }) => {
+    const { kyc, unexpected } = await openWalletKyc(page, 'overview');
+    const start = kyc.getByRole('button', { name: 'Start' });
+    await expect(start).toBeVisible({ timeout: 30_000 });
+    await shot(page, 'passkey-kyc-overview.png');
+
+    await start.click();
+    const mail = kyc.getByPlaceholder('example@mail.com');
+    await expect(mail).toBeVisible();
+    await mail.fill(KYC_MAIL);
+    await shot(page, 'passkey-kyc-contact.png');
+
+    await kyc.getByRole('button', { name: 'Next' }).click();
+    await expect(kyc.getByText('Is this email address correct?')).toBeVisible();
+    await shot(page, 'passkey-kyc-contact-confirm.png');
+
+    await kyc.getByRole('button', { name: 'Confirm' }).click();
+    await expect(kyc.getByText(/We have just sent you an email/)).toBeVisible();
+    await shot(page, 'passkey-kyc-mail-sent.png');
+    expect(unexpected).toEqual([]);
+  });
+
+  test('shows the contact step on a small phone with its header below the notch', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'overview');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await kyc.getByRole('button', { name: 'Start' }).click();
+    await expect(kyc.getByPlaceholder('example@mail.com')).toBeVisible();
+    await expect(kyc.getByRole('button', { name: 'Back' })).toBeInViewport();
+    await shot(page, 'passkey-kyc-contact-small.png');
+  });
+
+  test('shows the two-factor step with the mail code in place, on a phone and on a small phone', async ({ page }) => {
+    const { kyc, unexpected } = await openWalletKyc(page, 'tfa');
+    await kyc.getByRole('button', { name: 'Start' }).click();
+    const tfa = kyc.getByTestId('wallet-kyc-tfa');
+    await expect(tfa.getByText('We have emailed you a 6-digit code. Please enter it here.')).toBeVisible();
+    await expect(tfa.getByPlaceholder('Email code')).toBeVisible();
+    await shot(page, 'passkey-kyc-tfa.png');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(kyc.getByRole('button', { name: 'Back' })).toBeInViewport();
+    await shot(page, 'passkey-kyc-tfa-small.png');
+    expect(unexpected).toEqual([]);
+  });
+
+  test('shows the hint of a two-factor step that needs an authenticator app', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'tfa-app');
+    await kyc.getByRole('button', { name: 'Start' }).click();
+    await expect(kyc.getByTestId('wallet-tfa-app')).toBeVisible();
+    await shot(page, 'passkey-kyc-tfa-app.png');
+  });
+
+  test('shows the completed status with Continue back to the wallet', async ({ page }) => {
+    const { kyc } = await openWalletKyc(page, 'complete');
+    await expect(kyc.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 30_000 });
+    await shot(page, 'passkey-kyc-complete.png');
+  });
+});

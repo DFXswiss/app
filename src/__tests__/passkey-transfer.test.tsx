@@ -2742,6 +2742,33 @@ describe('PasskeySendPanel', () => {
     expect(screen.queryByText(/sat\/vB/)).not.toBeInTheDocument();
   });
 
+  // @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): after the review and the passkey ceremony the device
+  // re-checks the prepared payment (expired, changed) and runs the app's check (the session still open); each refusal
+  // signed nothing and released the payment. The send shows its text, never the general sentence, and offers no Try again
+  // of a payment that was never signed.
+  it.each<[string, string]>([
+    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    [
+      'prepare-changed',
+      'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+    ],
+    ['sign-check-refused', 'This payment can no longer be signed. Nothing was sent. Please start it again.'],
+  ])('shows the refusal %s of the device before the signature after a confirmed send', async (code, text) => {
+    await renderSend(async (_input, confirm) => {
+      await confirm(REVIEW);
+      throw Object.assign(new Error(`internal detail of ${code}`), { code });
+    });
+    enterAmount(ADDR, '15000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByTestId('passkey-send-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const alert = await screen.findByTestId('passkey-send-confirmed-error');
+    expect(alert).toHaveTextContent(text);
+    expect(alert).not.toHaveTextContent('Something went wrong');
+    expect(alert).not.toHaveTextContent('internal detail');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('declines an open review and drops fee results on unmount', async () => {
     const accepted = deferred<boolean>();
     const fees = deferred<SendFees>();
@@ -2795,7 +2822,7 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Send' })).toHaveFocus();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByRole('heading', { name: 'Send Bitcoin to an address' })).not.toBeInTheDocument();
-    expect(document.title).toBe('Send · DFX Wallet');
+    expect(document.title).toBe('Send · DFX Web Wallet');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
 
@@ -2805,7 +2832,7 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByLabelText('Amount (sats)')).toHaveFocus();
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByText(SHORT_ADDR)).toBeInTheDocument();
-    expect(document.title).toBe('Send · DFX Wallet');
+    expect(document.title).toBe('Send · DFX Web Wallet');
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -2839,7 +2866,7 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByRole('button', { name: 'Done' }).parentElement).toHaveClass('group-data-[send-desk]:mt-0');
     expect(screen.getByRole('button', { name: 'Done' }).parentElement).not.toHaveClass('sm:mt-0');
     expect(screen.queryByRole('button', { name: 'Save address to address book' })).not.toBeInTheDocument();
-    expect(document.title).toBe('Payment sent · DFX Wallet');
+    expect(document.title).toBe('Payment sent · DFX Web Wallet');
 
     view.unmount();
   });
@@ -3079,11 +3106,11 @@ describe('PasskeySendPanel after a failed submit', () => {
   });
 
   it('drops the kept payment when the resubmit fails on this device, so Try again is gone', async () => {
-    const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(new Error('Open your passkey wallet first.'));
+    const resubmit: Resubmit = jest.fn().mockRejectedValueOnce(new Error('Open your DFX Web Wallet first.'));
     const { send } = await failAfterConfirm(submitError('submit-unknown'), resubmit);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() =>
-      expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your passkey wallet first.'),
+      expect(screen.getByTestId('passkey-send-confirmed-error')).toHaveTextContent('Open your DFX Web Wallet first.'),
     );
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-send-confirmed-error')).not.toHaveTextContent(
