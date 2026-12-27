@@ -2,6 +2,7 @@ let mockRole = 'Compliance';
 let mockUserDataId: string | undefined = '12';
 const mockGetUserData = jest.fn();
 const mockGetKycFile = jest.fn();
+const mockDownloadUserFiles = jest.fn();
 const mockNavigate = jest.fn();
 const mockSetSplitPercent = jest.fn();
 const mockHandleSplitDrag = jest.fn();
@@ -18,6 +19,12 @@ jest.mock('@dfx.swiss/react', () => ({
 jest.mock('@dfx.swiss/react-components', () => ({
   SpinnerSize: { LG: 'lg' },
   StyledLoadingSpinner: () => <div data-testid="loading-spinner" />,
+  StyledIconButton: ({ icon, onClick, isLoading }: any) => (
+    <button type="button" data-testid={`icon-${icon}`} data-loading={String(!!isLoading)} onClick={onClick} />
+  ),
+  IconColor: { BLUE: 'blue' },
+  IconSize: { MD: 'md' },
+  IconVariant: { FILE: 'file' },
 }));
 
 jest.mock('react-router-dom', () => ({
@@ -144,7 +151,11 @@ jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_namespace: string, key: string) => key }),
 }));
 jest.mock('src/hooks/compliance.hook', () => ({
-  useCompliance: () => ({ getUserData: mockGetUserData, getKycFile: mockGetKycFile }),
+  useCompliance: () => ({
+    getUserData: mockGetUserData,
+    getKycFile: mockGetKycFile,
+    downloadUserFiles: mockDownloadUserFiles,
+  }),
 }));
 jest.mock('src/hooks/guard.hook', () => ({ useSupportDashboardGuard: () => undefined }));
 jest.mock('src/hooks/layout-config.hook', () => ({ useLayoutOptions: () => undefined }));
@@ -472,6 +483,8 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByTestId('support-overview-panel')).toBeInTheDocument();
     expect(screen.queryByTestId('recommendation-panel')).not.toBeInTheDocument();
     expect(screen.queryByTestId('kyc-files-panel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'KYC' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('icon-file')).not.toBeInTheDocument();
     expect(mockSetSplitPercent).toHaveBeenCalledWith(50);
 
     fireEvent.click(screen.getByRole('button', { name: 'refresh account access' }));
@@ -574,6 +587,76 @@ describe('ComplianceUserScreen', () => {
     expect(container.querySelector('.cursor-col-resize')).not.toBeInTheDocument();
     expect(screen.queryByTestId('file-preview-panel')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^KYC Log \(/ })).not.toBeInTheDocument();
+  });
+
+  it('opens the KYC review of the customer', async () => {
+    await renderDossier();
+
+    fireEvent.click(screen.getByRole('button', { name: 'KYC' }));
+
+    expect(mockNavigate).toHaveBeenCalledWith('/compliance/user/12/kyc');
+  });
+
+  it('downloads the customer files and shows the progress', async () => {
+    const download = deferred<void>();
+    mockDownloadUserFiles.mockReturnValueOnce(download.promise);
+    await renderDossier();
+
+    fireEvent.click(screen.getByTestId('icon-file'));
+
+    expect(mockDownloadUserFiles).toHaveBeenCalledWith([12]);
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'true');
+    await act(async () => download.resolve());
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { failure: new Error('Zip failed'), expectedMessage: 'Zip failed' },
+    { failure: 'failure', expectedMessage: 'Error downloading files' },
+  ])('shows a failed files download until the next one starts', async ({ failure, expectedMessage }) => {
+    mockDownloadUserFiles.mockRejectedValueOnce(failure).mockResolvedValueOnce(undefined);
+    await renderDossier();
+
+    fireEvent.click(screen.getByTestId('icon-file'));
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent(expectedMessage));
+    expect(screen.getByTestId('user-data-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
+
+    fireEvent.click(screen.getByTestId('icon-file'));
+    await waitFor(() => expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false'));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('keeps the download state of one customer away from the next one', async () => {
+    const download12 = deferred<void>();
+    const download13 = deferred<void>();
+    mockDownloadUserFiles.mockReturnValueOnce(download12.promise).mockReturnValueOnce(download13.promise);
+    const { rerender } = await renderDossier();
+    fireEvent.click(screen.getByTestId('icon-file'));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false'));
+    fireEvent.click(screen.getByTestId('icon-file'));
+    expect(mockDownloadUserFiles).toHaveBeenLastCalledWith([13]);
+
+    await act(async () => download12.reject(new Error('Zip 12 failed')));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'true');
+
+    await act(async () => download13.resolve());
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
+  });
+
+  it('shows a failed reload above the dossier that stays open', async () => {
+    await renderDossier();
+    mockGetUserData.mockRejectedValueOnce(new Error('Reload failed'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'refresh account access' }));
+
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Reload failed'));
+    expect(screen.getByTestId('user-data-panel')).toBeInTheDocument();
   });
 
   it('opens, downloads, closes and revokes a valid file preview', async () => {
