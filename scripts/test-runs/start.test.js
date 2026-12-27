@@ -17,18 +17,37 @@ for (const name of ['E2E_API_REPO', 'E2E_WALLET_API_REPO', 'E2E_FRONT_API_REPO']
 
 const SETUP = { name: 'e2e/stack setup', command: 'node scripts/test-runs/start.js "e2e/stack setup"' };
 // What the stand-in of the stack (stack.sh) does on a file of the repository: `up-fails`, `slow-up` (1 s), `broken`
-// (the next check fails once), `reset-fails`, and `slow-down` (the down names its directory in `copy`, says `going
-// down` and waits until it is stopped). Every step it takes is a line of `calls`, and so is each call of e2e.sh with
-// its files.
+// (the next check fails once), `reset-fails`, `down-fails` (the next down fails once) and `slow-down` (the down names
+// its directory in `copy`, says `going down` and waits until it is stopped). Every step it takes is a line of `calls`,
+// and so is each call of e2e.sh with its files.
 const STACK = `echo "$1" >> "$ROOT/calls"
 case "$1" in
   up) if [ -e "$ROOT/up-fails" ]; then exit 1; fi; if [ -e "$ROOT/slow-up" ]; then sleep 1; fi ;;
   healthy) if [ -e "$ROOT/broken" ]; then rm "$ROOT/broken"; exit 1; fi ;;
   reset) if [ -e "$ROOT/reset-fails" ]; then exit 1; fi ;;
-  down) if [ -e "$ROOT/slow-down" ]; then pwd > "$ROOT/copy"; trap "exit 0" TERM; echo "going down"; sleep 60 & wait; fi ;;
+  down)
+    if [ -e "$ROOT/down-fails" ]; then rm "$ROOT/down-fails"; exit 1; fi
+    if [ -e "$ROOT/slow-down" ]; then pwd > "$ROOT/copy"; trap "exit 0" TERM; echo "going down"; sleep 60 & wait; fi ;;
 esac`;
 // Whether this machine has flock (macOS has none): without it the stack takes no lock, as run.sh.
 const HAS_FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0;
+
+// Whether the lock of the stack is free: its holder ends a moment after its input closed, so up to 2 s.
+async function isLockFree(lock) {
+  const isFree = () => spawnSync('flock', ['--nonblock', lock, 'true']).status === 0;
+  for (let tries = 0; tries < 40 && !isFree(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  return isFree();
+}
+
+// Sets an environment variable for the rest of a test.
+function setEnv(t, name, value) {
+  const before = process.env[name];
+  process.env[name] = value;
+  t.after(() => {
+    if (before === undefined) delete process.env[name];
+    else process.env[name] = before;
+  });
+}
 
 // A repository with these runs. `ran` and `prepared` lie outside of it, as every run has a copy of its own.
 function repository(t, runs, { rows = '', prepare = 'true', shared = {}, lock } = {}) {
@@ -423,6 +442,71 @@ test('a lock that cannot be taken starts nothing', async (t) => {
   assert.deepEqual(list(), []);
 });
 
+test('a wait for the lock that fails starts nothing', async (t) => {
+  const { root, start, lines, list } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }]);
+  // A flock that fails, also when it waits for the lock: nobody holds the lock, so no run may start.
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-bin-'));
+  t.after(() => fs.rmSync(bin, { recursive: true }));
+  fs.writeFileSync(path.join(bin, 'flock'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  setEnv(t, 'PATH', `${bin}${path.delimiter}${process.env.PATH}`);
+  await assert.rejects(start('e2e/a'), /^Error: the lock \S+ of the stack cannot be taken \(exit code 1\)$/);
+  const waiting = 'e2e/stack setup: Another run holds the stack on this machine; waiting for it to end...';
+  assert.ok(lines.includes(waiting), lines.join('\n'));
+  assert.ok(!fs.existsSync(path.join(root, 'calls')));
+  assert.deepEqual(list(), []);
+});
+
+test('a copy that fails leaves no part of it behind, and on the stack it frees the lock', async (t) => {
+  const { root, start } = repository(t, [{ name: 'a', command: 'true' }, { name: 'e2e/a', files: ['a.spec.ts'] }]);
+  // A named pipe, which no copy takes.
+  assert.equal(spawnSync('mkfifo', [path.join(root, 'src/pipe')]).status, 0);
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-tmp-'));
+  t.after(() => fs.rmSync(temporary, { recursive: true }));
+  setEnv(t, 'TMPDIR', temporary);
+  await assert.rejects(start('a'));
+  assert.deepEqual(fs.readdirSync(temporary), []);
+  await assert.rejects(start('e2e/a'));
+  assert.deepEqual(fs.readdirSync(temporary), []);
+  assert.ok(!fs.existsSync(path.join(root, 'calls')));
+  if (HAS_FLOCK) assert.ok(await isLockFree(path.join(root, 'stack.lock')), 'the lock is free after the failed copy');
+});
+
+test('a broken stack that does not go down gets no up on top: no further run, the setup is red', async (t) => {
+  const { root, start, lines, list, calls } = repository(t, [
+    { name: 'e2e/a', files: ['a.spec.ts'] },
+    { name: 'e2e/b', files: ['b.spec.ts'] },
+    SETUP,
+  ]);
+  // The first run breaks the stack, and its down fails once.
+  fs.writeFileSync(
+    path.join(root, 'e2e.sh'),
+    `echo "tests $*" >> ${root}/calls; touch ${root}/broken ${root}/down-fails; echo "  1 passed"`,
+  );
+  assert.equal(await start('e2e/a', 'e2e/b'), 1);
+  assert.deepEqual(calls(), ['up', 'healthy', 'reset', 'tests specs/a.spec.ts', 'healthy', 'down', 'down']);
+  assert.ok(lines.includes('e2e/stack setup: the broken stack did not go down before e2e/b; no further run starts'));
+  assert.ok(lines.includes('e2e/b: no test ran, its row stays as it is'));
+  assert.match(list()[0], /^e2e\/a,2.*,pass,$/);
+  assert.equal(list()[1], 'e2e/b,0,0,0,,');
+  assert.match(list()[2], /^e2e\/stack setup,2.*,fail,$/);
+});
+
+test('a last down that fails makes the setup and the call red; the lock is freed, the copy removed', async (t) => {
+  const { root, start, list, calls } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }, SETUP]);
+  fs.writeFileSync(path.join(root, 'down-fails'), '');
+  fs.writeFileSync(
+    path.join(root, 'e2e.sh'),
+    `echo "tests $*" >> ${root}/calls; pwd > ${root}/copy; echo "  1 passed"`,
+  );
+  assert.equal(await start('e2e/a'), 1);
+  assert.deepEqual(calls(), ['up', 'healthy', 'reset', 'tests specs/a.spec.ts', 'down']);
+  assert.match(list()[0], /^e2e\/a,2.*,pass,$/);
+  assert.match(list()[1], /^e2e\/stack setup,2.*,fail,$/);
+  const copy = fs.readFileSync(path.join(root, 'copy'), 'utf8').trim();
+  assert.ok(copy !== root && !fs.existsSync(copy), copy);
+  if (HAS_FLOCK) assert.ok(await isLockFree(path.join(root, 'stack.lock')), 'the lock is free after the call');
+});
+
 test('a stop during a run on the stack enters nothing, and the stack still goes down', async (t) => {
   const { root, list, calls } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }, SETUP]);
   fs.writeFileSync(path.join(root, 'e2e.sh'), 'trap "exit 0" TERM; echo testing; sleep 60 & wait');
@@ -463,12 +547,7 @@ test('a stop during the down of the stack still frees the lock and removes the c
   assert.deepEqual(calls(), ['up', 'healthy', 'reset', 'tests specs/a.spec.ts', 'down']);
   const copy = fs.readFileSync(path.join(root, 'copy'), 'utf8').trim();
   assert.ok(copy !== root && !fs.existsSync(copy), copy);
-  if (HAS_FLOCK) {
-    // The holder of the lock ends a moment after its input closed: up to 2 s.
-    const isFree = () => spawnSync('flock', ['--nonblock', lock, 'true']).status === 0;
-    for (let tries = 0; tries < 40 && !isFree(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
-    assert.ok(isFree(), 'the lock is free while the stopped process still lives');
-  }
+  if (HAS_FLOCK) assert.ok(await isLockFree(lock), 'the lock is free while the stopped process still lives');
   // The result of the run is entered before the down; the setup's is not, since its time did not end.
   assert.match(list()[0], /^e2e\/a,2.*,pass,$/);
   assert.equal(list()[1], 'e2e/stack setup,0,0,0,,');
