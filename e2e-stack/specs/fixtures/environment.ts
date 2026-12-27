@@ -652,8 +652,8 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
  * fixtures/passkey-wallet.ts gives the ci-only passkey specs; here it is all a spec gets (no session, no handle).
  */
 async function installVirtualPasskey(page: Page): Promise<void> {
-  const context = page.context();
-  const open = devToolsOf.get(context) ?? ((target: Page) => context.newCDPSession(target));
+  // The page of the fixture is a page of a guarded context, so the guard kept its way to a DevTools session.
+  const open = devToolsOf.get(page.context()) as (page: Page) => Promise<CDPSession>;
   const session = await open(page);
   await session.send('WebAuthn.enable');
   await session.send('WebAuthn.addVirtualAuthenticator', {
