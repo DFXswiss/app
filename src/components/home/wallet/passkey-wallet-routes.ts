@@ -1,3 +1,5 @@
+import type { Feature } from '../../../config/feature-flags';
+
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
@@ -89,17 +91,37 @@ export function walletKycPath(from: WalletPage): string {
   return `${WALLET_PATHS.kyc}?${new URLSearchParams({ [WALLET_KYC_RETURN]: target })}`;
 }
 
-// The return target of /wallet/kyc from its search: a wallet page other than the KYC page itself, else /wallet. Only
-// the names of WALLET_PATHS count, so the parameter can never lead outside the wallet.
-export function walletKycReturn(search: string): WalletPage {
+// The switch of each wallet page that has one (src/config/features/): App.tsx answers 404 for the page while it is off.
+// This file names the switches only and reads no configuration, so scripts can load it without the app's build (the
+// import of the switch names is a type only, which Node and the build drop). The names are typed against the switch
+// list (Feature of feature-flags.ts), so a renamed or removed switch fails the type check instead of counting as off.
+export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, Feature>> = {
+  ultra: 'ultra',
+  referral: 'walletReferral',
+  support: 'walletSupport',
+  'support-new': 'walletSupport',
+  'support-ticket': 'walletSupport',
+  kyc: 'walletKyc',
+};
+
+// Whether a switch is on; the app passes its feature configuration (passkey-desk.tsx), the default counts every one on.
+export type WalletSwitchOn = (name: Feature) => boolean;
+const everySwitchOn: WalletSwitchOn = () => true;
+
+// The return target of /wallet/kyc from its search: a wallet page other than the KYC page itself whose switch is on,
+// else /wallet. Only the names of WALLET_PATHS count, so the parameter can never lead outside the wallet, and a page
+// whose switch is off (which answers like an unknown path) is never the way back.
+export function walletKycReturn(search: string, isOn: WalletSwitchOn = everySwitchOn): WalletPage {
   const value = new URLSearchParams(search).get(WALLET_KYC_RETURN);
   const page = (Object.keys(WALLET_PATHS) as WalletPage[]).find((name) => name === value);
-  return page === undefined || page === 'kyc' ? 'home' : page;
+  if (page === undefined || page === 'kyc') return 'home';
+  const name = WALLET_PAGE_SWITCHES[page];
+  return name === undefined || isOn(name) ? page : 'home';
 }
 
 // The page Back of a subpage returns to: the return target of the KYC page, the fixed parent of every other page.
-export function walletParent(page: WalletSubpage, search: string): WalletPage {
-  return page === 'kyc' ? walletKycReturn(search) : WALLET_PARENT[page];
+export function walletParent(page: WalletSubpage, search: string, isOn: WalletSwitchOn = everySwitchOn): WalletPage {
+  return page === 'kyc' ? walletKycReturn(search, isOn) : WALLET_PARENT[page];
 }
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
@@ -172,10 +194,15 @@ export interface WalletNavigationState {
 }
 
 // `search`: the search of the page, for the return target of the KYC page (walletParent).
-export function openedFromParent(state: unknown, page: WalletSubpage, search = ''): boolean {
+export function openedFromParent(
+  state: unknown,
+  page: WalletSubpage,
+  search = '',
+  isOn: WalletSwitchOn = everySwitchOn,
+): boolean {
   return (
     typeof state === 'object' &&
     state !== null &&
-    (state as WalletNavigationState).walletParent === WALLET_PATHS[walletParent(page, search)]
+    (state as WalletNavigationState).walletParent === WALLET_PATHS[walletParent(page, search, isOn)]
   );
 }

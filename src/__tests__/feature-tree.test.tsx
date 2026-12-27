@@ -19,7 +19,6 @@ jest.mock('@dfx.swiss/react', () => ({
   Blockchain: {
     ARBITRUM: 'Arbitrum',
     ARKADE: 'Arkade',
-    ARWEAVE: 'Arweave',
     BASE: 'Base',
     BINANCE_SMART_CHAIN: 'Bsc',
     BITCOIN: 'Bitcoin',
@@ -401,12 +400,11 @@ describe('FeatureTree', () => {
     const agent = login?.tiles.find((tile) => tile.id === 'login-with-agent');
     expect(agent).toEqual({
       id: 'login-with-agent',
-      title: 'AI agent',
+      title: 'Key pair (suitable for AI agents)',
       img: '/images/wallets/ai-agent.svg',
       feature: 'agent',
       openOnTestNetwork: true,
-      wallet: { type: WalletType.CLI_ETH, blockchain: Blockchain.ETHEREUM, agentLogin: true },
-      blockchains: [Blockchain.ETHEREUM],
+      link: '/login/key-pair',
     });
   });
 

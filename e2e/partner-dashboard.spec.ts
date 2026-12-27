@@ -12,7 +12,7 @@ type Scenario =
   | 'failed'
   | 'signal-off'
   | 'signal-absent';
-type WalletMode = 'installed' | 'missing' | 'signature-pending' | 'signature-rejected';
+type WalletMode = 'installed' | 'missing' | 'connection-rejected' | 'signature-pending' | 'signature-rejected';
 
 const COMPANY_ADDRESS = '0x1111111111111111111111111111111111111111';
 const TOKEN = `header.${Buffer.from(JSON.stringify({ role: 'ClientCompany' })).toString('base64url')}.signature`;
@@ -97,12 +97,16 @@ async function json(route: Route, body: unknown, status = 200): Promise<void> {
 async function installWallet(page: Page, mode: WalletMode): Promise<void> {
   if (mode === 'missing') return;
   await page.addInitScript(
-    ({ address, holdSignature, rejectSignature }) => {
+    ({ address, holdSignature, rejectConnection, rejectSignature }) => {
       const provider = {
         isMetaMask: true,
         on: () => undefined,
         request: async ({ method }: { method: string }) => {
-          if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [address];
+          if (method === 'eth_accounts') return rejectConnection ? [] : [address];
+          if (method === 'eth_requestAccounts') {
+            if (rejectConnection) throw Object.assign(new Error('User rejected the request.'), { code: 4001 });
+            return [address];
+          }
           if (method === 'personal_sign') {
             if (rejectSignature) throw Object.assign(new Error('Signature rejected'), { code: 4001 });
             if (holdSignature) {
@@ -122,6 +126,7 @@ async function installWallet(page: Page, mode: WalletMode): Promise<void> {
     {
       address: COMPANY_ADDRESS,
       holdSignature: mode === 'signature-pending',
+      rejectConnection: mode === 'connection-rejected',
       rejectSignature: mode === 'signature-rejected',
     },
   );
@@ -179,7 +184,7 @@ async function open(
   if (options.signIn !== false) {
     await page.getByRole('button', { name: 'Sign in with wallet' }).click();
     if (scenario !== 'session-expired') {
-      await expect(page.getByTestId('partner-dashboard-root')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('wallet-partner-dashboard-root')).toBeVisible({ timeout: 15000 });
     }
   }
   return release;
@@ -219,7 +224,7 @@ for (const viewport of [
   { name: 'desktop', width: 1280, height: 720 },
   { name: 'mobile', width: 390, height: 844 },
 ]) {
-  test.describe(`Partner Wallets dashboard ${viewport.name}`, () => {
+  test.describe(`WalletPartner dashboard ${viewport.name}`, () => {
     test.beforeEach(async ({ page }) => page.setViewportSize(viewport));
     const shot = (state: string) => `partner-dashboard-${viewport.name}-${state}.png`;
 
@@ -372,13 +377,51 @@ for (const viewport of [
       await expect(signIn).toHaveAttribute('aria-busy', 'true');
       await screenshot(page, shot('21-sign-in-pending'));
     });
+
+    test('connection rejected', async ({ page }) => {
+      await open(page, 'data', { signIn: false, wallet: 'connection-rejected' });
+      await page.getByRole('button', { name: 'Sign in with wallet' }).click();
+      await expect(page.getByRole('alert')).toHaveText(
+        'Wallet connection rejected. Approve the connection in your wallet to sign in.',
+      );
+      await screenshot(page, shot('22-connection-rejected'));
+    });
+
+    // The app scrolls inside the layout's container, not the page, so a full-page screenshot ends with the first screen:
+    // on a phone the breakdowns below it need their own state, scrolled to the end.
+    if (viewport.name === 'mobile') {
+      test('scrolled to the payment methods', async ({ page }) => {
+        await open(page);
+        const paymentMethods = page.getByTestId('bars-payment-methods');
+        await expect(paymentMethods).toContainText('Bank transfer');
+        await page.locator('.dfx-wallet-scroll').evaluate((container) => {
+          container.scrollTop = container.scrollHeight;
+        });
+        await expect(paymentMethods).toBeInViewport();
+        await screenshot(page, shot('23-payment-methods'));
+      });
+    }
+  });
+}
+
+// What the layout puts around a screen: the wallet design, the page heading, the width and the padding.
+function layoutOf(page: Page) {
+  return page.locator('#app-root').evaluate((root) => {
+    const content = root.querySelector('.dfx-layout-content');
+    return {
+      wallet: root.getAttribute('data-dfx-wallet'),
+      shell: root.classList.contains('dfx-wallet-shell'),
+      heading: root.querySelector('.dfx-wallet-page-heading')?.textContent ?? null,
+      width: content?.getAttribute('data-dfx-width') ?? null,
+      padding: content?.getAttribute('data-dfx-padding') ?? null,
+    };
   });
 }
 
 // Without the API's signal the page answers like an unknown path: no statistics, no summary request, no error of its
 // own (CONTRIBUTING.md, "No app pull request waits for the backend").
 for (const scenario of ['signal-off', 'signal-absent'] as const) {
-  test(`Partner Wallets dashboard answers like an unknown path when the signal is ${scenario.slice(7)}`, async ({
+  test(`WalletPartner dashboard answers like an unknown path when the signal is ${scenario.slice(7)}`, async ({
     page,
   }) => {
     const summaryRequests: string[] = [];
@@ -393,11 +436,19 @@ for (const scenario of ['signal-off', 'signal-absent'] as const) {
     expect((await signedIn).status()).toBe(201);
 
     await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible();
-    await expect(page).toHaveURL(/\/partner-dashboard\?lang=en$/u);
-    await expect(page.getByTestId('partner-dashboard-root')).toHaveCount(0);
+    // the page stays on its path like an unknown one; the app strips `lang` from every address once it has initialised
+    // (urlParamsToRemove in src/contexts/app-handling.context.tsx), before or after this assertion
+    await expect(page).toHaveURL(/\/partner-dashboard(?:\?|$)/u);
+    await expect(page.getByTestId('wallet-partner-dashboard-root')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
     await page.waitForTimeout(500);
     expect(summaryRequests).toEqual([]);
+
+    // the same screen in the same layout as a path the app does not know
+    const layout = await layoutOf(page);
+    await page.goto('/partner-dashboard-unknown?lang=en');
+    await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible();
+    expect(layout).toEqual(await layoutOf(page));
   });
 }

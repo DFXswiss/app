@@ -31,6 +31,7 @@ export const FEATURE_FLAG_NAMES = [
   'realunitCustomerExport', // RealUnit dashboard: the customer export for HubSpot on /realunit/compliance; off means no panel
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   'walletBuyFlow', // with walletTradePages: /wallet/buy is the wallet's own two-step bank purchase; off means the app's buy form in the page
+  'walletSellFlow', // with walletTradePages: /wallet/sell is the wallet's own two-step bank sale; off means the app's sell form in the page
   'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
   'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
   'walletUltraFee', // passkey wallet "Check the payment": Ultra (wallet-api nextBlock), Fast preselected, no Slow, a warning for a high custom fee
@@ -57,13 +58,14 @@ export const FEATURE_FLAG_NAMES = [
   'walletLoginResilience', // wallet login: the browser wallet screen (EIP-6963 choice, the chosen wallet kept for the tab, bounded phases, cancel, retry) and the bounded, cancel-safe connect path of every other wallet; off means the earlier screens and path
   'walletLoginMetrics', // with walletLoginResilience: one privacy-safe outcome record per login attempt to POST /v1/telemetry/wallet-login; off means no request
   'walletNewEntry', // passkey wallet: /wallet/new (optionally ?invite=) opens the welcome step of a new wallet without a login first; off means no route
-  'agentWalletLogin', // Standalone DFX login with an AI agent's encrypted Ethereum key file
+  'agentWalletLogin', // Standalone DFX login with an Ed25519 key pair (/login/key-pair), DEV only (agent-environment.ts)
   'walletLoginCreate', // passkey login: "Create a new wallet" under Log in on the login card unless this tab was locked for inactivity or by another tab or the wallet was signed out (a lock without a reason keeps it); off means only Log in
   'walletExpertMode', // passkey wallet settings: Expert mode with a Mainnet/Testnet choice (wallet-api settings), one receive flow for every network; off means the wallet as before
   'walletReferral', // passkey wallet: the DFX referral link and invitations on /wallet/referral with its Settings row; off means no row, no route and no request
   'complianceBankDataReReview', // compliance BankData Review: "Erneut prüfen" sends a rejected bank data row back to ManualReview; off means no list of rejected rows and no request
   'walletSupport', // passkey wallet: support tickets on /wallet/support (list, new ticket, chat) from Settings; off means 404, no entry and no request
   'walletKyc', // passkey wallet: identity verification on the wallet's own page /wallet/kyc (the app's KYC flow); off means no route
+  'sparPlaceDetails', // SPAR map on /pl: places by shopType with address and description; off means places by shopName with name and category only
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
@@ -128,6 +130,23 @@ export const FeatureFlags: FeatureFlagSet = checkedFeatureFlags(
 // /wallet/buy is the wallet's own two-step bank purchase: walletBuyFlow counts only with walletTradePages, without
 // which the wallet hands the purchase off to /buy. The one predicate for the fitted page (passkey-desk.tsx), the frame
 // of its sign-in states and its form (wallet-trade.tsx).
-export function walletBuyFlowOn(): boolean {
-  return FeatureFlags.walletTradePages && FeatureFlags.walletBuyFlow;
+//
+// `window.__dfxWalletBuyFlowOff` switches `walletBuyFlow` off at runtime, never on: it is read only in a development
+// build and in a build of the test switch set (test.json), which no deploy builds, so the visual gate and the
+// full-stack harness can show /wallet/buy as it is with the switch off (the app's buy form in the wallet's page), as
+// `window.__dfxWalletEntryPointsOff` does for `walletEntryPoints` (src/hooks/feature-flag.hook.ts). A shipped build
+// (dev, stg, prd) ignores it.
+declare global {
+  interface Window {
+    __dfxWalletBuyFlowOff?: boolean;
+  }
+}
+
+export function walletBuyFlowOn(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  environment: string = FEATURE_ENVIRONMENT,
+): boolean {
+  if (!FeatureFlags.walletTradePages || !FeatureFlags.walletBuyFlow) return false;
+  const overridable = nodeEnv !== 'production' || environment === 'test';
+  return !(overridable && typeof window !== 'undefined' && window.__dfxWalletBuyFlowOff === true);
 }

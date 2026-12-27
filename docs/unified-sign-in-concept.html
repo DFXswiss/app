@@ -947,7 +947,7 @@
               <tr>
                 <td>M9</td>
                 <th scope="row">
-                  Command-line signature (BTC, Spark, Ark, Firo, LN, XMR, Zano, ICP, ETH, ADA, AR, SOL, TRX)
+                  Command-line signature (BTC, Spark, Ark, Firo, LN, XMR, Zano, ICP, ETH, ADA, SOL, TRX)
                 </th>
                 <td><span class="tag released">released</span></td>
                 <td>
@@ -1053,23 +1053,19 @@
               </tr>
               <tr>
                 <td>M17</td>
-                <th scope="row">AI agent key pair (Ethereum key in an encrypted Web3 V3 file)</th>
+                <th scope="row">Key pair, suitable for AI agents (Ed25519)</th>
                 <td>
-                  <span class="tag proposed">proposed</span>: DFXswiss/app#2312, draft, behind its app switch
-                  <code>agentWalletLogin</code>; its text asks for a DEV rollout only
+                  <span class="tag proposed">proposed</span>: DFXswiss/backend#7243 and DFXswiss/app#2464; the page is
+                  limited to DEV by the list in <code>agent-environment.ts</code> and needs the app switch
+                  <code>agentWalletLogin</code>
                 </td>
                 <td>
-                  the Ethereum CLI sign-in path of M9 with a key the browser creates and the agent keeps as a file (<a
-                    href="https://github.com/DFXswiss/app/blob/54ade720790bcc2a8424d214c36d23cffea964b3/src/components/home/agent-wallet.ts#L8-L13"
-                    >agent-wallet.ts:8-13</a
-                  >: an Ethereum key encrypted as a Web3 secret-storage file;
-                  <a
-                    href="https://github.com/DFXswiss/app/blob/54ade720790bcc2a8424d214c36d23cffea964b3/src/components/home/agent-wallet.ts#L56-L72"
-                    >:56-72</a
-                  >: it signs only the login text or a well-formed single-use challenge)
+                  <code>/login/key-pair</code>: <code>POST /v1/auth/keyPair/challenge</code> answers a public key with a
+                  single-use challenge, <code>POST /v1/auth/keyPair</code> takes its signature; the client keeps the
+                  private key, no blockchain is involved
                 </td>
-                <td>DFX USER token</td>
-                <td>no; it states that the DFX Web Wallet stays a separate product</td>
+                <td>DFX account token</td>
+                <td>no; the DFX Web Wallet stays a separate product</td>
               </tr>
               <tr>
                 <td>M18</td>
@@ -1545,12 +1541,12 @@
                 <td>external wallet only</td>
               </tr>
               <tr>
-                <th scope="row">M17 Agent key pair (proposed)</th>
-                <td>creates the account where its switch allows (its text asks for DEV only)</td>
-                <td>USER token; must use the single-use challenge before it leaves DEV</td>
+                <th scope="row">M17 Key pair (proposed)</th>
+                <td>creates the account, without an address; the page is limited to DEV</td>
+                <td>account token of a customer for a signed single-use challenge</td>
                 <td>yes</td>
                 <td>not offered (an agent has no DFX Web Wallet; <a href="#d9">D9</a>)</td>
-                <td>the key file and its password</td>
+                <td>the private key</td>
                 <td>only for its own key</td>
               </tr>
               <tr>

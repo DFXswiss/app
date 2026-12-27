@@ -1,8 +1,7 @@
-import { Referral, Utils, useUser } from '@dfx.swiss/react';
+import { CreateRecommendation, Recommendation, RecommendationStatus, Referral, Utils, useUser } from '@dfx.swiss/react';
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
-import { CreateRecommendation, Recommendation, RecommendationStatus } from '../../dto/recommendation.dto';
 import { recommendationRules, useRecommendationList } from '../../hooks/recommendation-list.hook';
 import { invitationLink, referralLink } from '../../util/referral-link';
 import { formatSwissDate } from '../../util/utils';

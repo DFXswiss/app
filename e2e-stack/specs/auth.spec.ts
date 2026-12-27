@@ -1,6 +1,6 @@
 /**
  * Auth / session area e2e — owns:
- *   /, /login, /login/mail, /login/wallet, /wallet, /wallet/receive, /wallet/receive/address,
+ *   /, /login, /login/mail, /login/wallet, /login/key-pair, /wallet, /wallet/receive, /wallet/receive/address,
  *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/new, /wallet/tx/:txid,
  *   /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
  *
@@ -13,7 +13,7 @@
  *   node:crypto (no authenticator dependency). Customer accounts with mail use the mail-code branch.
  */
 
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type CDPSession, type Page } from '@playwright/test';
@@ -549,6 +549,18 @@ test.describe('Auth area e2e', () => {
     await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
     await page.locator('[data-dfx-tile="cli"]').click();
 
+    // The list names every supported blockchain (none with an empty label) and not Arweave, which DFX does not support.
+    const blockchainButton = page.locator('button#dropDownButton');
+    await blockchainButton.click();
+    const blockchainOptions = blockchainButton.locator('xpath=following-sibling::div[1]').getByRole('button');
+    await expect(blockchainOptions.first()).toBeVisible();
+    const blockchainNames = (await blockchainOptions.allInnerTexts()).map((name) => name.trim());
+    expect(blockchainNames).toEqual(expect.arrayContaining(['Bitcoin', 'Lightning', 'Ethereum', 'Solana', 'Tron']));
+    expect(blockchainNames).not.toContain('');
+    expect(blockchainNames).not.toContain('Arweave');
+    await blockchainOptions.filter({ hasText: /^Ethereum$/ }).click();
+    await expect(blockchainOptions).toHaveCount(0);
+
     const address = page.locator('input[name="address"]');
     await address.fill(wallet.address);
     await address.blur();
@@ -587,6 +599,29 @@ test.describe('Auth area e2e', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await expectSignedAsIssued(exchange, message);
     expect(exchange.bodies[0].signature).toBe(signature);
+  });
+
+  // The prompt names only what looks like an address the app signs in with (src/components/url-login-gate.tsx).
+  test('a login link with an Arweave address names an unknown account and keeps the current one', async ({ page }) => {
+    const visitor = await createUser({ tag: 'auth-unsupported-link', language: 'EN' });
+    const arweaveAddress = 'vh-NTHVvlKZqRxc8LyyTNok65yQ55a_PJ1zWLb9G2JI';
+    const exchange = recordSignInExchange(page);
+    await gotoWithSession(page, '/', visitor.jwt);
+
+    await page.goto(`/?address=${encodeURIComponent(arweaveAddress)}&signature=${'A'.repeat(88)}`);
+
+    const prompt = page.getByRole('heading', { name: 'Switch account?' });
+    await expect(prompt).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Unknown account', { exact: true })).toBeVisible();
+    await expect(page.getByText(visitor.address)).toBeVisible();
+    await expect(page.getByText(arweaveAddress)).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Keep current account' }).click();
+
+    await expect(prompt).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBe(visitor.jwt);
+    expect(exchange.bodies, 'the link signs in nowhere').toEqual([]);
   });
 
   // SEC-084: the API compares the signature of a custodial Lightning login (LNURL, LNDHUB, Lightning address) with the
@@ -809,69 +844,139 @@ test.describe('Auth area e2e', () => {
     expect(normPath(new URL(page.url()).pathname)).toBe('/account');
   });
 
-  test('an AI agent creates a key file and signs back in from a clean browser context', async ({ page, browser }) => {
-    test.setTimeout(90000);
-    const tile = '[data-dfx-tile="login-with-agent"]';
-    // The harness's page host frontend.e2e.test is no test host, so the feature tree offers the agent tile there only
-    // with ?feature=Agent (src/config/feature-tree.ts); without it the login card has no agent tile. A frontend on a
-    // test host (E2E_FRONTEND_URL on localhost) shows the tile anyway, so the absence is checked only on another host.
+  // /login/key-pair. The switch agentWalletLogin shows the page (without it the address shows the login choices); the DFX
+  // API says whether it has the login (keyPairLogin of GET /v1/auth/invite/config).
+  const KEY_PAIR_TILE = '[data-dfx-tile="login-with-agent"]';
+
+  async function keyPairLoginOffered(): Promise<boolean> {
+    const response = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v1/auth/invite/config`);
+    expect(response.status, 'GET /v1/auth/invite/config of the DFX API').toBe(200);
+    const offered = ((await response.json()) as { keyPairLogin?: unknown }).keyPairLogin === true;
+    test
+      .info()
+      .annotations.push({ type: 'switch', description: `dfx-api:keyPairLogin=${offered ? 'on' : 'not offered'}` });
+    return offered;
+  }
+
+  test('the key pair tile opens /login/key-pair and the way back leads to /login', async ({ page }) => {
+    // The harness's page host frontend.e2e.test is no test host, so the feature tree offers the tile there only with
+    // ?feature=Agent (src/config/feature-tree.ts); without it the login card has no such tile. A frontend on a test host
+    // (E2E_FRONTEND_URL on localhost) shows the tile anyway, so the absence is checked only on another host.
     await page.goto('/login?lang=en');
     await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
     if (!['localhost', '127.0.0.1'].includes(new URL(page.url()).hostname)) {
-      await expect(page.locator(tile)).toHaveCount(0);
+      await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
     }
     await page.goto('/login?lang=en&feature=Agent');
     if (!testSwitch('agentWalletLogin')) {
       await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
-      await expect(page.locator(tile)).toHaveCount(0);
+      await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
+      await page.goto('/login/key-pair?lang=en');
+      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
+      await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
       return;
     }
-    await page.locator(tile).click();
-    await page.getByRole('button', { name: 'Create an agent wallet' }).click();
-    const password = ethers.utils.hexlify(ethers.utils.randomBytes(24));
-    await page.getByLabel('New password', { exact: false }).fill(password);
-    await page.getByLabel('Repeat the key file password').fill(password);
-    const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Create wallet and save file' }).click();
-    const saved = await download;
-    const keyFile = await saved.path();
-    const address = saved.suggestedFilename().slice('dfx-agent-'.length, -'.json'.length);
-    expect(ethers.utils.isAddress(address)).toBe(true);
-    const sql = 'SELECT id, "userDataId" FROM "user" WHERE LOWER(address) = LOWER($1)';
-    expect(await queryRows(sql, [address])).toHaveLength(0);
+    await page.locator(KEY_PAIR_TILE).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login/key-pair');
+    await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
+    await headerBackButton(page).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login');
+    await expect(page.locator(KEY_PAIR_TILE)).toBeVisible();
+  });
 
-    async function signIn(tab: Page) {
-      await tab.getByLabel('Encrypted key file').setInputFiles(keyFile);
-      await tab.getByLabel('Key file password', { exact: true }).fill(password);
-      const response = tab.waitForResponse(
-        (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/v1/auth',
-      );
-      await tab.locator('[data-dfx-agent="login"] button[type="submit"]').click();
-      const result = await response;
-      expect(result.ok()).toBe(true);
-      const body = result.request().postDataJSON();
-      expect(body.address.toLowerCase()).toBe(address.toLowerCase());
-      expect(JSON.stringify(body).includes(password)).toBe(false);
-      expect(Object.keys(body).some((key) => /private|password|cipher|keystore/i.test(key))).toBe(false);
-      // A sign-in on /login without a target continues to /buy (loginTarget, src/util/login-redirect.ts), as the
-      // command-line wallet login on /login does: the agent login is that login with a key file.
-      await expect.poll(() => normPath(new URL(tab.url()).pathname), { timeout: 20000 }).toBe('/buy');
+  test('/login/key-pair says only that the login is not available while the DFX API does not have it', async ({
+    page,
+  }) => {
+    test.skip(
+      !testSwitch('agentWalletLogin'),
+      'the switch agentWalletLogin is off: the address shows the login choices',
+    );
+    test.skip(await keyPairLoginOffered(), 'the DFX API of this run has the key pair login');
+    await page.goto('/login/key-pair?lang=en');
+    await expect(page.getByRole('status')).toHaveText('This login method is not available.', { timeout: 15000 });
+    await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
+  });
+
+  test('an agent logs in twice with its key pair and reaches the same account', async ({ page, browser }) => {
+    test.setTimeout(90000);
+    test.skip(
+      !testSwitch('agentWalletLogin'),
+      'the switch agentWalletLogin is off: the address shows the login choices',
+    );
+    test.skip(!(await keyPairLoginOffered()), 'the DFX API of this run does not have the key pair login yet');
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const key = required(publicKey.export({ format: 'jwk' }).x, 'the public key');
+    const signatureOf = (text: string) => sign(null, Buffer.from(text, 'utf8'), privateKey).toString('base64url');
+    const sql = 'SELECT id, "userDataId" FROM key_pair WHERE "publicKey" = $1';
+    expect(await queryRows(sql, [key])).toHaveLength(0);
+
+    async function open(tab: Page): Promise<string> {
+      await tab.getByRole('textbox', { name: 'Public key' }).fill(key);
+      return newChallenge(tab, '');
     }
 
-    await signIn(page);
-    const account = await waitForRow<{ id: number; userDataId: number }>(sql, [address], 20000);
+    async function newChallenge(tab: Page, previous: string): Promise<string> {
+      const challenge = tab.getByRole('textbox', { name: 'Challenge' });
+      await expect(challenge).toHaveValue(/\nchallenge: /, { timeout: 15000 });
+      await expect(challenge).not.toHaveValue(previous);
+      return challenge.inputValue();
+    }
+
+    async function logIn(tab: Page, message: string, status: number): Promise<void> {
+      await tab.getByRole('textbox', { name: 'Signature' }).fill(signatureOf(message));
+      const response = tab.waitForResponse(
+        (res) => res.request().method() === 'POST' && new URL(res.url()).pathname === '/v1/auth/keyPair',
+      );
+      await tab.getByRole('button', { name: 'Login', exact: true }).click();
+      const answer = await response;
+      expect(answer.status()).toBe(status);
+      expect(Object.keys(answer.request().postDataJSON() as object).sort()).toEqual([
+        'challenge',
+        'publicKey',
+        'signature',
+      ]);
+    }
+
+    function visitedPaths(tab: Page): string[] {
+      const visited: string[] = [];
+      tab.on('framenavigated', (frame) => {
+        if (frame === tab.mainFrame()) visited.push(normPath(new URL(frame.url()).pathname));
+      });
+      return visited;
+    }
+
+    // Like every sign-in without a target the login goes to /buy (loginTarget, src/util/login-redirect.ts); an account
+    // without an address goes on from there to /connect (useAddressGuard), as after the mail login.
+    async function arrives(tab: Page, visited: string[]): Promise<void> {
+      await expect.poll(() => visited.includes('/buy'), { timeout: 20000 }).toBe(true);
+      await expect.poll(() => normPath(new URL(tab.url()).pathname), { timeout: 20000 }).toBe('/connect');
+    }
+
+    await page.goto('/login?lang=en&feature=Agent');
+    await page.locator(KEY_PAIR_TILE).click();
+    const first = await open(page);
+    // the signature of another text is refused, opens no account and costs the challenge
+    await logIn(page, `${first} `, 401);
+    await expect(page.getByRole('alert')).toHaveText('Login failed. Sign the new challenge and try again.');
+    expect(await queryRows(sql, [key])).toHaveLength(0);
+    const visited = visitedPaths(page);
+    await logIn(page, await newChallenge(page, first), 201);
+    await arrives(page, visited);
+    const account = await waitForRow<{ id: number; userDataId: number }>(sql, [key], 20000);
     trackRow('user_data', account.userDataId);
+    trackRow('key_pair', account.id);
+
     const fresh = await browser.newContext();
     try {
       const returning = await fresh.newPage();
       await isolateFromExternalHosts(returning);
-      await returning.goto(new URL('/login?lang=en&feature=Agent', page.url()).href);
-      await returning.locator(tile).click();
-      await signIn(returning);
-      expect(await queryRows(sql, [address])).toEqual([account]);
+      await returning.goto(new URL('/login/key-pair?lang=en', page.url()).href);
+      const visitedAgain = visitedPaths(returning);
+      await logIn(returning, await open(returning), 201);
+      await arrives(returning, visitedAgain);
+      expect(await queryRows(sql, [key])).toEqual([account]);
     } finally {
       await fresh.close();
-      await saved.delete();
     }
   });
 
@@ -2837,11 +2942,16 @@ test.describe('Auth area e2e', () => {
   // /account-merge with a code the API does not know: shared/email-links.spec.ts.
 
   /** Lets B request A's mail after 2FA — the way the product creates a merge request — and returns its code. */
-  async function requestMerge(page: Page, tag: string) {
+  async function requestMerge(
+    page: Page,
+    tag: string,
+    beforeRequest: (slaveId: number) => Promise<void> = () => Promise.resolve(),
+  ) {
     const mailA = e2eMail(`${tag}-master`);
     const mailB = e2eMail(`${tag}-slave`);
     const userA = await createUser({ tag: `${tag}-a`, mail: mailA, language: 'EN' });
     const userB = await createUser({ tag: `${tag}-b`, mail: mailB, language: 'EN' });
+    await beforeRequest(userB.userDataId);
 
     await openScreen(page, '/2fa', userB.jwt);
     await completeMail2faOnPage(page, userB.userDataId);
@@ -2940,6 +3050,54 @@ test.describe('Auth area e2e', () => {
       20000,
     );
     expect(slave.status).toBe('Merged');
+  });
+
+  // The key is written to the added account in SQL: through the product a key opens an account of its own only. The
+  // preview, the merge and the login with the key afterwards are real.
+  test('/account-merge?otp=… names a login key, which opens the remaining account after the click (UI + Postgres)', async ({
+    page,
+  }) => {
+    test.setTimeout(120000);
+    test.skip(!(await keyPairLoginOffered()), 'the DFX API of this run does not have the key pair login yet');
+    const keyPair = generateKeyPairSync('ed25519');
+    const publicKey = required(keyPair.publicKey.export({ format: 'jwk' }).x, 'the public key');
+
+    const { userA, userB, code } = await requestMerge(page, 'merge-login-key', async (slaveId) => {
+      const row = required(
+        await queryOne<{ id: number }>(
+          `INSERT INTO key_pair ("publicKey", "userDataId", created, updated) VALUES ($1, $2, NOW(), NOW()) RETURNING id`,
+          [publicKey, slaveId],
+        ),
+        'the key_pair row',
+      );
+      trackRow('key_pair', row.id);
+    });
+    await openPreview(page, code, userB.userDataId);
+    await expect(
+      page.getByText(/^One of the two accounts has a login key\. Whoever holds this key can log in/),
+    ).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add wallet address', exact: true }).click();
+    await expect(page.getByText('Wallet address added', { exact: true })).toBeVisible({ timeout: 30000 });
+
+    async function post<T>(path: string, data: object): Promise<T> {
+      const response = await fetch(`${process.env.E2E_API_URL ?? 'http://api:3000'}/v1/auth/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      expect(response.status, `POST /v1/auth/${path}`).toBe(201);
+      return (await response.json()) as T;
+    }
+    const { challenge, message } = await post<{ challenge: string; message: string }>('keyPair/challenge', {
+      publicKey,
+    });
+    const signature = sign(null, Buffer.from(message, 'utf8'), keyPair.privateKey).toString('base64url');
+    const { accessToken } = await post<{ accessToken: string }>('keyPair', { publicKey, challenge, signature });
+    const session = JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString('utf8')) as {
+      account: number;
+    };
+    expect(session.account).toBe(userA.userDataId);
   });
 
   test('/account-merge?otp=… rejects the wallet address on the click and merges nothing (UI + Postgres)', async ({

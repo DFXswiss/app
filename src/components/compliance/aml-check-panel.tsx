@@ -1,6 +1,6 @@
 import { AmlReason, CallQueue, CheckStatus } from '@dfx.swiss/react';
 import { useState } from 'react';
-import type { ComplianceUserData, TransactionInfo } from 'src/hooks/compliance.hook';
+import type { AmlDecision, ComplianceUserData, TransactionInfo } from 'src/hooks/compliance.hook';
 import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import type { ScorechainClearTarget } from 'src/hooks/scorechain-clear.hook';
@@ -20,19 +20,14 @@ function callQueueForReason(reason: string | undefined): CallQueue | undefined {
   return reason && (Object.values(CallQueue) as string[]).includes(reason) ? (reason as CallQueue) : undefined;
 }
 
-export interface AmlCheckUpdate {
-  amlCheck?: string;
-  amlReason?: string;
-  comment?: string;
-  priceDefinitionAllowedDate?: string;
-}
-
 interface AmlCheckPendingPanelProps {
   data: ComplianceUserData;
   isSaving: boolean;
-  onUpdate: (tx: TransactionInfo, update: AmlCheckUpdate, clerk: string) => Promise<void>;
-  onReset: (tx: TransactionInfo, clerk: string) => Promise<void>;
-  onReviewReset: (tx: TransactionInfo) => Promise<void>;
+  // Both resolve to whether the decision and its note were saved; the typed note stays in its field when not.
+  // logClerk is the clerk of the KYC log entry the receiver has to write; it is set only while the API does not say that
+  // it stores the note itself (canSendAmlNote).
+  onUpdate: (tx: TransactionInfo, decision: AmlDecision, logClerk?: string) => Promise<boolean>;
+  onReset: (tx: TransactionInfo, note: string, logClerk?: string) => Promise<boolean>;
   // Reloads the account after the referrer hold was waived for it (the parked transaction is reset by
   // the API and leaves this panel). The clearance stays even if the referrer's KYC status changes later.
   onRefUserKycCleared?: () => Promise<void>;
@@ -66,6 +61,56 @@ const AML_REASON_OPTIONS: AmlReason[] = [
   ...(Object.values(AmlReason) as AmlReason[]).filter((r) => r !== AmlReason.NA).sort((a, b) => a.localeCompare(b)),
 ];
 
+const AML_NOTE_MAX_LENGTH = 500;
+
+// The entry saveCallOutcome writes for a call with an AML action (buildKycLogMessage). It names only what the call
+// changed; the clerk's note is in the entry the API wrote with the AML action, just before it. Where the API does not
+// store the note, the entry of the call carries it and counts as a note.
+function isCallEntryWithoutNote(comment: string): boolean {
+  return (
+    Object.values(CallQueue).some((queue) => comment.startsWith(`Services - ${queue}; `)) &&
+    !comment.includes('; comment: ')
+  );
+}
+
+// The verified clerk of the session, and the logClerk of its decisions (AmlCheckPendingPanelProps).
+function useDecisionClerk(): { clerk?: string; isLoadingClerk: boolean; logClerk?: string } {
+  const { user: staffUser } = useSessionUser();
+  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
+  const { canSendAmlNote } = staffSessionCapabilities(staffUser);
+  return { clerk, isLoadingClerk, logClerk: canSendAmlNote ? undefined : clerk };
+}
+
+// The clerk's note every manual AML decision needs. It is written into the customer's KYC log with the decision.
+function AmlNoteField({
+  txId,
+  note,
+  onChange,
+}: {
+  txId: number;
+  note: string;
+  onChange: (note: string) => void;
+}): JSX.Element {
+  const id = `aml-note-${txId}`;
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm text-dfxBlue-800 mb-1">
+        Notiz *
+      </label>
+      <textarea
+        id={id}
+        className="w-full px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
+        rows={3}
+        maxLength={AML_NOTE_MAX_LENGTH}
+        value={note}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Begründung des Entscheids"
+        required
+      />
+    </div>
+  );
+}
+
 function TransactionEntry({
   tx,
   onUpdate,
@@ -77,8 +122,8 @@ function TransactionEntry({
   onScorechainCleared,
 }: {
   tx: PendingTransaction;
-  onUpdate: (data: AmlCheckUpdate, clerk: string) => Promise<void>;
-  onReset: (clerk: string) => Promise<void>;
+  onUpdate: (decision: AmlDecision, logClerk?: string) => Promise<boolean>;
+  onReset: (note: string, logClerk?: string) => Promise<boolean>;
   isSaving: boolean;
   userDataId?: number;
   canResetBuyCrypto: boolean;
@@ -90,10 +135,11 @@ function TransactionEntry({
   const { user: staffUser } = useSessionUser();
   const allowPass = staffSessionCapabilities(staffUser).canManuallySetAmlPass;
   const amlCheckOptions = AML_CHECK_OPTIONS.filter((opt) => opt !== CheckStatus.PASS || allowPass);
-  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
+  const { clerk, isLoadingClerk, logClerk } = useDecisionClerk();
   const [amlCheck, setAmlCheck] = useState<string>(tx.amlCheck);
   const [amlReason, setAmlReason] = useState<AmlReason>(tx.amlReason as AmlReason);
   const [setPriceDate, setSetPriceDate] = useState(false);
+  const [note, setNote] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   // Reset clears amlCheck, amlReason and priceDefinitionAllowedDate on the API side and hands the
   // transaction back to the automatic AML run, so the decision inputs below carry no meaning for it.
@@ -111,24 +157,23 @@ function TransactionEntry({
         ? { kind: 'buyFiat', id: tx.buyFiatId }
         : undefined;
 
-  async function handleSave(signedBy: string): Promise<void> {
+  async function handleSave(): Promise<void> {
     // Fail-closed client guard; API rejects Pass for non-Admin regardless.
     if (amlCheck === CheckStatus.PASS && !allowPass) return;
     setIsProcessing(true);
     try {
-      if (amlCheck === 'Reset') {
-        await onReset(signedBy);
-      } else {
-        await onUpdate(
-          {
-            amlCheck,
-            amlReason,
-            priceDefinitionAllowedDate:
-              setPriceDate && amlCheck !== CheckStatus.FAIL ? new Date().toISOString() : undefined,
-          },
-          signedBy,
-        );
-      }
+      const saved = isReset
+        ? await onReset(note.trim(), logClerk)
+        : await onUpdate(
+            {
+              amlCheck,
+              amlReason,
+              priceDefinitionAllowedDate: setPriceDate && !isFail ? new Date().toISOString() : undefined,
+              note: note.trim(),
+            },
+            logClerk,
+          );
+      if (saved) setNote('');
     } finally {
       setIsProcessing(false);
     }
@@ -306,16 +351,16 @@ function TransactionEntry({
         </div>
       </div>
 
-      <div className="bg-white rounded-lg shadow-sm px-3 py-3">
+      <div className="bg-white rounded-lg shadow-sm px-3 py-3 flex flex-col gap-3">
+        <AmlNoteField txId={tx.id} note={note} onChange={setNote} />
         <StaffIdentityBlock label="Editor:" />
       </div>
 
       <div>
         <button
           className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
-          // Disabled while the clerk is missing, so the cast never sees undefined.
-          onClick={() => handleSave(clerk as string)}
-          disabled={isSaving || isProcessing || isLoadingClerk || !amlCheck || !clerk}
+          onClick={handleSave}
+          disabled={isSaving || isProcessing || isLoadingClerk || !amlCheck || !clerk || !note.trim()}
         >
           {isProcessing ? 'Speichern...' : 'Speichern'}
         </button>
@@ -324,17 +369,20 @@ function TransactionEntry({
   );
 }
 
-function ResettableTransactionEntry({
+function ResettableEntry({
   tx,
+  sourceLabel,
   isSaving,
   onReset,
 }: {
-  tx: ResettableTransaction;
+  tx: ResettableTransaction | ResettableBuyFiatTransaction;
+  sourceLabel: string;
   isSaving: boolean;
-  onReset: () => Promise<void>;
+  onReset: (note: string, logClerk?: string) => Promise<boolean>;
 }): JSX.Element {
+  const { clerk, isLoadingClerk, logClerk } = useDecisionClerk();
+  const [note, setNote] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
-  const sourceLabel = `BuyCrypto ${tx.buyCryptoId}`;
 
   // The reset button is disabled while saving or processing, so a click never overlaps a running reset.
   async function handleReset(): Promise<void> {
@@ -347,62 +395,7 @@ function ResettableTransactionEntry({
 
     setIsProcessing(true);
     try {
-      await onReset();
-    } finally {
-      setIsProcessing(false);
-    }
-  }
-
-  return (
-    <div className="bg-white rounded-lg shadow-sm p-4 text-left flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-dfxBlue-800 font-semibold">{sourceLabel}</h3>
-          <p className="text-xs text-dfxGray-700">
-            Transaction {tx.id} · AML {tx.amlCheck}
-            {tx.amlReason ? ` · ${tx.amlReason}` : ''} · Status {tx.buyCryptoStatus}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="px-3 py-1.5 text-sm text-white bg-dfxRed-100 hover:bg-dfxRed-150 rounded transition-colors disabled:opacity-50"
-            disabled={isSaving || isProcessing}
-            onClick={handleReset}
-          >
-            {isProcessing ? 'Wird zurückgesetzt...' : 'AML-Check zurücksetzen'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ResettableBuyFiatEntry({
-  tx,
-  isSaving,
-  onReset,
-}: {
-  tx: ResettableBuyFiatTransaction;
-  isSaving: boolean;
-  onReset: (clerk: string) => Promise<void>;
-}): JSX.Element {
-  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
-  const [isProcessing, setIsProcessing] = useState(false);
-  const sourceLabel = `BuyFiat ${tx.buyFiatId}`;
-
-  async function handleReset(): Promise<void> {
-    if (
-      !window.confirm(
-        `AML-Check für ${sourceLabel} wirklich zurücksetzen?\n\nDer Status ${tx.amlCheck} wird entfernt und die Transaktion erneut durch den AML-Check verarbeitet.`,
-      )
-    )
-      return;
-
-    setIsProcessing(true);
-    try {
-      // Disabled while the clerk is missing, so the cast never sees undefined.
-      await onReset(clerk as string);
+      if (await onReset(note.trim(), logClerk)) setNote('');
     } finally {
       setIsProcessing(false);
     }
@@ -416,19 +409,21 @@ function ResettableBuyFiatEntry({
           <p className="text-xs text-dfxGray-700">
             Transaction {tx.id} · AML {tx.amlCheck}
             {tx.amlReason ? ` · ${tx.amlReason}` : ''}
+            {tx.buyCryptoStatus ? ` · Status ${tx.buyCryptoStatus}` : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             className="px-3 py-1.5 text-sm text-white bg-dfxRed-100 hover:bg-dfxRed-150 rounded transition-colors disabled:opacity-50"
-            disabled={isSaving || isProcessing || isLoadingClerk || !clerk}
+            disabled={isSaving || isProcessing || isLoadingClerk || !clerk || !note.trim()}
             onClick={handleReset}
           >
             {isProcessing ? 'Wird zurückgesetzt...' : 'AML-Check zurücksetzen'}
           </button>
         </div>
       </div>
+      <AmlNoteField txId={tx.id} note={note} onChange={setNote} />
       <StaffIdentityBlock label="Editor:" />
     </div>
   );
@@ -439,7 +434,6 @@ export function AmlCheckPendingPanel({
   isSaving,
   onUpdate,
   onReset,
-  onReviewReset,
   onRefUserKycCleared,
   onScorechainCleared,
 }: AmlCheckPendingPanelProps): JSX.Element {
@@ -470,7 +464,7 @@ export function AmlCheckPendingPanel({
 
   const walletNames = Array.from(new Set(data.users.map((u) => u.walletName).filter((n): n is string => !!n)));
   const latestManualLogComment = (data.kycLogs ?? [])
-    .filter((l) => l.type === 'ManualLog' && l.comment)
+    .filter((l) => l.type === 'ManualLog' && l.comment && !isCallEntryWithoutNote(l.comment))
     .sort((a, b) => new Date(b.created).getTime() - new Date(a.created).getTime())[0]?.comment;
 
   // User context info
@@ -592,10 +586,22 @@ export function AmlCheckPendingPanel({
         <div className="flex flex-col gap-3">
           <h3 className="text-dfxGray-700 font-semibold text-sm">Bestehenden AML-Check zurücksetzen</h3>
           {resettableTxs.map((tx) => (
-            <ResettableTransactionEntry key={tx.id} tx={tx} isSaving={isSaving} onReset={() => onReviewReset(tx)} />
+            <ResettableEntry
+              key={tx.id}
+              tx={tx}
+              sourceLabel={`BuyCrypto ${tx.buyCryptoId}`}
+              isSaving={isSaving}
+              onReset={(note, logClerk) => onReset(tx, note, logClerk)}
+            />
           ))}
           {resettableBuyFiatTxs.map((tx) => (
-            <ResettableBuyFiatEntry key={tx.id} tx={tx} isSaving={isSaving} onReset={(clerk) => onReset(tx, clerk)} />
+            <ResettableEntry
+              key={tx.id}
+              tx={tx}
+              sourceLabel={`BuyFiat ${tx.buyFiatId}`}
+              isSaving={isSaving}
+              onReset={(note, logClerk) => onReset(tx, note, logClerk)}
+            />
           ))}
         </div>
       )}
@@ -603,8 +609,8 @@ export function AmlCheckPendingPanel({
         <div key={tx.id} className="border-b border-dfxGray-300 pb-6 last:border-0">
           <TransactionEntry
             tx={tx}
-            onUpdate={(updateData, clerk) => onUpdate(tx, updateData, clerk)}
-            onReset={(clerk) => onReset(tx, clerk)}
+            onUpdate={(decision, logClerk) => onUpdate(tx, decision, logClerk)}
+            onReset={(note, logClerk) => onReset(tx, note, logClerk)}
             isSaving={isSaving}
             userDataId={ud.id}
             canResetBuyCrypto={canResetBuyCryptoAmlForReview(tx)}

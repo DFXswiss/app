@@ -144,6 +144,10 @@ export interface PasskeyEmailStepProps {
   onSwitch: (address: string) => void;
   // Back to the passkey sign-in; while busy it gives the running step up.
   onBack: () => void;
+  // false outside a wallet page (/login): the arrow of the app header is the way back there, so the step draws no
+  // second one at the top left, and the passkey stays reachable as an alternative path among its actions (a locked
+  // e-mail account of the tab would otherwise show this step again after every new start). Default true.
+  backAtTopLeft?: boolean;
 }
 
 // The login step (address, password) and the create step (address, password, repeat, wallet name). The checks here are
@@ -163,6 +167,7 @@ export default function PasskeyEmailStep({
   onCreate,
   onSwitch,
   onBack,
+  backAtTopLeft = true,
 }: PasskeyEmailStepProps): JSX.Element {
   const { translate } = useSettingsContext();
   const min = String(PASSWORD_MIN_LENGTH);
@@ -215,7 +220,7 @@ export default function PasskeyEmailStep({
       variant={create ? 'signup' : 'start'}
       // The way back to the passkey login, at the top left (CONTRIBUTING.md, "Navigation: the way back"); while a step
       // runs it gives it up.
-      back={{ label: t(PASSKEY_EMAIL_TO_PASSKEY), onClick: onBack }}
+      back={backAtTopLeft ? { label: t(PASSKEY_EMAIL_TO_PASSKEY), onClick: onBack } : undefined}
       actions={
         <>
           <PasskeyFlowButton
@@ -230,6 +235,10 @@ export default function PasskeyEmailStep({
             onClick={() => onSwitch(normalizePasskeyEmail(address))}
             disabled={busy}
           />
+          {/* Outside a wallet page: an alternative path, not a way back (it gives a running step up, as the arrow did). */}
+          {backAtTopLeft ? null : (
+            <PasskeyFlowButton tone="secondary" label={t(PASSKEY_EMAIL_TO_PASSKEY)} onClick={onBack} />
+          )}
         </>
       }
     >

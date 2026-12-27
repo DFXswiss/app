@@ -278,6 +278,11 @@
     "as": "guest",
     "text": "Choose how to continue"
   },
+  "/login/key-pair": {
+    "as": "guest",
+    "text": "Key pair (suitable for AI agents)",
+    "keeps": "This login method is not available."
+  },
   "/login/mail": {
     "as": "guest",
     "text": "Email address"
@@ -560,8 +565,7 @@
   },
   "/wallet/buy": {
     "as": "wallet",
-    "text": "Exchange rate",
-    "keeps": "0"
+    "text": "You spend"
   },
   "/wallet/fiat-balance": {
     "as": "customer",
@@ -594,7 +598,8 @@
   },
   "/wallet/sell": {
     "as": "wallet",
-    "text": "Complete transaction in your wallet"
+    "text": "Exchange rate",
+    "keeps": "0"
   },
   "/wallet/send": {
     "as": "wallet",

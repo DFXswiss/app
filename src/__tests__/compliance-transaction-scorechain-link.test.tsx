@@ -101,6 +101,7 @@ function renderTable(row: TransactionInfo): void {
         bankDatas={[]}
         userData={{ id: USER_DATA_ID } as any}
         userDataId={USER_DATA_ID}
+        canPerformActions
         onExpandBankTx={jest.fn()}
         onExpandCryptoInput={jest.fn()}
         onExpandBankData={jest.fn()}

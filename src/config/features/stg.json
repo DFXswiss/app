@@ -14,6 +14,7 @@
   "realunitCustomerExport": false,
   "walletTradePages": true,
   "walletBuyFlow": false,
+  "walletSellFlow": false,
   "walletFiatValues": true,
   "walletCustomFee": true,
   "walletUltraFee": true,
@@ -46,5 +47,6 @@
   "walletReferral": false,
   "complianceBankDataReReview": true,
   "walletSupport": false,
-  "walletKyc": false
+  "walletKyc": false,
+  "sparPlaceDetails": false
 }

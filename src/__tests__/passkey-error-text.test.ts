@@ -250,6 +250,35 @@ describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wa
   });
 });
 
+// @dfx.swiss/wallet 2.0.0-beta.10 (DFXswiss/packages#405): BitcoinSend re-checks the prepared transaction after the
+// review and again right before the signature, and runs the app's check between the passkey confirmation and the
+// signature (`beforeSign`). Each refusal signs nothing and releases the prepared transaction, so each text says that
+// nothing was sent, written out here: a change of the table fails.
+describe('the refusals of the re-check before the signature (wallet 2.0.0-beta.10)', () => {
+  it.each<[string, string]>([
+    ['prepare-expired', 'This payment has expired. Nothing was sent. Please start it again.'],
+    [
+      'prepare-changed',
+      'The payment no longer matches what you confirmed. Nothing was sent. Please start the payment again.',
+    ],
+    ['sign-check-refused', 'This payment can no longer be signed. Nothing was sent. Please start it again.'],
+  ])('wallet code %s', (code, text) => {
+    expect(passkeyErrorText(new WalletError(code, `internal detail of ${code}`))).toBe(text);
+    expect(passkeyErrorMessage(new WalletError(code, `internal detail of ${code}`))).not.toBe(PASSKEY_ERROR_FALLBACK);
+    expect(lastUnshownErrorCode()).toBeUndefined();
+    expect(passkeyErrorCode(new WalletError(code))).toBe(code);
+  });
+
+  it('keeps the code of a refusal whose check threw, and shows the text of the refusal, not of its cause', () => {
+    const thrown = new WalletError('sign-check-refused', 'The transaction could not be checked: nothing was signed', {
+      cause: new Error('session store unreadable'),
+    });
+    expect(passkeyErrorText(thrown)).toBe(
+      'This payment can no longer be signed. Nothing was sent. Please start it again.',
+    );
+  });
+});
+
 describe('wallet package codes', () => {
   it.each(Object.entries(WALLET_PACKAGE_ERROR_TEXTS))('%s', (code, text) => {
     const error = /^[A-Z]/.test(code)
