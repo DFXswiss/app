@@ -209,6 +209,10 @@ export async function pathState(guard: Guard, ask: () => Promise<unknown>): Prom
   }
 }
 
+// The steps of a running renewal that a proven token of another tab ends (see check): the renewal has not asked for
+// a touch yet, or its prompt is open or its touch is being verified.
+const RENEWAL_ENDS_ON: HardwareKeyGateStep[] = ['checking', 'working', 'confirm', 'touch'];
+
 // Tokens for which the API said that no proof is needed; the gate of the next staff screen does not ask again.
 const openTokens = new Set<string>();
 
@@ -358,6 +362,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const optionsRefusals = useRef(0);
   // the token whose proof a renewal renews
   const renewedToken = useRef<string | undefined>(undefined);
+  // the running attempt signs or registers through the helper, or registers a WebAuthn credential: a new proven token of
+  // another tab does not cut it off (see check). Every new attempt clears it
+  const proofRunning = useRef(false);
 
   // a patch that changes nothing keeps the state object, so it causes no render
   const update = useCallback(
@@ -505,6 +512,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const startAttempt = useCallback((): Guard => {
     endAttempts();
     const id = attempt.current;
+    proofRunning.current = false;
     update({ credentialWaits: false });
     return <T>(promise: Promise<T>): Promise<T> =>
       promise.then(
@@ -640,6 +648,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
   const register = useCallback(async () => {
     const guard = startAttempt();
+    proofRunning.current = true;
     update({ step: 'touch' });
     try {
       const options = await guard(api.createWebAuthnRegistrationOptions());
@@ -749,6 +758,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
             // no active key of the account at all: the helper adds its YubiKey as the first key and signs in with it,
             // without a touch or a click
             update({ step: 'working' });
+            proofRunning.current = true;
             try {
               await registerWithHelper(guard, helper);
             } catch (e) {
@@ -797,6 +807,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
           // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
           update({ step: 'working' });
+          proofRunning.current = true;
           await loginWithHelper(guard, helper);
         } catch (e) {
           // the helper cannot register its YubiKey (outdated; the first key, or the account's own Pending key): this step
@@ -805,6 +816,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // connection problem there (for example lost login options) is a screen of this step as well, names the
           // outdated helper and waits for "Try again" instead of running the helper path again by itself.
           if (isHelperOutdated(e)) {
+            // the helper signs and registers nothing more in this attempt: the WebAuthn path follows
+            proofRunning.current = false;
             update({ helperOutdated: true });
             return await toWebAuthn(guard, status, true);
           }
@@ -888,11 +901,15 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     webAuthnUnavailable.current = false;
     update({ helperOutdated: false });
     const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofRoles);
-    // a new proven token (another tab) neither closes a renewal nor stops the renewal whose prompt or check is running.
-    // While the renewal only waits for the page to come in front ('confirm'), a proven token other than the renewed one
-    // makes it needless: it ends without a prompt and the page shows again
+    // A proven token other than the renewed one (another tab proved meanwhile) makes a running renewal needless: while it
+    // reads the status ('checking', 'working'), waits for the page to come in front ('confirm'), loads the login options
+    // ('touch') or verifies a touch ('working'), it ends and the page behind shows again, without a prompt. An open
+    // prompt of the browser is aborted with it (endAttempts), as for every attempt that ends: a browser keeps one prompt
+    // at a time, and cancelling a needless prompt would else end on the cancelled screen over a proven session. A
+    // signature or registration of the helper and a WebAuthn registration run on (proofRunning), and so does a renewal
+    // on any other screen (an error, a cancelled touch, a wait): the new token neither closes nor restarts it.
     if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) {
-      if (stepRef.current === 'confirm' && token !== renewedToken.current) {
+      if (token !== renewedToken.current && RENEWAL_ENDS_ON.includes(stepRef.current) && !proofRunning.current) {
         endAttempts();
         update({ step: 'open', renewal: false });
       }
