@@ -1,6 +1,6 @@
-## Summary
+**EN:** <!-- what the change does, in plain sentences, at most four -->
 
-<!-- What does this PR change and why? -->
+**DE:** <!-- the same in natural German, at most four sentences -->
 
 ## Production impact
 

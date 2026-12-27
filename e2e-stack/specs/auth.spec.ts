@@ -52,7 +52,12 @@ import {
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
-import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+import {
+  ensurePasskeyPage,
+  installVirtualPasskey,
+  PASSKEY_PAGE_ORIGIN,
+  SIGN_IN,
+} from './passkey-virtual-authenticator';
 
 const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
@@ -858,44 +863,7 @@ test.describe('Auth area e2e', () => {
     return offered;
   }
 
-  test('the key pair tile opens /login/key-pair and the way back leads to /login', async ({ page }) => {
-    // The harness's page host frontend.e2e.test is no test host, so the feature tree offers the tile there only with
-    // ?feature=Agent (src/config/feature-tree.ts); without it the login card has no such tile. A frontend on a test host
-    // (E2E_FRONTEND_URL on localhost) shows the tile anyway, so the absence is checked only on another host.
-    await page.goto('/login?lang=en');
-    await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
-    if (!['localhost', '127.0.0.1'].includes(new URL(page.url()).hostname)) {
-      await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
-    }
-    await page.goto('/login?lang=en&feature=Agent');
-    if (!testSwitch('agentWalletLogin')) {
-      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
-      await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
-      await page.goto('/login/key-pair?lang=en');
-      await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible();
-      await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
-      return;
-    }
-    await page.locator(KEY_PAIR_TILE).click();
-    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login/key-pair');
-    await expect(page.locator(KEY_PAIR_TILE)).toHaveCount(0);
-    await headerBackButton(page).click();
-    await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login');
-    await expect(page.locator(KEY_PAIR_TILE)).toBeVisible();
-  });
-
-  test('/login/key-pair says only that the login is not available while the DFX API does not have it', async ({
-    page,
-  }) => {
-    test.skip(
-      !testSwitch('agentWalletLogin'),
-      'the switch agentWalletLogin is off: the address shows the login choices',
-    );
-    test.skip(await keyPairLoginOffered(), 'the DFX API of this run has the key pair login');
-    await page.goto('/login/key-pair?lang=en');
-    await expect(page.getByRole('status')).toHaveText('This login method is not available.', { timeout: 15000 });
-    await expect(page.locator('form[name="key-pair-login"]')).toHaveCount(0);
-  });
+  // The tile, the way back and the page without the login of the API: shared/key-pair-login.spec.ts.
 
   test('an agent logs in twice with its key pair and reaches the same account', async ({ page, browser }) => {
     test.setTimeout(90000);
@@ -1588,14 +1556,18 @@ test.describe('Auth area e2e', () => {
     expect(sent).toEqual(['/v1/log/clientError']);
   });
 
-  test('/wallet opens the passkey login form without the feature flag', async ({ page }) => {
+  test('/wallet asks for the passkey by itself without the feature flag and rests on the choice once refused', async ({
+    page,
+  }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
 
     expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole('button', { name: 'Log in with existing wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+    await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
@@ -1665,7 +1637,7 @@ test.describe('Auth area e2e', () => {
     await page.getByRole('button', { name: 'Open wallet' }).click();
 
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
   });
 
   // The old page /wallet/waystone is gone (owner decision of 2026-12-18): Waystone is a network of the main wallet
@@ -1703,7 +1675,9 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the unlock form', async ({ page }) => {
+  test('/?feature=Passkey: the home Wallet tile and the menu entry Wallet open the sign-in of the wallet', async ({
+    page,
+  }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
     // The switch walletEntryPoints (on in test.json) would show both entries without the flag; switched off, only
@@ -1719,7 +1693,7 @@ test.describe('Auth area e2e', () => {
     await tile.click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     expect(new URL(page.url()).searchParams.get('feature')).toBe('Passkey');
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
 
     // The menu entry Wallet, opened from the start page.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
@@ -1730,7 +1704,7 @@ test.describe('Auth area e2e', () => {
     await menu.getByText('Wallet', { exact: true }).click();
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
     await expect(page.getByRole('navigation')).toHaveCount(0);
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
   });
 
   test('a third-party page that frames the app never gets the passkey wallet, also after in-app navigation', async ({
