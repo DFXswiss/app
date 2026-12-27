@@ -93,6 +93,18 @@
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
+      "path": "/v1/auth/challenge",
+      "why": "the company challenge of the WalletPartner dashboard (shared/wallet-partner-dashboard.spec.ts) for a random address that is no company wallet: it answers 400 and stores nothing"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v2/kyc/client/payments/summary",
+      "why": "the WalletPartner payment summary without a session (shared/wallet-partner-dashboard.spec.ts): it answers 401 and reads nothing"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/*",
       "why": "passkey wallet (shared/wallet-sell.spec.ts): what the open wallet reads of its own account at wallet-api (config, settings, assets, addresses, history, portfolio, its event stream and sign requests)"
     },
