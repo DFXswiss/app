@@ -4606,13 +4606,21 @@ as before. For example:
 gh workflow run visual.yml --repo DFXswiss/app --ref <your branch> -f specs='kyc-tax-residence.spec.ts'
 ```
 
-The job of a partial run, of either workflow, prints one line
-`test-run <start> <seconds> <cores> <pass|fail> <name>` in its log for every run
-of `scripts/test-runs/runs.json` whose files all ran in it
-(`scripts/test-runs/job-runs.js` of the workflow's own commit): pass when its
-tests passed, fail when they failed, as `start.js` decides it. A run of which
-only some files ran gets no line, and neither does any run of a job whose tests
-were cancelled or did not start. A shard prints none: Playwright cuts the suite
+The job of a full-stack partial run runs, after the tests, the route gate of
+each named file against the navigations it recorded (`E2E_ROUTES_OF=<file>`, as
+`e2e-stack/scripts/tests.sh` checks it after a run of whole spec files), within
+the time of the tests. The job of a partial run, of either workflow, prints one
+line `test-run <start> <seconds> <cores> <pass|fail> <name>` in its log for
+every run of `scripts/test-runs/runs.json` whose files all ran completely in it
+(`scripts/test-runs/job-runs.js` of the workflow's own commit). It judges each
+file by Playwright's json report of the job: a file ran completely when at
+least one of its tests ended and none was interrupted or never started; a file
+the project configuration leaves out has no tests there and did not run. Of a
+full-stack file its route gate must also have run. A run's line is fail when a
+test of its own files or (full-stack) the route gate of one of them failed,
+else pass, as `start.js` decides it; a red run turns no other run's line red. A
+run of which a file did not run completely gets no line, and neither does any
+run of a job whose tests were cancelled or did not start. A shard prints none: Playwright cuts the suite
 by tests, so no shard knows that it ran every file of a run. The seconds of a
 line are the time of the job's tests: for the full-stack E2E from the moment the
 stack is up, so loading the images and bringing the stack up count for no run,

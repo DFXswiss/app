@@ -35,9 +35,11 @@
 # against the spec files of the resolved app commit: a bare *.spec.ts name or shared/<bare name> for a file of
 # e2e-stack/specs/shared/, no other folder or path form; a regular file there, no symlink; a spec of the browser
 # project) before any image is built, and passes the checked names on as its output `specs`; the input itself never
-# reaches a shell script. The job prints one line `test-run …` for each run of scripts/test-runs/runs.json (of the
-# workflow's commit) whose files all ran in it (scripts/test-runs/job-runs.js), which start.js --record enters from the
-# saved job log. A partial run is never a full run:
+# reaches a shell script. After the tests the job runs the route gate of each checked file (E2E_ROUTES_OF, as
+# e2e-stack/scripts/tests.sh after a run of whole spec files). It prints one line `test-run …` for each run of
+# scripts/test-runs/runs.json (of the workflow's commit) whose files all ran completely in it by Playwright's json report
+# and whose route gate ran (scripts/test-runs/job-runs.js), which start.js --record enters from the saved job log. A
+# partial run is never a full run:
 # - its run name starts with `Full-stack E2E (partial: <specs>; ` instead of `Full-stack E2E (branch `;
 # - no shard runs, and the summary job "Full-stack E2E (…)" with the route gate over the whole suite is skipped and
 #   renamed `Full-stack E2E (partial run, not run; …)`, so no job of it carries the name other gates read;
@@ -592,8 +594,9 @@ jobs:
         run: bash e2e-stack/scripts/down.sh
 
   # A partial run (input specs): the checked spec files on one stack, the same steps as a shard with these files in place
-  # of --shard. Its name says partial, it runs no route gate (E2E_FULL_RUN empty: it claims no coverage of the whole
-  # suite) and it passes when these files passed.
+  # of --shard. Its name says partial, it runs no route gate over the whole suite (E2E_FULL_RUN empty: it claims no
+  # coverage of the whole suite) but the route gate of each of its files (E2E_ROUTES_OF), and it passes when these files
+  # and their route gates passed.
   partial:
     name: Partial run (${{ needs.heads.outputs.files }})
     needs: [heads, api-image, images]
@@ -681,8 +684,10 @@ jobs:
         run: echo "at=$(date -u +%s.%N)" >> "$GITHUB_OUTPUT"
 
       # Only the checked names (heads output specs), checked once more here with the pattern of scripts/test-runs/specs.js
-      # (a bare name or shared/<bare name>, a regular file, no symlink), each as one argument specs/<name>. Its output also
-      # goes to a file of the runner, which is not published; the step "Name the test runs this job ran" reads it.
+      # (a bare name or shared/<bare name>, a regular file, no symlink), each as one argument specs/<name>. The json
+      # reporter writes Playwright's own record of which test of which file ran and how it ended into the container
+      # (/work/results.json); "Collect the results" copies it to a file of the runner, which is not published, and the step
+      # "Name the test runs this job ran" reads it.
       - name: Run the named spec files
         id: tests
         env:
@@ -707,8 +712,45 @@ jobs:
             --env-file e2e-stack/.env.generated \
             -f e2e-stack/compose.yml \
             -f e2e-stack/compose.tests.yml \
-            run --name dfx-e2e-stack-tests tests \
-            --project=chromium --reporter=blob,list "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log"
+            run --name dfx-e2e-stack-tests -e PLAYWRIGHT_JSON_OUTPUT_NAME=/work/results.json tests \
+            --project=chromium --reporter=blob,list,json "${args[@]}"
+
+      # The route gate of each checked file against the navigations this job recorded, as e2e-stack/scripts/tests.sh
+      # checks it after a run of whole spec files and start.js runs it with each e2e run: the file must have opened every
+      # route it claims (E2E_ROUTES_OF=<name>). One gate per file, so a run's gate judges its own files alone (the gate
+      # of several files is the gate of each of them: a claim is judged by the navigations of its own file); its own
+      # output directory keeps the recorded navigations. Part of the time of the tests, as in start.js. Each result goes
+      # to a file of the runner (`<pass|fail> <name>`, not published), which "Name the test runs this job ran" reads; a
+      # gate that did not run writes no line, and its file's run gets no line. The gate over the whole suite stays with
+      # the job `result`, which a partial run skips.
+      - name: Check the routes of the named spec files
+        id: gate
+        if: always() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')
+        env:
+          SPECS: ${{ needs.heads.outputs.specs }}
+        run: |
+          set -uo pipefail
+          mapfile -t files < <(jq -r '.[]' <<< "$SPECS")
+          status=0
+          for name in "${files[@]}"; do
+            if ! [[ "$name" =~ ^(shared/)?[A-Za-z0-9][A-Za-z0-9._-]*\.spec\.ts$ ]] || [[ "$name" == *..* ]] || [ -L "e2e-stack/specs/${name}" ] || [ ! -f "e2e-stack/specs/${name}" ]; then
+              echo "::error::Refused spec file name from Resolve heads."
+              exit 1
+            fi
+            if E2E_FULL_RUN='' E2E_ROUTES_OF="$name" docker compose \
+              -p dfx-e2e-stack \
+              --env-file e2e-stack/.env.generated \
+              -f e2e-stack/compose.yml \
+              -f e2e-stack/compose.tests.yml \
+              run --rm tests \
+              --project=coverage-gate --no-deps --grep=@coverage-gate --reporter=list --output=/tmp/route-gate; then
+              echo "pass ${name}" >> "$RUNNER_TEMP/route-gate.txt"
+            else
+              echo "fail ${name}" >> "$RUNNER_TEMP/route-gate.txt"
+              status=1
+            fi
+          done
+          exit "$status"
 
       - name: Note the end of the tests
         id: end
@@ -722,6 +764,8 @@ jobs:
           mkdir -p partial-out
           docker cp dfx-e2e-stack-tests:/work/blob-report partial-out/blob-report
           docker cp dfx-e2e-stack-tests:/work/test-results partial-out/test-results
+          # The json report goes to the runner only, never into the published results.
+          docker cp dfx-e2e-stack-tests:/work/results.json "$RUNNER_TEMP/results.json"
           # The same published services as a shard (e2e-stack/public-log-services.txt); never the private API.
           compose=(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml)
           mapfile -t services < <("${compose[@]}" config --services | grep -Fx -f <(grep -vE '^[[:space:]]*(#|$)' e2e-stack/public-log-services.txt))
@@ -760,9 +804,10 @@ jobs:
             scripts/test-runs
           persist-credentials: false
 
-      # One line `test-run …` per run of scripts/test-runs/runs.json whose files all ran here, for
-      # `node scripts/test-runs/start.js --record <saved log>`; none for a run that ran in part, or when the tests were
-      # cancelled or did not start.
+      # One line `test-run …` per run of scripts/test-runs/runs.json whose files all ran completely here by Playwright's json
+      # report and whose route gate ran, for `node scripts/test-runs/start.js --record <saved log>`: fail when a test of its
+      # own files or the route gate of one of them failed. None for a run of which a file did not run completely, or when
+      # the tests were cancelled or did not start.
       - name: Name the test runs this job ran
         if: always()
         env:
@@ -773,7 +818,8 @@ jobs:
         run: |
           set -euo pipefail
           node tools/scripts/test-runs/job-runs.js --group e2e --files "$FILES" --start "$START" --end "$END" \
-            --cores "$(nproc)" --outcome "$OUTCOME" --log "$RUNNER_TEMP/tests.log"
+            --cores "$(nproc)" --outcome "$OUTCOME" --report "$RUNNER_TEMP/results.json" \
+            --gates "$RUNNER_TEMP/route-gate.txt"
 
       - name: Merge the report
         if: always()
@@ -819,7 +865,7 @@ jobs:
             row wallet-api "$WALLET_API" wallet_api
             row front-api "$FRONT_API" front_api
             echo
-            echo "Result of these files: ${STATUS}."
+            echo "Result of these files and the route gate of each: ${STATUS}."
             echo 'No shard ran and the route gate over the whole suite did not run: this run is no evidence of a full run, for no release gate and no row of docs/test-results.csv. The HTML report is the artifact `full-stack-e2e-partial-report`, the raw results and the logs of the services listed in `e2e-stack/public-log-services.txt` the artifact `e2e-partial`.'
           } >> "$GITHUB_STEP_SUMMARY"
 
