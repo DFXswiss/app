@@ -618,12 +618,6 @@ jobs:
       E2E_TESTS_IMAGE: dfx-e2e-stack-tests:e2e
       E2E_PUBLIC_LOGS: '1'
     steps:
-      # The start of the test runs this job ran (step "Name the test runs this job ran"), as start.js times a run of
-      # `npm run e2e:stack`: with bringing the stack up.
-      - name: Note the start
-        id: start
-        run: echo "at=$(date -u +%s.%N)" >> "$GITHUB_OUTPUT"
-
       - name: Check out the app (harness)
         uses: actions/checkout@v4
         with:
@@ -678,6 +672,13 @@ jobs:
             echo "::error::front-api does not reach the API at the resolved commit ${API_SHA}."
             exit 1
           fi
+
+      # The start of the test runs this job ran (step "Name the test runs this job ran"), after the stack is up: the row of
+      # an e2e run holds the time of its tests alone, as start.js times it (CONTRIBUTING.md, Heavy tests and response
+      # times); loading the images and bringing the stack up are no time of a run.
+      - name: Note the start of the tests
+        id: start
+        run: echo "at=$(date -u +%s.%N)" >> "$GITHUB_OUTPUT"
 
       # Only the checked names (heads output specs), checked once more here with the pattern of scripts/test-runs/specs.js
       # (a bare name or shared/<bare name>, a regular file, no symlink), each as one argument specs/<name>. Its output also

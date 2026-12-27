@@ -9,7 +9,8 @@
  *
  * <names> are the spec files the job ran, separated by spaces, as runs.json names the files of a run of that group
  * (e2e: below e2e-stack/specs/, visual: below e2e/). <time> is a time in seconds since 1970 (`date -u +%s.%N`): --start
- * when the job began, --end when its tests ended. <outcome> is the outcome of the step that ran the tests, <file> its
+ * when its tests began (e2e: after the stack is up, as the row of an e2e run holds the time of its tests alone; visual:
+ * with the install, as start.js times that group), --end when they ended; every line of one job gets that time. <outcome> is the outcome of the step that ran the tests, <file> its
  * output. Each workflow runs this file of its own commit (github.workflow_sha) with runs.json beside it.
  *
  * It prints one line `test-run <start> <seconds> <cores> <pass|fail> <name>` for every run of the group whose files all

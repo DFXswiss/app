@@ -4613,7 +4613,12 @@ of `scripts/test-runs/runs.json` whose files all ran in it
 tests passed, fail when they failed, as `start.js` decides it. A run of which
 only some files ran gets no line, and neither does any run of a job whose tests
 were cancelled or did not start. A shard prints none: Playwright cuts the suite
-by tests, so no shard knows that it ran every file of a run.
+by tests, so no shard knows that it ran every file of a run. The seconds of a
+line are the time of the job's tests: for the full-stack E2E from the moment the
+stack is up, so loading the images and bringing the stack up count for no run,
+as for the row of an `e2e` run above; for visual regression with the install,
+as `start.js` times it. When one job runs several test runs, each of their
+lines holds the time of all the job's tests.
 
 Heavy test runs of an app pull request may run on these GitHub-hosted runners
 under two conditions: Review 1 of that pull request is finished without a
