@@ -14,6 +14,7 @@ import type { Page } from '@playwright/test';
 import { cleanupCreatedData, expect, test, waitForRow } from './fixtures';
 import {
   backToDesk,
+  chooseDeskAction,
   installPrfAuthenticator,
   openReceiveAddress,
   openWallet,
@@ -46,7 +47,7 @@ test.describe('Passkey wallet: own bank purchase while buying is paused', () => 
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     const openTile = async () => {
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await bankPurchaseFromReceive(page);
     };
     // The first visit of the buy page signs the wallet in to DFX, which opens its account.

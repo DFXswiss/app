@@ -2979,7 +2979,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await backToDesk(page, 'Receive');
     await walletBuyCases(page, {
       address,
-      openReceive: () => page.getByRole('button', { name: 'Receive', exact: true }).click(),
+      openReceive: () => chooseDeskAction(page, 'Receive'),
       // The reload opens the wallet again on the page it stood on (Receive after the buy page's Back), then the desk.
       reopen: async () => {
         await page.reload();
@@ -3007,7 +3007,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     const openTile = async () => {
-      await page.getByRole('button', { name: 'Receive', exact: true }).click();
+      await chooseDeskAction(page, 'Receive');
       await bankPurchaseFromReceive(page);
     };
     // The reload opens the wallet again on the page it stood on, then the desk (deskAfterReload).
