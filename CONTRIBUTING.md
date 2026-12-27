@@ -119,7 +119,7 @@ method. The facts of this repository:
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - An app pull request never waits for the backend (see [No app pull request waits for the
   backend](#no-app-pull-request-waits-for-the-backend)).
-- Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
+- `develop` deploys
   only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
   deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
   Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two valid approvals from whitelisted keys (owner decision 2026-12-14); a merge into `main` is
@@ -145,12 +145,20 @@ Who merges and on which conditions says the A38 method,
 this repository:
 
 - the production branch is `main`;
-- the Hub's check run `agent/approval` and the light checks of the head are green. A skipped check is no green
-  evidence, although GitHub counts it as passing (**Merging** under [What runs where](#what-runs-where));
-- a pull request into `develop` has the reviews and the checks of the method, and the Hub's check run `agent/approval`. The release
+- every required check is green: a check that is red, ends in an error, is cancelled or is absent is not green, and a
+  skipped check is no green evidence (see the [CI start rule](#ci-start-rule)). GitHub counts a skipped check as
+  passing;
+- for a pull request into `develop`: the reviews of the method hold for the final head, the light checks of that head
+  must have run and ended with `success`, and the Hub's check run `agent/approval` on that head is green. The release
   pull request into `staging` carries only commits that passed this in their own pull requests into `develop`; A38
   does not apply to it (`.github/pr-guard.json` excludes `staging`), and it is merged with a merge commit only after
   the changes it carries passed their tests on Develop;
+- a release pull request, into `staging` or into `main`, gets no review records and no `agent/approval`
+  (`.github/pr-guard.json` excludes both branches). Its checks are the checks of the push run of its head (DEV CI/CD for
+  `develop`, STG CI/CD for `staging`, see [Default CI budget](#default-ci-budget)), `Release source branch` and, for the
+  release pull request into `main`, the statuses of the release gate `release gate`;
+- `develop` reaches `staging` only through the release pull request; a direct push or a local merge into `staging` is
+  not allowed.
 
 Not settled by the rule yet: the technical enforcement through GitHub permissions and CI checks, and the test procedure
 for a deactivation.
@@ -215,7 +223,8 @@ repository:
   [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
   rollout](#production-rollout)).
 
-The only
+Interpretation, by the session that wrote this rule down (the owner may correct it): the rule holds for the versioned
+configuration files at every commit of every branch, so `stg.json` equals `prd.json` in every switch. The only
 difference left is one in time: for the versioned files between the deployment of `staging` and a person's merge of
 the release into `main`, for the running Production until that commit is rolled out after the two approvals (see
 [Production rollout](#production-rollout)), and for an emergency switch-off until its follow-up configuration pull
@@ -1016,9 +1025,8 @@ repository:
 
 - **Forbidden:** a switch in `src/config/features/` for a feature that depends on the backend (the DFX API or
   wallet-api).
-- Where such a feature has a switch, the switch is defined in the backend (wallet-api for a feature of the DFX Web
-  Wallet), and the API reports its state live, at runtime. The app reads that state and follows it, without a value of
-  its own, a copy made at build time or a guess. A missing or unknown state means off.
+- The backend that holds the switch of a feature of the DFX Web Wallet is wallet-api. The app reads the state the API
+  reports live, at runtime, never a copy made at build time or a guess.
 - A feature that lives entirely in the app, and only such a feature, may have its switch in the app, in
   `src/config/features/` ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)).
 - Review: a new app switch for a feature that depends on the backend blocks the merge.
@@ -1155,12 +1163,12 @@ cover API data with and without the feature.
 | Staging     | `staging` | `.github/workflows/stg.yml` | `src/config/features/stg.json` |
 | Production  | `main`    | `.github/workflows/prd.yml` | `src/config/features/prd.json` |
 
-Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
+The release path is `develop` -> `staging` -> `main`: a push to `develop`
 deploys DEV and a push to `staging` deploys STG; `main` holds what may go to PRD, and PRD is rolled out only after two
 valid approvals from whitelisted keys (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
 runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
-`staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
-nobody opens a release pull request by hand. The check `Release source branch` runs only for the release pull requests
+`staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open.
+The check `Release source branch` runs only for the release pull requests
 (head this repository's `develop` into `staging`, or its `staging` into `main`). Under the
 [CI start rule](#ci-start-rule) its job is skipped on any other pull request into `staging` or `main`, without a
 runner, and GitHub counts that skip as passing: such a pull request is not allowed, and nothing but this rule and the
@@ -1281,8 +1289,11 @@ How the tests cover both states:
 ### A task opens only the pull requests of its job
 
 The rule is in the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#draft-and-lifecycle). In this
-repository a violation of the 100 ms rule beside a task's job is documented in `docs/100-ms-inventory.md`, not repaired; what holds for a call or page of the job itself
-says [Every page and every API call within 100 ms](#every-page-and-every-api-call-within-100-ms).
+repository a violation of the 100 ms rule beside a task's job is documented, not repaired: in `docs/100-ms-inventory.md`
+in the pull request of the task's job when that pull request is in this repository and its scope allows a document
+change, otherwise (another repository, or a switch pull request that changes only its switch lines) in the task's
+answer. What holds for a call or page of the job itself says
+[Every page and every API call within 100 ms](#every-page-and-every-api-call-within-100-ms).
 
 ### CI start rule
 
@@ -1682,8 +1693,8 @@ The `staging` branch deploys to [stg-app.dfx.swiss](https://stg-app.dfx.swiss).
 Under the
 [Development and release workflow](#development-and-release-workflow), `staging`
 receives `develop`: once the change passed its tests on Develop, the release
-pull request `develop` -> `staging` is merged (see [Who merges](#who-merges)), and
-the agent then tests on Staging. Do not merge other
+pull request `develop` -> `staging` is merged when the conditions of
+[Who merges](#who-merges) are met on its head, and the agent then tests on Staging. Do not merge other
 branches into `staging`, and do not rebase or force-push it: Staging shows the
 state of `develop` that is being tested for Production. The check
 `Release source branch` runs only for the release pull request from this
@@ -3087,7 +3098,8 @@ smoke, full-stack E2E, visual regression and CodeQL).
 A38 does not replace those GitHub checks. The trusted `.github/pr-guard.json`
 sets `"public_ci_on_github": true`, so a pull request needs no `local_ci`
 record: the gate records the reason `public repository`, and the required
-GitHub checks of `lifecycle.required_checks` must be green. A
+GitHub checks of `lifecycle.required_checks` must be green. The reviews,
+the required checks and a pull request without conflict stay required. A
 `local_ci` record that is given anyway only covers the light local jobs in
 `.github/a38.json` (`npm run lint` and `npm run format:md:check`). Do not run
 Jest, production builds, widget builds, handbook Docker, or full-stack E2E
