@@ -2716,7 +2716,7 @@ view with Cancel; the sign-in is the one of Log in, and only this start asks `@d
   opens the prompt.
 - **After the passkey.** The page shows no wallet, only the DFX sign-in with the wallet's login address
   (`passkey-login-account.tsx`). Over the DFX session of another account it asks first. Then the tab goes on where every
-  login leads: the page that sent the visitor to sign in, else `/buy` (`loginTarget`). An expired target counts as none,
+  login leads: the page that sent the visitor to sign in, else `/buy` (`passkeyLoginTarget`). An expired target counts as none,
   also one that expires while the page asks or signs in. Like the DFX login of the open wallet it links the DFX account
   to the wallet once (`linkAfterDfxLogin` of `passkey-login-link.ts`), without holding up the way on.
 - **Staying on the page.** A dismissed or refused prompt and Cancel end on the choice "Do you already have a DFX Web

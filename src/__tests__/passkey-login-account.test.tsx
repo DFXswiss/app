@@ -3,7 +3,6 @@ import PasskeyLoginAccount from '../components/home/wallet/passkey-login-account
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
 import { takeFiatAfterLink } from '../components/home/wallet/passkey-login-link';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { LOGIN_RETURN_TTL_MS, rememberLoginReturn } from '../util/login-return';
 
 const mockNavigate = jest.fn();
 const mockConnect = jest.fn();
@@ -48,7 +47,7 @@ function session(token = 'token', withKeys = true): OpenPasskey {
   return { token, keys: withKeys ? keys : undefined } as unknown as OpenPasskey;
 }
 
-function step(open: OpenPasskey, loginReturn = '/buy') {
+function step(open: OpenPasskey, loginReturn = () => '/buy') {
   return (
     <PasskeyLoginAccount
       key={open.token}
@@ -82,7 +81,6 @@ describe('PasskeyLoginAccount', () => {
     mockGrant.mockReset().mockResolvedValue({ credential: 'grant', revoke: jest.fn() });
     mockGetLink.mockReset().mockResolvedValue({ state: 'active' });
     mockSaveLink.mockReset().mockResolvedValue({ state: 'active' });
-    window.sessionStorage.clear();
   });
 
   afterEach(() => act(() => setOpenPasskey(undefined)));
@@ -101,27 +99,24 @@ describe('PasskeyLoginAccount', () => {
     const open = session();
     const view = await renderStep(open);
     expect(mockNavigate).not.toHaveBeenCalled();
-    view.rerender(step(open, '/settings'));
+    view.rerender(step(open, () => '/settings'));
     await act(async () => finish());
     expect(mockNavigate.mock.calls).toEqual([['/settings', { replace: true }]]);
   });
 
-  // The page rendered with a fresh target; the question or the sign-in outlives the 30 minutes of the target.
-  it.each([
-    ['goes to a target that is still fresh', 0, '/partner/onboarding-fee'],
-    ['goes to /buy when the target expired meanwhile', LOGIN_RETURN_TTL_MS + 1, '/buy'],
-  ])('%s', async (_name, waited, expected) => {
+  // The question or the sign-in may outlive the target: it is read when the sign-in is done, not at the rendering.
+  it('reads the target only after the sign-in', async () => {
     let finish: () => void = () => undefined;
     mockConnect.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
-    const start = Date.now();
-    rememberLoginReturn('/partner/onboarding-fee', start);
+    let target = '/partner/onboarding-fee';
+    const loginReturn = jest.fn(() => target);
     const open = session();
     setOpenPasskey(open);
-    render(step(open, '/partner/onboarding-fee'));
-    const now = jest.spyOn(Date, 'now').mockReturnValue(start + waited);
+    render(step(open, loginReturn));
+    expect(loginReturn).not.toHaveBeenCalled();
+    target = '/buy';
     await act(async () => finish());
-    now.mockRestore();
-    expect(mockNavigate.mock.calls).toEqual([[expected, { replace: true }]]);
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
   });
 
   // The same step as at the DFX login of the open wallet (passkey-login-link.ts).

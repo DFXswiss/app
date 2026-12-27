@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import { LOGIN_DEFAULT_TARGET } from '../../../util/login-redirect';
-import { freshRedirectPath } from '../../../util/login-return';
 import { useBusinessClient } from './passkey-business-history';
 import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
@@ -18,15 +16,15 @@ interface PasskeyLoginAccountProps {
   session: OpenPasskey;
   // The page came through an invitation link that this sign-in has to carry (usePasskeyDfxAccount).
   invitation?: boolean;
-  // Where this login leads, read by the screen (home.screen.tsx): the page that asked for it, else the page every login
-  // leads to. Never a value of the URL.
-  loginReturn: string;
+  // Reads where this login leads now (passkeyLoginTarget of home.screen.tsx): the page that asked for it, while it is
+  // fresh, else the page every login leads to. Never a value of the URL. A wallet file reads no target itself.
+  loginReturn: () => string;
   // The waiting view of the sign-in (ConnectPasskey), shown while the DFX sign-in runs.
   waiting: JSX.Element;
 }
 
 // The second half of /login/passkey: the passkey is open, and the DFX account signs in with its login address; then the
-// tab goes on to `loginReturn`. The page shows no wallet. Over the live DFX session of another account it asks first
+// tab goes on to the page `loginReturn` names. The page shows no wallet. Over the live DFX session of another account it asks first
 // (SEC-275), like every DFX sign-in of the wallet; Cancel there and a failure stay on this page with a button that tries
 // again, without another passkey prompt. Leaving the page while the sign-in runs only drops the way on: a sign-in the DFX
 // API already accepts still opens the session, as with every login. Mounted per open passkey (key: its token), so another passkey starts afresh.
@@ -81,9 +79,8 @@ export default function PasskeyLoginAccount({
     if (!mounted.current || getOpenPasskey()?.token !== session.token) return;
     // The same history grant as at every DFX login of the wallet; it does not hold up the way on.
     linkAfterDfxLogin(dfxAccount, businessClient, session.token);
-    // A target of LOGIN_RETURN_PATHS may have expired since the last render (the question or the sign-in took its time):
-    // it counts as none then, as in passkeyLoginTarget of home.screen.tsx.
-    const target = freshRedirectPath(loginReturnRef.current) ?? LOGIN_DEFAULT_TARGET;
+    // Read only now: the target may have expired while the question or the sign-in took its time.
+    const target = loginReturnRef.current();
     navigate(target, { replace: true });
   }
 

@@ -187,7 +187,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 
 jest.mock('../components/home/wallet/passkey-login-account', () => ({
   __esModule: true,
-  default: ({ loginReturn }: { loginReturn: string }) => <div data-testid="login-account">{loginReturn}</div>,
+  default: ({ loginReturn }: { loginReturn: () => string }) => <div data-testid="login-account">{loginReturn()}</div>,
 }));
 
 jest.mock('../components/home/wallet/passkey-desk', () => ({
@@ -446,7 +446,7 @@ describe('ConnectPasskey', () => {
   // card's Log in, and no wallet shows.
   describe('/login/passkey (loginReturn)', () => {
     async function renderAuto(report: unknown = READY, withReturn = true) {
-      const loginReturn = withReturn ? '/partner/onboarding-fee' : undefined;
+      const loginReturn = withReturn ? () => '/partner/onboarding-fee' : undefined;
       mockCheckPasskeyPlatform.mockResolvedValue(report);
       const view = render(
         <ConnectPasskey
@@ -534,7 +534,7 @@ describe('ConnectPasskey', () => {
           rootRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          loginReturn="/partner/onboarding-fee"
+          loginReturn={() => '/partner/onboarding-fee'}
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}
@@ -3711,7 +3711,7 @@ describe('ConnectPasskey after a reload', () => {
           scrollRef={createRef<HTMLDivElement>()}
           wallet={'Passkey' as never}
           isConnect={false}
-          loginReturn="/partner/onboarding-fee"
+          loginReturn={() => '/partner/onboarding-fee'}
           onLogin={mockOnLogin}
           onCancel={mockOnCancel}
           onSwitch={mockOnSwitch}
@@ -4376,7 +4376,7 @@ describe('ConnectPasskey offline after a reload', () => {
         rootRef={createRef<HTMLDivElement>()}
         wallet={'Passkey' as never}
         isConnect={false}
-        loginReturn="/buy"
+        loginReturn={() => '/buy'}
         onLogin={mockOnLogin}
         onCancel={mockOnCancel}
         onSwitch={mockOnSwitch}
