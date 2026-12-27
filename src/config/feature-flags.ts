@@ -13,8 +13,9 @@ import test from './features/test.json';
 // bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
 // every switch as true or false and nothing else: a missing, unknown or non-boolean switch fails the type
 // check of the build and the Jest suite, and the app refuses to load such a file. Code reads a switch only
-// through FeatureFlags below, never a file directly. A feature that spans the DFX API and the app has its switch
-// only in the API, and the app follows it: the invitation flow reads GET auth/invite/config (src/util/invite-switches.ts).
+// through FeatureFlags below, never a file directly. Where the switch of a feature that spans the DFX API and
+// the app lives says the A38 method (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches);
+// for example, the invitation flow reads GET auth/invite/config (src/util/invite-switches.ts).
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
