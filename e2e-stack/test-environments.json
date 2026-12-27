@@ -12,6 +12,7 @@
   "environment-run.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "evm-signer.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "factories.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "feature-switches.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "fiat-balance.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "hardware-key.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "hardware-wallet.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
