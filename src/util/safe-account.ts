@@ -1,4 +1,4 @@
-import { CustodyAccount } from 'src/dto/safe.dto';
+import { CustodyAccessLevel, CustodyAccount } from '@dfx.swiss/react';
 
 /**
  * Whether the caller owns this Safe rather than merely being granted access to someone else's.
@@ -16,5 +16,5 @@ export function isOwnAccount(account: CustodyAccount): boolean {
  * selected Safe rather than the caller. Read (own or foreign) remains view-only.
  */
 export function canActOn(account: CustodyAccount): boolean {
-  return account.accessLevel === 'Write';
+  return account.accessLevel === CustodyAccessLevel.WRITE;
 }
