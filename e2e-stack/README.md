@@ -786,7 +786,8 @@ without one cannot be measured, and the command names it:
 - `keeps`: how a status message begins that the loaded page keeps showing.
 
 `measure.js` does not use the Docker stack but `scripts/page-stack.sh`: Postgres, the DFX API, front-api, wallet-api, the
-app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start. Then each page
+app and Chromium alone, small enough for a test VM of one core and 2 GiB. It builds them once per start, or takes the build
+`PAGE_STACK_BUILD` names (`page-stack.sh prepare <directory>`), which stays for the next start. Then each page
 gets a stack of its own with a new database and a network without a way out, and nothing of it stays, so two runs do not
 meet (only the browser stays, in Playwright's cache). The DFX API runs with the products its local configuration leaves
 off (`page-stack-api-build.js`), and `page-stack-indexer.js` stands in for the RealUnit indexer and the test chain,
