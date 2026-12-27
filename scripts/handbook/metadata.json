@@ -339,6 +339,10 @@
     "title": "Länderfelder: Hinweise",
     "description": "Ein Länderfeld, dessen Text kein Land der Liste nennt, zeigt beim Verlassen «Please select a country from the list» und bleibt leer. Ein Absenden mit unvollständigen Feldern markiert die Felder und zeigt «Please complete the marked fields.» über bzw. unter dem Button. Gezeigt auf der Rückerstattung des Kunden, in den KYC-Schritten Persönliche Daten (Privatperson und Organisation), Nationalität, wirtschaftlich Berechtigter (Hinweis beim Absenden der Fragen nach der Anzahl und nach dem Kontoinhaber, Adresse des Berechtigten und Adresse der Geschäftsführung), manuelle Identifikation und Adressänderung, beim Empfänger eines Zahlungslinks (nur Länderhinweis) sowie in den Mitarbeiterformularen manuelle Banktransaktion und Rückzahlung einer Banktransaktion. Die geöffnete Länderliste der Rückerstattung auf Deutsch, Französisch und Italienisch zeigt die Länder in der Sprache der App benannt und sortiert."
   },
+  "compliance-change-route-dialog": {
+    "title": "Compliance: Dialog «Route ändern»",
+    "description": "Der Dialog «Route ändern» der Compliance-Kundenansicht auf 1280 px und 390 px: geöffnet mit der aktuellen Route und dem Hinweis zum Mail-Versanddatum, mit gewählter neuer Kaufroute und nach einer Ablehnung der API, deren neu geladene Transaktion keine Änderung mehr erlaubt, mit dem Grund, der Fehlermeldung und gesperrter Bestätigung."
+  },
   "compliance-chargeback-dialog": {
     "title": "Compliance: Chargeback-Dialog",
     "description": "Der Chargeback-Dialog der Compliance-Kundenansicht auf 1280 px und 390 px: geöffnet mit den geladenen Rückerstattungsdaten, mit dem Hinweis «Please select a country from the list» für einen Ländertext ohne Treffer und nach einem Absenden mit unvollständigen Feldern mit «Please complete the marked fields.»."
