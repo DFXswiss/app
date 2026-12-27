@@ -53,14 +53,14 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
   // /partner-dashboard is not matched by its path: without the API's signal it must look exactly like an unknown path,
   // so the WalletPartner dashboard leaves out the wallet design itself (noWalletDesign) only while it shows
-  const isPartnerWorkspace = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
+  const isVipPartnerPageOrRealunitWallet = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
   const isMerchantPaymentLink = /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
   const usesWalletDesign =
     !isEmbedded &&
     !canClose &&
     !webComponent &&
     !isRealunitWorkspace &&
-    !isPartnerWorkspace &&
+    !isVipPartnerPageOrRealunitWallet &&
     !noWalletDesign &&
     !isMerchantPaymentLink &&
     modeUsesDfxStyle &&
