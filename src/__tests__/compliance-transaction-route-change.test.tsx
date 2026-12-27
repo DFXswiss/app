@@ -407,6 +407,25 @@ describe('TransactionsTable route change across a tab switch', () => {
     expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
   });
 
+  it('offers no second change after a tab switch while the first one still runs', async () => {
+    const change = deferred<void>();
+    mockChangeBuyCryptoRoute.mockReturnValue(change.promise);
+    renderSwitchableTable(() => Promise.resolve(true));
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    expect(mockChangeBuyCryptoRoute).toHaveBeenCalledTimes(1);
+
+    await switchTabAwayAndBack();
+    expect(screen.queryByRole('button', { name: 'Change route' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      change.resolve();
+    });
+    expect(await screen.findByRole('button', { name: 'Change route' })).toBeInTheDocument();
+  });
+
   it.each([
     {
       action: 'a stop',
@@ -973,6 +992,128 @@ describe('TransactionsTable route change', () => {
     expect(screen.queryByText('Older reload failed')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Resum/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change route' })).toBeInTheDocument();
+  });
+
+  it('does not bring the dialog back when its transaction leaves the list and returns', async () => {
+    const otherTx = { ...pendingTx, id: 502, uid: 'T-ROUTE-OTHER', buyCryptoId: 602 };
+    let setRows: SetRows = () => undefined;
+    mockStopTransaction.mockResolvedValue(undefined);
+    renderTable({
+      rows: [pendingTx, otherTx],
+      reload: (set) => {
+        setRows = set;
+      },
+    });
+
+    // Any action hands the test the list setter of the screen.
+    await click(screen.getByText(otherTx.uid));
+    await click(await screen.findByRole('button', { name: 'Stop' }));
+    const stopButtons = screen.getAllByRole('button', { name: 'Stop' });
+    await click(stopButtons[stopButtons.length - 1]);
+    await waitFor(() => expect(screen.queryByText('Transaktion stoppen')).not.toBeInTheDocument());
+
+    await openRouteChangeDialog();
+    act(() => setRows([otherTx]));
+    expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+
+    act(() => setRows([pendingTx, otherTx]));
+    expect(screen.getByText(pendingTx.uid)).toBeInTheDocument();
+    expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      outcome: 'succeeds',
+      settle: (change: Deferred<void>) => change.resolve(),
+    },
+    {
+      outcome: 'is refused',
+      settle: (change: Deferred<void>) => change.reject(new Error('Cannot update route: UserData mismatch')),
+    },
+  ])(
+    'leaves the dialog of another transaction alone when a change whose transaction left the list $outcome',
+    async ({ settle }) => {
+      const otherTx = { ...pendingTx, id: 502, uid: 'T-ROUTE-OTHER', buyCryptoId: 602 };
+      const change = deferred<void>();
+      let setRows: SetRows = () => undefined;
+      mockStopTransaction.mockResolvedValue(undefined);
+      mockChangeBuyCryptoRoute.mockReturnValue(change.promise);
+      renderTable({
+        rows: [pendingTx, otherTx],
+        reload: (set) => {
+          setRows = set;
+        },
+      });
+
+      // Any action hands the test the list setter of the screen.
+      await click(screen.getByText(otherTx.uid));
+      await confirmStopOfOpenRow();
+      await waitFor(() => expect(screen.queryByText('Transaktion stoppen')).not.toBeInTheDocument());
+
+      // The change of the first transaction runs while a newer list no longer holds it: its dialog closes.
+      await openRouteChangeDialog();
+      fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+      await click(dialogConfirmButton());
+      act(() => setRows([otherTx]));
+      expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
+
+      // The dialog of the other transaction is not locked by that change.
+      await openRouteChangeDialog(otherTx.uid);
+      expect(screen.getByText(/Neue Kaufroute für BuyCrypto 602 wählen/)).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+      expect(dialogConfirmButton()).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+
+      // The end of that change neither closes it nor puts its error there.
+      await act(async () => {
+        settle(change);
+      });
+      expect(screen.getByText(/Neue Kaufroute für BuyCrypto 602 wählen/)).toBeInTheDocument();
+      expect(screen.getByLabelText('Neue Kaufroute')).toHaveValue('702');
+      expect(dialogConfirmButton()).toBeEnabled();
+      expect(screen.queryByText('Cannot update route: UserData mismatch')).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps the dialog of another transaction locked while its own change runs, also when an earlier one ends', async () => {
+    const otherTx = { ...pendingTx, id: 502, uid: 'T-ROUTE-OTHER', buyCryptoId: 602 };
+    const first = deferred<void>();
+    const second = deferred<void>();
+    let setRows: SetRows = () => undefined;
+    mockStopTransaction.mockResolvedValue(undefined);
+    mockChangeBuyCryptoRoute.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    renderTable({
+      rows: [pendingTx, otherTx],
+      reload: (set) => {
+        setRows = set;
+      },
+    });
+
+    await click(screen.getByText(otherTx.uid));
+    await confirmStopOfOpenRow();
+    await waitFor(() => expect(screen.queryByText('Transaktion stoppen')).not.toBeInTheDocument());
+
+    await openRouteChangeDialog();
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    act(() => setRows([otherTx]));
+
+    await openRouteChangeDialog(otherTx.uid);
+    fireEvent.change(screen.getByLabelText('Neue Kaufroute'), { target: { value: '702' } });
+    await click(dialogConfirmButton());
+    expect(mockChangeBuyCryptoRoute).toHaveBeenLastCalledWith(602, 702);
+
+    await act(async () => {
+      first.resolve();
+    });
+    expect(screen.getByText(/Neue Kaufroute für BuyCrypto 602 wählen/)).toBeInTheDocument();
+    expect(dialogConfirmButton()).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    await act(async () => {
+      second.resolve();
+    });
+    expect(screen.queryByText('Route ändern')).not.toBeInTheDocument();
   });
 
   it('clears an earlier error when the dialog is opened again', async () => {

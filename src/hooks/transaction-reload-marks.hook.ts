@@ -14,7 +14,7 @@ export interface TransactionReloadMarks {
   /** Every transaction refunded on this screen whose list and detail still reload. */
   refundsInFlight: TxIdSet;
   setRefundsInFlight: Dispatch<SetStateAction<TxIdSet>>;
-  /** Every transaction whose route changed on this screen and whose list and detail still reload. */
+  /** Every transaction whose route change is still running or whose list and detail still reload. */
   routeChangesInFlight: TxIdSet;
   setRouteChangesInFlight: Dispatch<SetStateAction<TxIdSet>>;
   /** Every transaction whose list reload after an action failed: the shown list is older than that action. */
