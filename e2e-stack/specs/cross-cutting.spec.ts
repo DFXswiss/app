@@ -24,9 +24,12 @@ import {
   UNKNOWN_RETURN_URI,
 } from './fixtures';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
+/** The switch rootLoginRedirect in the switch set of the run, followed and recorded for the running case. */
+function rootLoginRedirect(): boolean {
+  return followSwitch('rootLoginRedirect');
+}
 
 test.describe.configure({ mode: 'serial' });
 
@@ -315,7 +318,7 @@ test.describe('Cross-cutting', () => {
 
         // A language an earlier version stored is removed at the start and does not apply.
         await page.goto('/');
-        if (ROOT_LOGIN_REDIRECT) {
+        if (rootLoginRedirect()) {
           await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
           await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
         } else {
@@ -328,7 +331,7 @@ test.describe('Cross-cutting', () => {
           window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ lang: 'de' }));
         });
         await page.reload({ waitUntil: 'domcontentloaded' });
-        if (ROOT_LOGIN_REDIRECT) {
+        if (rootLoginRedirect()) {
           await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
           await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
         } else {
@@ -342,7 +345,7 @@ test.describe('Cross-cutting', () => {
         await expectParamStripped(page, 'lang');
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
         await page.goto('/');
-        if (ROOT_LOGIN_REDIRECT) {
+        if (rootLoginRedirect()) {
           await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
           await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
         } else {
@@ -376,7 +379,7 @@ test.describe('Cross-cutting', () => {
         await page.getByRole('button', { name: 'Logout' }).click();
         await expect.poll(async () => await authToken(page), { timeout: 15000 }).toBeFalsy();
         await page.goto('/');
-        if (ROOT_LOGIN_REDIRECT) {
+        if (rootLoginRedirect()) {
           await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
           await expect(loginCard('Log in to DFX')).toBeVisible({ timeout: 20000 });
         } else {
@@ -392,36 +395,41 @@ test.describe('Cross-cutting', () => {
     // with rootLoginRedirect (root-route.tsx) and the home screen without it, so the title checked is that screen's
     // catalog text: the heading of the login card ("Log in to DFX" without the catalog, "Bei DFX anmelden" with it)
     // or the home title `screens/home.title` ("Access DFX with this easy toolbox", "Eine einfache Toolbox für DFX").
+    // Each case follows rootLoginRedirect in the switch set of the run (rootLoginRedirect(), recorded on the case).
     test.describe('first load in a translated language', () => {
       test.use({ locale: 'de-DE' });
 
+      type FirstScreen = { path: string; english: string; german: string };
       const germanCatalog = /\/lang-de\.[^/]*\.js(\?|$)/;
-      const firstScreen = ROOT_LOGIN_REDIRECT
-        ? { path: '/login', english: 'Log in to DFX', german: 'Bei DFX anmelden' }
-        : { path: '/', english: 'with this easy', german: 'Eine einfache' };
-      const englishTitle = (page: Page) => page.getByText(firstScreen.english);
-      const germanTitle = (page: Page) => page.getByText(firstScreen.german);
+      // The first screen a bare `/` leads to in the position of rootLoginRedirect of the running case.
+      const firstScreen = (): FirstScreen =>
+        rootLoginRedirect()
+          ? { path: '/login', english: 'Log in to DFX', german: 'Bei DFX anmelden' }
+          : { path: '/', english: 'with this easy', german: 'Eine einfache' };
+      const englishTitle = (page: Page, screen: FirstScreen) => page.getByText(screen.english);
+      const germanTitle = (page: Page, screen: FirstScreen) => page.getByText(screen.german);
 
       // The German title of the first screen shows on the path the switch leads `/` to.
-      async function expectGermanFirstScreen(page: Page, timeout: number): Promise<void> {
-        await expect(germanTitle(page).first()).toBeVisible({ timeout });
-        expect(normPath(new URL(page.url()).pathname), 'the screen a bare / leads to').toBe(firstScreen.path);
+      async function expectGermanFirstScreen(page: Page, screen: FirstScreen, timeout: number): Promise<void> {
+        await expect(germanTitle(page, screen).first()).toBeVisible({ timeout });
+        expect(normPath(new URL(page.url()).pathname), 'the screen a bare / leads to').toBe(screen.path);
       }
 
       // Records in the page whether the English title of the first screen was ever painted, from the first paint on.
-      async function watchEnglishTitle(page: Page): Promise<void> {
+      async function watchEnglishTitle(page: Page, screen: FirstScreen): Promise<void> {
         await page.addInitScript((english: string) => {
           const w = window as unknown as { englishTitleSeen?: boolean };
           new MutationObserver(() => {
             if ((document.getElementById('root')?.textContent ?? '').includes(english)) w.englishTitleSeen = true;
           }).observe(document, { subtree: true, childList: true, characterData: true });
-        }, firstScreen.english);
+        }, screen.english);
       }
 
       test('shows the loader until the German catalog is there, then German without an English first paint', async ({
         page,
       }) => {
-        await watchEnglishTitle(page);
+        const screen = firstScreen();
+        await watchEnglishTitle(page, screen);
         let release: () => void = () => undefined;
         const released = new Promise<void>((resolve) => (release = resolve));
         let catalogRequested = false;
@@ -444,13 +452,13 @@ test.describe('Cross-cutting', () => {
         // the loader, renders no screen in any language and sends no start request.
         await page.waitForTimeout(5000);
         expect(languageRequests, 'nothing below the gate rendered while the catalog loads').toEqual([]);
-        await expect(englishTitle(page)).toHaveCount(0);
-        await expect(germanTitle(page)).toHaveCount(0);
+        await expect(englishTitle(page, screen)).toHaveCount(0);
+        await expect(germanTitle(page, screen)).toHaveCount(0);
         await expect(page.locator('#root svg').first(), 'the loader shows while the catalog loads').toBeVisible();
 
         release();
-        await expectGermanFirstScreen(page, 20000);
-        await expect(englishTitle(page)).toHaveCount(0);
+        await expectGermanFirstScreen(page, screen, 20000);
+        await expect(englishTitle(page, screen)).toHaveCount(0);
         expect(
           await page.evaluate(() => (window as unknown as { englishTitleSeen?: boolean }).englishTitleSeen ?? false),
           'the English title of the first screen was never painted',
@@ -460,6 +468,7 @@ test.describe('Cross-cutting', () => {
       test('a failed German catalog chunk is reported and the app reloads once, then shows German', async ({
         page,
       }) => {
+        const screen = firstScreen();
         let catalogRequests = 0;
         await page.route(germanCatalog, (route: Route) => (++catalogRequests === 1 ? route.abort() : route.continue()));
 
@@ -483,7 +492,7 @@ test.describe('Cross-cutting', () => {
           .toBe(true);
         // the reload follows the repair fetch of the chunk, so it is awaited rather than read once
         await expect.poll(() => documentLoads, { message: 'the first load and one reload', timeout: 15000 }).toBe(2);
-        await expectGermanFirstScreen(page, 30000);
+        await expectGermanFirstScreen(page, screen, 30000);
         expect(documentLoads, 'exactly one reload').toBe(2);
       });
     });
@@ -1119,7 +1128,7 @@ test.describe('Cross-cutting', () => {
         .first()
         .isVisible()
         .catch(() => false);
-      if (ROOT_LOGIN_REDIRECT) {
+      if (rootLoginRedirect()) {
         const loggedOutUi = path === '/login' || path.startsWith('/login') || loginBtn || loginText;
         expect(loggedOutUi, `after 401 expected logged-out UI; path=${path}`).toBe(true);
       } else {
@@ -1154,7 +1163,7 @@ test.describe('Cross-cutting', () => {
       // Previously reachable protected screen is no longer authenticated.
       await page.goto('/tx');
       await page.waitForLoadState('networkidle');
-      if (ROOT_LOGIN_REDIRECT) {
+      if (rootLoginRedirect()) {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
             message: 'after logout, /tx should redirect to login',
