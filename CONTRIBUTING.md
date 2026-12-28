@@ -35,7 +35,7 @@ alone. In this repository:
   of memory there (tr-2d117dcde31a: JavaScript heap out of memory at about 2 GB; tr-3750fa34ebf9 with a 3 GB build heap:
   the kernel's out-of-memory killer ends the build), so a call with `e2e` runs needs a larger test VM (8 cores with
   16 GiB built and ran it with one app build after the other, as `e2e-stack/scripts/lib.sh` does there,
-  tr-825c9b4a1c48; two at once ran out of memory, tr-6c7c96c4c7ae). On a smaller one the call ends with every run as no test ran and a red
+  tr-5ea3379e34d7; two at once ran out of memory, tr-6c7c96c4c7ae). On a smaller one the call ends with every run as no test ran and a red
   `e2e/stack setup` line, never with a green row.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
