@@ -1,6 +1,6 @@
 /**
  * An offline start of the app under the app-shell service worker (switches pwaAppShell, walletReload and
- * walletOfflineView, on in test.json; CONTRIBUTING.md "Installable app": "an offline start: the app starts, and the
+ * walletOfflineView, on in every switch set; CONTRIBUTING.md "Installable app": "an offline start: the app starts, and the
  * wallet shows its data once wallet-api answers again").
  *
  * The bug this covers: offline, every load of the start from the DFX API fails ("Failed to fetch": /v1/language,
@@ -34,7 +34,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   expectDesk,
@@ -51,8 +51,6 @@ import {
 } from './passkey-virtual-authenticator';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
-
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 /** Waits until the app-shell worker of `origin` is active and controls the page (after a reload under it). */
 async function controlledByWorker(page: Page, origin: string): Promise<void> {
@@ -82,7 +80,7 @@ function recordStartLoads(page: Page): { path: string; status: number }[] {
  * the start page with its tiles (their images cannot load offline, the elements are there).
  */
 async function expectRootStart(page: Page): Promise<void> {
-  if (ROOT_LOGIN_REDIRECT) {
+  if (followSwitch('rootLoginRedirect')) {
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/login');
     await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 30_000 });
   } else {
@@ -162,7 +160,7 @@ test.describe('Offline start of the app', () => {
         },
       )
       .toEqual(['/v1/country', '/v1/language']);
-    if (ROOT_LOGIN_REDIRECT) {
+    if (followSwitch('rootLoginRedirect')) {
       // The login card stays (its texts are English offline and online).
       await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     } else {
@@ -184,6 +182,9 @@ test.describe('Offline start of the app', () => {
       context,
     }) => {
       test.setTimeout(300_000);
+      for (const name of ['pwaAppShell', 'walletReload', 'walletOfflineView']) {
+        expect(followSwitch(name), `${name} is on in every switch set`).toBe(true);
+      }
       await allowHostedNames(page);
       await installPrfAuthenticator(page);
       const origin = await ensureLocalBuildPage(ENV);

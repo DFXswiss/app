@@ -32,7 +32,7 @@ import {
   test,
   testWallet,
 } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import {
   deploy,
   ensurePagesHost,
@@ -156,12 +156,9 @@ async function expectOnlyShellKept(page: Page): Promise<void> {
 }
 
 test.describe('Installable app: the main app under the worker', () => {
-  test.beforeAll(() => {
-    // Every case opens build a, which takes the test switch set as it is: the worker is there only with the switch on.
-    expect(testSwitch('pwaAppShell'), 'test.json sets pwaAppShell on').toBe(true);
-  });
-
   test.beforeEach(async () => {
+    // Every case opens build a, which takes the switch set of the run as it is: the worker is there only with it on.
+    expect(followSwitch('pwaAppShell'), 'pwaAppShell is on in every switch set').toBe(true);
     await deploy('a');
   });
 

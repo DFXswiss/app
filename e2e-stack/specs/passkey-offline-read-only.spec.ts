@@ -1,6 +1,6 @@
 /**
  * The offline view of the passkey wallet sends nothing (switch `walletOfflineView`, its value in `src/config/features/`;
- * scenario ID PW-OF-006 of the passkey wallet catalogue, #1964): the real frontend (switches of test.json), wallet-api
+ * scenario ID PW-OF-006 of the passkey wallet catalogue, #1964): the real frontend (the switch set of the run), wallet-api
  * with its own Postgres and sync service behind front-api, the Bitcoin regtest chain, and a Chromium virtual
  * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
  *
@@ -15,6 +15,10 @@
  * Both cases follow the switch `walletOfflineView` of the switch set the harness builds with (fixtures/switch-positions.ts):
  * while it is off they prove that no offline view shows and nothing is kept.
  *
+ * A build of the test switch set receives the payment on the regtest chain. A build of another set refuses that chain, as
+ * a hosted build does (CONTRIBUTING.md, "The switch set of a run"): the first case then goes offline with an empty
+ * history and proves the rest of the view.
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: the payment from the funding wallet of the regtest chain to the address the wallet shows
@@ -23,6 +27,7 @@
 
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { runSwitchSet } from './fixtures/feature-switches';
 import {
   backToDesk,
   expectDesk,
@@ -78,7 +83,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await setWalletApiReachable(true);
   });
 
-  test('offline the received payment shows read-only, and Receive, Send, Settings and its row send no request', async ({
+  test('offline the last state shows read-only, a received payment in it, and Receive, Send, Settings and its row send no request', async ({
     page,
     context,
   }) => {
@@ -86,15 +91,19 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E offline read-only wallet');
-    const address = await openReceiveAddress(page);
-    await backToDesk(page, 'Receive');
-
-    // The starting state: a confirmed payment the desk loaded from wallet-api.
-    await payTo(address, 50_000);
-    await mineBlocks(1);
+    // The starting state: a confirmed payment the desk loaded from wallet-api, where the build serves the regtest chain.
+    const paid = runSwitchSet() === 'test';
     const history = page.getByRole('region', { name: 'History' });
     const received = history.getByTestId('passkey-history-row').filter({ hasText: 'Received Bitcoin' }).first();
-    await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
+    if (paid) {
+      const address = await openReceiveAddress(page);
+      await backToDesk(page, 'Receive');
+      await payTo(address, 50_000);
+      await mineBlocks(1);
+      await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
+    } else {
+      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }));
+    }
 
     // Switch walletOfflineView off: no offline view, nothing kept.
     if (!followAppSwitch('walletOfflineView')) {
@@ -110,10 +119,10 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await expect(notice).toContainText(OFFLINE_HINT);
 
     // The last synced state: the received payment is in the history, as a row that opens no page.
-    await expect(received).toBeVisible();
+    if (paid) await expect(received).toBeVisible();
     await expect(history.getByRole('button').filter({ hasText: 'Received Bitcoin' })).toHaveCount(0);
     await expect(history.getByRole('link')).toHaveCount(0);
-    await received.click();
+    if (paid) await received.click();
     expect(new URL(page.url()).pathname).toBe('/wallet');
 
     await expectActionsOpenNothing(page);
@@ -123,7 +132,11 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await context.setOffline(false);
     await expect(notice).toHaveCount(0, { timeout: 30_000 });
     await expectDesk(page);
-    await expect(history.getByRole('button').filter({ hasText: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    if (paid) {
+      await expect(history.getByRole('button').filter({ hasText: 'Received Bitcoin' })).toBeVisible({
+        timeout: 30_000,
+      });
+    }
   });
 
   test('wallet-api cannot be reached: Reload data shows the offline view, which asks for no address and prepares no payment', async ({

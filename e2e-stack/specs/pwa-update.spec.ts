@@ -15,7 +15,7 @@
 // The update path needs neither the API nor its database, so this spec takes Playwright's own test and none of the
 // shared fixtures (which open the database on import): it runs against frontend-pages alone.
 import { expect, test, type Browser, type BrowserContext, type Page, type Response } from '@playwright/test';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import {
   BUILD_ID,
   BUY_CHUNK_MARK,
@@ -117,13 +117,10 @@ function recordScripts(page: Page): Array<{ path: string; status: number; fromWo
 }
 
 test.describe('Installable app: update path', () => {
-  test.beforeAll(() => {
-    // The builds a, b and b-broken take the test switch set as it is, and off switches pwaAppShell off itself
-    // (images/frontend-pages/switch-off.mjs): every case starts from a worker, so the switch is on there.
-    expect(testSwitch('pwaAppShell'), 'test.json sets pwaAppShell on').toBe(true);
-  });
-
   test.beforeEach(async () => {
+    // The builds a, b and b-broken take the switch set of the run as it is, and off switches pwaAppShell off itself
+    // (images/frontend-pages/switch-off.mjs): every case starts from a worker, so the switch is on there.
+    expect(followSwitch('pwaAppShell'), 'pwaAppShell is on in every switch set').toBe(true);
     await deploy('a');
   });
 
