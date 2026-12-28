@@ -650,7 +650,7 @@
     {
       "name": "e2e/wallet support",
       "topics": ["wallet support"],
-      "files": ["wallet-support-timing.spec.ts", "wallet-support.spec.ts"]
+      "files": ["wallet-support.spec.ts"]
     },
     { "name": "e2e/widget", "topics": ["widget"], "files": ["widget.spec.ts"] },
 

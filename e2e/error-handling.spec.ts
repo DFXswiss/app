@@ -75,16 +75,11 @@ test.describe('Loading States', () => {
     await expect(body).toBeVisible();
   });
 
-  test('should complete loading within reasonable time', async ({ page }) => {
-    const startTime = Date.now();
-    
+  // No test judges a time: the load time of a page is judged only by the measurement of docs/response-times.csv.
+  test('should complete loading', async ({ page }) => {
     await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
-    
-    const loadTime = Date.now() - startTime;
-    
-    // Should load within 15 seconds
-    expect(loadTime).toBeLessThan(15000);
+    await expect(page.locator('body')).toBeVisible();
   });
 });
 

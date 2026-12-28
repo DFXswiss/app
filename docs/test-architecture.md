@@ -615,26 +615,6 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   from here.**): the DFX API answers `canEditMail` false only for a KYC level Rejected or Terminated, a negative level
   blocks the account, and it refuses the sign-in of a blocked account, so no signed-in wallet reaches the note against
   the real API; it is a fail-closed fallback that only Jest proves.
-- **The wallet support timing spec plants the volume of production in SQL.**
-  `e2e-stack/specs/wallet-support-timing.spec.ts` (the 100 ms rule, `docs/100-ms-rule.md`) writes, after the measuring
-  wallet's own sign-in and its first address (both through the page and the real API), rows into `support_issue` and
-  `support_message` in SQL: as many tickets and messages as the run is given for production (`E2E_SUPPORT_ISSUE_ROWS`,
-  `E2E_SUPPORT_MESSAGE_ROWS`), the measuring account's own tickets (`E2E_SUPPORT_ACCOUNT_TICKETS`) and the messages of
-  its newest ticket (`E2E_SUPPORT_TICKET_MESSAGES`), the rest on one account of their own (`createUser`). It also fills
-  `user_data` and `user` up to production's counts (`E2E_SUPPORT_USER_DATA_ROWS`, `E2E_SUPPORT_USER_ROWS`) with copies
-  of that account's rows in SQL, each with its own `kycHash`, mail and address and without a KYC file, identity
-  document, ref or API key; without all six figures it is skipped. It then opens the pages by in-app navigations (the
-  router's history, or a click of the page's own button), also right after Use another passkey and Log in so that the
-  page signs in to the DFX API first, and as the first support page of a fresh page load (a reload, then
-  `/wallet/referral`) over the wallet's own DFX session, when the code of the support pages is not loaded yet (each of
-  these visits measured, none a warm-up), and reads each request's time from Playwright's request timing once its answer
-  ended; no answer is replaced. The planted rows have the shape the DFX API writes (kind, reason Other, state, author,
-  text) but none of the transactions, files or mail fields some production rows have; the copied accounts all have the
-  filler account's KYC state, language, country and wallet, and none of the KYC steps, files, transactions or other
-  rows production's accounts have; and the schema is the one `synchronize` builds from the entities (the indexes the
-  entities declare, not necessarily production's). So a green run does not prove production's own timing, nor the
-  timing of the calls over the tables it leaves at the harness's volume (`wallet`, `kyc_step` and the others the
-  account's read and the sign-in touch).
 - **The RealUnit support visual spec answers the issue list and thread itself.**
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.

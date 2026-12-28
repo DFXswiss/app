@@ -103,12 +103,13 @@ front-api keep the rule fully strict.
 
 The rule requires the following; this decision states them as requirements, not as things that exist:
 
-- A timing test in the normal CI, on the machines the CI runs on, that fails when a single request of a call, a
-  statement behind it, or a page visit takes longer than 100 ms, measured as above, at a volume like production's,
-  unless that violation is recorded with its measured figures and cause in the known violations of
-  [docs/100-ms-inventory.md](100-ms-inventory.md). The
-  pages need a browser and the real backends, which the light checks of this repository do not run today, so the test
-  needs a CI job of its own that the CI start rule admits.
+- A measurement of the response times that judges every single request of a call, statement behind it and page visit
+  against 100 ms, measured as above, at a volume like production's, unless that violation is recorded with its measured
+  figures and cause in the known violations of [docs/100-ms-inventory.md](100-ms-inventory.md). It is kept apart from
+  the tests of the software (since DFXswiss/app#2601, CONTRIBUTING.md, "Heavy tests and response times"): it judges in
+  its own list `docs/response-times.csv` and its own checks (`scripts/response-times/`), and no test of a test run fails
+  on a time. Today it measures pages, on a small stack; single calls, statements and the volume of production are still
+  to come.
 - The servers record the duration of every request, per route, as section 1 measures it, and of every statement,
   without bodies, parameters or secrets; a metric of these durations and an alarm for every single request and
   statement over the bound; a view of the routes and statements that broke it recently.

@@ -15,8 +15,6 @@
  *   scripts/up.sh); an image without that label reports null;
  * - on a real environment the commit given in E2E_FRONT_API_COMMIT when the caller names one, otherwise any full
  *   commit (a deployed image is always built with one).
- * An image from before DFXswiss/front-api#82 still names the fixed text `front-api`; the test is skipped for it with
- * that reason, so this spec can land before that pull request.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json.
@@ -51,11 +49,6 @@ test.describe('front-api version page', () => {
 
       const text = await page.locator('pre').innerText();
       const version = JSON.parse(text) as { commit: unknown; startedAt: unknown; upstreams: unknown };
-
-      test.skip(
-        version.commit === 'front-api',
-        'front-api image from before DFXswiss/front-api#82: no build commit yet',
-      );
 
       const named = process.env.E2E_FRONT_API_COMMIT ?? '';
       if (environment.ci) {
