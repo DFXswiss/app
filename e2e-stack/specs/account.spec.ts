@@ -965,7 +965,7 @@ test.describe('Account area e2e', () => {
   }) => {
     test.setTimeout(180000);
     const safes = await openDepositWithTwoSafes(page, 'acct-safe-late');
-    const { ownSafe, amount, confirm, balanceRow, order } = safes;
+    const { ownSafe, otherSafe, amount, confirm, balanceRow, order } = safes;
     const { orderId } = await order('100');
 
     const isConfirmation = (url: URL) => url.pathname === `/v1/custody/order/${orderId}/confirm`;
@@ -982,10 +982,16 @@ test.describe('Account area e2e', () => {
     await safes.selectOtherSafe();
     await safes.setOtherBalance(700);
     const answered = page.waitForResponse((r) => r.request().method() === 'POST' && isConfirmation(new URL(r.url())));
+    // The first load of the other Safe is over (its 500 is on the page), so this is the one after the confirmation.
+    const ordersLoaded = page.waitForRequest(
+      (r) => r.method() === 'GET' && new URL(r.url()).pathname === `/v1/custody/account/${otherSafe}/order`,
+      { timeout: 20000 },
+    );
     release();
     expect((await answered).ok()).toBe(true);
 
     await expect(balanceRow('700').first()).toBeVisible({ timeout: 20000 });
+    expect((await (await ordersLoaded).response())?.status(), 'the orders of the other Safe load again').toBe(200);
     await expect(page.getByText('Deposit Complete', { exact: true })).toHaveCount(0);
     await expect(amount).toBeVisible();
     await expect(amount).toHaveValue('');
