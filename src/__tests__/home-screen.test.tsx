@@ -667,6 +667,23 @@ describe('HomeScreen', () => {
     expect(mockSetRedirectPath).not.toHaveBeenCalled();
   });
 
+  // The verification-call link of the mails: a wallet sign-in (and the mail code, which ends the same way) opens the
+  // section the guard of the settings page kept (LOGIN_RETURN_ANCHORS).
+  it('opens the verification-call section after a sign-in in place', () => {
+    mockState.isLoggedIn = true;
+    mockState.user = { id: 1 };
+    mockState.session = { address: 'bc1', blockchains: ['Bitcoin'] };
+    mockState.redirectPath = '/settings?a=call';
+    const { container } = setup('/login');
+
+    signIn(container, 'lw.jpg');
+
+    expect(navigatedTo()).toEqual(['/', '/settings?a=call']);
+    // opened once: no later reader of the target (a mail change, goBack) opens the section again
+    expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+    expect(mockState.redirectPath).toBeUndefined();
+  });
+
   it('leaves both KYC sessionStorage entries in place after navigating to a redirect', () => {
     const target = '/kyc?address=bc1';
     mockState.isLoggedIn = true;
@@ -889,6 +906,19 @@ describe('HomeScreen', () => {
       mockState.isSessionInitialized = true;
       setup('/login/passkey', true);
       expect(screen.getByText('return:/settings')).toBeInTheDocument();
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+    });
+
+    // The verification-call section of the mails (LOGIN_RETURN_ANCHORS): the passkey sign-in reads its target once, when
+    // it goes on, and that read consumes it, so no later reader of the target (a mail change, goBack) opens it again.
+    it('consumes the verification-call target when the passkey sign-in reads it', () => {
+      mockState.appParams = {};
+      mockState.redirectPath = '/settings?a=call';
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      // the mock of the connector reads the target when it renders, as the sign-in does when it goes on
+      expect(mockSetRedirectPath.mock.calls).toEqual([[undefined]]);
+      expect(mockState.redirectPath).toBeUndefined();
     });
 
     it('keeps other wallet sign-ins without the passkey prompt', () => {

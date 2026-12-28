@@ -42,7 +42,7 @@ import { useResizeObserver } from '../hooks/resize-observer.hook';
 import { normalizeRoute } from '../util/deleted-address';
 import { HOME_SCREEN_STATE } from '../util/home-screen-state';
 import { LOGIN_DEFAULT_TARGET, LOGIN_PASSKEY_PATH, loginTarget } from '../util/login-redirect';
-import { loginReturnPath, pendingLoginReturn } from '../util/login-return';
+import { isLoginReturnAnchor, loginReturnPath, pendingLoginReturn } from '../util/login-return';
 import { Stack } from '../util/stack';
 
 export default function HomeScreen(): JSX.Element {
@@ -367,6 +367,15 @@ function HomeScreenContent(): JSX.Element {
     return (passkeyLoginReturn() ?? waiting) || LOGIN_DEFAULT_TARGET;
   }
 
+  // What /login/passkey reads once, right before it goes on (PasskeyLoginAccount): the target of passkeyLoginTarget. A
+  // section of LOGIN_RETURN_ANCHORS is consumed at that read, as in start(), so no later reader of the target (a mail
+  // change, goBack) opens the section again. A wallet file may not touch the target itself (passkey-wallet-api-only).
+  function passkeyLoginGoesOn(): string {
+    const target = passkeyLoginTarget();
+    if (isLoginReturnAnchor(target)) setRedirectPath(undefined);
+    return target;
+  }
+
   function start() {
     // The page of LOGIN_RETURN_PATHS that sent the visitor to sign in opens directly, in place of the sign-in in the
     // history and without the start page in between, while the target is fresh (passkeyLoginReturn: at most 30
@@ -382,6 +391,9 @@ function HomeScreenContent(): JSX.Element {
         return;
       }
     }
+    // A section of LOGIN_RETURN_ANCHORS is opened once: its target is consumed, so no later reader of the target (a mail
+    // change, goBack) opens the section and scrolls to it again.
+    if (isLoginReturnAnchor(target)) setRedirectPath(undefined);
 
     switch (specialMode) {
       case SpecialMode.LOGIN:
@@ -494,7 +506,7 @@ function HomeScreenContent(): JSX.Element {
             wallet={connectTo.type}
             blockchain={selectedBlockchain}
             isConnect={specialMode === SpecialMode.CONNECT}
-            loginReturn={passkeyLogin ? passkeyLoginTarget : undefined}
+            loginReturn={passkeyLogin ? passkeyLoginGoesOn : undefined}
             onLogin={() => setLoginSuccessful(true)}
             onCancel={() => (walletOnly || passkeyLogin ? restartWallet() : setConnectTo(undefined))}
             // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.

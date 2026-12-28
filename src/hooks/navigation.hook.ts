@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { NavigateOptions, To, useLocation, useNavigate } from 'react-router-dom';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
+import { anchoredReturnPath } from '../util/login-return';
 import { relativeUrl } from '../util/utils';
 
 interface NavigationOptions extends NavigateOptions {
@@ -61,7 +62,8 @@ export function useNavigation(): NavigationInterface {
           // ignore unavailable sessionStorage
         }
       } else {
-        setRedirectPath(options?.redirectPath ?? pathname);
+        // a known section of the page (LOGIN_RETURN_ANCHORS) stays with its anchor, any other query stays behind
+        setRedirectPath(options?.redirectPath ?? anchoredReturnPath(pathname, search));
       }
     }
 
