@@ -38,6 +38,16 @@ export async function expectUnknownPage(
   expect(new URL(page.url()).pathname.replace(/\/$/, '')).toBe(path.replace(/\/$/, ''));
 }
 
+/**
+ * Waits until the page has painted what it last rendered: two frames, since the first may already have been under way.
+ * An absence is checked after it, once the condition the element would follow is there.
+ */
+export async function afterNextPaint(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+}
+
 /** A route of a wallet-api feature, as walletApiAsk sends it. */
 export type WalletApiRoute = { method: 'GET' | 'POST' | 'PUT'; path: string };
 
