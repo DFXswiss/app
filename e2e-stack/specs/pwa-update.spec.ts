@@ -22,6 +22,7 @@ import {
   buildFiles,
   deploy,
   ensurePagesHost,
+  expectNoWorker,
   followMenuLink,
   keptPaths,
   PAGES_ORIGIN,
@@ -55,11 +56,17 @@ async function startApp(page: Page, path = '/'): Promise<Response | null> {
 /**
  * Opens the app in a fresh page of `context`, waits until the worker of the live build is active, and starts the app
  * again under it. Returns the page, controlled by that worker.
+ * The builds take the switch set of the run as it is.
+ * While pwaAppShell is off there is no worker: this proves that and returns undefined, and the case ends there.
  */
-async function installLiveBuild(context: BrowserContext): Promise<Page> {
+async function installLiveBuild(context: BrowserContext): Promise<Page | undefined> {
   await ensurePagesHost();
   const page = await context.newPage();
   await startApp(page);
+  if (!followSwitch('pwaAppShell')) {
+    await expectNoWorker(page);
+    return undefined;
+  }
   await expect
     .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
       timeout: 30000,
@@ -118,9 +125,6 @@ function recordScripts(page: Page): Array<{ path: string; status: number; fromWo
 
 test.describe('Installable app: update path', () => {
   test.beforeEach(async () => {
-    // The builds a, b and b-broken take the switch set of the run as it is, and off switches pwaAppShell off itself
-    // (images/frontend-pages/switch-off.mjs): every case starts from a worker, so the switch is on there.
-    expect(followSwitch('pwaAppShell'), 'pwaAppShell is on in every switch set').toBe(true);
     await deploy('a');
   });
 
@@ -134,6 +138,7 @@ test.describe('Installable app: update path', () => {
     const context = await newProfile(browser);
     try {
       const page = await installLiveBuild(context);
+      if (!page) return;
       const before = await keptPaths(page);
       expect(shellCaches(before)).toHaveLength(1);
       const shellA = shellCaches(before)[0];
@@ -209,6 +214,7 @@ test.describe('Installable app: update path', () => {
     const context = await newProfile(browser);
     try {
       const page = await installLiveBuild(context);
+      if (!page) return;
       const scripts = recordScripts(page);
       expect(await page.evaluate(() => document.documentElement.dataset.e2eBuyScreen ?? null)).toBeNull();
 
@@ -249,6 +255,7 @@ test.describe('Installable app: update path', () => {
     const context = await newProfile(browser);
     try {
       const first = await installLiveBuild(context);
+      if (!first) return;
       const second = await context.newPage();
       await startApp(second);
       expect((await workerState(second)).controlled).toBe(true);
@@ -288,6 +295,7 @@ test.describe('Installable app: update path', () => {
     const context = await newProfile(browser);
     try {
       const page = await installLiveBuild(context);
+      if (!page) return;
       const shellA = shellCaches(await keptPaths(page))[0];
 
       await deploy('b');
@@ -323,6 +331,7 @@ test.describe('Installable app: update path', () => {
     const context = await newProfile(browser);
     try {
       const page = await installLiveBuild(context);
+      if (!page) return;
       const shellA = shellCaches(await keptPaths(page))[0];
       const keptA = (await keptPaths(page))[shellA];
 
@@ -375,6 +384,7 @@ test.describe('Installable app: update path', () => {
     const context = await newProfile(browser);
     try {
       const page = await installLiveBuild(context);
+      if (!page) return;
       expect(shellCaches(await keptPaths(page))).toHaveLength(1);
 
       await deploy('off');

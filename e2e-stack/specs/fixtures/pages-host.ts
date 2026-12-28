@@ -15,7 +15,7 @@
  */
 import { spawn } from 'child_process';
 import { connect } from 'net';
-import type { BrowserContext, Page, Worker } from '@playwright/test';
+import { expect, type BrowserContext, type Page, type Worker } from '@playwright/test';
 
 export const PAGES_PORT = 3004;
 export const PAGES_ORIGIN = `http://localhost:${PAGES_PORT}`;
@@ -151,6 +151,17 @@ export async function workerState(page: Page): Promise<WorkerState> {
 /** Every registration of the origin, by scope. */
 export async function registrations(page: Page): Promise<string[]> {
   return page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => r.scope));
+}
+
+/**
+ * The switch pwaAppShell off, on a started page of the live build: after a while the page has registered no worker, none
+ * controls it, and the origin keeps no cache of the app.
+ */
+export async function expectNoWorker(page: Page): Promise<void> {
+  await page.waitForTimeout(3000);
+  expect(await registrations(page)).toEqual([]);
+  expect(await workerState(page)).toEqual({ controlled: false, active: null, waiting: null, installing: null });
+  expect(Object.keys(await keptPaths(page)).filter((name) => name.startsWith('dfx-app-'))).toEqual([]);
 }
 
 /** The main script the page runs (the script tag of its document). */
