@@ -23,6 +23,9 @@
  * And in a child run of specs/environment-checks/trickle-browser.check.ts: a page read whose answer keeps trickling is
  * ended at the guard's limit for the whole request (a short one, requestLimitMs of the test-only configuration),
  * logged `timed_out` and aborted in the browser, and the stand-in sees its connection closed.
+ * And in a child run of specs/environment-checks/challenge-redirect.check.ts: a company challenge the guard received
+ * through a redirect carries the final address in the guard's header, and the test wallet gives it no signature, while
+ * the same challenge answered directly is signed.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
  * Owns no route. What the test plants: nothing.
@@ -268,5 +271,20 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(result.lines.find((line) => line.type === 'run')?.problems).not.toEqual(
       expect.arrayContaining([expect.stringContaining('blocked')]),
     );
+  });
+
+  test('a challenge the guard received through a redirect gets no signature of the test wallet', async () => {
+    test.setTimeout(180_000);
+    standIn.hits.length = 0;
+    const result = await runStandIn({ standIn, specs: { 'challenge-redirect.check.ts': true } });
+    // The check's own assertions passed: the direct challenge was signed, the redirected one refused.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    // The stand-in answered the redirect and its target: the guard followed it, not the browser.
+    expect(standIn.hits.filter((hit) => hit === 'GET /v1/auth/challenge')).toHaveLength(3);
   });
 });

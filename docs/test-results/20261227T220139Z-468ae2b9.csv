@@ -1,0 +1,18 @@
+468ae2b9,2026-12-27T18:51:30Z,164.043,8,pass,,e2e/account
+468ae2b9,2026-12-27T20:38:13Z,152.746,8,pass,,e2e/navigation
+468ae2b9,2026-12-27T19:01:02Z,155.430,8,pass,,e2e/passkey protection
+468ae2b9,2026-12-27T18:54:16Z,232.720,8,pass,,e2e/sign-in
+468ae2b9,2026-12-27T20:40:47Z,120.834,8,pass,,e2e/sign-in with a wallet
+468ae2b9,2026-12-27T21:38:32Z,667.489,8,pass,,e2e/stack setup
+468ae2b9,2026-12-27T21:49:08Z,435.053,8,pass,,e2e/wallet connections
+468ae2b9,2026-12-27T20:45:09Z,170.462,8,pass,,e2e/wallet entry points
+468ae2b9,2026-12-27T20:19:50Z,4.340,8,pass,,jest/navigation and layout
+468ae2b9,2026-12-27T18:25:39Z,51.500,8,pass,,jest/passkey desk
+468ae2b9,2026-12-27T18:27:03Z,118.992,8,pass,,jest/passkey sign-in
+468ae2b9,2026-12-27T18:29:36Z,3.193,8,pass,,jest/sign-in
+468ae2b9,2026-12-27T18:30:11Z,4.943,8,pass,,jest/wallet client
+468ae2b9,2026-12-27T20:20:36Z,26.105,8,pass,,jest/wallet connections
+468ae2b9,2026-12-27T20:48:34Z,132.978,8,pass,,visual/layout
+468ae2b9,2026-12-27T20:50:48Z,189.255,8,pass,,visual/passkey sign-in
+468ae2b9,2026-12-27T19:13:55Z,361.983,8,pass,,visual/passkey wallet states
+468ae2b9,2026-12-27T19:19:57Z,113.593,8,pass,,visual/sign-in

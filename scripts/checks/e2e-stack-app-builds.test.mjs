@@ -1,8 +1,9 @@
 // The full-stack harness (e2e-stack/scripts/up.sh) builds the app images of the hosted relying parties and the isolated
-// loc profiles in batches of at most two (e2e-stack/scripts/lib.sh, build_app_images): one `compose build` call builds
-// every service it names at once, and four app builds at once ran the CI runner out of memory (run 50645985752 of
-// full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143). These tests run the real function with a stand-in
-// `compose` and read up.sh and compose.yml, so a fifth app build or a batch of three fails here, not on the runner.
+// loc profiles as many at once as fit into the memory of the Docker host, at most two (e2e-stack/scripts/lib.sh,
+// build_app_images): one `compose build` call builds every service it names at once, and four app builds at once ran the
+// CI runner out of memory (run 50645985752 of full-stack-e2e.yml, step "Bring the stack up", exit 137 and 143). These
+// tests run the real function with a stand-in `docker` and `compose` and read up.sh and compose.yml, so an app build
+// that is not in the list, or too many at once, fails here, not on the runner.
 // The step "Check the front-api switch set of the full-stack harness" of .github/workflows/pr.yml runs them: its file
 // e2e-stack-front-api-feature-env.test.mjs imports this one.
 import assert from 'node:assert/strict';
@@ -17,7 +18,6 @@ const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
 const LIB = new URL('e2e-stack/scripts/lib.sh', root).pathname;
 const UP = read('e2e-stack/scripts/up.sh');
 const COMPOSE = read('e2e-stack/compose.yml');
-const MAX = 2;
 
 // The services of compose.yml that build the app from images/frontend/Dockerfile (a whole react-app-rewired build).
 function appBuildServices() {
@@ -32,21 +32,25 @@ function appBuildServices() {
   return services;
 }
 
-// Runs build_app_images of lib.sh with a stand-in `compose` that records each call and fails the call that names
-// `fail`; `batches` replaces APP_BUILD_BATCHES. Returns the exit status and the recorded calls, one array per call.
-function runBuild({ fail = '', batches } = {}) {
+// What `docker info` prints for a machine of these cores and this memory in GiB.
+const host = (cores, gib) => `${cores} ${Math.round(gib * 1024 ** 3)}`;
+
+// Runs build_app_images of lib.sh with a stand-in `docker info` that prints `info`, or fails without it, and a stand-in
+// `compose` that records each call and fails the call that names `fail`. Returns the exit status and the recorded
+// calls, one array per call.
+function runBuild({ info = host(16, 32), fail = '' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-app-builds-'));
   const log = path.join(dir, 'calls');
   const script = [
     'source "$LIB"',
+    'docker() { [[ -n "$INFO" ]] && echo "$INFO"; }',
     'compose() { printf "%s\\n" "$*" >> "$LOG"; if [[ -n "$FAIL" && " $* " == *" $FAIL "* ]]; then return 1; fi; }',
-    ...(batches ? [`APP_BUILD_BATCHES=(${batches.map((batch) => `"${batch}"`).join(' ')})`] : []),
     'build_app_images',
   ].join('\n');
   let status = 0;
   try {
     execFileSync('bash', ['-c', script], {
-      env: { PATH: process.env.PATH, LIB, LOG: log, FAIL: fail },
+      env: { PATH: process.env.PATH, LIB, LOG: log, INFO: info, FAIL: fail },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
@@ -69,30 +73,34 @@ test('compose.yml has the four app builds of the hosted names and the isolated l
   assert.deepEqual([...hosted].sort(), ['frontend-dev', 'frontend-locdev', 'frontend-locstg', 'frontend-stg']);
 });
 
-test('build_app_images builds every app image once, in batches of at most two, one batch after the other', () => {
-  const { status, calls } = runBuild();
-  assert.equal(status, 0);
-  assert.ok(calls.length >= Math.ceil(hosted.length / MAX));
-  for (const call of calls) {
-    assert.equal(call[0], 'build');
-    assert.ok(call.length - 1 >= 1 && call.length - 1 <= MAX, `one call builds ${call.length - 1}: ${call.join(' ')}`);
-  }
-  assert.deepEqual(calls.flatMap((call) => call.slice(1)).sort(), [...hosted].sort());
-});
+// The memory Docker names is a little less than that of the machine.
+for (const { machine, info, atOnce } of [
+  { machine: 'the CI runner (4 cores, 16 GB)', info: host(4, 15.6), atOnce: 2 },
+  { machine: 'a test VM of 8 cores and 16 GiB', info: host(8, 15.6), atOnce: 1 },
+  { machine: 'a machine of 8 cores and 20 GiB, too small for two', info: host(8, 20), atOnce: 1 },
+  { machine: 'a machine of 8 cores and 24 GiB', info: host(8, 23.5), atOnce: 2 },
+  { machine: 'a test VM of 16 cores and 32 GiB', info: host(16, 31.3), atOnce: 2 },
+  { machine: 'a machine with room for four', info: host(16, 128), atOnce: 2 },
+  { machine: 'a machine too small for one', info: host(4, 4), atOnce: 1 },
+  { machine: 'a Docker that names no memory', info: '8 0', atOnce: 1 },
+  { machine: 'a Docker that does not answer', info: '', atOnce: 1 },
+]) {
+  test(`build_app_images builds every app image once, ${atOnce} at once, on ${machine}`, () => {
+    const { status, calls } = runBuild({ info });
+    assert.equal(status, 0);
+    assert.deepEqual(
+      calls.map(([command, ...services]) => [command, services.length]),
+      Array(hosted.length / atOnce).fill(['build', atOnce]),
+    );
+    assert.deepEqual(calls.flatMap((call) => call.slice(1)).sort(), [...hosted].sort());
+  });
+}
 
-test('build_app_images stops at the first batch that fails and builds no later batch', () => {
+test('build_app_images stops at the first call that fails and builds no later image', () => {
   const [first] = runBuild().calls;
   const { status, calls } = runBuild({ fail: first[1] });
   assert.equal(status, 1);
   assert.deepEqual(calls, [first]);
-});
-
-test('build_app_images refuses a batch of more than two app builds, and an empty one, before building it', () => {
-  for (const batches of [['frontend-stg frontend-dev frontend-locdev'], ['']]) {
-    const { status, calls } = runBuild({ batches });
-    assert.equal(status, 1);
-    assert.deepEqual(calls, []);
-  }
 });
 
 test('up.sh builds the app images only through build_app_images, never one of them in another compose build', () => {

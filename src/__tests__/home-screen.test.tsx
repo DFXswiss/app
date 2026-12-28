@@ -73,6 +73,8 @@ const mockState: {
   layouts: LayoutConfig[];
   // Set: the connector shows a real sign-in step (PasskeyFlowFrame) with this way back (null: a step without one).
   flowStep?: { label: string; onClick: () => void } | null;
+  // How the newest connector reads where /login/passkey leads.
+  loginReturn?: () => string;
 } = {
   isLoggedIn: false,
   session: undefined,
@@ -141,7 +143,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     onLogin: () => void;
     onCancel: () => void;
     onSwitch: (type: string) => void;
-    loginReturn?: string;
+    loginReturn?: () => string;
   }) => {
     const mounted = jest.requireActual<typeof import('react')>('react').useRef(false);
     if (!mounted.current) {
@@ -153,6 +155,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
     if (mockState.suspend) {
       throw new Promise(() => undefined);
     }
+    mockState.loginReturn = props.loginReturn;
     const chain = props.blockchain === undefined ? 'undefined' : props.blockchain;
     if (mockState.flowStep !== undefined) {
       const { PasskeyFlowFrame } = jest.requireActual<typeof import('../components/home/wallet/passkey-login-frame')>(
@@ -170,7 +173,7 @@ jest.mock('../components/home/connect-wrapper', () => ({
         <span>{`chain:${chain}`}</span>
         <span>{`connect:${props.isConnect ? 'yes' : 'no'}`}</span>
         <span>{`auto:${props.loginReturn ? 'yes' : 'no'}`}</span>
-        <span>{`return:${props.loginReturn ?? ''}`}</span>
+        <span>{`return:${props.loginReturn?.() ?? ''}`}</span>
         <button type="button" onClick={props.onLogin}>
           complete-login
         </button>
@@ -664,6 +667,23 @@ describe('HomeScreen', () => {
     expect(mockSetRedirectPath).not.toHaveBeenCalled();
   });
 
+  // The verification-call link of the mails: a wallet sign-in (and the mail code, which ends the same way) opens the
+  // section the guard of the settings page kept (LOGIN_RETURN_ANCHORS).
+  it('opens the verification-call section after a sign-in in place', () => {
+    mockState.isLoggedIn = true;
+    mockState.user = { id: 1 };
+    mockState.session = { address: 'bc1', blockchains: ['Bitcoin'] };
+    mockState.redirectPath = '/settings?a=call';
+    const { container } = setup('/login');
+
+    signIn(container, 'lw.jpg');
+
+    expect(navigatedTo()).toEqual(['/', '/settings?a=call']);
+    // opened once: no later reader of the target (a mail change, goBack) opens the section again
+    expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+    expect(mockState.redirectPath).toBeUndefined();
+  });
+
   it('leaves both KYC sessionStorage entries in place after navigating to a redirect', () => {
     const target = '/kyc?address=bc1';
     mockState.isLoggedIn = true;
@@ -863,6 +883,42 @@ describe('HomeScreen', () => {
       mockState.isSessionInitialized = true;
       setup('/login/passkey', true);
       expect(screen.getByText('return:/buy')).toBeInTheDocument();
+    });
+
+    // The connector reads the target after its sign-in, which may outlive the 30 minutes.
+    it('leads /login/passkey to /buy when the target expires after the page rendered', () => {
+      const start = Date.now();
+      mockState.appParams = {};
+      mockState.redirectPath = PAGE;
+      rememberLoginReturn(PAGE, start);
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      expect(mockState.loginReturn?.()).toBe(PAGE);
+
+      const now = jest.spyOn(Date, 'now').mockReturnValue(start + LOGIN_RETURN_TTL_MS + 1);
+      expect(mockState.loginReturn?.()).toBe('/buy');
+      now.mockRestore();
+    });
+
+    it('leads /login/passkey to a page outside LOGIN_RETURN_PATHS that asked for the sign-in', () => {
+      mockState.appParams = {};
+      mockState.redirectPath = '/settings';
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      expect(screen.getByText('return:/settings')).toBeInTheDocument();
+      expect(mockSetRedirectPath).not.toHaveBeenCalled();
+    });
+
+    // The verification-call section of the mails (LOGIN_RETURN_ANCHORS): the passkey sign-in reads its target once, when
+    // it goes on, and that read consumes it, so no later reader of the target (a mail change, goBack) opens it again.
+    it('consumes the verification-call target when the passkey sign-in reads it', () => {
+      mockState.appParams = {};
+      mockState.redirectPath = '/settings?a=call';
+      mockState.isSessionInitialized = true;
+      setup('/login/passkey', true);
+      // the mock of the connector reads the target when it renders, as the sign-in does when it goes on
+      expect(mockSetRedirectPath.mock.calls).toEqual([[undefined]]);
+      expect(mockState.redirectPath).toBeUndefined();
     });
 
     it('keeps other wallet sign-ins without the passkey prompt', () => {

@@ -17,9 +17,10 @@
  *   code pass. A refused attempt is logged as blocked and fails the test, also when it was made at module level.
  * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser. The
  *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
- *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser. Each hop is logged
- *   with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request fixtures
- *   give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; that answer names its
+ *   own address in the header of fixtures/guard-final-url.ts, because the browser sees it under the first. Each hop is
+ *   logged with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request
+ *   fixtures give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
  * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
  *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
  *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
@@ -55,7 +56,8 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { isolateFromExternalHosts } from './external-hosts';
-import { switchSet } from './feature-switches';
+import { runSwitchSet, switchSet } from './feature-switches';
+import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 import { recordVisitedRoute } from './routes';
 import {
   allowedEntry,
@@ -103,7 +105,10 @@ function currentEnvironment(): { info: RunEnvironment; run?: EnvironmentRun } {
         ci: true,
         appUrl: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
         apiUrl: CI_API_URL,
-        switchSet: 'test',
+        // Read at each use: a run with E2E_SWITCH_SET=prd follows prd.json (feature-switches.ts).
+        get switchSet() {
+          return runSwitchSet();
+        },
       },
     };
   }
@@ -163,7 +168,10 @@ export function runEnvironment(): RunEnvironment {
   return CURRENT.info;
 }
 
-/** One feature switch of the app this run tests: test.json in the test stack, the environment's own file on dev, stg and prd. */
+/**
+ * One feature switch of the app this run tests: the switch set of the run in the test stack (E2E_SWITCH_SET), the
+ * environment's own file on dev, stg and prd.
+ */
 export function featureSwitch(name: string): boolean {
   const value = switchSet(CURRENT.info.switchSet)[name];
   if (value === undefined) throw new Error(`The switch set ${CURRENT.info.switchSet} holds no switch ${name}`);
@@ -573,9 +581,12 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       url = next;
     }
 
+    // The browser gets the final answer under the address it asked for; after a redirect the answer names its real
+    // address in GUARD_FINAL_URL_HEADER, so a test can refuse what did not come from the address it checked.
+    const answerHeaders = url === firstUrl ? passed.headers : { ...passed.headers, [GUARD_FINAL_URL_HEADER]: url };
     const { outcome, reason } = await fulfilOrAborted(
       route,
-      { status: passed.status, headers: passed.headers, body: passed.body },
+      { status: passed.status, headers: answerHeaders, body: passed.body },
       null,
     );
     log.add(hopRecord(method, url, passed, outcome, reason));

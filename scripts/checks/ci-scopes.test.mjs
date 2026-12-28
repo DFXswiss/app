@@ -5,6 +5,7 @@
 // - scripts/checks/release-evidence.sh: evidence for a successful `PR CI full` run on HEAD, or for a release merge
 //   whose tree equals its second parent on staging that has a passing release gate (newest status by GitHub Actions)
 //   or a successful `PR CI full` run; every other case, an error included, none;
+// - scripts/checks/last-tested.sh: the newest earlier commit of develop whose Build and test passed, else none;
 // - scripts/checks/type-check.sh: a type error outside test files fails, one in a test file does not (as in the app
 //   build), a failure of tsc without a file error fails, and so does a tsc that did not finish (a signal, a heap
 //   abort, an uncaught exception).
@@ -148,7 +149,9 @@ test('light-mode: the Hub dispatch is light, only a dispatch without base is ful
   const mode = (env) => run('light-mode.sh', work.cwd, env).outputs;
   assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: 'develop' }), { full: 'false', evidence: 'false' });
   assert.deepEqual(mode({ EVENT_NAME: 'workflow_dispatch', BASE: '' }), { full: 'true', evidence: 'false' });
-  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/develop' }), { full: 'false', evidence: 'missing' });
+  // A push of develop is light as well; any other push but one of main proves nothing.
+  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/develop' }), { full: 'false', evidence: 'false' });
+  assert.deepEqual(mode({ EVENT_NAME: 'push', REF: 'refs/heads/staging' }), { full: 'false', evidence: 'missing' });
   assert.deepEqual(mode({ EVENT_NAME: 'schedule' }), { full: 'false', evidence: 'missing' });
 });
 
@@ -161,6 +164,42 @@ test('light-mode: a push of main is never full; without evidence it is missing',
   assert.deepEqual(push('pending', [work.head]), { full: 'false', evidence: 'true' });
   assert.deepEqual(push('pending'), { full: 'false', evidence: 'missing' });
   assert.deepEqual(push(null, null), { full: 'false', evidence: 'missing' });
+});
+
+// The commit last-tested.sh finds on develop with `count` commits, whose stub of `gh api` answers what `passed` names for
+// each (1, 2, ... from the oldest): a number of passed checks, or null for a call that fails.
+function lastTested(count, passed, env = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'last-tested-'));
+  git(dir, 'init', '--quiet', '-b', 'develop');
+  git(dir, 'config', 'user.email', 'test@example.invalid');
+  git(dir, 'config', 'user.name', 'test');
+  const commits = Array.from({ length: count }, (_, i) => commit(dir, { 'a.txt': `${i}\n` }, `commit ${i + 1}`));
+  const answers = commits.map((sha, i) => {
+    const answer = passed[i + 1] === undefined ? 0 : passed[i + 1];
+    return `  */commits/${sha}/check-runs*) ${answer === null ? 'exit 1' : `echo '${answer}'`} ;;\n`;
+  });
+  const stub = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gh-')), 'gh-api');
+  fs.writeFileSync(stub, `#!/bin/sh\ncase "$1" in\n${answers.join('')}  *) exit 1 ;;\nesac\n`, { mode: 0o755 });
+  const { status, outputs } = run('last-tested.sh', dir, { REPO: 'o/r', GH_API: stub, ...env });
+  assert.equal(status, 0);
+  return outputs.since === '' ? '' : commits.indexOf(outputs.since) + 1;
+}
+
+test('last-tested: the newest earlier commit that passed, past the ones that were cancelled or red', () => {
+  assert.equal(lastTested(4, { 3: 1 }), 3);
+  assert.equal(lastTested(5, { 1: 1, 2: 2 }), 2);
+  // The pushed commit itself is never its own base.
+  assert.equal(lastTested(3, { 2: 1, 3: 1 }), 2);
+});
+
+test('last-tested: no passed commit in reach or an API that cannot be read runs the whole suite', () => {
+  assert.equal(lastTested(1, { 1: 1 }), '');
+  assert.equal(lastTested(3, {}), '');
+  assert.equal(lastTested(22, { 2: 1 }), 2);
+  assert.equal(lastTested(22, { 1: 1 }), '');
+  assert.equal(lastTested(3, { 1: 1, 2: null }), '');
+  assert.equal(lastTested(3, { 1: 1, 2: 'none' }), '');
+  assert.equal(lastTested(3, { 2: 1 }, { REPO: 'bad repo' }), '');
 });
 
 // A stub of `npx` for type-check.sh that prints the given tsc output and exits with the given code.

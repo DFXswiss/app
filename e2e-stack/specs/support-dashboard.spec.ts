@@ -1165,6 +1165,59 @@ test.describe('Support dashboard (staff)', () => {
     await expect(editedText).toBeVisible({ timeout: 15000 });
   });
 
+  // The message of the notes list belongs to the newest action (DFXswiss/app#2554). Note A is deleted after the page
+  // loaded, so loading its text fails for real (404); its request is held back while a newer load of note B succeeds,
+  // and when A's failure answers late it shows no message. A load of A started afterwards does show its failure.
+  test('/notes shows a late text load failure only while no newer action came', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const stamp = Date.now();
+    const subjectA = `E2E order A ${stamp}`;
+    const subjectB = `E2E order B ${stamp}`;
+    const contentB = `E2E order content B ${stamp}`;
+
+    // Starting state: two notes, written through the API as the composer does.
+    await apiPost('support/note', { subject: subjectA, content: `E2E order content A ${stamp}` }, { jwt });
+    await apiPost('support/note', { subject: subjectB, content: contentB }, { jwt });
+    const noteA = await waitForRow<{ id: number }>(
+      `SELECT id FROM support_note WHERE subject = $1 ORDER BY id DESC LIMIT 1`,
+      [subjectA],
+      15000,
+    );
+
+    await openScreen(page, '/notes', jwt);
+    const cardA = page.locator('div.rounded-lg.p-3', { hasText: subjectA });
+    const cardB = page.locator('div.rounded-lg.p-3', { hasText: subjectB });
+    // The list carries no text (DFXswiss/backend#7123 with withText=false of DFXswiss/app#2526): each note offers the button.
+    await expect(cardA.getByRole('button', { name: 'Text anzeigen' })).toBeVisible({ timeout: 15000 });
+    await expect(cardB.getByRole('button', { name: 'Text anzeigen' })).toBeVisible();
+
+    // Note A goes away after the page loaded, as when another staff member deletes it meanwhile.
+    await apiDelete(`support/note/${noteA.id}`, { jwt });
+
+    // A's request reaches the real API only once released; its real answer, a 404, then arrives late.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/support/note/${noteA.id}`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const lateA = page.waitForResponse((res) => res.url().endsWith(`/support/note/${noteA.id}`));
+    await cardA.getByRole('button', { name: 'Text anzeigen' }).click();
+
+    // The newer action: B's text loads and shows.
+    await cardB.getByRole('button', { name: 'Text anzeigen' }).click();
+    await expect(cardB.getByText(contentB, { exact: true })).toBeVisible({ timeout: 15000 });
+
+    release();
+    expect((await lateA).status()).toBe(404);
+    await expect(page.getByText('Note not found')).toHaveCount(0);
+
+    // A load of A started now is the newest action: its failure shows.
+    await page.unroute(`**/support/note/${noteA.id}`);
+    await cardA.getByRole('button', { name: 'Text anzeigen' }).click();
+    await expect(page.getByText('Note not found')).toBeVisible({ timeout: 15000 });
+  });
+
   test('/templates creates a support_issue_template via TemplateComposer', async ({ page }) => {
     const { jwt } = await loginAs('Support');
     const name = `E2E Vorlage ${Date.now()}`;

@@ -20,6 +20,7 @@ import * as http from 'http';
 import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
+import { runSwitchSet } from './feature-switches';
 import type { AllowedRequest, EnvironmentAddresses } from './test-environments';
 
 export const STAND_IN_NAME = 'stand-in';
@@ -183,6 +184,14 @@ export async function startStandIn(): Promise<StandIn> {
           error: valid ? null : 'Unsupported',
         });
       });
+    } else if (url.pathname === '/v1/auth/challenge') {
+      // A company challenge; with via=redirect it is answered through a redirect to the same path and address, which
+      // the guard follows itself (environment-checks/challenge-redirect.check.ts).
+      const address = url.searchParams.get('address') ?? '';
+      if (url.searchParams.get('via') === 'redirect') {
+        response.writeHead(302, { location: `/v1/auth/challenge?address=${encodeURIComponent(address)}` });
+        response.end();
+      } else json(200, { challenge: `stand-in challenge for ${address}` });
     } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
     else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
     else if (url.pathname === '/v1/trickle') {
@@ -264,6 +273,12 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/v1/trickle', why: 'a read whose answer never completes' },
     { method: 'GET', host, path: '/v1/reset', why: 'a read whose first connection is reset' },
     { method: 'GET', host, path: '/redirect-n/*', why: 'a chain of n redirects' },
+    {
+      method: 'GET',
+      host,
+      path: '/v1/auth/challenge',
+      why: 'a company challenge, also one answered through a redirect',
+    },
   ];
 }
 
@@ -389,7 +404,7 @@ export async function runStandIn(options: {
       name: options.name ?? STAND_IN_NAME,
       appUrl: `${appUrl}/`,
       apiUrl: `${apiUrl}/`,
-      switchSet: 'test',
+      switchSet: runSwitchSet(),
       specsDir: options.specsDir ?? CHECKS_DIR,
       specs: options.specs,
       allowedRequests,

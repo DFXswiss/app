@@ -60,8 +60,7 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // /login/passkey, the passkey sign-in to the DFX account, is a page of the main app and no wallet page: after the DFX
   // sign-in the tab goes on where every login leads (order of 2026-12-26). The screen hands the target down: a page that
   // asked for the sign-in, else /buy; never a value read from the URL.
-  'passkey-login-account.tsx navigate(loginReturnRef.current, { replace: true })':
-    'where the login of /login/passkey leads',
+  'passkey-login-account.tsx navigate(target, { replace: true })': 'where the login of /login/passkey leads',
   // The support list (switch walletSupport) links the same DFX FAQ on docs.dfx.swiss in a new tab (passkeySupportUrl),
   // the row the settings had before the wallet's own support pages.
   'support-overview.tsx href={passkeySupportUrl(language?.symbol)}': 'external FAQ on docs.dfx.swiss',
