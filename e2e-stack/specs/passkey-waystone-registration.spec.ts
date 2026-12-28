@@ -14,8 +14,9 @@
  * The registration cases are declared only where the run can offer Waystone (WAYSTONE_OFFERED): with that switch on and
  * in a build whose environment the app allows it in (waystoneEnvironmentAllowed of src/util/waystone-wallet.ts: DEV, or
  * the build of the test switch set). Any other run declares one case per kind of wallet instead, which proves that
- * Waystone is out of reach: no Expert mode in the settings, a link to Waystone says that it is not available, the page
- * asks wallet-api's live Waystone routes for nothing, and wallet-api holds no address and no grant for the account.
+ * Waystone is out of reach: the settings offer Expert mode exactly while its switch is on (Testnet then names Waystone
+ * as unavailable), a link to Waystone says that it is not available, the page asks wallet-api's live Waystone routes for
+ * nothing, and wallet-api holds no address and no grant for the account.
  *
  * Every case runs for a PRF wallet, a password wallet (a passkey without PRF) and an e-mail and password account
  * (CONTRIBUTING.md, "Password wallets are equal to PRF wallets" and "E-mail and password account"): the package derives
@@ -254,7 +255,9 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await page.getByRole('button', { name: 'Settings' }).click();
           const settings = page.getByRole('dialog', { name: 'Settings' });
           await expect(settings).toBeVisible();
-          await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+          await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(
+            testSwitch('walletExpertMode') ? 1 : 0,
+          );
           await page.keyboard.press('Escape');
           await expect(settings).toHaveCount(0);
 
@@ -268,6 +271,11 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await openInApp(page, '/wallet');
           await expectDesk(page);
           await expect(testnetRow(page, 'waystone')).toHaveCount(0);
+          if (testSwitch('walletExpertMode')) {
+            // Expert mode in a build that allows no Waystone: Testnet names it, unavailable, and starts nothing of it.
+            await enterTestnet(page);
+            await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+          }
 
           expect(live.map((call) => `${call.method} ${call.path}`)).toEqual([]);
           expect(await waystoneAddresses(accountId)).toEqual([]);

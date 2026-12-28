@@ -5,9 +5,10 @@
  * by the test: the case reads the answer the app itself loads and checks the screen against it.
  *
  * Default case: wallet-api's `loc` profile, where Spark, Lightning, Ethereum and Waystone are not offered and the session's
- * Bitcoin chain (regtest) is, so Mainnet has exactly one network. Expert mode is off in every run: by the switch set of
- * the run, or by the runtime switch-off of the page fixture (fixtures/expert-mode.ts, switchExpertModeOff), so the
- * settings offer no mode choice. What it proves:
+ * Bitcoin chain (regtest) is, so Mainnet has exactly one network. A build of the test switch set reads the runtime
+ * switch-off of the page fixture (fixtures/expert-mode.ts, switchExpertModeOff), so its settings offer no Expert mode; a
+ * build of another set offers it exactly while its switch walletExpertMode is on. The account stays on Mainnet in either
+ * case. What it proves:
  * Receive and Send open that one network at once, without a choice. A build of the test switch set serves the regtest
  * chain. A build of another set treats regtest as a hosted build does (CONTRIBUTING.md, "The switch set of a run"): both
  * pages then name Bitcoin Onchain, say that it is not available and offer no other network. A link to a network
@@ -126,9 +127,10 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     page,
   }) => {
     test.setTimeout(300_000);
-    followSwitch('walletExpertMode');
-    // Only a build of the test switch set serves a regtest chain (see the header).
+    // Only a build of the test switch set serves a regtest chain and reads the runtime switch-off of Expert mode (see the
+    // header).
     const chainServed = runSwitchSet() === 'test';
+    const expertMode = followSwitch('walletExpertMode') && runSwitchSet() !== 'test';
     test.info().annotations.push({ type: 'loc chain', description: `regtest=${chainServed ? 'served' : 'refused'}` });
     const requests = recordNetworkRequests(page);
     const { networks } = await newWallet(page, 'E2E networks one');
@@ -137,11 +139,11 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     expect(networks.Spark, 'wallet-api does not offer Spark').toBe(false);
     expect(networks.Lightning, 'wallet-api does not offer Lightning').toBe(false);
 
-    // The settings offer no mode choice: Expert mode is off in every run of this case (see the header).
+    // The settings offer Expert mode only where the build has it on (see the header).
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
-    await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+    await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(expertMode ? 1 : 0);
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
 
