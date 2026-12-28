@@ -4,7 +4,7 @@
  * Fails until every heavy test run a pull request touches has a newer green row in the list of docs/test-results.csv
  * (with its entries, entries.js) than on its
  * base, or one the branch entered itself before it took a newer one of develop in (.github/workflows/pr.yml, job
- * `lint`). It starts nothing.
+ * `lint`, whose verdict is the commit status `heavy test rows`). It starts nothing.
  *
  *   node scripts/test-runs/touched.js <base>   the base branch or commit, for example origin/develop
  *

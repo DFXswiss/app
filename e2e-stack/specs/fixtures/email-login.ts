@@ -1,6 +1,6 @@
 /**
- * The switches of the wallet of an e-mail address and a password (passkey-email.spec.ts, passkey-open.spec.ts), as the
- * app reads them (usePasskeyEmailLogin of src/components/home/wallet/passkey-email.tsx): the app's `passwordWallet` in
+ * The switches of the wallet of an e-mail address and a password (passkey-email.spec.ts), as the app reads
+ * them (usePasskeyEmailLogin of src/components/home/wallet/passkey-email.tsx): the app's `passwordWallet` in
  * the switch set of the run and wallet-api's feature `emailPasswordLogin` of the wallet-api the build talks to, read at
  * runtime from its GET /v1/wallet/config. The app has no switch of its own for the e-mail account.
  */
@@ -9,6 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { followSwitch, followWalletApiFeature } from './follow-switch';
 import { allowHostedNames, type BuildPage, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import { walletApiFeatures, walletApiPost, type WalletApiEnv } from './wallet-api';
+import { refusePromptBeforeClick, SIGN_IN } from '../passkey-virtual-authenticator';
 
 /** A build of the app and the wallet-api of the same name behind it. */
 export type BuildPair = BuildPage & WalletApiEnv;
@@ -19,14 +20,29 @@ export const USE_EMAIL = 'Use e-mail and password';
 /**
  * Follows the switches of the e-mail account on the build and wallet-api pair `env`, both recorded on the running case
  * before either ends it (no short circuit). Returns true while both are on, and the case runs the e-mail account.
- * Otherwise it proves the off position on `page` and returns false, and the case ends there: the login form of the
- * pair's build, settled, offers no "Use e-mail and password" and the page sent nothing to wallet-api's e-mail routes;
- * where wallet-api's feature is off, its route refuses the prelogin (expectEmailRoutesRefused).
+ * Otherwise it proves the off position on `page` (expectNoEmailLogin) and, where wallet-api's feature is off, that its
+ * route refuses the prelogin (expectEmailRoutesRefused), and returns false; the case ends there. `app` and `proof` are
+ * parameters only for the unit test, which tests every combination without a browser.
  */
-export async function emailLoginOn(page: Page, env: BuildPair): Promise<boolean> {
-  const app = followSwitch('passwordWallet');
+export async function emailLoginOn(
+  page: Page,
+  env: BuildPair,
+  app = followSwitch('passwordWallet'),
+  proof = expectNoEmailLogin,
+): Promise<boolean> {
   const walletApi = followWalletApiFeature(await walletApiFeatures(env), 'emailPasswordLogin');
   if (app && walletApi) return true;
+  await proof(page, env);
+  if (!walletApi) await expectEmailRoutesRefused(env);
+  return false;
+}
+
+/**
+ * The login form of the pair's build, settled, offers no "Use e-mail and password", and the page sent nothing to
+ * wallet-api's e-mail routes. The passkey prompt /wallet opens by itself is refused, as for a case with the e-mail
+ * account on, so the screen rests on the choice that would hold the button.
+ */
+async function expectNoEmailLogin(page: Page, env: BuildPair): Promise<void> {
   const emailRequests: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
@@ -45,14 +61,16 @@ export async function emailLoginOn(page: Page, env: BuildPair): Promise<boolean>
     }
   });
   await allowHostedNames(page);
+  await refusePromptBeforeClick(page);
   await openWalletAt(page, await ensureLocalBuildPage(env));
   await expect
     .poll(() => configAnswered, { message: "the page's own GET /v1/wallet/config answered 200", timeout: 60_000 })
     .toBe(true);
+  // The app renders from the config a moment after the answer; the choice then has had the time to show the button.
+  await page.waitForTimeout(2_000);
+  await expect(page.getByText(SIGN_IN)).toBeVisible();
   await expect(page.getByRole('button', { name: USE_EMAIL })).toHaveCount(0);
   expect(emailRequests, 'requests to the e-mail routes of wallet-api').toEqual([]);
-  if (!walletApi) await expectEmailRoutesRefused(env);
-  return false;
 }
 
 /**

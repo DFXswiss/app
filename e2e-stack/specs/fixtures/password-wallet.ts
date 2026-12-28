@@ -70,8 +70,8 @@ export function switchOn(name: string): boolean {
 /** The wallet-api of the loc app itself, past front-api (compose.yml). */
 export const LOC_WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
 
-/** The wallet-api of the password pair itself, past front-api (compose.yml). */
-const PASSWORD_WALLET_API_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
+/** The wallet-api of the password pair itself (wallet-api-locdev, PASSWORD_ENV), past front-api (compose.yml). */
+const PASSWORD_WALLET_API_URL = process.env.E2E_WALLET_API_LOCDEV_URL ?? 'http://wallet-api-locdev:3000';
 
 /**
  * The position of a wallet-api feature in the wallet-api at `url`, read from its GET /v1/wallet/config (the set it

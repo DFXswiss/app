@@ -67,7 +67,8 @@ event with its own budget. A check count can change as jobs start and cannot mea
 A pull request into `develop` gets the light checks of PR CI when the Hub dispatches them: after its Review 1, or without
 one for the exceptions of the [CI start rule](../CONTRIBUTING.md#ci-start-rule). Their
 job `Build and test` runs the type check and Jest in its scope, with the whole suite where the scope asks for it, and
-builds nothing. Two jobs of a few seconds set the commit statuses of the two light jobs.
+builds nothing. Two jobs of a few seconds set the commit statuses of the two light jobs; the second one also sets
+`heavy test rows`, one more call and no job of its own.
 
 A push to `develop` runs the light checks again, with Jest in the scope of what changed since the newest earlier commit
 whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of each lints and builds, then

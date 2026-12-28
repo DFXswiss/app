@@ -22,7 +22,8 @@
 # - What GitHub counts: a push run's check runs count for its commit, those of a dispatch count for no pull request. So
 #   the jobs announce and report set one commit status per check on the head of a dispatch into develop, first pending,
 #   at the end the result: `PR CI / <check> (workflow_dispatch)`. They alone may write statuses, and they check out
-#   nothing, so no code of the pull request runs with that right.
+#   nothing, so no code of the pull request runs with that right. report also sets `heavy test rows`, no light check:
+#   whether each test run the pull request touches has a newer row that passed or is ignored.
 # - A push of develop that a newer one replaces ends as cancelled; the newer run judges the head that then stands. How
 #   to give the head of develop a result again: CONTRIBUTING.md, "Default CI budget".
 # - Two modes (scripts/checks/light-mode.sh), the same in both jobs:
@@ -109,6 +110,8 @@ jobs:
     concurrency:
       group: ${{ github.event_name == 'workflow_dispatch' && inputs.base == '' && format('heavy-runner-{0}', github.ref_name) || format('light-{0}-lint', github.run_id) }}
       queue: max
+    outputs:
+      rows: ${{ steps.rows.outputs.verdict }}
     steps:
       # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
       # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
@@ -300,13 +303,30 @@ jobs:
       - name: Check the CI workflow table
         run: node --test --experimental-test-coverage --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-coverage-include='scripts/checks/ci-workflows.mjs' scripts/checks/ci-workflows.test.mjs
 
-      # The heavy test runs this pull request touches (CONTRIBUTING.md, "Heavy tests and response times"). A run without
-      # a base and a release have no such step. The base was fetched for the frontend authority boundary above.
-      - name: Check the touched test runs
+      # The rows of the test runs this pull request touches or brings (CONTRIBUTING.md, "Heavy tests and response
+      # times"). A run without a base and a release have no such step. The base was fetched for the frontend authority
+      # boundary above. A heavy run starts only after green light checks, so a missing or red row is no red light check:
+      # the verdict is the output of this job, and the job report sets it as the commit status `heavy test rows`. A list
+      # that cannot be judged fails the step.
+      - name: Judge the rows of the touched test runs
+        id: rows
         if: inputs.base == 'develop'
         env:
           BASE: ${{ inputs.base }}
-        run: node scripts/test-runs/touched.js "refs/remotes/origin/$BASE"
+        run: |
+          fork="$(git merge-base HEAD "refs/remotes/origin/$BASE")"
+          touched=0
+          node scripts/test-runs/touched.js "refs/remotes/origin/$BASE" || touched=$?
+          brought=0
+          node scripts/test-runs/check.js --base-ref "$fork" || brought=$?
+          case "$touched $brought" in
+            '0 0') echo 'verdict=success' >> "$GITHUB_OUTPUT" ;;
+            '0 1' | '1 0' | '1 1') echo 'verdict=failure' >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo '::error::The rows of the test runs could not be judged.'
+              exit 1
+              ;;
+          esac
 
       # Likewise the pages it touches: each has a newer row in docs/response-times.csv than the commit where the branch
       # last took develop in, or the row of develop that replaced an older one the branch had measured itself. It
@@ -320,7 +340,8 @@ jobs:
           node scripts/response-times/touched.js --base-ref "$fork"
 
       # Both lists as the release gate judges them, with its scripts and its message. On develop every row that would
-      # hold the release is red; on a pull request only what the change itself brings, the rest is named in the log.
+      # hold the release is red; on a pull request only what the change itself brings to the load times, the rest is
+      # named in the log. The step Judge the rows of the touched test runs judged the test runs of a pull request.
       # Last in the job, so an old row hides the result of no other check.
       - name: Check the lists of the release gate
         if: inputs.base == 'develop' || github.event_name == 'push' && github.ref == 'refs/heads/develop'
@@ -328,12 +349,13 @@ jobs:
           BASE: ${{ github.ref != 'refs/heads/develop' && inputs.base || '' }}
         run: |
           options=()
+          code=0
           if [ -n "$BASE" ]; then
             fork="$(git merge-base HEAD "refs/remotes/origin/$BASE")"
             options=(--base-ref "$fork")
+          else
+            node scripts/test-runs/check.js || code=1
           fi
-          code=0
-          node scripts/test-runs/check.js "${options[@]}" || code=1
           node scripts/response-times/check.js "${options[@]}" || code=1
           exit "$code"
 
@@ -650,7 +672,10 @@ jobs:
   # The commit statuses of a dispatch into develop, because GitHub counts no check run of a dispatch: announce sets
   # them to pending, report to the result of the two jobs above, whatever it is. Both check out nothing and run nothing
   # of the pull request. A head that is no longer the tip gets none, and a report that could not be sent leaves pending,
-  # which is no result: re-run the job. scripts/checks/ci-start-rule.test.mjs pins both jobs as a whole.
+  # which is no result: re-run the job. report also sets `heavy test rows`, the verdict of the job lint on the rows of the
+  # test runs the pull request touches. It is no light check: the Hub knows it by this name and holds Ready and the merge
+  # until it is green. It goes first, and without it the result of lint stays pending, so a green light check always
+  # comes with it. scripts/checks/ci-start-rule.test.mjs pins both jobs as a whole.
   announce:
     name: Announce the light checks
     if: github.event_name == 'workflow_dispatch' && inputs.base == 'develop'
@@ -694,22 +719,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           LINT: ${{ needs.lint.result }}
+          ROWS: ${{ needs.lint.outputs.rows }}
           BUILD: ${{ needs.build.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           code=0
-          report() {
-            local check=$1 result=$2 state=error try
-            case "$result" in success | failure) state=$result ;; esac
+          send() {
+            local context=$1 state=$2 text=$3 try
             for try in 1 2 3; do
-              gh api -X POST "repos/${REPO}/statuses/${GITHUB_SHA}" -f state="$state" \
-                -f context="PR CI / ${check} (workflow_dispatch)" -f description="The light checks ended: ${result}" \
-                -f target_url="$RUN_URL" > /dev/null && return
+              gh api -X POST "repos/${REPO}/statuses/${GITHUB_SHA}" -f state="$state" -f context="$context" \
+                -f description="$text" -f target_url="$RUN_URL" > /dev/null && return
               sleep 2
             done
-            echo "::error::The status of ${check} (${result}) could not be set; re-run this job."
+            echo "::error::The status ${context} (${state}) could not be set; re-run this job."
             code=1
           }
-          report 'Lint and Markdown format' "$LINT"
+          report() {
+            local check=$1 result=$2 state=error
+            case "$result" in success | failure) state=$result ;; esac
+            send "PR CI / ${check} (workflow_dispatch)" "$state" "The light checks ended: ${result}"
+          }
+          # Without a verdict lint ended before it judged the rows; then it is red itself. A green lint without one is red.
+          if [ -n "$ROWS" ] || [ "$LINT" = success ]; then
+            case "$ROWS" in
+              success) send 'heavy test rows' success 'Every touched test run has a newer row that passed or is ignored' ;;
+              *) send 'heavy test rows' failure 'A touched test run has no newer row that passed; see the log of Lint and Markdown format' ;;
+            esac
+          fi
+          if [ "$code" = 0 ]; then report 'Lint and Markdown format' "$LINT"; fi
           report 'Build and test' "$BUILD"
           exit "$code"

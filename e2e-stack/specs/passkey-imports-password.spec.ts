@@ -5,10 +5,13 @@
  * `prf: false`), so the app opens the wallet as a password account and the password key (a `passphrase` slot) takes
  * the role the passkey's PRF slot key has for an account with PRF.
  *
- * The case runs on the isolated loc build of the app (compose.yml frontend-locdev, test.json; it depends on the
- * switches `passwordWallet` and `walletSeedImport`) on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind
- * front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as passkey-wallets.spec.ts does, because it needs wallet-api's switch `passwordWallet`,
- * which its environment files set (src/config/environments/ of wallet-api). The first case checks that it is on there.
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev, built with the switch set of the run)
+ * on http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml,
+ * "The isolated loc build on DEV's wallet-api profile"), as passkey-wallets.spec.ts does. They never skip and follow, each
+ * recorded on the case, the app switches `passwordWallet` and `walletSeedImport` of the switch set of the run and
+ * wallet-api's feature `passwordWallet`, read at runtime from its GET /v1/wallet/config. While the password wallet is off
+ * on one side, a passkey without PRF holds no wallet (passwordWalletOn of fixtures/password-wallet.ts); while
+ * `walletSeedImport` is off, the password account opens and its settings offer no imports.
  *
  * Owns no route: the imports live in a sheet of the /wallet desk (Settings › Imported wallets), whose routes
  * auth.spec.ts claims (registry/auth-account.ts).
@@ -28,23 +31,37 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, openSettingsGroup, showChoice } from './fixtures/passkey-wallet';
+import {
+  expectDesk,
+  expectNoSettingsEntry,
+  installPrfAuthenticator,
+  openSettingsGroup,
+  showChoice,
+} from './fixtures/passkey-wallet';
+import { passwordWalletOn } from './fixtures/password-wallet';
+import { recordRequests } from './fixtures/switch-off';
 import {
   setPriceMockMode,
   setWalletApiReachable,
   waitFor,
   walletAccountOfCredential,
+  walletApiFeatures,
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
 
-/** The wallet-api of DEV's profile behind the isolated loc build: the one environment of the harness with `passwordWallet` on. */
+/**
+ * The isolated loc build on DEV's wallet-api profile, in both switch sets: the position of wallet-api's feature
+ * `passwordWallet` is read at runtime (walletApiFeatures), never assumed.
+ */
 const ENV = 'locdev';
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
-// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
+// The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build of the pair calls its
+// local API.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** Settings › Imported wallets; returns the sheet, whatever it shows first. */
@@ -103,7 +120,7 @@ async function slotsOfImport(importId: string): Promise<{ kind: string; credenti
 /** Waits until the sync service watches the addresses of the import's descriptors and has read each of them. */
 async function waitForImportSynced(importId: string, timeoutMs = 300_000): Promise<void> {
   await waitFor(
-    'the sync service in DEV to read the addresses of the import',
+    `the sync service ${ENV} to read the addresses of the import`,
     async () => {
       const [row] = await walletDb<{ watched: number; unread: number }>(
         `SELECT count(*)::int AS watched, count(*) FILTER (WHERE w.synced_at IS NULL)::int AS unread
@@ -129,7 +146,7 @@ test.describe('Imported wallets of a password account', () => {
   });
 
   // Each import gives the sync service 160 addresses to read; they are deleted with the import after the test, so the
-  // later specs on wallet-api in DEV do not wait for them. Deleting an import deletes its slots, descriptors and
+  // later specs on the pair's wallet-api do not wait for them. Deleting an import deletes its slots, descriptors and
   // watched addresses.
   test.afterEach(async () => {
     const accounts = [...accountsOfTest];
@@ -143,20 +160,24 @@ test.describe('Imported wallets of a password account', () => {
     }
   });
 
-  test('wallet-api in DEV has the password wallet on', async () => {
+  test('wallet-api of the pair answers the password wallet in the position it runs', async () => {
     // The seed route checks its switch first (403 WalletFeatureDisabled when off); without a session it answers 401
     // only while the switch is on.
+    const on = followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet');
     const answer = await walletApiGet('/v1/wallet/seed', ENV);
-    expect((answer.body as { code?: string }).code).not.toBe('WalletFeatureDisabled');
-    expect(answer.status).toBe(401);
+    expect((answer.body as { code?: string }).code).toBe(on ? 'SessionRequired' : 'WalletFeatureDisabled');
+    expect(answer.status).toBe(on ? 401 : 403);
   });
 
   test('a password account opens its import with the password key, also after a device unlock and a password change', async ({
     page,
   }) => {
     test.setTimeout(600_000);
+    // Off on one side, a passkey without PRF holds no wallet: proven here, and the case ends.
+    if (!(await passwordWalletOn(page, 'E2E password imports'))) return;
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
+    const importRequests = recordRequests(page, ['/v1/wallet/imported-seeds']);
     const origin = await ensureLocalBuildPage(ENV);
     await openWalletAt(page, origin);
 
@@ -174,7 +195,7 @@ test.describe('Imported wallets of a password account', () => {
     await expectDesk(page);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api ${ENV} to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );
@@ -187,6 +208,13 @@ test.describe('Imported wallets of a password account', () => {
       ENV,
     );
     expect(seed.seed_protection).toBe('password');
+    // Switch walletSeedImport off: the password account opens, and its imports are unreachable.
+    if (!followSwitch('walletSeedImport')) {
+      await expectNoSettingsEntry(page, [/^Imported wallets/]);
+      await expect(page.getByRole('dialog', { name: 'Imported wallets' })).toHaveCount(0);
+      expect(importRequests, 'requests to the imported-seed routes').toEqual([]);
+      return;
+    }
 
     // The import is added with the password key in memory, as after a PRF sign-in with the passkey's slot key.
     const words = randomMnemonic();

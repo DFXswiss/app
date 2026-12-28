@@ -68,6 +68,7 @@ import {
   storedInviteKey,
 } from './fixtures/invitation';
 import { required } from './fixtures/index';
+import { newEntryOn } from './fixtures/new-entry';
 import {
   countPasskeySignIns,
   expectDesk,
@@ -81,7 +82,6 @@ import {
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, PASSWORD_ENV, passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
-import { expectUnknownPage } from './fixtures/switch-off';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
@@ -238,20 +238,6 @@ async function openNewEntry(page: Page, path: string): Promise<void> {
   await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
   await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0);
-}
-
-/**
- * Follows the app switch walletNewEntry in the switch set of the run (followSwitch, recorded on the case). While it is
- * off, /wallet/new is no route: it shows what the app shows for a path it does not know (featureRoute of src/App.tsx),
- * no welcome step, and the page created no passkey; the case ends there.
- */
-async function newEntryOn(page: Page, device: { createdCredentialIds(): readonly string[] }): Promise<boolean> {
-  if (followSwitch('walletNewEntry')) return true;
-  await ensurePasskeyPage();
-  await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/new');
-  await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toHaveCount(0);
-  expect(device.createdCredentialIds()).toEqual([]);
-  return false;
 }
 
 /** Create wallet of the welcome step of /wallet/new: the desk opens on /wallet. */

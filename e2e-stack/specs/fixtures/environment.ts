@@ -190,11 +190,13 @@ export function runEnvironment(): RunEnvironment {
 
 /**
  * One feature switch of the app this run tests: the switch set of the run in the test stack (E2E_SWITCH_SET), the
- * environment's own file on dev, stg and prd.
+ * environment's own file on dev, stg and prd. Call it only inside a running case or hook: in the test stack it records
+ * the position on the case (annotation `switch`), as followSwitch of follow-switch.ts does.
  */
 export function featureSwitch(name: string): boolean {
   const value = switchSet(CURRENT.info.switchSet)[name];
   if (value === undefined) throw new Error(`The switch set ${CURRENT.info.switchSet} holds no switch ${name}`);
+  if (CURRENT.info.ci) base.info().annotations.push({ type: 'switch', description: `${name}=${value ? 'on' : 'off'}` });
   return value;
 }
 

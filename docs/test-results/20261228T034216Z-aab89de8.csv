@@ -1,0 +1,6 @@
+aab89de8,2026-12-28T03:07:50Z,79.533,8,fail,2027-01-24T00:00:00Z,e2e/invoices and sepa
+aab89de8,2026-12-28T03:15:47Z,216.709,8,pass,,e2e/passkey contacts and invitation
+aab89de8,2026-12-28T03:19:25Z,230.271,8,pass,,e2e/passkey imports
+aab89de8,2026-12-28T03:09:10Z,279.131,8,pass,,e2e/payment links
+aab89de8,2026-12-28T02:51:14Z,1030.395,8,pass,,e2e/stack setup
+aab89de8,2026-12-28T03:13:50Z,116.549,8,pass,,e2e/wallet support

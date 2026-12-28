@@ -7,6 +7,7 @@
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 import { test, expect, type Page } from '@playwright/test';
+import { emailLoginOn, expectEmailRoutesRefused } from './fixtures/email-login';
 import { featureSwitch, runEnvironment } from './fixtures/environment';
 import { runSwitchSet, switchSet, testSwitch, testSwitches } from './fixtures/feature-switches';
 import {
@@ -15,6 +16,8 @@ import {
   followWalletApiFeature,
   switchEntryPointsOff,
 } from './fixtures/follow-switch';
+import { historyRowUrl, paymentPageUrl, type HistoryForm } from './fixtures/history-form';
+import { newEntryOn } from './fixtures/new-entry';
 import { checkSwitchSetOfTheBuilds } from './fixtures/switch-set-of-builds';
 import { walletApiAsk, walletApiFeatures } from './fixtures/wallet-api';
 
@@ -37,6 +40,27 @@ async function withServer(
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+}
+
+/**
+ * Runs `run` while every request of Node's fetch goes to a local server with these answers: the address of wallet-api is
+ * read when the fixture loads, so it cannot be set here.
+ */
+async function withWalletApi<T>(
+  answers: Readonly<Record<string, readonly [number, string]>>,
+  run: () => Promise<T>,
+): Promise<T> {
+  const realFetch = globalThis.fetch;
+  let result: T | undefined;
+  await withServer(answers, async (base) => {
+    globalThis.fetch = (input, init) => realFetch(`${base}${new URL(String(input)).pathname}`, init);
+    try {
+      result = await run();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+  return result as T;
 }
 
 /** What the running case recorded so far. */
@@ -73,7 +97,14 @@ test('the shared cases of the test stack read the switch set of the run', () => 
   for (const set of ['test', 'prd']) {
     process.env.E2E_SWITCH_SET = set;
     expect(runEnvironment().switchSet).toBe(set);
+    const before = recorded().length;
     for (const [name, isOn] of Object.entries(switchSet(set))) expect(featureSwitch(name), name).toBe(isOn);
+    // Each call is recorded on the case, with the position of the set of the run.
+    expect(
+      recorded()
+        .slice(before)
+        .map(({ description }) => description),
+    ).toEqual(Object.entries(switchSet(set)).map(([name, isOn]) => `${name}=${isOn ? 'on' : 'off'}`));
   }
   expect(() => featureSwitch('noSuchSwitch')).toThrow('The switch set prd holds no switch noSuchSwitch');
 });
@@ -135,22 +166,8 @@ test('the invitation switches are read from the DFX API, and an answer without t
 });
 
 test('the features of wallet-api are read from its config, and an answer without them is an error', async () => {
-  // The address of wallet-api is read when the fixture loads, so the requests are sent to the local server here.
-  const realFetch = globalThis.fetch;
-  const ask = async <T>(answers: Record<string, [number, string]>, run: () => Promise<T>): Promise<T> => {
-    let result: T | undefined;
-    await withServer(answers, async (base) => {
-      globalThis.fetch = (input, init) => realFetch(`${base}${new URL(String(input)).pathname}`, init);
-      try {
-        result = await run();
-      } finally {
-        globalThis.fetch = realFetch;
-      }
-    });
-    return result as T;
-  };
   const config = (status: number, body: string) =>
-    ask({ 'GET /v1/wallet/config': [status, body] }, () => walletApiFeatures());
+    withWalletApi({ 'GET /v1/wallet/config': [status, body] }, () => walletApiFeatures());
   expect(await config(200, '{"features":{"dfxHistory":true,"ultra":false}}')).toEqual({
     dfxHistory: true,
     ultra: false,
@@ -163,17 +180,86 @@ test('the features of wallet-api are read from its config, and an answer without
 
   const route = '/v1/wallet/ultra';
   const refused = '{"code":"WalletFeatureDisabled"}';
-  expect(await ask({ [`GET ${route}`]: [403, refused] }, () => walletApiAsk('GET', route))).toEqual({
+  expect(await withWalletApi({ [`GET ${route}`]: [403, refused] }, () => walletApiAsk('GET', route))).toEqual({
     status: 403,
     code: 'WalletFeatureDisabled',
   });
   // An answer that is no JSON, or JSON without a code, names no code.
   for (const body of ['<html>Bad Gateway</html>', '', '{}', '{"code":7}']) {
-    expect(await ask({ [`POST ${route}`]: [502, body] }, () => walletApiAsk('POST', route))).toEqual({
+    expect(await withWalletApi({ [`POST ${route}`]: [502, body] }, () => walletApiAsk('POST', route))).toEqual({
       status: 502,
       code: undefined,
     });
   }
+});
+
+test('the e-mail account needs the switch of both sides, and only 403 WalletFeatureDisabled is the off answer', async () => {
+  const page = {} as Page;
+  const prelogin = 'POST /v1/wallet/email/prelogin';
+  const refused = [403, '{"code":"WalletFeatureDisabled"}'] as const;
+  const proven: unknown[] = [];
+  const follow = (app: boolean, walletApi: boolean) =>
+    withWalletApi(
+      {
+        'GET /v1/wallet/config': [200, `{"features":{"emailPasswordLogin":${walletApi}}}`],
+        [prelogin]: walletApi ? [500, '{}'] : refused,
+      },
+      () => emailLoginOn(page, 'locdev', app, async (shown, env) => void proven.push([shown, env])),
+    );
+  expect(await follow(true, true)).toBe(true);
+  expect(proven).toEqual([]);
+  // Either side off: the screen is proven and the case ends; wallet-api is asked for its refusal only where it is off.
+  expect(await follow(false, true)).toBe(false);
+  expect(await follow(true, false)).toBe(false);
+  expect(await follow(false, false)).toBe(false);
+  expect(proven).toEqual([
+    [page, 'locdev'],
+    [page, 'locdev'],
+    [page, 'locdev'],
+  ]);
+  const ask = (answer: readonly [number, string]) =>
+    withWalletApi({ [prelogin]: answer }, () => expectEmailRoutesRefused('locdev'));
+  await ask(refused);
+  await expect(ask([503, '{"code":"EmailLoginNotConfigured"}'])).rejects.toThrow(
+    'wallet-api of the locdev pair has the e-mail login switched on but no secrets of it',
+  );
+  await expect(ask([201, '{"kdf":{}}'])).rejects.toThrow('the off answer of the e-mail routes');
+  await expect(ask([503, '{"code":"WalletFeatureDisabled"}'])).rejects.toThrow('the off answer of the e-mail routes');
+});
+
+test('/wallet/new is proven to be no route only while its switch is off, and then no passkey may exist', async () => {
+  const page = {} as Page;
+  let proofs = 0;
+  const follow = (on: boolean, created: string[]) =>
+    newEntryOn(page, { createdCredentialIds: () => created }, on, async () => void proofs++);
+  expect(await follow(true, ['a passkey'])).toBe(true);
+  expect(proofs).toBe(0);
+  expect(await follow(false, [])).toBe(false);
+  expect(proofs).toBe(1);
+  await expect(follow(false, ['a passkey'])).rejects.toThrow('passkeys created on /wallet/new while it is no route');
+});
+
+test('a history row and a payment page open under the address of the switches of the run', () => {
+  const txid = 'ab'.repeat(32);
+  const opaqueId = `/wallet/tx/h-${'x_-'.repeat(7)}y`;
+  const entryId = `/wallet/tx/c-BitcoinRegtest-${txid}`;
+  const plain = `/wallet/tx/${txid}`;
+  const opened = (url: RegExp) => [opaqueId, entryId, plain].filter((path) => url.test(`${path}?lang=en`));
+  const form = (merged: boolean, apiOpaque: boolean, opaque: boolean) =>
+    ({ merged, apiOpaque, opaque }) as unknown as HistoryForm;
+  // The merged history follows wallet-api alone, the Bitcoin history and a payment page both switches.
+  expect(opened(historyRowUrl(form(true, true, true), txid))).toEqual([opaqueId]);
+  expect(opened(historyRowUrl(form(true, true, false), txid))).toEqual([opaqueId]);
+  expect(opened(historyRowUrl(form(true, false, false), txid))).toEqual([entryId]);
+  expect(opened(historyRowUrl(form(false, true, true), txid))).toEqual([opaqueId]);
+  expect(opened(historyRowUrl(form(false, true, false), txid))).toEqual([plain]);
+  for (const merged of [true, false]) {
+    expect(opened(paymentPageUrl(form(merged, true, true), txid))).toEqual([opaqueId]);
+    expect(opened(paymentPageUrl(form(merged, true, false), txid))).toEqual([plain]);
+  }
+  expect(historyRowUrl(form(true, false, false), txid).test(`/wallet/tx/c-BitcoinRegtest-${'cd'.repeat(32)}`)).toBe(
+    false,
+  );
 });
 
 test('a run stops at an app image built with another switch set, and at one that names none', async () => {
