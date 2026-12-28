@@ -9,6 +9,7 @@
  */
 
 import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { runSwitchSet } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './passkey-open';
 import {
@@ -119,6 +120,16 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/send/address',
     shows: async (page) => {
+      // The page names the network Bitcoin Onchain. Only a build of local development or of the test switch set offers it
+      // on the regtest chain of the harness (networkSources of passkey-desk.tsx); a build with the switch set of
+      // production says to the open wallet that the network is not available.
+      if (runSwitchSet() !== 'test') {
+        await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
+          'Bitcoin Onchain is not available for this wallet right now.',
+          { timeout: 30_000 },
+        );
+        return;
+      }
       // The address page shows the send panel (named after its heading, Send, or after the page title).
       await expect(
         walletPage(page, 'Send Bitcoin to an address').or(walletPage(page, 'Send')).getByRole('button', {
