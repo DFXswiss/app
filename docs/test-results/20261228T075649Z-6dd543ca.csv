@@ -1,0 +1,11 @@
+6dd543ca,2026-12-28T07:23:10Z,158.944,8,pass,,e2e/account
+6dd543ca,2026-12-28T07:45:23Z,139.696,8,pass,,e2e/app shell
+6dd543ca,2026-12-28T07:47:44Z,220.416,8,pass,,e2e/sign-in
+6dd543ca,2026-12-28T07:27:28Z,1107.255,8,pass,,e2e/stack setup
+6dd543ca,2026-12-28T07:03:27Z,12.738,2,pass,,jest/account
+6dd543ca,2026-12-28T07:04:51Z,3.854,2,pass,,jest/account settings
+6dd543ca,2026-12-28T06:59:37Z,11.569,2,pass,,jest/app shell
+6dd543ca,2026-12-28T07:05:18Z,7.739,2,pass,,jest/navigation and layout
+6dd543ca,2026-12-28T07:05:52Z,5.568,2,pass,,jest/sign-in
+6dd543ca,2026-12-28T07:52:31Z,127.847,8,pass,,visual/account
+6dd543ca,2026-12-28T07:54:39Z,99.620,8,pass,,visual/sign-in
