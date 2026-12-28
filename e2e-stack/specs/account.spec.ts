@@ -701,15 +701,27 @@ test.describe('Account area e2e', () => {
     ).toBe(false);
   });
 
-  // The passkey sign-in of /login/passkey (the Passkey tile of /login, switch walletEntryPoints of test.json) returns to
-  // the section the guard of /settings kept and consumes the target when it reads it (passkeyLoginGoesOn of
-  // home.screen.tsx): the screen scrolls to the section, and a later browser Back opens it no more. The customer is a
-  // returning one of the passkey wallet on the loc relying party (fixtures/passkey-wallet.ts): the wallet is created on
-  // /wallet and closed again, and the tab holds no DFX session when it opens the link.
+  // The passkey sign-in of /login/passkey (the Passkey tile of /login) returns to the section the guard of /settings kept
+  // and consumes the target when it reads it (passkeyLoginGoesOn of home.screen.tsx): the screen scrolls to the section,
+  // and a later browser Back opens it no more. The case follows the switch walletEntryPoints in the set of the run: on,
+  // /login shows the Passkey tile by itself; off, only the URL flag ?feature=Passkey shows it (feature-flag.hook.ts), so
+  // the link then carries the flag. The guard and the tile keep the query of the address bar on their way to /login and
+  // /login/passkey, while the stored target stays exactly /settings?a=call (anchoredReturnPath reads only `a`). /wallet
+  // needs neither. The customer is a returning one of the passkey wallet on the loc relying party
+  // (fixtures/passkey-wallet.ts): the wallet is created on /wallet and closed again, and the tab holds no DFX session
+  // when it opens the link.
   test('/settings?a=call without a session: the passkey sign-in of /login/passkey opens the Verification Call section once', async ({
     page,
   }) => {
     test.setTimeout(240000);
+
+    const entryPointsOn = followSwitch('walletEntryPoints');
+    const passkeyFlag = entryPointsOn ? '' : '&feature=Passkey';
+    const storedTarget = () =>
+      page.evaluate(() => {
+        const raw = window.sessionStorage.getItem('dfx.login.return');
+        return raw == null ? null : (JSON.parse(raw) as { path?: unknown }).path;
+      });
 
     await ensurePasskeyPage();
     await installPrfAuthenticator(page, { promptByItself: true });
@@ -719,10 +731,15 @@ test.describe('Account area e2e', () => {
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
     await page.setViewportSize({ width: 1280, height: 400 });
 
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/settings?a=call&lang=en`);
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/settings?a=call&lang=en${passkeyFlag}`);
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), { message: 'the guard sends to the sign-in', timeout: 20000 })
       .toBe('/login');
+    // exactly the section, also beside the flag
+    expect(await storedTarget()).toBe('/settings?a=call');
+    if (!entryPointsOn) {
+      expect(new URL(page.url()).searchParams.get('feature'), 'the guard keeps the flag on /login').toBe('Passkey');
+    }
     const tile = page.locator('[data-dfx-tile="login-with-passkey"]');
     await expect(tile).toBeVisible({ timeout: 20000 });
 
@@ -743,6 +760,14 @@ test.describe('Account area e2e', () => {
       committed.some((url) => normPath(url.pathname) === '/login/passkey'),
       'the sign-in ran on /login/passkey',
     ).toBe(true);
+    if (!entryPointsOn) {
+      expect(
+        committed.some(
+          (url) => normPath(url.pathname) === '/login/passkey' && url.searchParams.get('feature') === 'Passkey',
+        ),
+        'the tile keeps the flag on /login/passkey',
+      ).toBe(true);
+    }
     await expect
       .poll(() => new URL(page.url()).searchParams.get('a'), {
         message: 'the screen removes a=call once it has scrolled',
