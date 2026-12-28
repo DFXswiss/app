@@ -75,7 +75,10 @@ test('compose.yml has the four app builds of the hosted names and the isolated l
 
 // The memory Docker names is a little less than that of the machine.
 for (const { machine, info, atOnce } of [
-  { machine: 'the CI runner (4 cores, 16 GB)', info: host(4, 15.6), atOnce: 2 },
+  // What the CI runner reports is not measured, so both ends are here: 16 GiB, and 16 GB (14.9 GiB) less 4 percent.
+  { machine: 'the CI runner (4 cores, 16 GB) that reports much', info: host(4, 15.6), atOnce: 2 },
+  { machine: 'the CI runner (4 cores, 16 GB) that reports little', info: host(4, 14.3), atOnce: 2 },
+  { machine: 'a machine of 4 cores and 14 GiB, too small for two', info: host(4, 14), atOnce: 1 },
   { machine: 'a test VM of 8 cores and 16 GiB', info: host(8, 15.6), atOnce: 1 },
   { machine: 'a machine of 8 cores and 20 GiB, too small for two', info: host(8, 20), atOnce: 1 },
   { machine: 'a machine of 8 cores and 24 GiB', info: host(8, 23.5), atOnce: 2 },
