@@ -1210,6 +1210,9 @@ test.describe('Support dashboard (staff)', () => {
 
     release();
     expect((await lateA).status()).toBe(404);
+    // The page has handled the late answer once A's button is enabled again: the loading state ends in the same render
+    // in which a message would show, so the check below sees the settled page, not the moment the response arrived.
+    await expect(cardA.getByRole('button', { name: 'Text anzeigen' })).toBeEnabled({ timeout: 15000 });
     await expect(page.getByText('Note not found')).toHaveCount(0);
 
     // A load of A started now is the newest action: its failure shows.
