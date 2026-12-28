@@ -14,8 +14,8 @@
 #
 # The CI start rule is in the A38 method
 # (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks);
-# in this repository the release pull requests are its only exception
-# (CONTRIBUTING.md, "CI start rule"). The job therefore runs only
+# of its exceptions, the workflows of this repository keep the one for release
+# pull requests (CONTRIBUTING.md, "CI start rule"). The job therefore runs only
 # for a release pull request (head develop into staging, or staging into main,
 # from this repository); any other pull request into staging or main gets a
 # skipped job (no runner), and GitHub counts a skipped check as passing. Such a
@@ -118,7 +118,7 @@ jobs:
           bash scripts/release-ancestry.sh "$BASE_REF" "origin/${BASE_REF}" "$HEAD_SHA"
 
       # Default CI budget (CONTRIBUTING.md): PR CI does not run on a release pull request; it shows the
-      # checks of the push run of its head (DEV CI/CD for develop, STG CI/CD for staging). Those checks
+      # checks of the push runs of its head (DEV CI/CD and PR CI for develop, STG CI/CD for staging). Those checks
       # tested the head's tree, so the merge GitHub would make must have exactly that tree: any other
       # tree (the base carries a change the head lacks) fails here, and the release waits until the
       # base's change is on the head.

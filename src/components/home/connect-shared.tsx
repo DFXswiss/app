@@ -35,9 +35,9 @@ export interface ConnectProps {
   onCancel: () => void;
   onSwitch: (wallet: WalletType) => void;
   // Only on /login/passkey: where the passkey sign-in to the DFX account leads. The prompt opens at once, and the open
-  // passkey signs in to DFX and goes on there (ConnectPasskey, PasskeyLoginAccount). The screen reads the target and
-  // hands it down, so the wallet imports nothing of it.
-  loginReturn?: string;
+  // passkey signs in to DFX and goes on there (ConnectPasskey, PasskeyLoginAccount). The screen hands
+  // down how to read the target, so the wallet imports nothing of it and still gets the one of that moment.
+  loginReturn?: () => string;
 }
 
 export interface ConnectContentProps {

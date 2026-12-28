@@ -37,7 +37,7 @@ export async function sellFlowOff(page: Page): Promise<void> {
 
 /**
  * The two positions of walletSellFlow a case of /wallet/sell runs in: 'own' is the wallet's own sale as the test switch
- * set has it, 'form' the app's sell form in the page, as Staging and Production ship it.
+ * set has it, 'form' the app's sell form in the page, as a build with the switch off has it.
  */
 export const SALE_FLOWS = ['own', 'form'] as const;
 export type SaleFlow = (typeof SALE_FLOWS)[number];

@@ -146,13 +146,15 @@ type ComplianceFixture = Omit<typeof complianceFixture, 'userData' | 'kycSteps' 
 async function installSyntheticApi(
   page: Page,
   fixtureSource: ComplianceFixture = complianceFixture,
-  // How many bank data decisions the synthetic API refuses before it accepts one.
-  { failedBankDataUpdates = 0 }: { failedBankDataUpdates?: number } = {},
+  // How many bank data decisions the synthetic API refuses before it accepts one. With failedNoteLogs it does not store
+  // the note of an AML decision (canSendAmlNote off) and refuses that many log entries before it accepts one.
+  { failedBankDataUpdates = 0, failedNoteLogs }: { failedBankDataUpdates?: number; failedNoteLogs?: number } = {},
 ): Promise<{ unexpectedRequests: string[]; mutations: { method: string; path: string; body: unknown }[] }> {
   const unexpectedRequests: string[] = [];
   const mutations: { method: string; path: string; body: unknown }[] = [];
   const currentFixture = structuredClone(fixtureSource);
   let bankDataRefusalsLeft = failedBankDataUpdates;
+  let noteLogRefusalsLeft = failedNoteLogs ?? 0;
 
   await page.route('**/v1/**', async (route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
@@ -219,8 +221,28 @@ async function installSyntheticApi(
       return;
     }
 
-    // A shown error is reported to the API (useReportDisplayedError), here after the refused bank data decision.
-    if (request.method() === 'POST' && path === '/v1/log/clientError' && failedBankDataUpdates > 0) {
+    if (request.method() === 'POST' && path === '/v1/kyc/admin/log' && failedNoteLogs !== undefined) {
+      mutations.push({ method: request.method(), path, body: request.postDataJSON() as unknown });
+      if (noteLogRefusalsLeft > 0) {
+        noteLogRefusalsLeft -= 1;
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: 503, message: 'KYC log is not available' }),
+        });
+        return;
+      }
+      await fulfillJson(route, null);
+      return;
+    }
+
+    // A shown error is reported to the API (useReportDisplayedError), here after the refused bank data decision or log
+    // entry.
+    if (
+      request.method() === 'POST' &&
+      path === '/v1/log/clientError' &&
+      (failedBankDataUpdates > 0 || failedNoteLogs !== undefined)
+    ) {
       await fulfillJson(route, null);
       return;
     }
@@ -255,6 +277,7 @@ async function installSyntheticApi(
             addresses: [],
             kyc: { level: 50, status: 'Completed' },
             language: { id: 1, name: 'German', symbol: 'DE' },
+            ...(failedNoteLogs !== undefined ? { capabilities: { canSendAmlNote: false } } : {}),
           },
           STAFF_ROLE,
         ),
@@ -344,6 +367,46 @@ test.describe('Compliance review KYC and AML actions', () => {
         path: '/v1/buyCrypto/130504/amlCheck/reviewReset',
         body: { expectedAmlCheck: 'Pass', expectedAmlReason: 'NA', note: 'Unterlagen geprüft' },
       },
+    ]);
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('writes only the missing log entry of a saved AML reset again', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    const { unexpectedRequests, mutations } = await installSyntheticApi(page, complianceFixture, { failedNoteLogs: 1 });
+
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${jwt()}&tab=amlPending`);
+    await page.getByLabel('Notiz *').fill('Unterlagen geprüft');
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.getByRole('button', { name: 'AML-Check zurücksetzen' }).click();
+
+    const retry = page.getByRole('button', { name: 'Nur den Log-Eintrag nochmals schreiben' });
+    await expect(retry).toBeEnabled();
+    await expect(page.getByText(/The AML check was reset, but the note could not be logged/)).toBeInViewport();
+    await expect(page.getByText('Keine pendenten AML-Prüfungen vorhanden.')).toBeVisible();
+    await expect(page).toHaveScreenshot('compliance-review-aml-missing-log-entry.png', { fullPage: true });
+
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+
+    const entry = {
+      method: 'POST',
+      path: '/v1/kyc/admin/log',
+      body: {
+        type: 'ManualLog',
+        userData: { id: USER_DATA_ID },
+        comment:
+          'Services - AmlCheck; Editor: Test Operator; result: buyCrypto-id-130504, transaction-id-326324, buyCrypto-amlCheck-Reset, buyCrypto-previousAmlCheck-Pass, buyCrypto-previousAmlReason-NA; comment: Unterlagen geprüft',
+      },
+    };
+    expect(mutations).toEqual([
+      {
+        method: 'PUT',
+        path: '/v1/buyCrypto/130504/amlCheck/reviewReset',
+        body: { expectedAmlCheck: 'Pass', expectedAmlReason: 'NA' },
+      },
+      entry,
+      entry,
     ]);
     expect(unexpectedRequests).toEqual([]);
   });

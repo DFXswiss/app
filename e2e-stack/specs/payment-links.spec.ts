@@ -13,7 +13,7 @@
 
 import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/injected-wallet';
 import {
   apiDelete,
@@ -1496,9 +1496,13 @@ test.describe('Payment links / routes / invoice', () => {
   });
 
   // The place API is stubbed: a green run does not prove that it returns this shop. The API answers the merchant info
-  // for a route the case labels SPAR.
+  // for a route the case labels SPAR. The case follows the switch sparPlaceDetails in the switch set of the run,
+  // recorded on the case (src/components/payment/spar-place-map.tsx): on, the map asks for shopType=SPAR and shows the
+  // address and the description of a shop; off, it asks for shopName=SPAR and shows neither.
   test('/pl: merchant SPAR shows the location list from the place API', async ({ page }) => {
-    expect(testSwitch('sparPlaceDetails'), 'the harness builds the switch sparPlaceDetails on').toBe(true);
+    const details = followSwitch('sparPlaceDetails');
+    const placesQuery = details ? '/map/places?shopType=SPAR&country=CH' : '/map/places?shopName=SPAR&country=CH';
+    const otherQuery = details ? '/map/places?shopName=SPAR&country=CH' : '/map/places?shopType=SPAR&country=CH';
 
     // The API answers the merchant info only for an active Lightning route whose owner has publicMerchantInfo, which
     // DFX staff set and no customer endpoint writes. Without that answer the page shows its error, not the locations.
@@ -1524,7 +1528,7 @@ test.describe('Payment links / routes / invoice', () => {
     await page.route('https://api.opencryptopay.io/map/**', (route) => {
       const url = route.request().url();
       seen.push(url);
-      const swissSpar = url.includes('/map/places?shopType=SPAR&country=CH');
+      const swissSpar = url.includes(placesQuery);
       const body = swissSpar
         ? {
             places: [
@@ -1532,6 +1536,7 @@ test.describe('Payment links / routes / invoice', () => {
                 name: 'SPAR Zürich',
                 description: 'Pay with Bitcoin at the checkout.',
                 shopType: 'SPAR',
+                shopName: 'SPAR',
                 street: 'Bahnhofstrasse',
                 houseNumber: '1',
                 postalCode: '8001',
@@ -1562,9 +1567,7 @@ test.describe('Payment links / routes / invoice', () => {
       }),
     );
 
-    const places = page.waitForResponse(
-      (response) => response.url().includes('/map/places?shopType=SPAR&country=CH') && response.ok(),
-    );
+    const places = page.waitForResponse((response) => response.url().includes(placesQuery) && response.ok());
     await page.goto('/pl?merchant=SPAR&lang=en');
     await expect
       .poll(() => normPath(new URL(page.url()).pathname), {
@@ -1581,8 +1584,18 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(page.getByText('The location list could not be loaded.', { exact: true })).toHaveCount(0);
     await expect(page.getByText('No locations published yet.', { exact: true })).toHaveCount(0);
     expect(seen.some((url) => url.includes('/map/filters'))).toBe(false);
-    expect(seen.some((url) => url.includes('/map/places?shopType=SPAR&country=CH'))).toBe(true);
+    expect(seen.some((url) => url.includes(placesQuery))).toBe(true);
+    expect(seen.some((url) => url.includes(otherQuery))).toBe(false);
 
+    if (!details) {
+      // Off: the pin and its popup name the shop only, without its address and description.
+      await page.getByRole('button', { name: 'SPAR Zürich', exact: true }).click();
+      const popup = page.locator('.maplibregl-popup');
+      await expect(popup.getByText('SPAR Zürich', { exact: true })).toBeVisible();
+      await expect(popup.getByText('Bahnhofstrasse 1, 8001 Zürich', { exact: true })).toHaveCount(0);
+      await expect(popup.getByText('Pay with Bitcoin at the checkout.', { exact: true })).toHaveCount(0);
+      return;
+    }
     await page.getByRole('button', { name: 'SPAR Zürich, Bahnhofstrasse 1, 8001 Zürich', exact: true }).click();
     const popup = page.locator('.maplibregl-popup');
     await expect(popup.getByText('SPAR Zürich', { exact: true })).toBeVisible();
@@ -1802,13 +1815,64 @@ test.describe('Payment links / routes / invoice', () => {
     expect(foreignRequests).toEqual([]);
   });
 
-  test.fixme('/pl/pos: with a real access key shows Create Payment and proves a UI-driven payment', async () => {
-    // Not written yet. Since the stack switches the Lightning process on, `GET /paymentLink/payment`
-    // answers a route with a real Pending payment with its quote (see the /pl cases above), so the
-    // success DTO with `externalId` that PaymentPosContext.checkAuthentication sends to
-    // GET paymentLink/history is reachable; the case with the access key, Create Payment and the
-    // payment it drives has not been written and run yet. Declared in docs/test-architecture.md.
-    // The unauthenticated state is covered by the passing test above.
+  // The terminal asks for a pending payment when it opens. The API's answer to that first question ("none") is held back
+  // until the cashier has created a payment, so it arrives after the wait for the new payment has begun.
+  test('/pl/pos: with an access key creates a payment and cancels it, and a late answer of the check before it ends nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const link = await payableLink('pl-pos-key');
+    const key = `e2e-key-${link.uniqueId}`;
+    await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
+      JSON.stringify({ accessKeys: [key] }),
+      link.paymentLinkId,
+    ]);
+    await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let firstCheck: Request | undefined;
+    let firstAnswer: { payments: unknown[] }[] | undefined;
+    await page.route(
+      (url) => url.pathname === '/v1/paymentLink/history' && url.searchParams.get('status') === 'Pending',
+      async (route) => {
+        if (route.request().method() !== 'GET' || firstCheck) return route.fallback();
+        firstCheck = route.request();
+        const response = await route.fetch();
+        firstAnswer = await response.json();
+        await released;
+        await route.fulfill({ response });
+      },
+    );
+    let waits = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && request.url().includes('/v1/paymentLink/payment/wait')) waits += 1;
+    });
+
+    await page.goto(`/pl/pos?lightning=${encodeURIComponent(link.lightning)}&key=${key}`);
+    const create = page.getByRole('button', { name: 'Create Payment', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(create).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => firstAnswer?.flatMap(({ payments }) => payments), 'the first check').toEqual([]);
+
+    await page.getByPlaceholder('0.00').fill('12');
+    await create.click();
+    await expect(cancel).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => waits, 'the terminal waits for the new payment').toBeGreaterThan(0);
+    const newest = `SELECT id, status, amount FROM payment_link_payment WHERE "linkId" = $1 ORDER BY id DESC LIMIT 1`;
+    const payment = await queryOne<{ id: number; status: string; amount: number }>(newest, [link.paymentLinkId]);
+    expect(payment).toMatchObject({ status: 'Pending', amount: 12 });
+
+    const lateAnswer = page.waitForEvent('requestfinished', (request) => request === firstCheck);
+    release();
+    await lateAnswer;
+    await page.waitForTimeout(3000);
+    await expect(cancel).toBeVisible();
+    await expect(create).toHaveCount(0);
+
+    await cancel.click();
+    await expect(create).toBeVisible({ timeout: 30_000 });
+    expect(await queryOne(newest, [link.paymentLinkId])).toEqual({ ...payment, status: 'Cancelled' });
   });
 
   // =========================================================================

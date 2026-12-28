@@ -260,8 +260,14 @@ export async function loginWallet(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
-/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
-export type SettingsGroup = 'Security' | 'Export' | 'Help';
+/**
+ * A group of the passkey wallet settings that opens in place: Security and Help while the switch walletSettingsGroups
+ * is on, Export and the danger zone in both of its positions.
+ */
+export type SettingsGroup = 'Security' | 'Export' | 'Help' | 'Danger zone';
+
+/** Every group of the settings, for a check that must see every entry (expectNoSettingsEntry). */
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['Security', 'Export', 'Help', 'Danger zone'];
 
 /**
  * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
@@ -324,6 +330,25 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
     // A reload asks wallet-api for the balance history, which it allows 10 times a minute per account.
     await page.waitForTimeout(6_000);
   }
+}
+
+/**
+ * Opens Settings of the open wallet with every group open, checks that it shows none of the `absent` entries (each a
+ * name of a row of a switched-off feature, src/components/home/wallet/passkey-settings-sheet.tsx) while its rows that
+ * need no switch show, and closes it again. The proof for a feature without a route of its own that it has no entry.
+ * A closed group keeps its rows hidden, so an entry inside it would be absent for any switch: every group is opened
+ * first (a group the sheet does not have, such as Security without any of its entries, is left out).
+ */
+export async function expectNoSettingsEntry(page: Page, absent: readonly (string | RegExp)[]): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  for (const group of SETTINGS_GROUPS) await openSettingsGroup(page, group);
+  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Reload data' })).toBeVisible();
+  for (const name of absent) {
+    await expect(page.getByRole('button', { name }), `Settings shows no entry ${String(name)}`).toHaveCount(0);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
 }
 
 /** A wallet subpage: a region named after its heading. */

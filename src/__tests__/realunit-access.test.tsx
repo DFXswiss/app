@@ -33,6 +33,7 @@ const NONE = {
   quotes: { available: false },
   canConfirmPayment: false,
   canGrantManualPrize: false,
+  canManageTransferCostLimits: false,
 };
 
 function answered(capabilities: object): void {
@@ -47,7 +48,7 @@ beforeEach(() => {
 });
 
 describe('realunitCapabilities', () => {
-  it('reads the four capabilities the API returns', () => {
+  it('reads the five capabilities the API returns', () => {
     expect(
       realunitCapabilities({
         capabilities: {
@@ -55,6 +56,7 @@ describe('realunitCapabilities', () => {
           realUnitQuotes: { available: false, missingPrerequisite: 'StaffKyc' },
           canConfirmRealUnitPayment: true,
           canGrantRealUnitManualPrize: true,
+          canManageRealUnitTransferCostLimits: true,
         },
       }),
     ).toEqual({
@@ -62,6 +64,7 @@ describe('realunitCapabilities', () => {
       quotes: { available: false, missingPrerequisite: RealunitStaffPrerequisite.STAFF_KYC },
       canConfirmPayment: true,
       canGrantManualPrize: true,
+      canManageTransferCostLimits: true,
     });
   });
 
@@ -70,6 +73,18 @@ describe('realunitCapabilities', () => {
     ['a user without capabilities', {}],
     ['an older API without the fields', { capabilities: { canEditName: true } }],
     [
+      'an API that offers none of them',
+      {
+        capabilities: {
+          realUnitStaffDashboard: { available: false },
+          realUnitQuotes: { available: false },
+          canConfirmRealUnitPayment: false,
+          canGrantRealUnitManualPrize: false,
+          canManageRealUnitTransferCostLimits: false,
+        },
+      },
+    ],
+    [
       'malformed values',
       {
         capabilities: {
@@ -77,6 +92,7 @@ describe('realunitCapabilities', () => {
           realUnitQuotes: { available: 'true' },
           canConfirmRealUnitPayment: 'true',
           canGrantRealUnitManualPrize: 1,
+          canManageRealUnitTransferCostLimits: 'true',
         },
       },
     ],

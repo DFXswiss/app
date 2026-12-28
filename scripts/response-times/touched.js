@@ -1,7 +1,8 @@
 'use strict';
 
 /*
- * Names the pages a change touches and says whether it renewed their rows in docs/response-times.csv; it measures
+ * Names the pages a change touches and says whether it renewed their rows in the list of docs/response-times.csv
+ * (with its entries, scripts/test-runs/entries.js); it measures
  * nothing. Both sides are commits, so it reads no file of the working tree.
  *
  *   node scripts/response-times/touched.js --base-ref <commit the branch forked from> [--head-ref <commit, HEAD>]
@@ -18,6 +19,7 @@
 
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
+const { TIMES, listAt } = require('../test-runs/entries');
 const { IGNORE_PROBLEMS, ignoreState, ownRows } = require('../test-runs/list');
 const { importsOfSource, screensOfSource } = require('./routes');
 const { ROOT, ROW, byPath } = require('./update');
@@ -97,9 +99,8 @@ function touchedPages(base, head, changed) {
 }
 
 // Each row by its page: `duration` and `time` ('' when never measured) and `until`. A line that is no row counts as none.
-function rowsOf({ files, read }) {
-  if (!files.has(LIST)) return new Map();
-  const rows = read(LIST)
+function rowsOf(root, { commit }) {
+  const rows = listAt(TIMES, (...args) => git(root, ...args), commit, LIST)
     .split('\n')
     .map((line) => ROW.exec(line));
   return new Map(
@@ -112,10 +113,16 @@ function judge(root, baseRef, headRef, now = Date.now()) {
   const head = readCommit(root, headRef);
   const names = git(root, 'diff', '-z', '--no-renames', '--name-only', base.commit, head.commit);
   const { central, touched } = touchedPages(base, head, new Set(names.split('\0')));
-  const [before, after] = [rowsOf(base), rowsOf(head)];
+  const [before, after] = [rowsOf(root, base), rowsOf(root, head)];
   const today = new Date(now).toISOString();
   const timeIn = (rows, page) => rows.get(page)?.time ?? '';
-  const own = ownRows((...args) => git(root, ...args), { base: base.commit, head: head.commit, file: LIST, timeAt: 2 });
+  const own = ownRows((...args) => git(root, ...args), {
+    form: TIMES,
+    base: base.commit,
+    head: head.commit,
+    file: LIST,
+    timeAt: 2,
+  });
   const isOwn = (page) => own.has(page) && timeIn(after, page) >= own.get(page).split(',')[2];
   const isRenewed = (page) =>
     (timeIn(after, page) > timeIn(before, page) || isOwn(page)) && timeIn(after, page) <= today;
@@ -157,7 +164,7 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   for (const [file, count] of central) log(`- ${file} (${count} pages import it)`);
   if (!due.size) return 0;
   log(
-    `Measure them and commit the file: node scripts/response-times/measure.js ${[...due.keys()].map((p) => `'${p}'`).join(' ')}`,
+    `Measure them and commit the new entries: node scripts/response-times/measure.js ${[...due.keys()].map((p) => `'${p}'`).join(' ')}`,
   );
   return 1;
 }

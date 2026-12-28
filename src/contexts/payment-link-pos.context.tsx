@@ -8,7 +8,7 @@ import {
   useApi,
   usePaymentRoutes,
 } from '@dfx.swiss/react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ExtendedPaymentLinkStatus, NoPaymentLinkPaymentStatus } from 'src/dto/payment-link.dto';
 import { Lnurl } from 'src/util/lnurl';
@@ -52,7 +52,7 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
 
   // the number of the newest wait: a newer wait and the end of the page end every older one
   const waitRun = useRef(0);
-  const waitTimer = useRef<ReturnType<typeof setTimeout>>();
+  const waitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const endWait = () => {
     waitRun.current += 1;
@@ -85,38 +85,45 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
       externalLinkId: payRequest.externalId,
       status: [PaymentLinkPaymentStatus.PENDING],
       key,
-    }).catch(unauthorizedResponse);
+    });
 
     return history?.[0]?.payments[0] ? payRequest.externalId : undefined;
   };
 
   // The API holds the wait for a limited time only and then answers with the state on hand, so `Pending` means "ask
   // again", as an error does. Both ask again after a pause, so an answer that comes back at once is no tight loop. A 401
-  // ends the wait: the same key would only be refused again.
+  // signs out and ends the wait: the same key would only be refused again. An ended wait does nothing more, whatever
+  // its open request answers.
   const fetchWait = async (): Promise<void> => {
     endWait();
     const run = waitRun.current;
+    const isEnded = (): boolean => run !== waitRun.current;
     let isWaiting: boolean;
 
     try {
-      const status = await fetchWaitStatus();
-      if (run !== waitRun.current) return;
+      const status = await fetchWaitStatus(isEnded);
+      if (isEnded()) return;
 
       setPaymentStatus(status);
       isWaiting = status === PaymentLinkPaymentStatus.PENDING;
     } catch (e) {
+      if (isEnded()) return;
+
       isWaiting = (e as ApiError).statusCode !== 401;
+      if (!isWaiting) setIsAuthenticated(false);
     }
 
-    if (isWaiting && run === waitRun.current) waitTimer.current = setTimeout(fetchWait, 2 * 1000);
+    if (isWaiting) waitTimer.current = setTimeout(fetchWait, 2 * 1000);
   };
 
-  const fetchWaitStatus = async (): Promise<ExtendedPaymentLinkStatus> => {
+  // Answers undefined when the wait ended meanwhile: it then asks for no payment any more.
+  const fetchWaitStatus = async (isEnded: () => boolean): Promise<ExtendedPaymentLinkStatus | undefined> => {
     const externalLinkId = await checkIsPendingPayment();
+    if (isEnded()) return undefined;
     if (!externalLinkId) return NoPaymentLinkPaymentStatus.NO_PAYMENT;
 
     // the API answers the wait with the link and the payment it waited for
-    const { payment } = await waitForPaymentLinkPayment({ externalLinkId, key }).catch(unauthorizedResponse);
+    const { payment } = await waitForPaymentLinkPayment({ externalLinkId, key });
 
     return (payment as PaymentLinkPayment).status;
   };

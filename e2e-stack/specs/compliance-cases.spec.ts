@@ -66,6 +66,50 @@ async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<v
 }
 
 /**
+ * Lets the app write the KYC log entry of an AML decision itself, as with an API that does not store the note, and
+ * refuses the first try, or the first `refusals`, each once `answer` resolves. Counts the entries and the AML requests of
+ * the purchase the page sends.
+ */
+async function refuseFirstLogEntry(
+  page: Page,
+  buyCryptoId: number | undefined,
+  { refusals = 1, answer }: { refusals?: number; answer?: () => Promise<void> } = {},
+): Promise<{ logs: number; amlRequests: number }> {
+  const sent = { logs: 0, amlRequests: 0 };
+  await page.route(
+    (url) => url.pathname === '/v2/user',
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      const user = (await response.json()) as { capabilities?: Record<string, unknown> };
+      await route.fulfill({
+        response,
+        json: { ...user, capabilities: { ...user.capabilities, canSendAmlNote: false } },
+      });
+    },
+  );
+  await page.route(
+    (url) => url.pathname === '/v1/kyc/admin/log',
+    async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sent.logs += 1;
+      if (sent.logs > refusals) return route.fallback();
+      await answer?.();
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 503, message: 'E2E injected 503' }),
+      });
+    },
+  );
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().includes(`/v1/buyCrypto/${buyCryptoId}/amlCheck`))
+      sent.amlRequests += 1;
+  });
+  return sent;
+}
+
+/**
  * Sets the asset the API takes from the buy route when it creates a buy_crypto; the seeded pending row has none. The API
  * reads it after a manual Fail, and without it that request answers 500 although the decision is saved.
  */
@@ -603,6 +647,137 @@ test.describe('Compliance area (cases)', () => {
     expect(after?.comment ?? '').not.toContain(note);
   });
 
+  test('/compliance/user/:id/kyc writes only the missing log entry of a saved AML reset again', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bc-log-retry', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bc-log-retry',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Fail',
+      amlReason: 'HighRiskKycNeeded',
+    });
+
+    const sent = await refuseFirstLogEntry(page, tx.buyCryptoId);
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    const heading = page.getByRole('heading', { name: `BuyCrypto ${tx.buyCryptoId}`, exact: true });
+    await expect(heading).toBeVisible({ timeout: 20000 });
+    const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
+    const note = 'E2E buy reset: log entry written later';
+    await card.getByLabel('Notiz *').fill(note);
+    page.once('dialog', (d) => void d.accept());
+    await card.getByRole('button', { name: 'AML-Check zurücksetzen' }).click();
+
+    const retry = page.getByRole('button', { name: 'Nur den Log-Eintrag nochmals schreiben' });
+    await expect(retry).toBeEnabled({ timeout: 20000 });
+    await waitForRow(`SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" IS NULL`, [tx.buyCryptoId], 20000);
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    const rows = await queryRows<{ comment: string | null }>(`SELECT comment FROM kyc_log WHERE "userDataId" = $1`, [
+      customer.userDataId,
+    ]);
+    const entry = rows.map((row) => decryptPii(row.comment) ?? '').find((comment) => comment.includes(note));
+    expect(entry).toContain(`buyCrypto-id-${tx.buyCryptoId}, transaction-id-${tx.transactionId}`);
+    expect(entry).toContain('buyCrypto-previousAmlCheck-Fail, buyCrypto-previousAmlReason-HighRiskKycNeeded');
+    expect(sent).toEqual({ logs: 2, amlRequests: 1 });
+  });
+
+  test('/compliance/user/:id/kyc keeps a log entry that fails after the account was left and opened again', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-bc-log-late', kycLevel: 50, completePersonalData: true });
+    const other = await createUser({ tag: 'cmp-bc-log-late-other', kycLevel: 50, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-bc-log-late',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Fail',
+      amlReason: 'HighRiskKycNeeded',
+    });
+
+    // Each refusal waits until the account was left and opened again.
+    const answers: (() => void)[] = [];
+    const sent = await refuseFirstLogEntry(page, tx.buyCryptoId, {
+      refusals: 2,
+      answer: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    await page.addInitScript(() => {
+      const counted = window as unknown as { __e2eScrolls: number };
+      const scrollIntoView = Element.prototype.scrollIntoView;
+      counted.__e2eScrolls = 0;
+      Element.prototype.scrollIntoView = function (...args) {
+        counted.__e2eScrolls += 1;
+        return scrollIntoView.apply(this, args);
+      };
+    });
+    const scrolls = (): Promise<number> =>
+      page.evaluate(() => (window as unknown as { __e2eScrolls: number }).__e2eScrolls);
+    // Another account and then this one again, inside the app: a page load would end the screen with its open request.
+    const leaveAndReturn = async (): Promise<void> => {
+      for (const { userDataId } of [other, customer]) {
+        const loaded = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'GET' &&
+            new URL(response.url()).pathname === `/v1/support/${userDataId}` &&
+            response.ok(),
+        );
+        await page.evaluate((path) => {
+          window.history.pushState(null, '', path);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }, `/compliance/user/${userDataId}/kyc`);
+        await loaded;
+        await expect(page.getByRole('button', { name: /AML Pending/ })).toBeVisible();
+      }
+    };
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    await page.getByRole('button', { name: /AML Pending/ }).click();
+    const heading = page.getByRole('heading', { name: `BuyCrypto ${tx.buyCryptoId}`, exact: true });
+    await expect(heading).toBeVisible({ timeout: 20000 });
+    const card = heading.locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]");
+    const note = 'E2E buy reset: log entry failed late';
+    await card.getByLabel('Notiz *').fill(note);
+    page.once('dialog', (d) => void d.accept());
+    await card.getByRole('button', { name: 'AML-Check zurücksetzen' }).click();
+    await expect.poll(() => answers.length, { timeout: 20000 }).toBe(1);
+
+    const retry = page.getByRole('button', { name: 'Nur den Log-Eintrag nochmals schreiben' });
+    // without the reason of the refused try, which belongs to the visit that was left
+    const message = page.getByText(/The AML check was reset, but the note could not be logged$/);
+    await leaveAndReturn();
+    await expect(retry).toHaveCount(0);
+    const scrollsBefore = await scrolls();
+    answers[0]();
+    await expect(retry).toBeEnabled({ timeout: 20000 });
+    await expect(message).toBeVisible();
+    await expect(page.getByText(note)).toBeVisible();
+    expect(await scrolls()).toBe(scrollsBefore);
+
+    await retry.click();
+    await expect.poll(() => answers.length, { timeout: 20000 }).toBe(2);
+    await leaveAndReturn();
+    await expect(retry).toBeDisabled();
+    answers[1]();
+    await expect(retry).toBeEnabled({ timeout: 20000 });
+    await expect(message).toBeVisible();
+
+    await retry.click();
+    await expect(retry).toHaveCount(0, { timeout: 20000 });
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    expect(sent).toEqual({ logs: 3, amlRequests: 1 });
+  });
+
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — AML holds of a pending ManualCheck, derived by the API from the comment
   // -------------------------------------------------------------------------
@@ -815,6 +990,70 @@ test.describe('Compliance area (cases)', () => {
       .poll(() => new URL(page.url()).pathname, { timeout: 15000 })
       .toBe(`/compliance/scorechain/user/${customer.userDataId}`);
     expect(new URL(page.url()).searchParams.get('highlight')).toBe(`buyCrypto:${held.buyCryptoId}`);
+  });
+
+  test('/compliance/user/:id keeps the details of an expanded transaction after a tab switch', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-tx-tab', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-tx-tab',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+
+    // Every load of the details after the first one waits on its way to the API until the test releases it.
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let detailLoads = 0;
+    const isDetailUrl = (url: URL): boolean =>
+      url.pathname === '/v1/transaction/single' && url.searchParams.get('uid') === tx.uid;
+    await page.route(isDetailUrl, async (route) => {
+      if (route.request().method() === 'GET' && ++detailLoads > 1) await released;
+      await route.continue();
+    });
+
+    const uid = page.getByText(tx.uid, { exact: true });
+    // Both show only with the loaded details of the expanded row.
+    const amlReason = page.getByText('AmlReason:', { exact: true });
+    const transactionPdf = page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true });
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await uid.click({ timeout: 20000 });
+    await expect(amlReason).toBeVisible({ timeout: 20000 });
+    await expect(transactionPdf).toBeVisible();
+    expect(detailLoads).toBe(1);
+
+    await page.getByRole('button', { name: /^KYC Steps \(/ }).click();
+    await expect(uid).toHaveCount(0);
+    await page.getByRole('button', { name: /^Transactions \(/ }).click();
+
+    // Back on the tab, nobody clicks the row: it shows its details while their reload still waits.
+    await expect.poll(() => detailLoads).toBe(2);
+    await expect(uid).toBeVisible();
+    await expect(amlReason).toBeVisible();
+    await expect(transactionPdf).toBeVisible();
+
+    // The answer of the reload keeps them.
+    const reloaded = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && isDetailUrl(new URL(response.url())),
+    );
+    release();
+    expect((await reloaded).status()).toBe(200);
+    await expect(amlReason).toBeVisible();
+    await expect(transactionPdf).toBeVisible();
+
+    // One click closes the row, so it was open all the time.
+    await uid.click();
+    await expect(amlReason).toHaveCount(0);
+    await expect(transactionPdf).toHaveCount(0);
+    expect(detailLoads).toBe(2);
   });
 
   test('/compliance/user/:id/kyc shows no referrer hold for the comment InvalidKycStatus', async ({ page }) => {
@@ -2297,6 +2536,56 @@ test.describe('Compliance area (cases)', () => {
       20000,
     );
     await expectNoteLoggedOnce(customer.userDataId, note);
+  });
+
+  test('/compliance/call-queues/:queue/:userDataId writes only the missing log entry of a saved outcome again', async ({
+    page,
+  }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId, 'CallClerk');
+    const customer = await createUser({ tag: 'cmp-callq-log-retry', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-callq-log-retry',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheckPhone',
+    });
+    await setOutputAssetOfRoute(tx.buyCryptoId);
+    const sent = await refuseFirstLogEntry(page, tx.buyCryptoId);
+
+    const detail = `/compliance/call-queues/ManualCheckPhone/${customer.userDataId}`;
+    await openScreen(page, `${detail}?txId=${tx.transactionId}`, jwt);
+    await expect(page.getByText('User Info', { exact: true })).toBeVisible({ timeout: 20000 });
+    await page
+      .getByText('Outcome', { exact: true })
+      .locator('xpath=following-sibling::select')
+      .selectOption('Unavailable');
+    await page.getByText('AmlCheck', { exact: true }).locator('xpath=following-sibling::select').selectOption('Fail');
+    const note = 'E2E call: log entry written later';
+    await page.locator('textarea').fill(note);
+    const save = page.getByRole('button', { name: 'Save Outcome', exact: true });
+    await expect(save).toBeEnabled({ timeout: 5000 });
+    await save.click();
+
+    const retry = page.getByRole('button', { name: 'Write only the log entry again' });
+    await expect(retry).toBeEnabled({ timeout: 20000 });
+    await expect(save).toBeDisabled();
+    expect(normPath(new URL(page.url()).pathname)).toBe(detail);
+    await waitForRow(
+      `SELECT id FROM buy_crypto WHERE id = $1 AND "amlCheck" = 'Fail' AND "amlReason" = 'ManualCheckPhoneFailed'`,
+      [tx.buyCryptoId],
+      20000,
+    );
+    await retry.click();
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 })
+      .toBe('/compliance/call-queues/ManualCheckPhone');
+
+    await expectNoteLoggedOnce(customer.userDataId, note);
+    expect(sent).toEqual({ logs: 2, amlRequests: 1 });
   });
 
   // -------------------------------------------------------------------------

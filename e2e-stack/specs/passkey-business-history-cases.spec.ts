@@ -8,6 +8,7 @@
  *
  * - The link is made once: a later DFX login of the same wallet finds the link active and asks the DFX API for no
  *   second grant.
+ * - The passkey sign-in to DFX on /login/passkey makes the same link as the DFX login of a buy.
  * - A wallet-api without the link key (wallet-api-locdev-unlinked, compose.yml, reached through wallet-link-locdev's
  *   alternate upstream, whileWalletApiDevUnlinked) answers the link with 503 DfxLinkNotConfigured: the app revokes the
  *   grant the DFX API issued (DELETE /v1/historyGrant/:id) and shows no error; the buy page stays usable.
@@ -37,7 +38,7 @@
  *
  * Every case follows the app switch and the wallet-api features it depends on and never skips (followBusinessHistory of
  * fixtures/business-history.ts), as in passkey-business-history.spec.ts. The DFX API's switch walletHistoryGrant is not
- * followed: the link once, the refusal with 503 DfxLinkNotConfigured, the buy order and the password account need it on
+ * followed: the link once, the sign-in on /login/passkey, the refusal with 503 DfxLinkNotConfigured, the buy order and the password account need it on
  * to get the grant, because the harness can neither read nor vary its position (fixtures/business-history.ts,
  * DFXswiss/app#2107).
  *
@@ -174,6 +175,32 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     const grants = await historyGrantsOfAccount(grant!.userDataId);
     expect(grants.map((row) => row.id)).toEqual([grantId]);
     expect(grants[0].revoked).toBeNull();
+    expect((await dfxLinkRow(walletAccountId))?.state).toBe('active');
+  });
+
+  test('the passkey sign-in to DFX on /login/passkey links the DFX account too', async ({ page }) => {
+    test.setTimeout(420_000);
+    if (!(await followBusinessHistory(page, HISTORY))) return;
+    const { walletAccountId } = await newDevWallet(page, 'E2E business login link wallet');
+    await signOutWallet(page);
+    expect(await dfxLinkRow(walletAccountId)).toBeUndefined();
+    const calls = recordLinkCalls(page);
+    const requests = recordLinkRequests(page);
+
+    // The page's own prompt is refused (installPrfAuthenticator: no click in this document yet), so the click signs in.
+    await page.goto(`${new URL(page.url()).origin}/login/passkey?lang=en`);
+    await page.getByRole('button', { name: 'Log in with existing wallet' }).click({ timeout: 30_000 });
+    const grantId = await expectLinked(calls, walletAccountId);
+    await expect(page).toHaveURL(/\/buy(\?|$)/, { timeout: 60_000 });
+
+    // A buy of the wallet over the DFX session that is still open, and back to the desk: by then the link step is over,
+    // and the page sent one grant and one link in all, no revocation. A new DFX login is the case above.
+    await openInApp(page, '/wallet?lang=en');
+    await expectDesk(page);
+    await openBuy(page);
+    await leaveBuyAfterLink(page);
+    expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
+    expect((await historyGrant(grantId))?.revoked ?? null).toBeNull();
     expect((await dfxLinkRow(walletAccountId))?.state).toBe('active');
   });
 

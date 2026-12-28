@@ -321,6 +321,28 @@ export interface KycLogResult {
   value: string;
 }
 
+// What the app's own KYC log entry says of a manual AML decision: the transaction it was made on, as a customer can have
+// several, then what it set, and for a reset also what it removed. Where the API stores the note (canSendAmlNote), it
+// writes an entry of its own instead.
+export function amlDecisionLogResults(
+  tx: { table: 'buyCrypto' | 'buyFiat'; id: number; transactionId?: number; amlCheck?: string; amlReason?: string },
+  decision: { amlCheck: string; amlReason?: string; priceDefinitionAllowedDate?: string },
+): KycLogResult[] {
+  const { table } = tx;
+  const results: KycLogResult[] = [{ table, column: 'id', value: `${tx.id}` }];
+  if (tx.transactionId != null) results.push({ table: 'transaction', column: 'id', value: `${tx.transactionId}` });
+  results.push({ table, column: 'amlCheck', value: decision.amlCheck });
+  if (decision.amlReason) results.push({ table, column: 'amlReason', value: decision.amlReason });
+  if (decision.priceDefinitionAllowedDate)
+    results.push({ table, column: 'priceDefinitionAllowedDate', value: decision.priceDefinitionAllowedDate });
+  if (decision.amlCheck === 'Reset')
+    results.push(
+      { table, column: 'previousAmlCheck', value: tx.amlCheck ?? 'none' },
+      { table, column: 'previousAmlReason', value: tx.amlReason ?? 'none' },
+    );
+  return results;
+}
+
 export function buildKycLogMessage(parts: {
   description: string;
   clerk: string;

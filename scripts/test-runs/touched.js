@@ -1,9 +1,10 @@
 'use strict';
 
 /*
- * Fails until every heavy test run a pull request touches has a newer green row in docs/test-results.csv than on its
+ * Fails until every heavy test run a pull request touches has a newer green row in the list of docs/test-results.csv
+ * (with its entries, entries.js) than on its
  * base, or one the branch entered itself before it took a newer one of develop in (.github/workflows/pr.yml, job
- * `lint`). It starts nothing.
+ * `lint`, whose verdict is the commit status `heavy test rows`). It starts nothing.
  *
  *   node scripts/test-runs/touched.js <base>   the base branch or commit, for example origin/develop
  *
@@ -17,14 +18,25 @@
  * An ignored row (list.js) is named and holds nothing back.
  * Imports do not count, so code in no topic (configuration, shared helpers, dependencies) touches nothing: it is named
  * as a hint and never red.
+ *
+ * Exit code: 0 nothing due, 1 a run is due, 2 not judged (a wrong call, or a crash, which Node.js would end with 1).
  */
 
+// Before the other scripts load, so that a crash of theirs is no red row either.
+if (require.main === module) {
+  process.on('uncaughtException', (error) => {
+    console.error(error);
+    process.exitCode = 2;
+  });
+}
+
 const { execFileSync } = require('node:child_process');
-const fs = require('node:fs');
 const path = require('node:path');
 const { REASONS, reasonOf } = require('./check');
+const { TESTS, listAt, readList } = require('./entries');
 const {
   DEFINITION,
+  ENTRIES,
   IGNORE_PROBLEMS,
   LIST,
   ROOT,
@@ -102,10 +114,10 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   // A base from before the list has no runs and no rows.
   const hasList = git('ls-tree', '--name-only', fork, '--', DEFINITION, LIST).split('\n').length === 3;
   const before = hasList ? JSON.parse(git('show', `${fork}:${DEFINITION}`)).runs : [];
-  const rowsBefore = hasList ? parseList(git('show', `${fork}:${LIST}`)) : new Map();
+  const rowsBefore = hasList ? parseList(listAt(TESTS, git, fork, LIST)) : new Map();
 
   const definition = loadDefinition(root);
-  const rows = parseList(fs.readFileSync(path.join(root, LIST), 'utf8'));
+  const rows = parseList(readList(TESTS, path.join(root, LIST)));
   const runsOf = finderOf(definition, before);
   const touched = new Map();
   const central = [];
@@ -115,7 +127,7 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
     if (!names.length && !NO_CODE.test(file)) central.push(file);
   }
 
-  const own = ownRows(git, { base: fork, file: LIST, timeAt: 1 });
+  const own = ownRows(git, { form: TESTS, base: fork, file: LIST, timeAt: 1 });
   const isIgnored = (name) => !reasonOf(rows.get(name), now) && ignoreState(untilOf(rows.get(name)), now) === 'ignored';
   const ignored = [...touched.keys()].filter(isIgnored);
   const due = [...touched.keys()]
@@ -132,7 +144,7 @@ function main(args, { root = ROOT, log = console.log, now = Date.now() } = {}) {
   }
   if (due.length) {
     const names = due.map(({ name }) => `"${name}"`).join(' ');
-    log(`Start them in a test VM and commit ${LIST}: node scripts/test-runs/start.js ${names}`);
+    log(`Start them in a test VM and commit the new entries in ${ENTRIES}/: node scripts/test-runs/start.js ${names}`);
   }
   if (central.length) {
     log(`Hint, never red: ${central.length} changed files belong to no topic and touch no run:`);

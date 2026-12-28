@@ -10,12 +10,26 @@ several runs and each run can have several jobs.
 
 ## A push to develop with an open release PR
 
-Pushing to `develop` starts two workflows, [DEV CI/CD](../.github/workflows/dev.yml) and
-[Auto Release PR](../.github/workflows/auto-release-pr.yaml). [PR CI](../.github/workflows/pr.yml) does not run on
-it. The same push updates the head of an open `develop` → `staging` release PR. Its `pull_request` event
+Pushing to `develop` starts three workflows, [DEV CI/CD](../.github/workflows/dev.yml),
+[Auto Release PR](../.github/workflows/auto-release-pr.yaml) and the light checks of
+[PR CI](../.github/workflows/pr.yml). The same push updates the head of an open `develop` → `staging` release PR. Its `pull_request` event
 (`synchronize`) starts one more run, [Release source branch](../.github/workflows/release-source-branch.yml). The
-release PR runs no PR CI and shows the checks of the DEV CI/CD push run of its head. Auto Release PR checks both
+release PR runs no PR CI of its own and shows the checks of the push runs of its head. Auto Release PR checks both
 release pairs and opens missing PRs. An existing PR updates independently of that job.
+
+The measurement below is from before PR CI ran on this push. PR CI adds, counted from the durations in the comments of
+`pr.yml` and not yet measured on a push:
+
+| Job                        | Seconds                                                                                         |
+| -------------------------- | ----------------------------------------------------------------------------------------------- |
+| `Lint and Markdown format` | about 120                                                                                       |
+| `Build and test`           | up to 106 for the checkout and the packages, then Jest: up to 222 for the whole suite           |
+| **Sum with the 337 below** | **about 563 without Jest, which leaves 37 for its scope; up to about 785 with the whole suite** |
+
+So a push whose Jest scope is more than a few files, and every push that needs the whole suite, passes the budget of
+600 s at these maxima. The light checks on `develop` are kept all the same: the A38 method asks for them on every push of
+the integration branch in the same section as the budget. To keep the sum small, Jest runs in its scope and the type
+check is left to the app build of DEV CI/CD on the same commit.
 
 For [commit 239daaf](https://github.com/DFXswiss/app/commit/239daaf59621058155ffff9401c1ae386289cc00), the merge of
 #2298, and the then open [release PR #2289](https://github.com/DFXswiss/app/pull/2289) on 2026-12-19, the three runs
@@ -50,14 +64,43 @@ event with its own budget. A check count can change as jobs start and cannot mea
 
 ## Jest and full PR checks
 
-A pull request into `develop` gets the light checks of PR CI after its Review 1, when the Hub dispatches them. Their
+A pull request into `develop` gets the light checks of PR CI when the Hub dispatches them: after its Review 1, or without
+one for the exceptions of the [CI start rule](../CONTRIBUTING.md#ci-start-rule). Their
 job `Build and test` runs the type check and Jest in its scope, with the whole suite where the scope asks for it, and
-builds nothing.
+builds nothing. Two jobs of a few seconds set the commit statuses of the two light jobs; the second one also sets
+`heavy test rows`, one more call and no job of its own.
 
-A push to `develop` or `staging` runs no Jest. Its deploy workflow lints and builds, then deploys.
+A push to `develop` runs the light checks again, with Jest in the scope of what changed since the newest earlier commit
+whose `Build and test` passed. A push to `staging` runs no Jest. The deploy workflow of each lints and builds, then
+deploys.
 
 A push to `main` runs no Jest and no build. Its `Build and test` passes only when the release gate passed on its tree
 or a full run did, and otherwise fails with the command that starts one by hand.
+
+### The other events in seconds
+
+These are estimates, not measured sums. Their basis is the durations in the comments of `pr.yml`, the means of the
+[workflow table](ci-workflows.md), and for the type check one run in a test VM with 4 cores (tr-f4124432e48f).
+
+| Event                       | Job                                             | Seconds                                                                       |
+| --------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| Pull request into `develop` | `Lint and Markdown format`                      | about 120                                                                     |
+|                             | `Build and test`                                | up to 106 for the checkout and the packages, 20 for the types, Jest up to 222 |
+|                             | `Announce the light checks`                     | about 10, assumed: one call per status                                        |
+|                             | `Report the light checks`                       | about 10, assumed: one call per status                                        |
+|                             | Code Quality (GitHub-managed)                   | 122                                                                           |
+|                             | **Sum**                                         | **about 388 without Jest, up to about 610 with the whole suite**              |
+| Push to `staging`           | STG CI/CD (two jobs)                            | 318                                                                           |
+|                             | `Create Release PR`                             | 24                                                                            |
+|                             | `Release source branch`                         | 21                                                                            |
+|                             | `release gate`                                  | 12                                                                            |
+|                             | **Sum**                                         | **about 375**                                                                 |
+| Push to `main`              | `Lint and Markdown format`                      | about 120                                                                     |
+|                             | `Build and test`, which only looks for evidence | about 30, assumed: a checkout of up to 19 and a few calls                     |
+|                             | **Sum**                                         | **about 150**                                                                 |
+
+A pull request that needs the whole Jest suite is about 10 s over the budget of 600 s when every part takes its maximum;
+the two status jobs are 20 s of it. They are kept, because GitHub counts no check run of a dispatch.
 
 The full run `PR CI full` is PR CI started by hand without `base`. It runs every light check, the whole Jest suite, both
 builds, the release gate tests and the PRD deploy test. Nothing starts it automatically, so it counts against no
@@ -80,12 +123,14 @@ automatic budget.
   that workflow created at or after its Review 1 record, so such a run is no blocker. When a head that meets the
   conditions of [The gate](../CONTRIBUTING.md#the-gate) has no run of the listed workflow created since its Review 1
   record, or the platform reports the guard configuration as unreadable, report it as a blocker of that head's light
-  checks. A missing run adds no runner time.
-- PR CI runs on pushes to `main` and on a dispatch; it has no `pull_request` trigger. A push to `develop` or `staging`
-  starts only its deploy workflow ([DEV CI/CD](../.github/workflows/dev.yml), [STG CI/CD](../.github/workflows/stg.yml))
+  checks. A pull request of a measuring run and one no task leads need no Review 1 record
+  ([CI start rule](../CONTRIBUTING.md#ci-start-rule)); there look for the Hub's run on the head itself. A missing run adds
+  no runner time.
+- PR CI runs on pushes to `develop` and `main` and on a dispatch; it has no `pull_request` trigger. A push to `develop`
+  or `staging` also starts its deploy workflow ([DEV CI/CD](../.github/workflows/dev.yml), [STG CI/CD](../.github/workflows/stg.yml))
   and Auto Release PR, and the release PR it moves runs
   [Release source branch](../.github/workflows/release-source-branch.yml), which also checks edits, label changes and
-  readiness, and fails when the merge has another tree than the head. The release PR shows the checks of the push run
+  readiness, and fails when the merge has another tree than the head. The release PR shows the checks of the push runs
   of its head (see [Default CI budget](../CONTRIBUTING.md#default-ci-budget)). A push to `staging` also starts the
   `release gate` run of the release PR into `main`. Updating a release PR alone does not deploy its target branch.
 - The [release gate](../.github/workflows/release-gate-main.yml) judges `staging` → `main`. It runs when that

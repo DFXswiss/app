@@ -4,8 +4,10 @@ name: Auto Release PR
 #   develop -> staging
 #   staging -> main
 # Every push to develop or staging and every manual dispatch checks both pairs, so a waiting run that a newer one
-# replaced in the concurrency group loses nothing. Release pull requests come only from this workflow, as the A38 method
-# says (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#branch-flow). The check `Release source branch` (release-source-branch.yml) fails every other head.
+# replaced in the concurrency group loses nothing. This workflow is the release automation of the A38 method
+# (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#branch-flow) in this repository. For a pull request from any
+# other head into staging or main the job `Release source branch` (release-source-branch.yml) is skipped; only a head that
+# differs from develop or staging in case reaches it, and fails.
 # Before it looks at a pair, the workflow runs the same ancestry check as `Release source branch`
 # (scripts/release-ancestry.sh): exactly one merge base, and into main no main commit outside staging other than the
 # release merges of staging. When it fails, the release pull request of that pair is neither opened nor left to wait

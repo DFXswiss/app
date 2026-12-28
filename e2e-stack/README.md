@@ -728,9 +728,11 @@ Four cases of `kyc-tax-residence.spec.ts` need more than this stack supplies and
 gave; a skipped case checks nothing. The hint on `/swap` needs the feature flag `swap` and `!Swap`. The three order
 forms of the Safe need the feature flag `custody` (the custody routes), the feature flag `custodyWalletLogin` and
 `!CustodyWalletLogin` (the token of the custody user the Safe sends its orders with), and the swap of the Safe `swap`
-and `!Swap` as well. The flags are the backend's (`src/config/feature-flags.ts`, `src/config/environments/`); a flag
-that is off keeps its processes off whatever `DISABLED_PROCESSES` says. They are not switched on here: other specs
-assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec.ts`).
+and `!Swap` as well. The two cases of `account.spec.ts` with orders of the Safe need the two custody flags and
+`!CustodyWalletLogin` too and follow the API the same way (`specs/fixtures/custody.ts`); the case that checks `/safe`
+without the custody routes runs only while they are not mounted. The flags are the backend's
+(`src/config/feature-flags.ts`, `src/config/environments/`); a flag that is off keeps its processes off whatever
+`DISABLED_PROCESSES` says. This stack changes none of them, and `sell-swap.spec.ts` asserts the unmounted swap routes.
 
 ### Switches
 
@@ -854,8 +856,11 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
 
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
-  `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page); so no database helpers,
-  test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know yet), or takes
+  `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page), `evm-signer.ts` (an
+  Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
+  `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect); so no
+  database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
+  yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
 - the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
   `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
@@ -878,19 +883,23 @@ a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `s
 
 To add a test to an environment:
 
-1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data. Take `test`,
+1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions on dev
+   are the passkey wallet, the key pair login and the company sign-in, see
+   [docs/test-environments.md](../docs/test-environments.md#when-a-test-may-run-on-dev-stg-or-prd)). Take `test`,
    `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`, and give it its
    topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
-   there. The list of dev may also name the writes of the passkey wallet and the key pair login (`WRITING_ENVIRONMENTS`,
-   [docs/test-environments.md](../docs/test-environments.md#the-passkey-wallet-on-dev)), each as an entry whose reason
+   there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
+   (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
+   [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
+   [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
    says so. A test that needs a passkey asks for the fixture `virtualPasskey`.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
 public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
-mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the key pair login). Its run-mode path is proven against the local stand-in only.
+mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key pair login and the company sign-in, see [docs/test-environments.md](../docs/test-environments.md#the-company-sign-in-on-dev)). Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
 mode, except those it skips with a reason, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
@@ -924,8 +933,10 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
-  with the final answer only, so no intermediate answer or its cookies reach the browser. Each hop is one log line
-  with the guard's times; at most 10 redirects.
+  with the final answer only, so no intermediate answer or its cookies reach the browser. After at least one redirect,
+  also a round trip back to the address asked, that answer carries the final address in the header
+  `x-e2e-guard-final-url` (`specs/fixtures/guard-final-url.ts`); a direct answer never does, a copy the server sent is
+  removed. Each hop is one log line with the guard's times; at most 10 redirects.
 - The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
   any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
   connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless

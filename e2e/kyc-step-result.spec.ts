@@ -12,8 +12,8 @@ const LANGUAGES = [
   { id: 4, name: 'Italian', symbol: 'IT', foreignName: 'Italiano', enable: true },
 ];
 
-// A KycStepDto of DFXswiss/backend (kyc-info.dto.ts). The API maps the review states of a step, among them
-// InternalReview after a recommendation request was sent, to InReview (kyc-step.mapper.ts).
+// A KycStepDto of the DFX API. The API maps the review states of a step, among them InternalReview after a
+// recommendation request was sent, to InReview.
 function kycStep(name: string, status: string, isCurrent = false) {
   return { name, status, sequenceNumber: 0, isCurrent, isRequired: true };
 }
@@ -42,7 +42,7 @@ async function fulfillJson(route: Route, body: unknown, status = 200): Promise<v
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-// Answers the API of a visitor who opens a KYC link with a code and the step Recommendation, as DFXswiss/backend
+// Answers the API of a visitor who opens a KYC link with a code and the step Recommendation, as the DFX API
 // answers it: the started step (GET /v2/kyc/Recommendation, a KycSessionDto whose current step is that step), then the
 // KYC overview the screen loads once the step left the URL (GET /v2/kyc, a KycLevelDto). A request without an answer
 // here is recorded and fails the test.
