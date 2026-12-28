@@ -711,11 +711,12 @@ function SparkSendFlow({
       : undefined;
 
   // The user's yes: the send is marked as confirmed before the hook's confirmSend runs in the same click (it opens the
-  // passkey prompt itself), so every later view follows it to its end.
+  // passkey prompt itself), so every later view follows it to its end. Both confirm buttons are enabled only while the
+  // prepared send of the confirm step names amount, fee and total (`preparedShown`), so the figures kept are those.
   const confirm = (): void => {
     markSparkSendConfirmed(sending);
-    const { prepared } = sending as { prepared?: SparkWalletPreparedSend };
-    if (prepared && preparedShown(prepared)) confirmedRef.current = { prepared, identity: sendIdentity(sending) };
+    const { prepared } = sending as { prepared: SparkWalletPreparedSend };
+    confirmedRef.current = { prepared, identity: sendIdentity(sending) };
     void wallet.confirmSend();
   };
   const leave = (): void => {
@@ -907,7 +908,7 @@ function SparkSendFlow({
           <PasskeySparkDeviceLnurl
             key={`${scanned}#${deviceRound}`}
             input={scanned}
-            receiver={paid ? scannedReceiver(paid) : undefined}
+            receiver={scannedReceiver((bound as SparkBoundDestination).paid)}
             lnurl={deviceLnurl as SparkLnurlDevice}
             onInvoice={(lnurlInvoice) => startSend(() => wallet.send({ lnurlInvoice }))}
             onBack={leave}
@@ -918,7 +919,7 @@ function SparkSendFlow({
         <PasskeySparkLookup
           key={renewOf ?? scanned}
           input={scanned}
-          receiver={paid ? scannedReceiver(paid) : undefined}
+          receiver={scannedReceiver((bound as SparkBoundDestination).paid)}
           renew={renewOf}
           lookups={lookups as SparkLookups}
           onInvoice={(lookup) => startSend(() => wallet.send({ lookupId: lookup.id, scanned }))}

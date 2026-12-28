@@ -2377,6 +2377,36 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     unknown('Price of 1 BTC');
   });
 
+  it('names the receiver the device read from the scanned code while the request names none yet', async () => {
+    await show(spark({ stage: 'checking' } as Sending), invoice);
+    expect(row('To')).toHaveTextContent(INVOICE);
+  });
+
+  it('names no receiver while it checks a payment without a code of this view', async () => {
+    await show(spark({ stage: 'checking' } as Sending));
+    unknown('To');
+  });
+
+  it('names no receiver when the scanned code does not bind to the answer, and shows no value in its place', async () => {
+    mockBind.mockImplementation(() => {
+      throw new Error('another destination');
+    });
+    await show(spark({ stage: 'checking' } as Sending), invoice);
+    unknown('To');
+    expect(row('Amount')).toHaveTextContent('21000 sats');
+  });
+
+  it('keeps the confirmed leaf swap in place after the yes', async () => {
+    const sending = confirming({ swapSats: 5000 });
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice);
+    expect(row('Exchanged first')).toHaveTextContent('5000 sats');
+    expect(screen.getByTestId('passkey-spark-send-swap-limit')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-send-swapping').textContent).toBe(SPARK_SWAPPING);
+  });
+
   it('says after about ten seconds of preparing that it takes longer than usual and that nothing has been sent', async () => {
     await show(spark({ stage: 'preparing', request: { destination: INVOICE } } as Sending), invoice);
     later(SPARK_WAIT_LONG_MS - 1);
