@@ -94,7 +94,9 @@ of the DFX Web Wallet at `/wallet` on dev is checked by the live check, one tile
   [`e2e-stack/README.md`, "The run's wallet (`runWallet`)"](../e2e-stack/README.md#the-runs-wallet-runwallet), with
   its rules in `e2e-stack/specs/fixtures/run-wallet.ts` and `e2e-stack/specs/environment-checks/run-wallet.check.ts`.
 - A test never opens a page of the wallet again (each opening is a passkey sign-in), reloads it at most, and needs no
-  fixed wait: the whole run stays below its 200 s.
+  fixed wait: the whole run stays below its 200 s. One exception: after Sign out, `shared/wallet-unlock.spec.ts` waits
+  1.5 s once every logout it saw was answered, because the app sends the logout twice and the second can leave after
+  the first answer (the test takes every answer: at least one 2xx, a repeat only as 401 `SessionInvalid`).
 - What a test changes it changes back in the same test. A step that cannot be undone is walked up to its confirmation
   and cancelled there. Nothing moves value, sends a mail, starts KYC, pays or opens a support ticket.
 - A tile whose page is switched off is skipped with `featureSwitch()`; what wallet-api offers is read from its answer.

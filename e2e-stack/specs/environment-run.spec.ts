@@ -657,6 +657,11 @@ interface WalletStandIn {
   hits: string[];
   /** ok: register/finish answers 200; limited: 429 RegistrationRateLimited with Retry-After, as wallet-api's limiter. */
   finish: 'ok' | 'limited';
+  /**
+   * When it last answered `/v1/wallet/streams` (epoch ms, its own clock): the last request of the first test's body of
+   * run-wallet.check.ts, so a time before that test ended, whatever its fixtures took.
+   */
+  streamsCheckedAt: number | undefined;
   /** The allowed list of a run against it. */
   allowed: AllowedRequest[];
   close: () => Promise<void>;
@@ -664,7 +669,7 @@ interface WalletStandIn {
 
 /** The stand-in wallet on 127.0.0.1: its page at /wallet and below, and the wallet-api calls it makes. */
 async function startWalletStandIn(): Promise<WalletStandIn> {
-  const stand = { finish: 'ok' } as WalletStandIn;
+  const stand = { finish: 'ok', streamsCheckedAt: undefined } as WalletStandIn;
   const hits: string[] = [];
   /** The open stream connections, by the time each was opened. */
   const openStreams = new Set<number>();
@@ -721,6 +726,7 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
     } else if (request.method === 'GET' && url.pathname === '/v1/wallet/streams') {
       // For the check: how many stream connections of this run were delivered (above), and how many are open and were
       // opened less than a second ago.
+      stand.streamsCheckedAt = Date.now();
       json(200, {
         delivered: hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length,
         fresh: [...openStreams].filter((opened) => Date.now() - opened < 1_000).length,
@@ -787,6 +793,7 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
     test.setTimeout(180_000);
     wallet.hits.length = 0;
     wallet.finish = 'ok';
+    wallet.streamsCheckedAt = undefined;
     const result = await runWalletCheck(EVEN_START);
     const run = result.lines.find((line) => line.type === 'run');
     expect(run?.problems, result.stderr).toEqual([]);
@@ -836,10 +843,20 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
     // No test waits for it, shown by the order of events: the first test ends with a connection the stand-in had just
     // opened (the check waits for one), and that connection was still open when the test had ended, log written and
     // all; its line went to a later log, written when it ended.
-    const firstEnd = Date.parse(String(tests[0].start)) + Number(tests[0].duration_ms);
+    // Two wall-clock times bound the first test's end, both independent of how long its fixtures took (Playwright 1.56
+    // leaves a fixture with its own timeout, runWallet, out of `duration_ms`, so start + duration is no end):
+    // - before it: the stand-in's answer to the last request of its body (/v1/wallet/streams, streamsCheckedAt);
+    // - after it: the next test's `start`, the result's startTime, which the dispatcher takes from the worker's
+    //   TestInfo (`_startWallTime = Date.now()` in its constructor, playwright/lib/worker/testInfo.js); the worker builds
+    //   it only once the first test, with the teardown of its fixtures and the write of its log, is over.
+    // A connection opened before the first and still open after the second was open across the whole end.
+    const bodyEnded = wallet.streamsCheckedAt;
+    expect(bodyEnded, 'the first test asked the stand-in for its streams').toBeDefined();
+    const nextStart = Date.parse(String(tests[1].start));
+    expect(nextStart).toBeGreaterThanOrEqual(bodyEnded ?? Infinity);
     const openAtFirstEnd = streams.filter((line) => {
       const start = Date.parse(String(line.start));
-      return start < firstEnd && start + Number(line.total_ms) > firstEnd;
+      return start < (bodyEnded ?? -Infinity) && start + Number(line.total_ms) > nextStart;
     });
     expect(openAtFirstEnd.length, 'a stream connection still open when the first test ended').toBeGreaterThan(0);
     for (const line of openAtFirstEnd) expect(testName(line)).not.toBe(FIRST);

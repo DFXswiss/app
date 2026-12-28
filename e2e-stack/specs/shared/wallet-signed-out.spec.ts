@@ -6,7 +6,8 @@
  *   (fixtures/environment.ts) holds none of this site, so the choice shows: open an existing wallet or create a new
  *   one. Create a new wallet leads to the welcome step with its name field and Create wallet, which the test does not
  *   press.
- * - /wallet/new (switch walletNewEntry) opens the welcome step at once and asks for no passkey before Create wallet.
+ * - /wallet/new (switch walletNewEntry) opens the welcome step at once and asks for no passkey before Create wallet:
+ *   no POST /v1/wallet/authenticate/begin leaves from before the page opens until the welcome step shows.
  *
  * Neither test creates a wallet: the run's one wallet is the fixture `runWallet` (the other files of the area Wallet).
  * The prompt of /wallet stores a challenge at wallet-api (POST /v1/wallet/authenticate/begin, a write of the dev list);
@@ -20,6 +21,7 @@
  * passkey specs. What the tests plant: nothing.
  */
 
+import type { Request } from '@playwright/test';
 import { expect, featureSwitch, runEnvironment, test } from '../fixtures/environment';
 
 test.describe('DFX Web Wallet: signed out', () => {
@@ -59,14 +61,29 @@ test.describe('DFX Web Wallet: signed out', () => {
     async ({ page, virtualPasskey }) => {
       test.skip(!featureSwitch('walletNewEntry'), 'walletNewEntry is off in this environment: /wallet/new is no page');
       const app = runEnvironment().passkeyAppUrl;
-      await page.goto(`${app}/wallet/new?lang=en`);
 
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(page.getByLabel('Wallet name')).toBeEditable();
-      await expect(page.getByRole('button', { name: 'Create wallet' })).toBeEnabled();
-      await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
+      // A passkey prompt starts with POST …/wallet/authenticate/begin: watched from before the page opens until the
+      // welcome step and its controls show.
+      const prompts: string[] = [];
+      const watch = (request: Request): void => {
+        if (/\/wallet\/authenticate\/begin$/.test(new URL(request.url()).pathname)) {
+          prompts.push(`${request.method()} ${request.url()}`);
+        }
+      };
+      page.on('request', watch);
+      try {
+        await page.goto(`${app}/wallet/new?lang=en`);
+
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX Web Wallet' })).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(page.getByLabel('Wallet name')).toBeEditable();
+        await expect(page.getByRole('button', { name: 'Create wallet' })).toBeEnabled();
+        await expect(page.getByText('Do you already have a DFX Web Wallet?')).toHaveCount(0);
+      } finally {
+        page.off('request', watch);
+      }
+      expect(prompts, 'no passkey prompt before Create wallet').toEqual([]);
     },
   );
 });
