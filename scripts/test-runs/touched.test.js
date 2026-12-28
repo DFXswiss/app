@@ -319,8 +319,10 @@ test('a crash of the program is no red row: exit code 2, with its reason', (t) =
   git('add', '-A');
   git('commit', '-q', '--no-gpg-sign', '-m', 'x');
 
-  // A base git does not know.
-  const unknown = start('gone');
+  // A base git does not know, with the script itself.
+  const unknown = spawnSync(process.execPath, [path.join(__dirname, 'touched.js'), 'no-such-base'], {
+    encoding: 'utf8',
+  });
   assert.equal(unknown.status, 2);
   assert.match(unknown.stderr, /merge-base/);
 
