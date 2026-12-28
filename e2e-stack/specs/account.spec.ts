@@ -696,7 +696,7 @@ test.describe('Account area e2e', () => {
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
     expect(
-      committed.some((url) => url.searchParams.get('a') === 'call'),
+      committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
       'no later page load returns to the section',
     ).toBe(false);
   });
@@ -767,7 +767,8 @@ test.describe('Account area e2e', () => {
       'the sign-in consumed the target',
     ).toBeNull();
 
-    // The browser's Back leaves the section; nothing leads back into it.
+    // The browser's Back leaves the section; nothing leads back into it. Back may reach /login with the query the guard
+    // kept (a=call included): only a return to /settings with a=call reopens the section.
     committed.length = 0;
     await page.goBack();
     await expect
@@ -775,7 +776,7 @@ test.describe('Account area e2e', () => {
       .not.toBe('/settings');
     await page.waitForTimeout(3000);
     expect(
-      committed.some((url) => url.searchParams.get('a') === 'call'),
+      committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
       'Back opens the Verification Call section no more',
     ).toBe(false);
     expect(normPath(new URL(page.url()).pathname)).not.toBe('/settings');
