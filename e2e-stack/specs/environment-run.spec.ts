@@ -326,6 +326,8 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     // The stand-in answered every hop - direct 1, planted 1, redirect 2, round trip 3 - while the browser saw no
     // redirect (the check's own assertion): the guard followed them.
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/auth/challenge')).toHaveLength(7);
+    // A run that passed keeps no network log of its browser (removeNetLogs); a red one keeps it (above).
+    expect(filesBelow(result.outputDir).filter((file) => file.startsWith('netlog-'))).toEqual([]);
   });
 
   test('an allowed but unchecked request line after the last test fails the run, and each request is named once', async () => {
@@ -595,10 +597,13 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
     expect(watch.waiting()).toEqual(pictures);
     setTimeout(() => pictures.forEach((picture) => watch.routed(picture)), 100);
     const started = Date.now();
-    await untilRouted(watch, 2_000, 10);
+    const settled = await untilRouted(watch, 2_000, 10);
     expect(Date.now() - started).toBeLessThan(1_000);
+    expect(settled).toMatchObject({ announced: 2, left: 0 });
     expect(watch.waiting()).toEqual([]);
     expect(watch.take(true)).toEqual([]);
+    // Nothing announced: no wait at all, so a test whose page is quiet pays nothing.
+    expect(await untilRouted(watch, 2_000, 10)).toEqual({ announced: 0, left: 0, waitedMs: 0 });
     // A request that ended without the route is no longer waiting: it is counted, at once, by take.
     const served = { name: 'ended without the route' };
     watch.seen(served);
@@ -609,7 +614,7 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
     const stuck = { name: 'never routed' };
     watch.seen(stuck);
     const before = Date.now();
-    await untilRouted(watch, 150, 10);
+    expect(await untilRouted(watch, 150, 10)).toMatchObject({ announced: 1, left: 1 });
     expect(Date.now() - before).toBeGreaterThanOrEqual(140);
     expect(watch.take(true)).toEqual([stuck]);
   });

@@ -46,6 +46,7 @@ import {
   REAL_ENVIRONMENTS,
   redactText,
   redactUrl,
+  removeNetLogs,
   REQUEST_KEYS,
   requestRecord,
   resolveEnvironmentRun,
@@ -1063,6 +1064,20 @@ test.describe('the run and its log', () => {
       "the browser sent it without the guard's route, to an address not in the allowed requests of stand-in " +
         '(e2e-stack/allowed-requests.json)',
     );
+  });
+
+  test('a run that passed removes only the network logs of its browsers from its output directory', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'netlog-'));
+    for (const name of ['netlog-123.json', 'netlog-4567.json', 'run-wallet.json', 'netlog-x.json', 'shot.png']) {
+      fs.writeFileSync(path.join(dir, name), '{}');
+    }
+    fs.mkdirSync(path.join(dir, 'test-1'));
+    fs.writeFileSync(path.join(dir, 'test-1', 'netlog-9.json'), '{}');
+    expect(removeNetLogs(dir).sort()).toEqual(['netlog-123.json', 'netlog-4567.json']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['netlog-x.json', 'run-wallet.json', 'shot.png', 'test-1']);
+    expect(fs.readdirSync(path.join(dir, 'test-1'))).toEqual(['netlog-9.json']);
+    expect(removeNetLogs(path.join(dir, 'missing'))).toEqual([]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {

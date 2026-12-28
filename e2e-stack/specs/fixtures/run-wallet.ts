@@ -302,17 +302,22 @@ export const ROUTE_WAIT_MS = 2_000;
  * at that moment (for example on a URL, while the new page starts loading its pictures) would close its context before
  * the handler ran, and the request would be counted `unchecked` although it was held in the browser and never sent.
  * Waiting here lets the route take it: it is checked against the list, sent by the guard and logged like any other.
- * What is still waiting after `limitMs` stays counted as before (take(true)).
+ * What is still waiting after `limitMs` stays counted as before (take(true)). Without an announced request it returns
+ * at once, without waiting. Returns how many were waiting at the start, how many still wait, and how long it waited.
  */
 export async function untilRouted<R extends object>(
   watch: RouteWatch<R>,
   limitMs = ROUTE_WAIT_MS,
   stepMs = 20,
-): Promise<void> {
-  const end = Date.now() + limitMs;
+): Promise<{ announced: number; left: number; waitedMs: number }> {
+  const announced = watch.waiting().length;
+  if (announced === 0) return { announced, left: 0, waitedMs: 0 };
+  const started = Date.now();
+  const end = started + limitMs;
   while (watch.waiting().length > 0 && Date.now() < end) {
     await new Promise((resolve) => setTimeout(resolve, stepMs));
   }
+  return { announced, left: watch.waiting().length, waitedMs: Date.now() - started };
 }
 
 /** The failure of the creation for a call of it that got no answer at all (blocked, aborted, connection lost). */

@@ -939,10 +939,13 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   up to 2 s until every announced request reached the route or ended (`untilRouted` in `specs/fixtures/run-wallet.ts`),
   so a test that ends just as its page starts loading (the key pair test ends on `/connect` while the wallet tiles
   load their pictures) has those requests checked, sent and logged instead of counted `unchecked`; one still waiting
-  after 2 s stays counted.
+  after 2 s stays counted. A test whose page announced nothing waits not at all; one that waited writes a line
+  `route-wait:` to stderr with the count and the time.
 - Each browser of the run writes Chromium's network log (`netlog-<process id>.json`, capture mode Default: no cookies,
-  no credentials) into the run's output directory. A load the browser fails before any request event (on dev a script
-  ended with `net::ERR_FAILED` and the guard's log had no line for it) is named only there.
+  no credentials) into the run's output directory, `environment-results/<environment>/`. A load the browser fails
+  before any request event (on dev a script ended with `net::ERR_FAILED` and the guard's log had no line for it) is
+  named only there. A run that passed removes them at its end (`removeNetLogs`); a red run keeps them until the next
+  run empties the directory at its start, so whoever keeps a red run's evidence copies them before that.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser

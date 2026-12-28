@@ -2064,7 +2064,7 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     { auto: true },
   ],
 
-  context: async ({ context, environmentLog }, use) => {
+  context: async ({ context, environmentLog }, use, testInfo) => {
     const run = CURRENT.run;
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
     if (run && environmentLog) await guardContext(context, run, () => environmentLog);
@@ -2072,7 +2072,15 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     // Before Playwright closes the context: a request the browser announced as the test ended reaches the route now,
     // instead of being counted unchecked (untilRouted).
     const watch = routeWatches.get(context);
-    if (run && watch) await untilRouted(watch);
+    if (run && watch) {
+      // Only where the page had announced requests: what it cost, on stderr (stdout holds the log only).
+      const { announced, left, waitedMs } = await untilRouted(watch);
+      if (announced > 0) {
+        process.stderr.write(
+          `route-wait: ${announced} request(s) announced as "${testInfo.title}" ended, ${left} still unrouted after ${waitedMs} ms\n`,
+        );
+      }
+    }
   },
 
   page: async ({ page, environmentLog }, use, testInfo) => {
