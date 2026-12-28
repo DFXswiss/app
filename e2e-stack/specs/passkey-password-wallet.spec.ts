@@ -45,6 +45,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
+import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ceremonyAnswers, HOSTED_RESOLVER_ARGS, recordCeremonies } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -97,7 +98,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
-import { deskAfterReload, WALLET_BUY_FLOW_OFF, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
+import { deskAfterReload, walletBuyCases, walletBuyFlowOn } from './fixtures/wallet-buy';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -138,6 +139,10 @@ async function otherDevice(browser: Browser, passkey: StoredPasskey): Promise<Pa
   await device.addPasskey(asAddable(passkey));
   return other;
 }
+
+/** Declares a case of the wallet's own bank purchase where the switch set of the run has it; elsewhere none. */
+const it: (title: string, body: Parameters<typeof test>[2]) => void =
+  testSwitch('walletTradePages') && testSwitch('walletBuyFlow') ? test : () => undefined;
 
 test.describe('Password wallet on its own (passkey without PRF)', () => {
   test.beforeEach(async () => {
@@ -317,11 +322,11 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
   // A password account buys like a PRF account (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the
   // wallet's bank purchase with the same cases (walletBuyCases of fixtures/wallet-buy.ts, the PRF session in
   // passkey-wallet.spec.ts); the reload after the account was made ready opens it with the password.
-  test('the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation', async ({
+  it('the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation', async ({
     page,
   }) => {
     test.setTimeout(420_000);
-    test.skip(!walletBuyFlowOn(), WALLET_BUY_FLOW_OFF);
+    expect(walletBuyFlowOn(), 'the bank purchase of the declared case').toBe(true);
     if (!(await passwordWalletOn(page))) return;
     await registerPasswordWallet(page, 'E2E password buy', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
