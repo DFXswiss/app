@@ -13,15 +13,19 @@ import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  declareWithoutReload,
   ENV,
   expectAsksForPasskey,
+  keptToken,
+  liveSessions,
+  onOpenPositions,
   openNewWallet,
   PASSWORD_KEPT,
   PRF,
-  requireSwitches,
+  setOnOpen,
   signInWithPasskey,
 } from './fixtures/passkey-open';
-import { countPasskeySignIns } from './fixtures/passkey-wallet';
+import { countPasskeySignIns, expectDesk } from './fixtures/passkey-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS; the isolated loc build itself calls its local
@@ -88,16 +92,51 @@ async function notRestored(page: Page): Promise<string> {
     .catch((error: unknown) => `unknown (${String(error)})`);
 }
 
-// The case checks that the page really came back from the cache (pageshow with `persisted`): the page locked the
-// wallet when it went into the cache, so it shows the sign-in.
+/** The positions of walletPasskeyOnOpen this run can reach. */
+const ON_OPEN = onOpenPositions();
+
 for (const kind of [PRF, PASSWORD_KEPT]) {
   test.describe(`Passkey on every opening, the back/forward cache, ${kind.name}`, () => {
-    test.beforeAll(requireSwitches);
+    if (declareWithoutReload(kind)) return;
 
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);
     });
 
+    // With the switch off nothing locks the wallet when the page is left (passkey-guard.ts listens to pagehide only with
+    // it on). Whether the browser keeps the page in its cache or loads it again on Back is the browser's choice (an open
+    // wallet holds its tab claim); either way the wallet is open again without the passkey. The case records which.
+    if (ON_OPEN.includes('off')) {
+      test('with the switch off Back from another site shows the open wallet without the passkey', async ({ page }) => {
+        test.setTimeout(240_000);
+        await page.addInitScript(() => {
+          window.addEventListener('pageshow', (event) => {
+            (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache = event.persisted;
+          });
+        });
+        const loads = trackLoads(page);
+        await setOnOpen(page.context(), 'off');
+        const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache off');
+        await loads.quiet();
+        const token = await keptToken(page);
+        expect(token).toBeDefined();
+        const signIns = countPasskeySignIns(page);
+        await page.goto('https://example.org/');
+        await page.goBack({ waitUntil: 'commit' });
+        await expectDesk(page);
+        const fromCache = await page.evaluate(() => (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache);
+        test.info().annotations.push({ type: 'back/forward cache', description: String(fromCache ?? false) });
+        expect(signIns()).toBe(0);
+        expect(await keptToken(page)).toBe(token);
+        expect(await liveSessions(accountId)).toBe(1);
+      });
+    }
+
+    // Every case below is an opening, which asks for the passkey only with the switch on.
+    if (!ON_OPEN.includes('on')) return;
+
+    // The case checks that the page really came back from the cache (pageshow with `persisted`): the page locked the
+    // wallet when it went into the cache, so it shows the sign-in.
     test('a page that comes back from the back/forward cache asks for the passkey', async ({ page }) => {
       test.setTimeout(240_000);
       await page.addInitScript(() => {
@@ -106,6 +145,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         });
       });
       const loads = trackLoads(page);
+      await setOnOpen(page.context(), 'on');
       const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache');
       await page.evaluate(() => ((window as unknown as { __e2eDocument?: string }).__e2eDocument = 'before Back'));
       // The visitor leaves once the opening's loads are done (see trackLoads).
@@ -143,6 +183,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
           (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache = event.persisted;
         });
       });
+      await setOnOpen(page.context(), 'on');
       const { accountId } = await openNewWallet(page, kind, 'E2E open restore bfcache');
       const hold: { release?: () => Promise<void> } = {};
       await page.route('**/v1/wallet/credentials', async (route) => {

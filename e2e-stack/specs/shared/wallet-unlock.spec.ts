@@ -4,7 +4,10 @@
  * passkey opens it again.
  *
  * - The reload (switch walletReload) opens the wallet again with the secret it stored at wallet-api when it opened
- *   (POST /v1/wallet/session/reload-secret), without the passkey; the page is the same, so this is no new opening. As
+ *   (POST /v1/wallet/session/reload-secret), without the passkey; the page is the same, so this is no new opening.
+ *   Where wallet-api's feature sessionReloadSecret is off (its GET /v1/wallet/config; the test stack's `loc`
+ *   wallet-api) a reload of the run's PRF wallet asks for the passkey, as designed: the test checks that sign-in and the
+ *   desk, then is skipped with that reason. As
  *   the virtual passkey device answers by itself, the test also proves that the reload sent no
  *   POST /v1/wallet/authenticate/begin or /finish (the page's request events).
  * - Sign out ends the wallet's session at wallet-api (POST /v1/wallet/logout) and the DFX session it opened, and shows
@@ -25,7 +28,7 @@
  */
 
 import type { Request, Response } from '@playwright/test';
-import { expect, featureSwitch, test } from '../fixtures/environment';
+import { expect, featureSwitch, test, walletApiFeature } from '../fixtures/environment';
 
 test.describe('DFX Web Wallet: the session', () => {
   test(
@@ -36,8 +39,12 @@ test.describe('DFX Web Wallet: the session', () => {
         { type: 'topic-label', description: 'Wallet stays open after a reload' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       test.skip(!featureSwitch('walletReload'), 'walletReload is off in this environment: a reload locks the wallet');
+      // The run's wallet is a PRF wallet: a reload keeps it only with the reload secret, which the app asks for at every
+      // sign-in and wallet-api hands out only while its feature sessionReloadSecret is on (CONTRIBUTING.md, "Reload of
+      // the DFX Web Wallet"; off in the test stack's `loc` wallet-api, where a reload asks for the passkey by design).
+      const kept = await walletApiFeature(request, 'sessionReloadSecret');
       const { page } = runWallet;
       // The virtual passkey device answers every request of the passkey by itself, so a desk after the reload could
       // also come from a new sign-in: the reload must ask wallet-api for none.
@@ -54,6 +61,18 @@ test.describe('DFX Web Wallet: the session', () => {
         await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
       } finally {
         page.off('request', watchSignIn);
+      }
+      if (!kept) {
+        // The designed behaviour without the secret: the reload asked for the passkey (the virtual device answered it)
+        // and the wallet opened again; then the reason, as the function itself is not available here.
+        expect(
+          signIns.map((line) => line.replace(/ .*\/wallet\//, ' ')),
+          'without the reload secret a reload asks for the passkey',
+        ).toEqual(['POST authenticate/begin', 'POST authenticate/finish']);
+        test.skip(
+          true,
+          "this environment's wallet-api has sessionReloadSecret off: a reload of a passkey wallet asks for the passkey again",
+        );
       }
       expect(signIns, 'the reload signed in again instead of keeping the wallet open').toEqual([]);
     },

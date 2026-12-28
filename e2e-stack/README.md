@@ -887,8 +887,9 @@ To add a test to an environment:
 1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions on dev
    are the passkey wallet, the key pair login and the company sign-in, see
    [docs/test-environments.md](../docs/test-environments.md#when-a-test-may-run-on-dev-stg-or-prd)). Take `test`,
-   `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`, and give it its
-   topic annotations.
+   `expect`, `runEnvironment()` (the addresses), `featureSwitch()` and, for a wallet function that needs a wallet-api
+   feature, `walletApiFeature(request, name)` (`GET /v1/wallet/config` of the run's wallet-api; the test stack's runs
+   `loc`, whose features differ from dev's) from `../fixtures/environment`, and give it its topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
    there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in

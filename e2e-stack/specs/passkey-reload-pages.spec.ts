@@ -13,10 +13,10 @@
  * view, and ends. A PRF account uses the virtual authenticator with PRF, a password account the one without
  * (fixtures/password-wallet.ts), with or without "Keep the wallet unlocked on this device" as the case says.
  *
- * The switch `walletPasskeyOnOpen` (on in test.json; CONTRIBUTING.md, "Passkey on every opening"): a reload of the tab
- * that holds the wallet is no opening, so every reload runs as the test switch set has the switch. Steps that are an
- * opening with the switch on run in both positions, the position off as a build with the switch off has it
- * (switchPasskeyOnOpenOff of fixtures/passkey-open.ts, through setOnOpen of fixtures/reload-pages.ts):
+ * The switch `walletPasskeyOnOpen` (CONTRIBUTING.md, "Passkey on every opening"): a reload of the tab
+ * that holds the wallet is no opening, so every reload runs as the switch set of the run has the switch. Steps that are
+ * an opening with the switch on run in each position the run can reach (onOpenPositions and setOnOpen of
+ * fixtures/passkey-open.ts):
  * - a load of a wallet page: the cases of a load and a reload of each page are in passkey-load-reload-pages.spec.ts, a
  *   file of their own so that the two files can fall into different shards of the full-stack run (Playwright's --shard
  *   deals whole files); the helpers both files use are in fixtures/reload-pages.ts;
@@ -82,7 +82,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { authToken } from './fixtures/auth';
 import { allowHostedNames, controlledByWorker, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { installClock } from './fixtures/passkey-open';
+import { installClock, onOpenPositions, setOnOpen } from './fixtures/passkey-open';
 import {
   chooseDeskAction,
   clickOfflineAction,
@@ -112,15 +112,7 @@ import {
   walletStore,
 } from './fixtures/password-wallet';
 import { receiverAddress } from './fixtures/regtest';
-import {
-  ENV,
-  expectOpenOn,
-  keptEntry,
-  logPagesAfterFailure,
-  openWalletOf,
-  PAGES,
-  setOnOpen,
-} from './fixtures/reload-pages';
+import { ENV, expectOpenOn, keptEntry, logPagesAfterFailure, openWalletOf, PAGES } from './fixtures/reload-pages';
 import {
   outgoingTransactions,
   setWalletApiReachable,
@@ -132,6 +124,14 @@ import { PASSKEY_PAGE_ORIGIN, refusePromptBeforeClick } from './passkey-virtual-
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** The positions of walletPasskeyOnOpen this run can reach, the one of its switch set first (see the header). */
+const ON_OPEN = onOpenPositions();
+/** The wallets and positions a reload without an answer runs in: a kept one as the set has the switch, else in each. */
+const WITHOUT_ANSWER_RUNS = [
+  ['password kept', ON_OPEN[0]] as const,
+  ...ON_OPEN.map((onOpen) => ['password not kept', onOpen] as const),
+];
 
 /** What a reload while the browser is offline shows, in the titles of its cases. */
 const OFFLINE_KEPT = 'the kept copy read-only, and back online the wallet opens without a reload';
@@ -236,6 +236,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   // With walletPasskeyOnOpen off only: with it on, a new tab is an opening, which passkey-open.spec.ts runs (see the
   // header).
   for (const kind of ['prf', 'password kept', 'password not kept'] as const) {
+    if (!ON_OPEN.includes('off')) continue;
     test(`${kind}, walletPasskeyOnOpen off: a new tab after the last one closed opens the kept wallet; a second tab while it is open shows the other-tab view`, async ({
       page,
       context,
@@ -284,7 +285,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   // refusal of an idle session (PW-RL-002 for a PRF wallet: no reload secret for the live session; for a password wallet
   // kept unlocked: no seed) runs in passkey-reload.spec.ts. With walletPasskeyOnOpen on, the new tab is an opening at any
   // time, so the same outcome shows whatever the idle limit; only the position off shows the idle limit itself.
-  for (const onOpen of ['on', 'off'] as const) {
+  for (const onOpen of ON_OPEN) {
     for (const kind of ['prf', 'password kept'] as const) {
       test(`${kind}, walletPasskeyOnOpen ${onOpen}: a new tab more than 15 minutes after the last one closed opens nothing without the passkey; the kept entry goes`, async ({
         page,
@@ -426,13 +427,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     });
   }
 
-  // A password wallet not kept unlocked runs in both positions of walletPasskeyOnOpen (see the header); a kept one with
-  // the switch as the test switch set has it.
-  for (const [kind, onOpen] of [
-    ['password kept', 'on'],
-    ['password not kept', 'on'],
-    ['password not kept', 'off'],
-  ] as const) {
+  // A password wallet not kept unlocked runs in each position of walletPasskeyOnOpen (see the header); a kept one with
+  // the switch as the switch set of the run has it.
+  for (const [kind, onOpen] of WITHOUT_ANSWER_RUNS) {
     test(`${kind}, walletPasskeyOnOpen ${onOpen}: a reload while wallet-api cannot be reached shows ${
       kind === 'password kept' ? 'the kept copy read-only' : 'the login and no copy'
     }, and once it answers the wallet opens`, async ({ page, context }) => {
@@ -490,13 +487,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   // A reload while the browser itself is offline, under the app-shell worker (switch pwaAppShell): the app starts
   // (DFXswiss/app#1995), and the wallet shows what its factor allows. offline-start.spec.ts covers the PRF account. The
   // kept copy does not show yet, for PRF and password alike (DFXswiss/app#2085): "password kept" stays red until then.
-  // A password wallet not kept unlocked runs in both positions of walletPasskeyOnOpen (see the header); a kept one with
-  // the switch as the test switch set has it.
-  for (const [kind, onOpen] of [
-    ['password kept', 'on'],
-    ['password not kept', 'on'],
-    ['password not kept', 'off'],
-  ] as const) {
+  // A password wallet not kept unlocked runs in each position of walletPasskeyOnOpen (see the header); a kept one with
+  // the switch as the switch set of the run has it.
+  for (const [kind, onOpen] of WITHOUT_ANSWER_RUNS) {
     const outcome = kind === 'password kept' ? OFFLINE_KEPT : onOpen === 'on' ? OFFLINE_NOT_KEPT_ON : OFFLINE_NOT_KEPT;
     test(`${kind}, walletPasskeyOnOpen ${onOpen}: a reload while the browser is offline shows ${outcome}`, async ({
       page,

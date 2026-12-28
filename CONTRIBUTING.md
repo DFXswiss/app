@@ -1,8 +1,8 @@
 # Contributing
 
 This repository works by the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md), which is defined
-only there. This file holds the facts of this repository: its commands, checks, workflows, lists, product rules and its
-deviations from the method.
+only there and is binding here. This file holds the facts of this repository: its commands, checks, workflows, lists,
+product rules and its deviations from the method.
 
 ## Deviating from these guidelines
 
@@ -614,12 +614,13 @@ build with the switch off has it.
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
-  way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab with it off
-  (`window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
+  way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab and Back from
+  another site with it off (as the switch set of the run has it, or by `window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
   `e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test
-  `walletReload` with the switch on, as the test switch set has it; a step that is an opening with the switch on (a
-  load of a wallet page, a new tab, a reload whose restore got no answer) runs in both positions, the position off with
-  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/passkey-open.ts`).
+  `walletReload` with the switch as the switch set of the run has it; a step that is an opening with the switch on (a
+  load of a wallet page, a new tab, a reload whose restore got no answer) runs in each position the run can reach
+  (`onOpenPositions` and `setOnOpen` in `e2e-stack/specs/fixtures/passkey-open.ts`): with the test switch set in both,
+  the position off with the same switch-off, else in the position of the set alone.
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -1342,7 +1343,8 @@ How the tests cover both states:
   The evidence for an app pull request is a run that overrides only `app`; a run that also names a backend pull request
   (`backend`, `wallet_api`, `front_api`) may be made in addition and is no evidence for the merge.
 - A full-stack case reads the position from the harness's backend and checks the app in the position it finds: for
-  wallet-api with `walletApiFeature` of `e2e-stack/specs/fixtures/wallet-api.ts`, as `passkey-cancel.spec.ts` (one
+  wallet-api with `walletApiFeatures` of `e2e-stack/specs/fixtures/wallet-api.ts` and `followWalletApiFeature` of
+  `e2e-stack/specs/fixtures/follow-switch.ts`, as `passkey-cancel.spec.ts` (one
   passkey confirmation when `transactionPasskeyConfirmation` is on, none when it is off) and
   `passkey-speed-up-switch.spec.ts` (its on case checks the off position when the harness answers off) do. A case that
   can run only in the available position is skipped with its reason and records the position (`test.skip` with the

@@ -6,9 +6,9 @@
  * Covered: the operator wallet-api's renderer writes (pdf-lib's drawText with a standard font: `<hex> Tj` only), the
  * forms the reader also accepts though the renderer does not write them (`(literal) Tj` with its escapes, and the `TJ`
  * array with kerning numbers in every form ISO 32000-1, 7.3.3 gives a number: whole, decimal, negative, plus-signed,
- * leading dot, trailing dot, and an array of numbers only), a Flate-compressed content stream, and the bounded time of
- * a malformed array (`[` followed by many
- * dots, or by many digit-and-dot runs), which the earlier number pattern `-?[\d.]+` matched in exponentially many ways.
+ * leading dot, trailing dot, and an array of numbers only), a Flate-compressed content stream, and that a malformed
+ * array (`[` followed by many dots, or by many digit-and-dot runs), which the earlier number pattern `-?[\d.]+` matched
+ * in exponentially many ways, ends and reads nothing (no test judges a time; a run-away parse ends at the test timeout).
  */
 
 import { test, expect } from '@playwright/test';
