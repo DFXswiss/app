@@ -76,8 +76,9 @@ test.describe('waitForNetworkQuiet (fixtures/network-quiet.ts)', () => {
       (failure: Error) => failure,
     );
     const waited = Date.now() - start;
+    // Not before its limit; no upper bound: no test judges how long work took (CONTRIBUTING.md, "Heavy tests and
+    // response times").
     expect(waited).toBeGreaterThanOrEqual(LIMIT_MS);
-    expect(waited).toBeLessThan(LIMIT_MS + 1000);
     expect(error?.message).toMatch(
       new RegExp(
         `^The page did not become quiet within ${LIMIT_MS} ms: still open ` +
