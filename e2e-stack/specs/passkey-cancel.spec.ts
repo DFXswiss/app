@@ -18,8 +18,8 @@
  * history entry, and the txid is in no URL (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves);
  * while either is off, it opens as /wallet/tx/<txid>. The home screen offers no Cancel payment. While
  * `walletBusinessHistory` is on (the merged history, wallet-api's `dfxHistory`), a tap on the history row of a payment
- * wallet-api still sends opens its Bitcoin page («Sent Bitcoin»); that case asserts the switch, which every switch set has on. There
- * is no list of outgoing payments of its own: the history row names wallet-api's status. The hand-off lives
+ * wallet-api still sends opens its Bitcoin page («Sent Bitcoin»); while it is off, the row of the Bitcoin history does.
+ * There is no list of outgoing payments of its own: the history row names wallet-api's status. The hand-off lives
  * only in the tab's memory: with the merged history and opaque links, a page reload of /wallet/tx/<historyId> shows the
  * merged history's entry of that id, not the Bitcoin page, which is accepted behaviour. So the cases reopen a payment
  * through its history row to read wallet-api's answer again, and a confirmed payment, whose row then opens its own
@@ -49,6 +49,7 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { recordRequests } from './fixtures/switch-off';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   countPaymentConfirmations,
@@ -290,9 +291,28 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(360_000);
-    expect(followSwitch('walletBusinessHistory'), 'walletBusinessHistory is on in every switch set').toBe(true);
+    const historyRequests = recordRequests(page, ['/v1/wallet/history', '/v1/wallet/dfx-link']);
     const { txid } = await walletWithUnconfirmedPayment(page, 'E2E outgoing tap wallet');
     const opaque = await opaqueLinks();
+
+    // Switch walletBusinessHistory off: the desk shows the Bitcoin history alone and asks for no merged one. The payment's
+    // row there («Sent Bitcoin») opens the same Bitcoin page.
+    if (!followSwitch('walletBusinessHistory')) {
+      const bitcoinRow = paymentRow(page, 'Sent, waiting for confirmation');
+      await reloadUntilShown(page, bitcoinRow, 180_000);
+      await expect(bitcoinRow).toHaveCount(1);
+      await expect(
+        page.getByRole('region', { name: 'History' }).getByRole('button', { name: /^Sent(?! Bitcoin)/ }),
+      ).toHaveCount(0);
+      await bitcoinRow.click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      expectPaymentLink(page, txid, opaque);
+      await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible({ timeout: 30_000 });
+      expect(historyRequests, 'requests for the merged history').toEqual([]);
+      return;
+    }
 
     // The merged history (walletBusinessHistory, wallet-api's dfxHistory) holds the payment once the sync service has
     // read it from the mempool, titled «Sent», with wallet-api's status of the payment instead of «Pending»; until then
