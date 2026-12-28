@@ -20,7 +20,12 @@ jest.mock('react-apexcharts', () => ({
   },
 }));
 
-const mockApi = { getFinancialLog: jest.fn(), getFinancialChanges: jest.fn(), getLatestBalance: jest.fn() };
+const mockApi = {
+  getFinancialLog: jest.fn(),
+  getFinancialLogChart: jest.fn(),
+  getFinancialChanges: jest.fn(),
+  getLatestBalance: jest.fn(),
+};
 jest.mock('src/hooks/dashboard.hook', () => ({ useDashboard: () => mockApi }));
 
 const mockUseAdminGuard = jest.fn();
@@ -34,7 +39,7 @@ jest.mock('src/hooks/layout-config.hook', () => ({
 const mockNavigate = jest.fn();
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApexOptions } from 'apexcharts';
 import { ComponentType } from 'react';
 import { ThemeContextProvider } from 'src/contexts/theme.context';
@@ -42,6 +47,7 @@ import { FinancialChangesEntry, FinancialLogEntry, LatestBalanceResponse } from 
 import DashboardFinancialHistoryScreen from 'src/screens/dashboard-financial-history.screen';
 import DashboardFinancialLiquidityScreen from 'src/screens/dashboard-financial-liquidity.screen';
 import DashboardFinancialLiveScreen from 'src/screens/dashboard-financial-live.screen';
+import DashboardFinancialOverviewScreen from 'src/screens/dashboard-financial-overview.screen';
 import DashboardFinancialScreen from 'src/screens/dashboard-financial.screen';
 import DashboardScreen from 'src/screens/dashboard.screen';
 import { formatChfOrDash, formatSwissDateTimeWithSeconds } from 'src/util/utils';
@@ -98,6 +104,7 @@ describe('dashboard screens', () => {
     mockCharts.length = 0;
     mockUseSessionContext.mockReturnValue({ isLoggedIn: true });
     mockApi.getFinancialLog.mockResolvedValue({ entries: [logEntry(T1), logEntry(T2)] });
+    mockApi.getFinancialLogChart.mockResolvedValue({ entries: [logEntry(T1), logEntry(T2)] });
     mockApi.getFinancialChanges.mockResolvedValue({ entries: CHANGES });
     mockApi.getLatestBalance.mockResolvedValue(LATEST);
   });
@@ -192,6 +199,55 @@ describe('dashboard screens', () => {
     });
   });
 
+  describe('overview', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('is the same dark design in both themes', async () => {
+      jest.useFakeTimers({ now: new Date(T2) });
+      const pages: string[] = [];
+      for (const dark of [false, true]) {
+        const container = renderScreen(DashboardFinancialOverviewScreen, dark);
+        await act(async () => undefined);
+        expect(screen.getAllByTestId('chart')).toHaveLength(2);
+        expect(container.firstElementChild).toHaveClass('bg-[#072440]');
+        expect(container.querySelector('.bg-white')).toBeNull();
+        expect(screen.getByText(formatChfOrDash(650))).toHaveStyle({ color: '#ffffff' });
+        pages.push(container.innerHTML);
+        cleanup();
+      }
+
+      expect(pages[1]).toBe(pages[0]);
+      expect(chartModes()).toEqual(['dark']);
+    });
+
+    it('loads the chosen time frame, and again every minute', async () => {
+      jest.useFakeTimers({ now: new Date(T2) });
+      renderScreen(DashboardFinancialOverviewScreen, false);
+      await act(async () => undefined);
+      expect(mockApi.getFinancialLogChart).toHaveBeenLastCalledWith(expect.any(String), false);
+
+      fireEvent.click(screen.getByRole('button', { name: 'All' }));
+      await act(async () => undefined);
+      expect(mockApi.getFinancialLogChart).toHaveBeenLastCalledWith(undefined, true);
+      expect(mockApi.getFinancialLogChart).toHaveBeenCalledTimes(2);
+
+      await act(async () => {
+        jest.advanceTimersByTime(60_000);
+      });
+      expect(mockApi.getFinancialLogChart).toHaveBeenCalledTimes(3);
+      expect(mockApi.getLatestBalance).toHaveBeenCalledTimes(3);
+    });
+
+    it('shows dashes and empty charts when nothing can be loaded', async () => {
+      mockApi.getLatestBalance.mockRejectedValue(new Error('offline'));
+      mockApi.getFinancialLogChart.mockRejectedValue(new Error('offline'));
+      renderScreen(DashboardFinancialOverviewScreen, false);
+
+      expect(await screen.findAllByTestId('chart')).toHaveLength(2);
+      expect(screen.getAllByText('-')).toHaveLength(4);
+    });
+  });
+
   it('live shows the plus and minus sums and the time of the balance', async () => {
     renderScreen(DashboardFinancialLiveScreen, false);
 
@@ -204,6 +260,7 @@ describe('dashboard screens', () => {
     ['history', DashboardFinancialHistoryScreen],
     ['live', DashboardFinancialLiveScreen],
     ['liquidity', DashboardFinancialLiquidityScreen],
+    ['overview', DashboardFinancialOverviewScreen],
   ])('%s loads nothing while logged out', (_name, Screen) => {
     mockUseSessionContext.mockReturnValue({ isLoggedIn: false });
     renderScreen(Screen, false);
