@@ -1,6 +1,6 @@
 /**
  * The device's own limit of the fee of a cancellation (SEC-276), against the real wallet-api (switch
- * `walletBitcoinCancel` of the app, on in test.json; wallet-api's features `bitcoinCancel` and `customFeeRate`, on in
+ * `walletBitcoinCancel` of the app, src/config/features/; wallet-api's features `bitcoinCancel` and `customFeeRate`, on in
  * its `dev` environment). wallet-api builds the replacement of an unconfirmed payment and its fee; before the review
  * shows it, the device checks that fee (passkey-send-review.ts, checkCancelFee) against the higher of two limits: the
  * fast limit (what a payment over the same inputs with one more output paid at the current Fast rate, plus 1 sat/vB of
@@ -31,7 +31,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -152,7 +152,7 @@ async function walletWithUnconfirmedPayment(
     const ultraRate = (await ultra.count()) > 0 ? rateOf((await rateLine(ultra).textContent()) ?? '') : undefined;
     const offered = Math.max(fast, ultraRate !== undefined && Number.isFinite(ultraRate) ? ultraRate : 0);
     const highFee = page.getByTestId('passkey-send-high-fee');
-    if (testSwitch('walletUltraFee') && max > Math.max(10, 2 * offered)) await expect(highFee).toBeVisible();
+    if (followSwitch('walletUltraFee') && max > Math.max(10, 2 * offered)) await expect(highFee).toBeVisible();
     if (await highFee.isVisible()) {
       await expect(confirm).toBeDisabled();
       await highFee.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
