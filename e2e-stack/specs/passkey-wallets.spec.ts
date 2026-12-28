@@ -5,7 +5,7 @@
  * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, the switch set of the run) on
  * http://localhost:3005, whose relying party is `localhost`, against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev on http://localhost:3015 (compose.yml, "The isolated loc build on
  * DEV's wallet-api profile"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
  * harness uses, keeps `walletManagement` off (every `/v1/wallet/wallets` route answers 403 `WalletFeatureDisabled`)
@@ -30,9 +30,9 @@
  * (set right after the create, renamed and cleared in the sheet) and the display currency in
  * `wallet_account_setting`; neither is kept on the device (`dfx.wallet.labels.v1` and `dfx.wallet.currency` stay
  * empty), and the currency comes back from `GET /v1/wallet/settings` after the wallet was closed and opened again with
- * the passkey. While it is off, the currency stays on the device, comes back from there, and no request goes to the
- * settings route. The names have no branch for that position: every switch set with walletManagement on has
- * walletDataCentral on too, which the cases that read a name assert.
+ * the passkey. While it is off, the currency stays on the device, comes back from there, and no request for it goes to
+ * the settings route; the name of a watch-only wallet stays on the device, wallet-api stores none, and no request goes to
+ * its name route.
  *
  * Every case that needs a further wallet follows walletManagement (fixtures/further-wallets.ts, newWallet): while it is
  * off the case proves the further wallets unreachable and ends there; none is skipped.
@@ -400,7 +400,9 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.labels.v1'))).toBeNull();
   });
 
-  test('a watch-only wallet is renamed and its name cleared on wallet-api, never on the device', async ({ page }) => {
+  test('the name of a watch-only wallet lies where walletDataCentral puts it, and on wallet-api it is renamed and cleared', async ({
+    page,
+  }) => {
     test.setTimeout(300_000);
     const { walletAccountId, sent, on } = await newWallet(page, 'E2E wallets rename');
     if (!on) return;
@@ -420,6 +422,10 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       expect(await storedName(stored.id)).toBeNull();
       expect(JSON.parse((await deviceWalletData(page)).labels ?? '{}')).toEqual({ [stored.id]: 'Till' });
       expect(sent.filter((request) => /\/v1\/wallet\/wallets\/[^/\s]+\/name/.test(request))).toEqual([]);
+      // Its detail offers no rename, which only wallet-api does.
+      await walletRow(page, 'Till').click();
+      await expect(page.getByRole('button', { name: 'Remove wallet' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Rename wallet' })).toHaveCount(0);
       return;
     }
     await waitFor(
@@ -467,7 +473,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     expect(await storedCurrency(walletAccountId)).toBeUndefined();
 
     // Switch walletDataCentral off: the choice stays on this device and comes back from there after a new passkey
-    // sign-in; wallet-api stores none, and no request goes to its settings route.
+    // sign-in; wallet-api stores none, and no request for it goes to the settings route.
     if (!followSwitch('walletDataCentral')) {
       await page.getByRole('button', { name: 'Settings' }).click();
       const choice = page.getByRole('group', { name: 'Currency' });
@@ -484,7 +490,10 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       await page.getByRole('button', { name: 'Settings' }).click();
       await expect(choice.getByRole('button', { name: 'EUR', exact: true })).toHaveAttribute('aria-pressed', 'true');
       expect(await storedCurrency(walletAccountId)).toBeUndefined();
-      expect(requestsTo(sent, '/v1/wallet/settings'), 'requests to the settings route').toEqual([]);
+      // Expert mode reads its own setting from the same route.
+      if (!followSwitch('walletExpertMode')) {
+        expect(requestsTo(sent, '/v1/wallet/settings'), 'requests to the settings route').toEqual([]);
+      }
       return;
     }
 
@@ -574,22 +583,25 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // A reload keeps the open wallet without a passkey sign-in (switch walletReload, and wallet-api in
     // DEV hands out the session's reload secret; passkey-reload.spec.ts). The further wallets are not kept: they need
     // the passkey's slot key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the DFX Web Wallet"), so
-    // Settings offers no "Manage wallets" in the restored session.
+    // Settings offers no "Manage wallets" in the restored session. With walletReload off the reload shows the sign-in.
+    const reloadKeeps = followSwitch('walletReload');
     const signIns = countPasskeySignIns(page);
     await page.reload();
-    await expectDesk(page);
-    expect(signIns()).toBe(0);
-    await page.getByRole('button', { name: 'Settings' }).click();
-    const settings = page.getByRole('dialog', { name: 'Settings' });
-    await expect(settings).toBeVisible();
-    await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(settings).toBeHidden();
+    if (reloadKeeps) {
+      await expectDesk(page);
+      expect(signIns()).toBe(0);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await expect(settings).toBeVisible();
+      await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(settings).toBeHidden();
+      // "Use another passkey" closes the open wallet.
+      await signOutWallet(page);
+      await page.reload();
+    }
 
-    // After "Use another passkey" and a new passkey sign-in the name comes back from the ciphertext, opened with the
-    // same passkey on this device.
-    await signOutWallet(page);
-    await page.reload();
+    // After a new passkey sign-in the name comes back from the ciphertext, opened with the same passkey on this device.
     await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expectDesk(page);
