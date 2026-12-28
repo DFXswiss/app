@@ -23,9 +23,10 @@
  * - The test wallet signs nothing but the challenge the API issued: a personal_sign request for another message, or
  *   for another account, gets no signature and is refused in the page (fixtures/evm-signer.ts, signIssuedChallenge);
  *   a second request while one is open is refused at once and never receives the signature made for the first. It
- *   needs no company wallet and sends no request to the API. That a challenge answered through a redirect gets no
- *   signature, also when the request guard follows the redirect itself, proves environment-run.spec.ts in a guarded
- *   run (environment-checks/challenge-redirect.check.ts).
+ *   needs no company wallet and sends no request to the API. That a challenge answered through any redirect gets no
+ *   signature, also a round trip and one the request guard follows itself, proves environment-run.spec.ts in a guarded
+ *   run (environment-checks/challenge-redirect.check.ts); evm-signer.unit.spec.ts proves it for the browser's own
+ *   record of a redirect, whatever header the answer carries.
  *
  * Not covered here, and why:
  * - A company wallet without the signal next to one with it: on one API every company wallet gets the same answer
@@ -45,9 +46,12 @@
  * is the one it asks. The provider answers the account requests with the wallet's address; a personal_sign request it
  * keeps open until the test, which holds the key in Node (fixtures/evm-signer.ts), answers it; every other request it
  * refuses. Before anything is signed the test compares the request with the challenge the API issued: the answer is a
- * 200 that came directly, without a redirect, from the API of the run (runEnvironment().apiUrl) at
+ * 200 that came directly, without any redirect (neither one the browser recorded nor one the guard's header names,
+ * also not a round trip back to the address asked), from the API of the run (runEnvironment().apiUrl) at
  * GET /v1/auth/challenge for the key's address, and the page asks that account to sign exactly that challenge. On any
- * difference the request is refused without a signature and the test fails. The wallet of a fresh key signs nothing.
+ * difference the request is refused without a signature and the test fails. In the case of a wallet that is no
+ * company wallet the provider signs nothing at all: it refuses every personal_sign. The case of the issued challenge
+ * signs with a fresh key on purpose, as the positive control of its refusals.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json. The company sign-in is a write on the list of dev (allowed-requests.json;
@@ -273,7 +277,8 @@ test.describe('WalletPartner dashboard', () => {
       expect(typeof issued).toBe('string');
 
       // the key signs only after the request matched the challenge the API of the run issued for this wallet, answered
-      // directly (no redirect, whether the browser or the guard followed it) from the address the page asked
+      // directly (no redirect at all, whether the browser or the guard followed it, also no round trip) from the
+      // address the page asked
       const challengeIssued = issuedChallengeOf(runEnvironment().apiUrl, challengeResponse, String(issued));
       const request = await signWaitingMessage(page, (asked) => signIssuedChallenge(signer, challengeIssued, asked));
       expect(new TextDecoder().decode(messageBytes(request.message)), 'the wallet signed the challenge').toBe(issued);
@@ -366,6 +371,7 @@ test.describe('WalletPartner dashboard', () => {
       const issued: IssuedChallenge = {
         apiUrl: runEnvironment().apiUrl,
         challengeUrl,
+        redirected: false,
         finalUrl: challengeUrl,
         status: 200,
         challenge: 'the challenge the API issued',

@@ -8,7 +8,7 @@
  * It is no wallet for real funds: the arithmetic is not constant time.
  *
  * signIssuedChallenge signs for a spec only the company challenge the API of the run issued, for the signer's account,
- * in a 200 that came without a redirect, and refuses every other request before any signature exists. Besides crypto
+ * in a 200 that came without any redirect, and refuses every other request before any signature exists. Besides crypto
  * it imports only the header name of guard-final-url.ts.
  */
 import { createHmac, randomBytes } from 'crypto';
@@ -266,14 +266,18 @@ export function evmSigner(privateKey: string): EvmSigner {
 export const CHALLENGE_PATH = '/v1/auth/challenge';
 
 /**
- * The challenge the API issued: the API the run tests, the address the page asked, the address and status of the
- * answer that carried the challenge, and its text.
+ * The challenge the API issued: the API the run tests, the address the page asked, whether any redirect took part, the
+ * address and status of the answer that carried the challenge, and its text.
  */
 export interface IssuedChallenge {
   /** The API of the run (runEnvironment().apiUrl). */
   apiUrl: string;
   /** The address the page asked for the challenge (the first request, before any redirect). */
   challengeUrl: string;
+  /**
+   * Whether the answer went through at least one redirect, whoever followed it, also one that returned to challengeUrl.
+   */
+  redirected: boolean;
   /** The address that actually answered: challengeUrl itself, unless the request was redirected. */
   finalUrl: string;
   /** The HTTP status of the answer the challenge was read from. */
@@ -298,17 +302,23 @@ export interface ChallengeAnswer {
 
 /**
  * The IssuedChallenge of the answer the page received: challengeUrl is the address of the first request of its
- * redirect chain, finalUrl the address that answered. The guard of a real environment follows redirects itself and
- * hands the browser the final answer under the first address, naming the final one in GUARD_FINAL_URL_HEADER; without
- * the guard the browser's own redirect chain names it.
+ * redirect chain, finalUrl the address that answered. Two records of a redirect count, each on its own, and neither can
+ * hide the other:
+ * - the browser's own: the request of the answer was redirected from another one (redirectedFrom), what a run without
+ *   the guard (ci) shows when the browser followed a redirect itself, whatever header the answer carries;
+ * - the guard's: GUARD_FINAL_URL_HEADER, which the guard of a real environment sets whenever it followed at least one
+ *   redirect and handed the browser the final answer under the first address, also after a round trip to it.
  */
 export function issuedChallengeOf(apiUrl: string, answer: ChallengeAnswer, challenge: string): IssuedChallenge {
   let first = answer.request();
   for (let before = first.redirectedFrom(); before !== null; before = before.redirectedFrom()) first = before;
+  const browserRedirected = first !== answer.request();
+  const guardFinalUrl = answer.headers()[GUARD_FINAL_URL_HEADER];
   return {
     apiUrl,
     challengeUrl: first.url(),
-    finalUrl: answer.headers()[GUARD_FINAL_URL_HEADER] ?? answer.url(),
+    redirected: browserRedirected || guardFinalUrl !== undefined,
+    finalUrl: browserRedirected ? answer.url() : (guardFinalUrl ?? answer.url()),
     status: answer.status(),
     challenge,
   };
@@ -327,8 +337,12 @@ export function challengeMismatch(
   request: SignRequest,
 ): string | undefined {
   if (issued.status !== 200) return `the challenge answered ${issued.status}, not 200`;
+  if (issued.redirected) {
+    const how = `through a redirect (final address ${issued.finalUrl})`;
+    return `the challenge was answered ${how}, not directly by ${issued.challengeUrl}`;
+  }
   if (issued.finalUrl !== issued.challengeUrl)
-    return `the challenge was answered through a redirect to ${issued.finalUrl}, not by ${issued.challengeUrl}`;
+    return `the challenge was answered by ${issued.finalUrl}, not by ${issued.challengeUrl}`;
   const from = new URL(issued.challengeUrl);
   const api = new URL(issued.apiUrl).origin;
   if (from.origin !== api) return `the challenge came from ${from.origin}, not from the API ${api}`;

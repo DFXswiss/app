@@ -856,7 +856,7 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
   `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page), `evm-signer.ts` (an
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
-  `guard-final-url.ts` (the name of the header with which the guard names the final address of a redirect); so no
+  `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -931,8 +931,10 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
-  with the final answer only, so no intermediate answer or its cookies reach the browser. Each hop is one log line
-  with the guard's times; at most 10 redirects.
+  with the final answer only, so no intermediate answer or its cookies reach the browser. After at least one redirect,
+  also a round trip back to the address asked, that answer carries the final address in the header
+  `x-e2e-guard-final-url` (`specs/fixtures/guard-final-url.ts`); a direct answer never does, a copy the server sent is
+  removed. Each hop is one log line with the guard's times; at most 10 redirects.
 - The Node side is closed below that (`specs/fixtures/node-guard.cjs`): the config installs it in the runner before
   any spec file is loaded, and `NODE_OPTIONS=--require` loads it first in every worker. It refuses a TCP or TLS
   connection, a UDP socket, a child process, a worker thread and `process.binding`/`_linkedBinding`/`dlopen` unless
