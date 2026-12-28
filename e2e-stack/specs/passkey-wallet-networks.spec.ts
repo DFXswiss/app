@@ -5,9 +5,14 @@
  * by the test: the case reads the answer the app itself loads and checks the screen against it.
  *
  * Default case: wallet-api's `loc` profile, where Spark, Lightning, Ethereum and Waystone are not offered and the session's
- * Bitcoin chain (regtest) is, so Mainnet has exactly one network. The switch walletExpertMode is off, as the harness runs
- * every spec (fixtures/expert-mode.ts, switchExpertModeOff), so the settings offer no mode choice. What it proves:
- * Receive and Send open that one network at once, without a choice; a link to a network wallet-api does not offer
+ * Bitcoin chain (regtest) is, so Mainnet has exactly one network. A build of the test switch set reads the runtime
+ * switch-off of the page fixture (fixtures/expert-mode.ts, switchExpertModeOff), so its settings offer no Expert mode; a
+ * build of another set offers it exactly while its switch walletExpertMode is on. The account stays on Mainnet in either
+ * case. What it proves:
+ * Receive and Send open that one network at once, without a choice. A build of the test switch set serves the regtest
+ * chain. A build of another set treats regtest as a hosted build does (CONTRIBUTING.md, "The switch set of a run"): both
+ * pages then name Bitcoin Onchain, say that it is not available and offer no other network. A link to a network
+ * wallet-api does not offer
  * (`?network=spark`, `?network=lightning`) says that it is not available and opens no other network; nothing of the
  * networks wallet-api does not offer is requested. The case of several networks per mode is
  * passkey-wallet-networks-dev.spec.ts. The isolated profiles at the end run via scripts/test-wallet-network-profiles.sh.
@@ -21,6 +26,8 @@
 import type { Browser, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { testnetRow } from './fixtures/expert-mode';
+import { runSwitchSet } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   chooseDeskAction,
@@ -72,6 +79,9 @@ const NETWORK_IDS = [
 
 type Networks = Record<(typeof NETWORK_IDS)[number], boolean>;
 
+/** What Receive and Send say where the build refuses the chain of the session. */
+const BITCOIN_UNAVAILABLE = 'Bitcoin Onchain is not available for this wallet right now.';
+
 /**
  * A new wallet on the open login page, as a visitor creates it, and the `networks` of the config answer the app loads
  * for it: every identifier present, each true or false.
@@ -117,6 +127,11 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     page,
   }) => {
     test.setTimeout(300_000);
+    // Only a build of the test switch set serves a regtest chain and reads the runtime switch-off of Expert mode (see the
+    // header).
+    const chainServed = runSwitchSet() === 'test';
+    const expertMode = followSwitch('walletExpertMode') && runSwitchSet() !== 'test';
+    test.info().annotations.push({ type: 'loc chain', description: `regtest=${chainServed ? 'served' : 'refused'}` });
     const requests = recordNetworkRequests(page);
     const { networks } = await newWallet(page, 'E2E networks one');
     // The precondition, as wallet-api's loc profile answers it: on Mainnet only Bitcoin on the session's regtest chain.
@@ -124,22 +139,30 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     expect(networks.Spark, 'wallet-api does not offer Spark').toBe(false);
     expect(networks.Lightning, 'wallet-api does not offer Lightning').toBe(false);
 
-    // The settings offer no mode choice: the switch walletExpertMode is off in this harness run.
+    // The settings offer Expert mode only where the build has it on (see the header).
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
-    await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(0);
+    await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(expertMode ? 1 : 0);
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
 
     // Receive: the deposit view of the one network at once, no choice, no hint to choose.
     await chooseDeskAction(page, 'Receive');
-    await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Bitcoin Regtest', { timeout: 60_000 });
+    await expect(page.getByTestId('passkey-deposit-network')).toHaveText(
+      chainServed ? 'Bitcoin Regtest' : 'Bitcoin Onchain',
+      { timeout: 60_000 },
+    );
     await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-network-hint')).toHaveCount(0);
-    await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1q/, {
-      timeout: 120_000,
-    });
+    if (chainServed) {
+      await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1q/, {
+        timeout: 120_000,
+      });
+    } else {
+      await expect(page.getByTestId('passkey-deposit-unavailable')).toHaveText(BITCOIN_UNAVAILABLE);
+      await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+    }
 
     // Links to the networks wallet-api does not offer: each says so, and no other network opens in its place.
     for (const [network, label] of [
@@ -165,7 +188,12 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     await inApp(page, '/wallet/send');
     await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-link-unavailable')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible({ timeout: 30_000 });
+    if (chainServed) {
+      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible({ timeout: 30_000 });
+    } else {
+      await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(BITCOIN_UNAVAILABLE, { timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toHaveCount(0);
+    }
 
     // Nothing was asked of a network wallet-api does not offer.
     expect(requests.filter((path) => !path.includes('/bitcoin/BitcoinRegtest'))).toEqual([]);

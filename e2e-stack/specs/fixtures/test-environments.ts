@@ -333,6 +333,9 @@ export const ALLOWED_LOCAL_MODULES = [
   'specs/fixtures/evm-signer.ts',
   // The name of the header with which the guard names the final address of a redirected answer; a constant only.
   'specs/fixtures/guard-final-url.ts',
+  // The rules of the run's wallet (fixture runWallet of environment.ts, which imports it): the registration budget, the
+  // marker decision and the texts of a refused wallet-api call. Pure functions, no import, no file, no request.
+  'specs/fixtures/run-wallet.ts',
 ];
 
 /**

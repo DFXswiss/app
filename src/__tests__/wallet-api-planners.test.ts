@@ -2157,13 +2157,11 @@ describe('the guard fails what no wallet-api answers', () => {
           Array.from({ length: i }, (_parent, j) => chainId(j + 1)),
         ),
       );
-    const started = Date.now();
     expect(faultsOf(answer(replacement('before #204', 3, { ...LIVE_P, ancestors: dense(24) })))).toEqual([]);
-    // 40 of them: more than a payment may have, judged as fast (each one reached once, not along every path).
+    // 40 of them: more than a payment may have (each one reached once, not along every path). No test judges a time.
     expect(
       faultsOf({ prepare: {}, [MODEL]: replacement('before #204', 3, { ...LIVE_P, ancestors: dense(40) }) }),
     ).toEqual([expect.stringContaining('TooManyUnconfirmedAncestors')]);
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it('forgets every fault and every answer when it is reset', () => {

@@ -27,16 +27,47 @@
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
  * when the server planted the guard's header itself (the guard removes it).
+ * And the run's wallet (fixture `runWallet`): its rules on their own (fixtures/run-wallet.ts: the registration budget
+ * of the 5-minute slots, the marker decision, the texts of a refused wallet-api call), and in child runs of
+ * specs/environment-checks/run-wallet.check.ts against a stand-in wallet (startWalletStandIn below): one registration
+ * and one opening for all tests of a run, the wallet brought back to its desk inside the app, every request and console
+ * line of the shared page in the log of the test that ran when it ended (between two tests: the next test, after the
+ * last: the end of the worker), each once, a live-update stream open beyond the guard's limit that holds no test and
+ * fails nothing, and no request in flight counted unchecked; a refused register/finish fails the creating test at once with method,
+ * path, status, code and Retry-After, and the next worker creates no second wallet; a run of an odd slot creates none.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
  * Owns no route. What the test plants: nothing.
  */
 
 import * as fs from 'fs';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
 import * as path from 'path';
 import { expect, test } from '@playwright/test';
-import { runStandIn, STAND_IN_SECRET, startStandIn, type StandIn } from './fixtures/environment-stand-in';
-import { REQUEST_KEYS } from './fixtures/test-environments';
+import {
+  runStandIn,
+  STAND_IN_COMMIT,
+  STAND_IN_SECRET,
+  startStandIn,
+  type StandIn,
+} from './fixtures/environment-stand-in';
+import {
+  budgetSkipReason,
+  creationCall,
+  failedCreationCall,
+  markerDecision,
+  parseRunWalletMarker,
+  readMarkerFile,
+  RouteWatch,
+  refusedCreationCall,
+  RUN_STARTED_AT_ENV,
+  runStartedAt,
+  WALLET_SLOT_MS,
+  walletSlotOpen,
+  type RunWalletMarker,
+} from './fixtures/run-wallet';
+import { REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
 
 function filesBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -288,5 +319,664 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     // The stand-in answered every hop - direct 1, planted 1, redirect 2, round trip 3 - while the browser saw no
     // redirect (the check's own assertion): the guard followed them.
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/auth/challenge')).toHaveLength(7);
+  });
+
+  test('an allowed but unchecked request line after the last test fails the run, and each request is named once', async () => {
+    const result = await runStandIn({ standIn, specs: { 'unchecked-after-tests.check.ts': true } });
+    // The only test passed, and the guard named no violation: the line alone must fail the run.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.lines.filter((line) => line.type === 'request' && line.outcome === 'unchecked')).toEqual([
+      expect.objectContaining({ test: null, method: 'GET', url: `${standIn.url}/v1/read`, outcome: 'unchecked' }),
+    ]);
+    const run = result.lines.find((line) => line.type === 'run');
+    expect(run).toMatchObject({ result: 'failed', tests: { passed: 1 } });
+    // The unfinished request has a line and a violation that says it in other words: named once, by its violation.
+    expect(run?.problems).toEqual([
+      `after the last test: between two tests, on the page of the run's wallet: unfinished GET ${standIn.url}/v1/delayed: still running when the context closed, no answer after 1234 ms`,
+      `after the last test: unchecked GET ${standIn.url}/v1/read: the browser sent it without the guard's route`,
+    ]);
+    expect(result.status, result.stderr).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The run's wallet (fixture runWallet)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A start in an even 5-minute slot of the epoch (the run creates its wallet) and one in the odd slot after it. */
+const EVEN_START = WALLET_SLOT_MS * 2_000_000 + 1_234;
+const ODD_START = EVEN_START + WALLET_SLOT_MS;
+
+test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-wallet.ts)", () => {
+  test('a run creates its wallet only in an even 5-minute slot: at most 6 in a clock hour, 7 in a sliding hour', () => {
+    expect(walletSlotOpen(EVEN_START)).toBe(true);
+    expect(walletSlotOpen(ODD_START)).toBe(false);
+    // The whole slot has one parity: its first and last millisecond, and a run started late in it by the timer.
+    const slotStart = EVEN_START - (EVEN_START % WALLET_SLOT_MS);
+    expect(walletSlotOpen(slotStart)).toBe(true);
+    expect(walletSlotOpen(slotStart + WALLET_SLOT_MS - 1)).toBe(true);
+    expect(walletSlotOpen(slotStart + WALLET_SLOT_MS)).toBe(false);
+    // Every hour, wherever it starts, with a run every full fifth minute and some seconds of delay each.
+    for (const hour of [Date.UTC(2026, 11, 28, 10), Date.UTC(2026, 11, 28, 10, 5), Date.UTC(2026, 11, 28, 23, 35)]) {
+      const starts = Array.from(
+        { length: 12 },
+        (_, index) => hour + index * WALLET_SLOT_MS + ((index * 7_000) % 50_000),
+      );
+      expect(starts.filter(walletSlotOpen)).toHaveLength(6);
+    }
+    // wallet-api's window slides: with each run up to a minute late in its slot, a 60-minute window holds at most 7
+    // registering runs, below its 10. 10:00:50, 10:10, ..., 10:50, 11:00:10 is such a window.
+    const hour = 60 * 60 * 1000;
+    const late = Date.UTC(2026, 11, 28, 10, 0, 50);
+    expect(walletSlotOpen(late), 'the example needs an even slot at 10:00').toBe(true);
+    const example = [late, ...[1, 2, 3, 4, 5].map((n) => late - 50_000 + n * 2 * WALLET_SLOT_MS), late + hour - 40_000];
+    expect(example.filter(walletSlotOpen)).toHaveLength(7);
+    expect(example[example.length - 1] - example[0]).toBeLessThan(hour);
+    // One run per slot with delays from 0 to 59 s, over three hours: no 60-minute window holds more than 7.
+    const first = Date.UTC(2026, 11, 28, 10);
+    const delays: Array<(index: number) => number> = [
+      (index) => (index * 37_000) % 60_000,
+      (index) => (index % 2 === 0 ? 59_000 : 0),
+      (index) => (index % 12 === 0 ? 59_000 : 0),
+    ];
+    for (const delay of delays) {
+      const runs = Array.from({ length: 36 }, (_, index) => first + index * WALLET_SLOT_MS + delay(index)).filter(
+        walletSlotOpen,
+      );
+      for (const start of runs) {
+        expect(runs.filter((other) => other >= start && other < start + hour).length).toBeLessThanOrEqual(7);
+      }
+    }
+  });
+
+  test('the start of the run comes from its variable, and anything but epoch milliseconds stops the run', () => {
+    expect(runStartedAt({ [RUN_STARTED_AT_ENV]: String(EVEN_START) })).toBe(EVEN_START);
+    for (const value of [undefined, '', 'now', '-5', '0', '1.5', '12345678901234567']) {
+      expect(() => runStartedAt({ [RUN_STARTED_AT_ENV]: value }), String(value)).toThrow(RUN_STARTED_AT_ENV);
+    }
+  });
+
+  test('the skip of an odd slot says why, when the run started and when the next run checks it', () => {
+    const start = Date.UTC(2026, 11, 28, 10, 5, 12);
+    const reason = budgetSkipReason(start);
+    expect(walletSlotOpen(start), 'the test needs a start in an odd slot').toBe(false);
+    expect(reason).toContain('Registration budget of wallet-api');
+    expect(reason).toContain('at most 10 wallets per address and hour');
+    expect(reason).toContain('started at 10:05:12 UTC, in an odd slot, and creates no wallet');
+    expect(reason).toContain('the next run (from 10:10 UTC) checks this function');
+  });
+
+  test('the marker: no file creates, a marker of this run never creates again and says why', () => {
+    const marker = (fields: Partial<RunWalletMarker>): RunWalletMarker => ({
+      run: EVEN_START,
+      state: 'open',
+      createdBy: 'stand-in > wallet.spec.ts > the desk',
+      time: '2026-12-28T10:00:01.000Z',
+      ...fields,
+    });
+    expect(markerDecision(false, undefined, EVEN_START)).toEqual({ create: true });
+    // A readable marker of another run (an output directory the runner did not empty) is not this run's.
+    expect(markerDecision(true, marker({ run: EVEN_START - 2 * WALLET_SLOT_MS }), EVEN_START)).toEqual({
+      create: true,
+    });
+
+    const lost = markerDecision(true, marker({ lostIn: 'stand-in > wallet.spec.ts > the sale' }), EVEN_START);
+    expect(lost.create).toBe(false);
+    expect(lost.create ? '' : lost.reason).toBe(
+      `The run's wallet is lost: it was created in "stand-in > wallet.spec.ts > the desk", and after ` +
+        `"stand-in > wallet.spec.ts > the sale" failed, Playwright restarted the worker, which loses the page that held ` +
+        `the wallet (a PRF wallet lives only in the browser context that created it). A run registers at most one ` +
+        `wallet; the next run checks this function.`,
+    );
+    const creating = markerDecision(true, marker({ state: 'creating' }), EVEN_START);
+    // A creation that never reached the desk says so: started creating, not created.
+    expect(creating.create ? '' : creating.reason).toContain(
+      'this run started creating its wallet in "stand-in > wallet.spec.ts > the desk", and that worker ended before',
+    );
+    const open = markerDecision(true, marker({}), EVEN_START);
+    expect(open.create ? '' : open.reason).toContain('a test failed, and Playwright restarted the worker');
+
+    const failed = markerDecision(
+      true,
+      marker({ state: 'failed', error: 'POST /v1/wallet/register/finish answered 429' }),
+      EVEN_START,
+    );
+    expect(failed.create ? '' : failed.reason).toBe(
+      `This run already tried to create its wallet in "stand-in > wallet.spec.ts > the desk", which failed: ` +
+        `POST /v1/wallet/register/finish answered 429. A run registers at most one wallet; the next run checks this ` +
+        `function.`,
+    );
+    // A malformed marker still counts as this run's: no second registration.
+    const malformed = markerDecision(true, parseRunWalletMarker('{not json'), EVEN_START);
+    expect(malformed.create ? '' : malformed.reason).toContain('its marker run-wallet.json is malformed');
+  });
+
+  test('only a missing marker file is no marker: anything the run cannot tell from skips without a registration', () => {
+    const fail = (code: string) => () => {
+      throw Object.assign(new Error(`${code}: the marker`), { code });
+    };
+    expect(readMarkerFile(fail('ENOENT'))).toEqual({ exists: false });
+    expect(readMarkerFile(fail('EACCES'))).toEqual({ exists: true, error: 'EACCES' });
+    expect(readMarkerFile(fail('EISDIR'))).toEqual({ exists: true, error: 'EISDIR' });
+    expect(readMarkerFile(() => '{"state":"open"}')).toEqual({ exists: true, text: '{"state":"open"}' });
+
+    const reasonOf = (decision: ReturnType<typeof markerDecision>): string =>
+      decision.create ? 'created a second wallet' : decision.reason;
+    const unreadable = readMarkerFile(fail('EACCES'));
+    expect(
+      reasonOf(markerDecision(unreadable.exists, parseRunWalletMarker(unreadable.text), EVEN_START, unreadable.error)),
+    ).toBe(
+      "The run's wallet cannot be created: its marker run-wallet.json cannot be read (EACCES), so this run cannot tell " +
+        'whether it registered its wallet already, and a run registers at most one wallet. The next run checks this ' +
+        'function.',
+    );
+    // A marker without a run start (or one that is no number) is no marker of another run.
+    expect(reasonOf(markerDecision(true, parseRunWalletMarker('{"state":"open"}'), EVEN_START))).toContain(
+      'its marker run-wallet.json names no run start',
+    );
+    expect(
+      reasonOf(markerDecision(true, parseRunWalletMarker('{"run":"soon","state":"failed"}'), EVEN_START)),
+    ).toContain('names no run start');
+    // A run start of its own that is no time decides nothing, also without a marker file.
+    for (const start of [NaN, 0, -1, 1.5]) {
+      expect(reasonOf(markerDecision(false, undefined, start))).toContain(
+        `the start of this run (${RUN_STARTED_AT_ENV}) is no time in epoch milliseconds`,
+      );
+    }
+  });
+
+  test('a marker survives its file, and a file of another shape is no marker', () => {
+    const marker: RunWalletMarker = {
+      run: EVEN_START,
+      state: 'failed',
+      createdBy: 'a test',
+      time: '2026-12-28T10:00:01.000Z',
+      error: 'refused',
+      lostIn: 'another test',
+    };
+    expect(parseRunWalletMarker(JSON.stringify(marker))).toEqual(marker);
+    expect(parseRunWalletMarker(undefined)).toBeUndefined();
+    expect(parseRunWalletMarker('null')).toBeUndefined();
+    expect(parseRunWalletMarker('{"state":"done"}')).toBeUndefined();
+  });
+
+  test('a refused call of the creation names method, path, status, code and Retry-After; a 2xx or another call none', () => {
+    const api = 'https://dev.api.dfx.swiss';
+    expect(creationCall(`${api}/v1/wallet/register/finish`)).toBe('/wallet/register/finish');
+    expect(creationCall(`${api}/v1/wallet/authenticate/begin/?lang=en`)).toBe('/wallet/authenticate/begin');
+    expect(creationCall(`${api}/v1/wallet/authenticate/finish`)).toBeUndefined();
+    expect(creationCall('not an address')).toBeUndefined();
+
+    expect(
+      refusedCreationCall({ method: 'POST', url: `${api}/v1/wallet/register/finish`, status: 201, body: '{}' }),
+    ).toBeUndefined();
+    expect(
+      refusedCreationCall({ method: 'GET', url: `${api}/v1/wallet/balances`, status: 429, body: '{}' }),
+    ).toBeUndefined();
+    expect(
+      refusedCreationCall({
+        method: 'POST',
+        url: `${api}/v1/wallet/register/finish`,
+        status: 429,
+        body: '{"statusCode":429,"code":"RegistrationRateLimited","message":"Too many registrations"}',
+        retryAfter: '1800',
+      }),
+    ).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/register/finish answered 429 RegistrationRateLimited " +
+        "(Retry-After: 1800); wallet-api's registration limit (10 per address and hour) is reached.",
+    );
+    expect(
+      refusedCreationCall({
+        method: 'POST',
+        url: `${api}/v1/wallet/authenticate/begin`,
+        status: 503,
+        body: '{"statusCode":503,"message":"backend-api unavailable"}',
+      }),
+    ).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/authenticate/begin answered 503 backend-api unavailable; " +
+        'the API failed (front-api or wallet-api).',
+    );
+    expect(
+      refusedCreationCall({ method: 'POST', url: `${api}/v1/wallet/register/begin`, status: 429, body: '<html>' }),
+    ).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/register/begin answered 429; wallet-api's limit of sign-in " +
+        'and registration challenges per address is reached.',
+    );
+    expect(failedCreationCall('POST', `${api}/v1/wallet/register/finish`, 'net::ERR_BLOCKED_BY_CLIENT')).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/register/finish got no answer (net::ERR_BLOCKED_BY_CLIENT).",
+    );
+    expect(failedCreationCall('GET', `${api}/v1/wallet/balances`, 'net::ERR_FAILED')).toBeUndefined();
+  });
+
+  test('a request in flight while a test of the shared page ends is not unchecked: counted only once it ended unrouted', () => {
+    const watch = new RouteWatch<{ name: string }>();
+    const routed = { name: 'routed' };
+    const inFlight = { name: 'announced, route handler not run yet' };
+    const unrouted = { name: 'finished without the route' };
+    for (const request of [routed, inFlight, unrouted]) watch.seen(request);
+    watch.routed(routed);
+    watch.ended(routed);
+    watch.ended(unrouted);
+    // The end of a test while the shared context stays open: only the request that ended without the route counts.
+    expect(watch.take(false)).toEqual([unrouted]);
+    // The route takes the request in flight a moment later: never counted.
+    watch.routed(inFlight);
+    expect(watch.take(false)).toEqual([]);
+    // A request that never reached the route and is still open when the context closes counts then, once.
+    const stuck = { name: 'open when the context closes' };
+    watch.seen(stuck);
+    expect(watch.take(false)).toEqual([]);
+    expect(watch.take(true)).toEqual([stuck]);
+    expect(watch.take(true)).toEqual([]);
+    // A context of one test (final at its end) keeps the old rule: every request the route has not seen counts.
+    const once = new RouteWatch<{ name: string }>();
+    const announced = { name: 'announced' };
+    once.seen(announced);
+    expect(once.take(true)).toEqual([announced]);
+  });
+});
+
+/** A wallet the stand-in serves: the steps and screens the fixture walks, with a poll while it is open. */
+const WALLET_PAGE = `<!doctype html>
+<html><head><title>stand-in wallet</title><link rel="icon" href="data:,"></head>
+<body><main id="root">loading</main>
+<script>
+  const root = document.getElementById('root');
+  let polls = 0;
+  let timer = null;
+  const post = (path) =>
+    fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(
+      (answer) => answer.status,
+      () => 0,
+    );
+  function poll() {
+    if (timer) return;
+    // The live updates of the open wallet, as on dev (walletLiveUpdates): an event stream that never ends by itself.
+    new EventSource('/v1/wallet/events');
+    timer = setInterval(async () => {
+      const status = await fetch('/v1/wallet/poll').then((answer) => answer.status, () => 'failed');
+      polls += 1;
+      console.warn('stand-in wallet poll ' + polls + ' ' + status);
+      const shown = document.getElementById('polls');
+      if (shown) shown.textContent = String(polls);
+    }, 250);
+  }
+  function render() {
+    const id = sessionStorage.getItem('stand-in-wallet');
+    if (!id) return;
+    if (location.pathname === '/wallet') {
+      root.innerHTML =
+        '<button type="button">Settings</button><p>wallet <span id="wallet-id"></span>, polls <span id="polls"></span></p>' +
+        '<a href="/wallet/elsewhere" id="leave">Leave</a>';
+      document.getElementById('wallet-id').textContent = id;
+      document.getElementById('polls').textContent = String(polls);
+      document.getElementById('leave').addEventListener('click', (event) => {
+        event.preventDefault();
+        history.pushState({ idx: 1 }, '', '/wallet/elsewhere');
+        render();
+      });
+    } else {
+      root.innerHTML = '<p>elsewhere in the wallet</p>';
+    }
+    poll();
+  }
+  window.addEventListener('popstate', render);
+  (async () => {
+    if (sessionStorage.getItem('stand-in-wallet')) return render();
+    const begin = await post('/v1/wallet/authenticate/begin');
+    if (begin !== 200) {
+      root.textContent = 'The sign-in failed (' + begin + ')';
+      return;
+    }
+    root.innerHTML =
+      '<p>Do you already have a DFX Web Wallet?</p><button type="button" id="create">Create a new wallet</button>';
+    document.getElementById('create').addEventListener('click', () => {
+      root.innerHTML = '<label>Wallet name <input id="name"></label><button type="button" id="go">Create wallet</button>';
+      document.getElementById('go').addEventListener('click', async () => {
+        const first = await post('/v1/wallet/register/begin');
+        const finish = first === 200 ? await post('/v1/wallet/register/finish') : first;
+        if (finish !== 200) {
+          root.textContent = 'The wallet could not be created (' + finish + ')';
+          return;
+        }
+        sessionStorage.setItem('stand-in-wallet', 'w-' + Math.random().toString(36).slice(2, 10));
+        render();
+      });
+    });
+  })();
+</script>
+</body></html>`;
+
+interface WalletStandIn {
+  url: string;
+  host: string;
+  /** Every request it got, as `METHOD /path`. */
+  hits: string[];
+  /** ok: register/finish answers 200; limited: 429 RegistrationRateLimited with Retry-After, as wallet-api's limiter. */
+  finish: 'ok' | 'limited';
+  /**
+   * When it last answered `/v1/wallet/streams` (epoch ms, its own clock): the last request of the first test's body of
+   * run-wallet.check.ts, so a time before that test ended, whatever its fixtures took.
+   */
+  streamsCheckedAt: number | undefined;
+  /**
+   * When a test after the first released the held stream connections (`/stand-in/release`, epoch ms, its own clock):
+   * from the first delivered connection on, each new connection waits for its answer until then; after it, a new
+   * connection gets 204, which ends the page's stream.
+   */
+  releasedAt: number | undefined;
+  /** The allowed list of a run against it. */
+  allowed: AllowedRequest[];
+  close: () => Promise<void>;
+}
+
+/** The stand-in wallet on 127.0.0.1: its page at /wallet and below, and the wallet-api calls it makes. */
+async function startWalletStandIn(): Promise<WalletStandIn> {
+  const stand = { finish: 'ok', streamsCheckedAt: undefined, releasedAt: undefined } as WalletStandIn;
+  const hits: string[] = [];
+  /** The answers of the connections held until the release, each starting its stream. */
+  const held = new Set<() => void>();
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://wallet');
+    hits.push(`${request.method} ${url.pathname}`);
+    request.resume();
+    const json = (status: number, body: unknown, headers: Record<string, string> = {}): void => {
+      const text = JSON.stringify(body);
+      response.writeHead(status, { 'content-type': 'application/json', ...headers });
+      response.end(text);
+    };
+    const post = request.method === 'POST';
+    if (request.method === 'GET' && (url.pathname === '/wallet' || url.pathname.startsWith('/wallet/'))) {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(WALLET_PAGE);
+    } else if (
+      post &&
+      (url.pathname === '/v1/wallet/authenticate/begin' || url.pathname === '/v1/wallet/register/begin')
+    ) {
+      json(200, { challenge: 'stand-in challenge' });
+    } else if (post && url.pathname === '/v1/wallet/register/finish') {
+      if (stand.finish === 'ok') json(200, { wallet: 'stand-in' });
+      else
+        json(
+          429,
+          { statusCode: 429, code: 'RegistrationRateLimited', message: 'Too many registrations' },
+          { 'retry-after': '1800' },
+        );
+    } else if (request.method === 'GET' && url.pathname === '/v1/wallet/poll') json(200, { open: true });
+    else if (request.method === 'GET' && url.pathname === '/v1/wallet/events' && stand.releasedAt !== undefined) {
+      // After the release: 204, which ends the page's EventSource for good (it connects no more), so no stream
+      // connection is open when the run closes the wallet's context and every connection the stand-in saw has its line.
+      hits.push('ENDED /v1/wallet/events');
+      response.writeHead(204);
+      response.end();
+    } else if (request.method === 'GET' && url.pathname === '/v1/wallet/events') {
+      // A live-update stream that stays open far beyond the guard's limit for a whole answer (30 s): its headers after
+      // 1.5 s (a connection lives that long plus the guard's window), then an event every 300 ms, never an end. From the
+      // first delivered connection on until a later test releases them (/stand-in/release), a new connection gets its
+      // headers only at the release: the one open when the first test ends lives past that test's end, however long
+      // its teardown takes. Its close is a hit of its own.
+      let timer: NodeJS.Timeout | undefined;
+      let answered = false;
+      const answer = (): void => {
+        held.delete(answer);
+        response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        response.write('retry: 500\n\n');
+        answered = true;
+        timer = setInterval(() => response.write('data: tick\n\n'), 300);
+      };
+      const hold = hits.includes('DELIVERED /v1/wallet/events');
+      const begin = hold ? undefined : setTimeout(answer, 1_500);
+      if (hold) held.add(answer);
+      response.on('close', () => {
+        clearTimeout(begin);
+        held.delete(answer);
+        clearInterval(timer);
+        // A connection that ended after its answer had begun (the guard cut it, the browser had its events) is a hit of
+        // its own as well, before its close.
+        if (answered) hits.push('DELIVERED /v1/wallet/events');
+        hits.push('CLOSED /v1/wallet/events');
+      });
+    } else if (request.method === 'GET' && url.pathname === '/v1/wallet/streams') {
+      // For the check: how many stream connections of this run were delivered (above), and how many wait for the release.
+      stand.streamsCheckedAt = Date.now();
+      json(200, {
+        delivered: hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length,
+        held: held.size,
+      });
+    } else if (request.method === 'GET' && url.pathname === '/stand-in/release') {
+      // For the test after the first (outside /v1/wallet: a run without the wallet reaches nothing of it): the held
+      // connections get their answer now, and every later one gets 204.
+      stand.releasedAt = Date.now();
+      const released = [...held];
+      for (const start of released) start();
+      json(200, { released: released.length });
+    } else if (request.method === 'GET' && url.pathname === '/stand-in/delivered') {
+      json(200, {
+        delivered: hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length,
+        ended: hits.filter((hit) => hit === 'ENDED /v1/wallet/events').length,
+      });
+    }
+    // The versions the reporter of every run reads (environment-reporter.ts, readVersions).
+    else if (request.method === 'GET' && url.pathname === '/version.json') json(200, { commit: STAND_IN_COMMIT });
+    else if (request.method === 'GET' && url.pathname === '/version') json(200, { commit: STAND_IN_COMMIT });
+    else json(404, { message: 'not found' });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const why = 'the stand-in wallet of the run-wallet check';
+  return Object.assign(stand, {
+    url: `http://${host}`,
+    host,
+    hits,
+    allowed: [
+      { method: 'GET', host, path: '/wallet', why },
+      { method: 'GET', host, path: '/wallet/*', why },
+      { method: 'POST', host, path: '/v1/wallet/authenticate/begin', why },
+      { method: 'POST', host, path: '/v1/wallet/register/begin', why },
+      { method: 'POST', host, path: '/v1/wallet/register/finish', why },
+      { method: 'GET', host, path: '/v1/wallet/poll', why },
+      { method: 'GET', host, path: '/v1/wallet/events', why },
+      { method: 'GET', host, path: '/v1/wallet/streams', why: 'the open stream connections the check waits for' },
+      { method: 'GET', host, path: '/stand-in/release', why: 'the release of the held stream connections' },
+      {
+        method: 'GET',
+        host,
+        path: '/stand-in/delivered',
+        why: 'the delivered stream connections the release waits for',
+      },
+      { method: 'GET', host, path: '/version.json', why: 'the app version the reporter reads' },
+      { method: 'GET', host, path: '/version', why: 'the API version the reporter reads' },
+    ],
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  });
+}
+
+/** The last part of a test's title path in the log (`stand-in > run-wallet.check.ts > first: ...`). */
+function testName(line: Record<string, unknown>): string | null {
+  return typeof line.test === 'string' ? (line.test.split(' > ').pop() ?? null) : null;
+}
+
+const FIRST = 'first: creates the run wallet and leaves its desk inside the app';
+const BETWEEN = 'between: a test without the wallet while its page keeps polling';
+const SECOND = 'second: gets the same wallet at its desk without a new registration';
+
+test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
+  let wallet: WalletStandIn;
+
+  test.beforeAll(async () => {
+    wallet = await startWalletStandIn();
+  });
+
+  test.afterAll(async () => {
+    await wallet.close();
+  });
+
+  const runWalletCheck = (start: number) => {
+    // Each run starts with nothing released: its first delivered stream connection holds the next ones again.
+    wallet.streamsCheckedAt = undefined;
+    wallet.releasedAt = undefined;
+    return runStandIn({
+      specs: { 'run-wallet.check.ts': true },
+      appUrl: wallet.url,
+      apiUrl: wallet.url,
+      allowed: wallet.allowed,
+      env: { [RUN_STARTED_AT_ENV]: String(start) },
+    });
+  };
+
+  test('one wallet for the run: one registration and one opening, every request of its page logged once in its test', async () => {
+    test.setTimeout(180_000);
+    wallet.hits.length = 0;
+    wallet.finish = 'ok';
+    const result = await runWalletCheck(EVEN_START);
+    const run = result.lines.find((line) => line.type === 'run');
+    expect(run?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    const tests = result.lines.filter((line) => line.type === 'test');
+    expect(tests.map((line) => [testName(line), line.result])).toEqual([
+      [FIRST, 'passed'],
+      [BETWEEN, 'passed'],
+      [SECOND, 'passed'],
+    ]);
+
+    // One registration, one sign-in challenge and one document load of /wallet for all three tests: the second got the
+    // wallet back at its desk through the app's router, without a new opening.
+    expect(wallet.hits.filter((hit) => hit === 'POST /v1/wallet/register/finish')).toHaveLength(1);
+    expect(wallet.hits.filter((hit) => hit === 'POST /v1/wallet/authenticate/begin')).toHaveLength(1);
+    expect(wallet.hits.filter((hit) => hit.startsWith('GET /wallet'))).toEqual(['GET /wallet']);
+
+    // The log says what became of the wallet in each test.
+    const notes = result.lines.filter((line) => line.type === 'run-wallet');
+    expect(notes.map((line) => [testName(line), line.event])).toEqual([
+      [FIRST, 'created'],
+      [SECOND, 'taken over'],
+    ]);
+
+    // Every poll the stand-in answered is one line of the guard, in the log of a test or, after the last test, of the
+    // end of the worker: none is lost and none is counted twice.
+    const polls = result.lines.filter(
+      (line) => line.type === 'request' && String(line.url).endsWith('/v1/wallet/poll') && line.timing === 'guard',
+    );
+    expect(polls.length).toBe(wallet.hits.filter((hit) => hit === 'GET /v1/wallet/poll').length);
+    for (const line of polls) expect([FIRST, BETWEEN, SECOND, null]).toContain(testName(line));
+    expect(polls.filter((line) => testName(line) === FIRST).length).toBeGreaterThanOrEqual(2);
+    // The test without the wallet logs what the shared page did while it ran: requests and console lines.
+    expect(polls.filter((line) => testName(line) === BETWEEN).length).toBeGreaterThanOrEqual(1);
+    const consoleLines = result.lines.filter(
+      (line) => line.type === 'console' && String(line.text).startsWith('stand-in wallet poll'),
+    );
+    expect(consoleLines.filter((line) => testName(line) === BETWEEN).length).toBeGreaterThanOrEqual(1);
+    expect(result.lines.filter((line) => line.type === 'request' && line.outcome === 'unchecked')).toEqual([]);
+
+    // The live-update stream, open far beyond the guard's 30 s: no test waits for it. The guard ends each connection
+    // after its window with the events that arrived (`finished`, never `timed_out` or `unfinished`), the page connects
+    // again by itself, and every connection is one line.
+    const streams = result.lines.filter(
+      (line) => line.type === 'request' && String(line.url).endsWith('/v1/wallet/events'),
+    );
+    // No test waits for it, shown by the order of events: the first test ends with a connection the stand-in had just
+    // opened and holds (the check waits for one), and that connection was still open when the test had ended, log
+    // written and all; its line went to a later log, written when it ended.
+    // The order needs no clock of the first test's end (Playwright 1.56 leaves a fixture with its own timeout, runWallet,
+    // out of `duration_ms`, and a slow runner may take seconds for its teardown): the stand-in answers the held
+    // connection only at the release, which the next test asks for, so the connection ended after that test began.
+    // - before the first test's end: the stand-in's answer to the last request of its body (streamsCheckedAt);
+    // - after it: the next test's `start` (the result's startTime, `_startWallTime = Date.now()` of the worker's
+    //   TestInfo, playwright/lib/worker/testInfo.js, built only once the first test is over), and the release after it.
+    const bodyEnded = wallet.streamsCheckedAt;
+    const releasedAt = wallet.releasedAt;
+    expect(bodyEnded, 'the first test asked the stand-in for its streams').toBeDefined();
+    expect(releasedAt, 'the next test released the held stream connections').toBeDefined();
+    const nextStart = Date.parse(String(tests[1].start));
+    expect(nextStart).toBeGreaterThanOrEqual(bodyEnded ?? Infinity);
+    expect(releasedAt).toBeGreaterThanOrEqual(nextStart);
+    const openAtFirstEnd = streams.filter((line) => {
+      const start = Date.parse(String(line.start));
+      return start <= (bodyEnded ?? -Infinity) && start + Number(line.total_ms) >= (releasedAt ?? Infinity);
+    });
+    expect(openAtFirstEnd.length, 'a stream connection still open when the first test ended').toBeGreaterThan(0);
+    for (const line of openAtFirstEnd) expect(testName(line)).not.toBe(FIRST);
+    // The first test waited for a delivered connection and the page's reconnect, so there are at least two; after the
+    // release the stand-in ended the stream with 204, so none was open when the run closed the wallet's context and
+    // every connection the stand-in saw is one line (a connection open at that close could reach the stand-in without
+    // one).
+    expect(wallet.hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length).toBeGreaterThanOrEqual(1);
+    expect(streams.length).toBeGreaterThanOrEqual(2);
+    expect(streams.length).toBe(wallet.hits.filter((hit) => hit === 'GET /v1/wallet/events').length);
+    const ended = streams.filter((line) => line.status === 204);
+    expect(ended.length, 'the 204 that ended the stream').toBe(1);
+    expect(ended.length).toBe(wallet.hits.filter((hit) => hit === 'ENDED /v1/wallet/events').length);
+    expect(ended[0]).toMatchObject({ timing: 'guard', outcome: 'finished' });
+    for (const line of streams.filter((candidate) => candidate.status !== 204)) {
+      expect(line).toMatchObject({ status: 200, timing: 'guard', outcome: 'finished' });
+      expect(String(line.reason)).toContain('event stream, ended by the guard after');
+      expect(Number(line.size)).toBeGreaterThan(0);
+    }
+    expect(
+      result.lines.filter(
+        (line) => line.type === 'request' && ['timed_out', 'unfinished'].includes(String(line.outcome)),
+      ),
+    ).toEqual([]);
+    // The stand-in saw each stream connection end: the guard closed it, nothing kept it open after the run.
+    await expect
+      .poll(() => wallet.hits.filter((hit) => hit === 'CLOSED /v1/wallet/events').length)
+      .toBe(streams.length - ended.length);
+  });
+
+  test('a refused register/finish fails the creating test at once, and the next worker creates no second wallet', async () => {
+    test.setTimeout(180_000);
+    wallet.hits.length = 0;
+    wallet.finish = 'limited';
+    const result = await runWalletCheck(EVEN_START);
+    expect(result.status, result.stderr).toBe(1);
+    const tests = result.lines.filter((line) => line.type === 'test');
+    expect(tests.map((line) => [testName(line), line.result])).toEqual([
+      [FIRST, 'failed'],
+      [BETWEEN, 'passed'],
+      [SECOND, 'skipped'],
+    ]);
+    const first = tests[0];
+    expect(String(first.error)).toContain(
+      "The run's wallet could not be created: POST /v1/wallet/register/finish answered 429 RegistrationRateLimited " +
+        "(Retry-After: 1800); wallet-api's registration limit (10 per address and hour) is reached.",
+    );
+    expect(String(first.error)).toContain('No other test of this run creates a wallet');
+    // At once: the refused call ended the creation, not the wait for the desk, which ends with its own message.
+    expect(String(first.error)).not.toContain('did not show within');
+    expect(String(first.error)).not.toContain('toBeVisible');
+    expect(String(first.error)).not.toContain('Timeout');
+    // The next worker (Playwright starts one after a failed test) read the marker and registered nothing.
+    expect(wallet.hits.filter((hit) => hit === 'POST /v1/wallet/register/finish')).toHaveLength(1);
+    const skipped = result.lines.find((line) => line.type === 'run-wallet' && testName(line) === SECOND);
+    expect(skipped).toMatchObject({ event: 'skipped' });
+    expect(String(skipped?.text)).toContain(`This run already tried to create its wallet in "`);
+    expect(String(skipped?.text)).toContain('which failed: The run');
+  });
+
+  test('a run of an odd 5-minute slot creates no wallet: its wallet tests are skipped with the budget', async () => {
+    test.setTimeout(180_000);
+    wallet.hits.length = 0;
+    wallet.finish = 'ok';
+    const result = await runWalletCheck(ODD_START);
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(result.lines.filter((line) => line.type === 'test').map((line) => [testName(line), line.result])).toEqual([
+      [FIRST, 'skipped'],
+      [BETWEEN, 'passed'],
+      [SECOND, 'skipped'],
+    ]);
+    expect(
+      wallet.hits.filter((hit) => / \/(wallet|v1\/wallet)(\/|$)/.test(hit)),
+      'nothing reached the wallet',
+    ).toEqual([]);
+    const notes = result.lines.filter((line) => line.type === 'run-wallet');
+    expect(notes.map((line) => [testName(line), line.event])).toEqual([
+      [FIRST, 'skipped'],
+      [SECOND, 'skipped'],
+    ]);
+    for (const note of notes) expect(String(note.text)).toBe(budgetSkipReason(ODD_START));
   });
 });

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { runSwitchSet, testSwitch } from './feature-switches';
 import { walletPage } from './passkey-wallet';
 import { switchOn } from './password-wallet';
 
@@ -10,9 +11,9 @@ import { switchOn } from './password-wallet';
 
 /**
  * Whether the harness builds show the wallet's own two steps of the bank sale. A case that depends on a switch reads it
- * from the test switch set (CONTRIBUTING.md; fixtures/feature-switches.ts, testSwitch, through switchOn, which records
- * each on the case): the tile opens /wallet/sell only with walletTradePages on, and /wallet/sell shows the two steps only
- * with walletSellFlow on. Both are read, so the case records both positions.
+ * from the switch set of the run (CONTRIBUTING.md; fixtures/feature-switches.ts, testSwitch, through switchOn, which
+ * records each on the case): the tile opens /wallet/sell only with walletTradePages on, and /wallet/sell shows the two
+ * steps only with walletSellFlow on. Both are read, so the case records both positions.
  */
 export function walletSellFlowOn(): boolean {
   const pages = switchOn('walletTradePages');
@@ -20,8 +21,8 @@ export function walletSellFlowOn(): boolean {
   return pages && flow;
 }
 
-/** The reason of a case of the wallet's own sale that the test switch set leaves without it. */
-export const WALLET_SELL_FLOW_OFF = 'walletTradePages or walletSellFlow is off in the test switch set';
+/** The reason of a case of the wallet's own sale that the switch set of the run leaves without it. */
+export const WALLET_SELL_FLOW_OFF = 'walletTradePages or walletSellFlow is off in the switch set of the run';
 
 /**
  * The runtime switch-off of walletSellFlow (`window.__dfxWalletSellFlowOff`, walletSellFlowOn of
@@ -36,11 +37,22 @@ export async function sellFlowOff(page: Page): Promise<void> {
 }
 
 /**
- * The two positions of walletSellFlow a case of /wallet/sell runs in: 'own' is the wallet's own sale as the test switch
- * set has it, 'form' the app's sell form in the page, as a build with the switch off has it.
+ * The two positions of walletSellFlow a case of /wallet/sell can run in: 'own' is the wallet's own sale, 'form' the
+ * app's sell form in the page, as a build with the switch off has it.
  */
 export const SALE_FLOWS = ['own', 'form'] as const;
 export type SaleFlow = (typeof SALE_FLOWS)[number];
+
+/**
+ * The positions the switch set of the run gives a case of /wallet/sell. With the wallet's own sale on (walletTradePages
+ * and walletSellFlow) a build of the test switch set runs both, 'form' by the runtime switch-off (sellFlowOff); another
+ * build reads no switch-off and runs 'own' alone. With it off, 'form' alone is the position of the set. Call it where
+ * the cases are declared, so no case has to skip.
+ */
+export function saleFlows(): readonly SaleFlow[] {
+  if (!(testSwitch('walletTradePages') && testSwitch('walletSellFlow'))) return ['form'];
+  return runSwitchSet() === 'test' ? SALE_FLOWS : ['own'];
+}
 
 /** What the title of a case adds for its position. */
 export const SALE_FLOW_TITLES: Record<SaleFlow, string> = {
@@ -49,12 +61,20 @@ export const SALE_FLOW_TITLES: Record<SaleFlow, string> = {
 };
 
 /**
- * Puts the case into its position before the app starts: 'own' skips it while the test switch set leaves the wallet
- * without its own sale, 'form' switches the sale off at runtime (sellFlowOff).
+ * Puts the case into its position before the app starts and records the positions of the set (walletSellFlowOn). 'own'
+ * needs the wallet's own sale in the set: saleFlows declares it only then, and a case declared for every position
+ * (SALE_FLOWS) skips it otherwise. 'form' is the position of a set without the own sale; with it, the case switches the
+ * sale off at runtime (sellFlowOff) and records that beside the position as the annotation `runtime-switch-off`.
  */
 export async function pickSaleFlow(page: Page, flow: SaleFlow): Promise<void> {
-  if (flow === 'own') test.skip(!walletSellFlowOn(), WALLET_SELL_FLOW_OFF);
-  else await sellFlowOff(page);
+  const own = walletSellFlowOn();
+  if (flow === 'own') {
+    test.skip(!own, WALLET_SELL_FLOW_OFF);
+    return;
+  }
+  if (!own) return;
+  await sellFlowOff(page);
+  test.info().annotations.push({ type: 'runtime-switch-off', description: 'walletSellFlow=off' });
 }
 
 /**

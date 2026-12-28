@@ -615,26 +615,6 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   from here.**): the DFX API answers `canEditMail` false only for a KYC level Rejected or Terminated, a negative level
   blocks the account, and it refuses the sign-in of a blocked account, so no signed-in wallet reaches the note against
   the real API; it is a fail-closed fallback that only Jest proves.
-- **The wallet support timing spec plants the volume of production in SQL.**
-  `e2e-stack/specs/wallet-support-timing.spec.ts` (the 100 ms rule, `docs/100-ms-rule.md`) writes, after the measuring
-  wallet's own sign-in and its first address (both through the page and the real API), rows into `support_issue` and
-  `support_message` in SQL: as many tickets and messages as the run is given for production (`E2E_SUPPORT_ISSUE_ROWS`,
-  `E2E_SUPPORT_MESSAGE_ROWS`), the measuring account's own tickets (`E2E_SUPPORT_ACCOUNT_TICKETS`) and the messages of
-  its newest ticket (`E2E_SUPPORT_TICKET_MESSAGES`), the rest on one account of their own (`createUser`). It also fills
-  `user_data` and `user` up to production's counts (`E2E_SUPPORT_USER_DATA_ROWS`, `E2E_SUPPORT_USER_ROWS`) with copies
-  of that account's rows in SQL, each with its own `kycHash`, mail and address and without a KYC file, identity
-  document, ref or API key; without all six figures it is skipped. It then opens the pages by in-app navigations (the
-  router's history, or a click of the page's own button), also right after Use another passkey and Log in so that the
-  page signs in to the DFX API first, and as the first support page of a fresh page load (a reload, then
-  `/wallet/referral`) over the wallet's own DFX session, when the code of the support pages is not loaded yet (each of
-  these visits measured, none a warm-up), and reads each request's time from Playwright's request timing once its answer
-  ended; no answer is replaced. The planted rows have the shape the DFX API writes (kind, reason Other, state, author,
-  text) but none of the transactions, files or mail fields some production rows have; the copied accounts all have the
-  filler account's KYC state, language, country and wallet, and none of the KYC steps, files, transactions or other
-  rows production's accounts have; and the schema is the one `synchronize` builds from the entities (the indexes the
-  entities declare, not necessarily production's). So a green run does not prove production's own timing, nor the
-  timing of the calls over the tables it leaves at the harness's volume (`wallet`, `kyc_step` and the others the
-  account's read and the sign-in touch).
 - **The RealUnit support visual spec answers the issue list and thread itself.**
   `e2e/realunit-support.spec.ts` fulfils the RealUnit support list, counts, activity, clerks,
   issue data and messages with synthetic fixtures. Auth is a synthetic unsigned Admin JWT.
@@ -2155,8 +2135,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   the address, nor the page on a PRD build (the harness serves no PRD build; the domain `dfx.swiss` of PRD is covered by
   `src/__tests__/lightning-address-link.test.ts` and `payment-link-lightning-address.context.test.tsx` only).
 - **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
-  wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
-  unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the
+  wallet-api.** The cases run against the harness's wallet-api of DEV's profile and skip, with the reason, unless they
+  find `transactionPasskeyConfirmation` on; the last case runs on STG's profile, in a build of the test switch set only,
+  and follows the position of the feature it finds there. What they replace or plant: the
   authenticator's answers (`setUserVerified(false)`, `WebAuthn.setUserVerified`: the browser refuses the ceremony, as
   when a person closes the prompt; `setBadUserVerification(true)`, `WebAuthn.setResponseOverrideBits` with `isBadUV`:
   the assertion comes without the user-verified flag, which wallet-api refuses); the page's own signed submit,
@@ -2545,9 +2526,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   real test.
   `e2e-stack/specs/passkey-wallet-networks-dev.spec.ts` runs on the DEV build against wallet-api with its `dev`
   profile, where several networks per mode are offered, and checks the network choice, the stored mode and links to
-  the other mode's networks against `networks` of the config answer the app loads; its loc counterpart
-  `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet, and its isolated cases are described
-  under "Isolated wallet-api network profiles".
+  the other mode's networks against `networks` of the config answer the app loads. It follows the switch
+  `walletExpertMode` of the switch set of the run: while that is off, Receive offers the families of the same networks,
+  the settings offer no mode, and the case ends on Mainnet. Its loc counterpart
+  `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet: a build of the test switch set serves
+  the regtest chain, a build of another set names Bitcoin Onchain on Receive and Send and says that it is not available.
+  Its isolated cases are described under "Isolated wallet-api network profiles".
   `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) on
   the isolated loc build against wallet-api of DEV's profile; its first case records `opaqueHistoryIds` of that
   wallet-api and of the loc app's as each answers it. The link case follows the app's switches in the switch set of the
@@ -2562,10 +2546,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/specs/passkey-cancel.spec.ts` follows the same switches: its pages open under the payment's opaque id
   while opaque links are on, else under its txid; while `walletBusinessHistory` is on, a tap on the merged history row
   of an unconfirmed payment (which names wallet-api's status of the payment) opens the Bitcoin page («Sent Bitcoin»),
-  also again after that page was left, under the same id with opaque links (the case is skipped while the switch is
-  off). A green run does not prove the history the build does not show under opaque links, a row without a
-  `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than the one the
-  test switch set `test.json` holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
+  also again after that page was left, under the same id with opaque links (while the switch is off, a tap on the row
+  of the Bitcoin history does). A green run does not prove the history the build does not show under opaque links, a
+  row without a `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than
+  the one the switch set of the run holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
   `passkey-wallet-history` cover those from wallet-api's documented answers; they are limits of the harness.
   While wallet-api's `opaqueHistoryIds` is off, as in its `loc` environment, the loc cases of `passkey-wallet.spec.ts`
   open transactions under their txid, whatever the app's switch.
@@ -2601,7 +2585,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   needs the wallet-api of #231 in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
-  `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. What is
+  `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
+  only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. Any other run
+  declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet
+  then names Waystone as unavailable), a link to Waystone says that it is not available, the page asks no live Waystone
+  route, and wallet-api holds no address, grant or archived address. What is
   replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
   (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that

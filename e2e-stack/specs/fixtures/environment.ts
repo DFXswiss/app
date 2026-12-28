@@ -37,11 +37,19 @@
  *   static check and by review; code that the static check does not refuse and that misuses a listed member is the
  *   reviewers' to find.
  * - Each context starts empty (Playwright's new context per test: no cookies, cache or storage) and with service
- *   workers blocked.
+ *   workers blocked. The one exception is the run's wallet (fixture `runWallet`, below): one passkey wallet per run in
+ *   a context of its own that lives through the worker's tests and is guarded like every other; each of its requests,
+ *   console lines and refusals goes to the log of the test that runs when it ends (no test's end waits for this page),
+ *   and what ends between two tests to the next test (after the last test: to the end of the worker), each once. An
+ *   event stream (text/event-stream) of any context is passed on with what arrived in its first seconds and then
+ *   ended (EVENT_STREAM_WINDOW_MS): a route answers with a whole body only. In a run on dev, stg or prd it is
+ *   created only in a run of an even 5-minute slot and at most once per run (fixtures/run-wallet.ts).
  */
 
+import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
+import * as path from 'path';
 import * as zlib from 'zlib';
 import {
   test as base,
@@ -53,6 +61,7 @@ import {
   type CDPSession,
   type Page,
   type Request,
+  type Response as PageResponse,
   type Route,
   type TestInfo,
 } from '@playwright/test';
@@ -60,6 +69,20 @@ import { isolateFromExternalHosts } from './external-hosts';
 import { runSwitchSet, switchSet } from './feature-switches';
 import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 import { recordVisitedRoute } from './routes';
+import {
+  budgetSkipReason,
+  creationCall,
+  failedCreationCall,
+  markerDecision,
+  parseRunWalletMarker,
+  readMarkerFile,
+  refusedCreationCall,
+  RouteWatch,
+  RUN_WALLET_MARKER,
+  runStartedAt,
+  walletSlotOpen,
+  type RunWalletMarker,
+} from './run-wallet';
 import {
   allowedEntry,
   blockedReason,
@@ -200,6 +223,26 @@ export function featureSwitch(name: string): boolean {
   return value;
 }
 
+/**
+ * One feature of the wallet-api the app of this run uses, as that wallet-api names it in `features` of its
+ * GET /v1/wallet/config (no session; on dev a read of the list's GET /v1/wallet/*), asked with the test's `request`
+ * at the run's API address. The test stack's wallet-api runs `loc`, whose features differ from dev's (wallet-api,
+ * src/config/environments/). Recorded on the case as `wallet-api:<name>=on|off`; a wallet-api that answers no boolean
+ * for the feature fails the test.
+ */
+export async function walletApiFeature(request: APIRequestContext, name: string): Promise<boolean> {
+  const response = await request.get(`${CURRENT.info.apiUrl}/v1/wallet/config`);
+  const body = (await response.json().catch(() => null)) as { features?: Record<string, unknown> } | null;
+  const value = response.ok() ? new Map(Object.entries(body?.features ?? {})).get(name) : undefined;
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `wallet-api of ${CURRENT.info.name} names no feature ${name} in GET /v1/wallet/config (HTTP ${response.status()})`,
+    );
+  }
+  base.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
+  return value;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The log of one test
 // ---------------------------------------------------------------------------------------------------------------------
@@ -274,6 +317,33 @@ class TestLog {
 /** How long the end of a test waits for its requests still running: longer than the guard's own request timeout. */
 const SETTLE_LIMIT_MS = REQUEST_TIMEOUT_MS + 5_000;
 
+/**
+ * What the page of the run's wallet (fixture `runWallet`) does while no test runs: the open wallet keeps polling
+ * between two tests. Its request lines, console lines and refusals wait here; the next test takes them into its log
+ * (takeBetweenTests), and after the last test the end of the worker does (refusedAfterTests). Never closed.
+ */
+const betweenTests = new TestLog();
+
+/**
+ * The log of the test whose body (with its fixtures) runs now, for the shared context of the run's wallet; unset from
+ * the end of that body on. A line, console line or refusal of the wallet page goes to the log current when it is
+ * written (a request's line when the request ends), so what ends after the body goes to betweenTests and the next
+ * test. No test's end waits for a request of this page: they are tracked in betweenTests, which only the close of the
+ * wallet's context waits for (closeRunWallet).
+ */
+let sharedTestLog: TestLog | undefined;
+
+/** The log the shared context of the run's wallet writes to: the test that runs now, else the log between tests. */
+const sharedLog = (): TestLog => sharedTestLog ?? betweenTests;
+
+/** Moves what the run's wallet page did between two tests into `log`; a refusal among it fails that test. */
+function takeBetweenTests(log: TestLog): void {
+  for (const record of betweenTests.records.splice(0, betweenTests.records.length)) log.add(record);
+  for (const text of betweenTests.violations.splice(0, betweenTests.violations.length)) {
+    log.violation(`${BETWEEN_TESTS_PREFIX}${text}`);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The guard's HTTP client for the browser's allowed requests
 // ---------------------------------------------------------------------------------------------------------------------
@@ -288,6 +358,29 @@ interface Passed {
   wait: number | null;
   download: number | null;
   total: number;
+  /** An event stream (text/event-stream) the guard ended after EVENT_STREAM_WINDOW_MS; body is what arrived. */
+  streamCut: boolean;
+}
+
+/**
+ * How long the guard passes on an event stream (text/event-stream, for example the wallet's live updates on
+ * /v1/wallet/events) before it ends it. A route answers the browser with a whole body only, so a stream that stays open
+ * would hold the request until the guard's limit (30 s) and end `timed_out`; instead the browser gets the events of this
+ * window as a complete answer, and its EventSource connects again by itself, each connection one line of the log.
+ */
+const EVENT_STREAM_WINDOW_MS = 2_000;
+
+function isEventStream(contentType: string | string[] | undefined): boolean {
+  const value = Array.isArray(contentType) ? contentType[0] : contentType;
+  return (value ?? '').trim().toLowerCase().startsWith('text/event-stream');
+}
+
+/** The reason in the line of an event stream the guard ended. */
+function eventStreamReason(passed: Passed): string {
+  return (
+    `event stream, ended by the guard after ${Math.round(passed.total)} ms with the ${passed.size} bytes that arrived ` +
+    '(a route answers with a whole body only; the browser connects again by itself)'
+  );
 }
 
 /** How long the guard waits for the browser to hand it the headers of a request it routes (withLimit). */
@@ -302,7 +395,13 @@ function requestLimitMs(): number {
 }
 
 /** Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord). */
-async function endUnanswered(route: Route, log: TestLog, method: string, url: string, error: unknown): Promise<void> {
+async function endUnanswered(
+  route: Route,
+  log: Pick<TestLog, 'add'>,
+  method: string,
+  url: string,
+  error: unknown,
+): Promise<void> {
   const { record, abort } = unansweredRecord(method, url, error);
   log.add(record);
   await route.abort(abort).catch(() => undefined);
@@ -348,15 +447,17 @@ function clientErrorReport(request: Request): string {
 
 const HOP_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding', 'host'];
 
-function decode(body: Buffer, encoding: string | undefined): Buffer {
+/** The decoded body; `partial` for the part of a stream the guard ended, which has no end of its encoding. */
+function decode(body: Buffer, encoding: string | undefined, partial = false): Buffer {
+  const flush = partial ? { finishFlush: zlib.constants.Z_SYNC_FLUSH } : {};
   switch ((encoding ?? '').trim().toLowerCase()) {
     case 'gzip':
     case 'x-gzip':
-      return zlib.gunzipSync(body);
+      return zlib.gunzipSync(body, flush);
     case 'deflate':
-      return zlib.inflateSync(body);
+      return zlib.inflateSync(body, flush);
     case 'br':
-      return zlib.brotliDecompressSync(body);
+      return zlib.brotliDecompressSync(body, partial ? { finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH } : {});
     default:
       return body;
   }
@@ -386,8 +487,10 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
           chunks.push(chunk);
           size += chunk.length;
         });
-        response.on('error', reject);
-        response.on('end', () => {
+        let done = false;
+        const finish = (streamCut: boolean): void => {
+          if (done) return;
+          done = true;
           const end = performance.now();
           const raw = Buffer.concat(chunks);
           const answerHeaders: Record<string, string> = {};
@@ -399,18 +502,34 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
             resolve({
               status: response.statusCode ?? 0,
               headers: answerHeaders,
-              body: decode(raw, response.headers['content-encoding']),
+              body: decode(raw, response.headers['content-encoding'], streamCut),
               size,
               start,
               connect: connected === null ? null : connected - t0,
               wait: sent === null ? null : first - sent,
               download: end - first,
               total: end - t0,
+              streamCut,
             });
           } catch (error) {
             reject(error);
           }
+        };
+        response.on('error', (error) => {
+          if (!done) reject(error);
         });
+        response.on('end', () => finish(false));
+        // An event stream does not end by itself: what arrived in its window is the answer, and the connection ends.
+        if (isEventStream(response.headers['content-type'])) {
+          const cut = setTimeout(
+            () => {
+              finish(true);
+              outgoing.destroy();
+            },
+            Math.min(EVENT_STREAM_WINDOW_MS, Math.max(limit - 100, 1)),
+          );
+          response.on('close', () => clearTimeout(cut));
+        }
       }),
     );
     outgoing.on('socket', (socket) => {
@@ -515,23 +634,45 @@ function hopRecord(
   });
 }
 
-/** Contexts this test guarded, with the function that lists the requests they sent without the guard's route. */
-const guardedContexts = new WeakMap<BrowserContext, () => Request[]>();
+/**
+ * Contexts this test guarded, with the function that lists the requests they sent without the guard's route
+ * (RouteWatch.take): `final` false for a context that stays open (the run's wallet), which counts only requests that
+ * ended without the route and keeps those still in flight for the next check; true for a context whose test ended or
+ * that closed, which counts every request the route has not seen. Each request is listed once.
+ */
+const guardedContexts = new WeakMap<BrowserContext, (final: boolean) => Request[]>();
 let contextsOfThisTest: BrowserContext[] = [];
 
 /** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
 const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSession>>();
 
-async function guardContext(context: BrowserContext, run: EnvironmentRun, log: TestLog): Promise<void> {
+/**
+ * Guards a context: every request, WebSocket, console line and page error of it goes to the log `logOf` names when it
+ * happens. A context of one test names that test's log: a request writes its line there, and the end of the test waits
+ * for it (TestLog.settle). The shared context of the run's wallet (`pending` set) names the log of the test that runs
+ * now, and between two tests the log betweenTests (sharedLog): its requests are tracked in `pending` instead, so no
+ * test's end waits for them (the open wallet keeps a live-update stream and its polls running); each writes its line
+ * into the log current when it ends, and what is still open is settled when the context closes (closeRunWallet).
+ */
+async function guardContext(
+  context: BrowserContext,
+  run: EnvironmentRun,
+  logOf: () => TestLog,
+  pending?: TestLog,
+): Promise<void> {
   if (guardedContexts.has(context)) return;
-  const routed = new WeakSet<Request>();
-  const seen: Request[] = [];
-  guardedContexts.set(context, () => seen.filter((request) => !routed.has(request)));
+  const routeWatch = new RouteWatch<Request>();
+  guardedContexts.set(context, (final) => routeWatch.take(final));
   contextsOfThisTest.push(context);
 
-  const handle = async (route: Route): Promise<void> => {
+  const handle = async (route: Route, logNow: () => TestLog): Promise<void> => {
     const request = route.request();
-    routed.add(request);
+    routeWatch.routed(request);
+    // Each line goes to the log current when it is written: for a context of one test always that test's log.
+    const log: Pick<TestLog, 'add' | 'violation'> = {
+      add: (record) => logNow().add(record),
+      violation: (text) => logNow().violation(text),
+    };
     const firstMethod = request.method();
     const firstUrl = request.url();
     let method = firstMethod;
@@ -615,15 +756,25 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       { status: passed.status, headers: answerHeaders, body: passed.body },
       null,
     );
-    log.add(hopRecord(method, url, passed, outcome, reason));
+    log.add(hopRecord(method, url, passed, outcome, reason ?? (passed.streamCut ? eventStreamReason(passed) : null)));
   };
-  // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle).
-  await context.route('**/*', (route) =>
-    log.track('browser', route.request().method(), route.request().url(), handle(route)),
-  );
+  // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle); one of the
+  // shared context is tracked in `pending`, which only the close of that context waits for.
+  await context.route('**/*', (route) => {
+    const { method, url } = { method: route.request().method(), url: route.request().url() };
+    if (pending) return pending.track('browser', method, url, handle(route, logOf));
+    const log = logOf();
+    return log.track(
+      'browser',
+      method,
+      url,
+      handle(route, () => log),
+    );
+  });
 
   // No WebSocket is on any list: each one is closed before it connects.
   await context.routeWebSocket(/.*/, (socket) => {
+    const log = logOf();
     log.add(
       requestRecord({
         source: 'browser',
@@ -639,20 +790,24 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
   });
 
   // Every request the browser sent: one that never reached the route above left without a check (outcome `unchecked`).
-  context.on('request', (request) => seen.push(request));
+  // The `request` event comes before the route's handler runs, so whether a request passed the route is known only once
+  // it ended (finished or failed).
+  context.on('request', (request) => routeWatch.seen(request));
+  context.on('requestfinished', (request) => routeWatch.ended(request));
+  context.on('requestfailed', (request) => routeWatch.ended(request));
 
   // Console errors and warnings, and uncaught page errors, of every page of the context.
   const watch = (page: Page): void => {
     lock(page, ROUTING, run, 'page');
     Object.defineProperty(page, 'request', {
-      value: guardApi(page.request, run, log, 'request', contextBaseURL(context)),
+      value: guardApi(page.request, run, logOf, 'request', contextBaseURL(context)),
       writable: false,
     });
     page.on('console', (message) => {
       const level = message.type();
       if (level !== 'error' && level !== 'warning') return;
       const location = message.location();
-      log.add({
+      logOf().add({
         type: 'console',
         level,
         text: redactText(message.text()),
@@ -661,7 +816,7 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       });
     });
     page.on('pageerror', (error) => {
-      log.add({
+      logOf().add({
         type: 'console',
         level: 'error',
         text: redactText(`${error.name}: ${error.message}`),
@@ -674,7 +829,7 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
   context.on('page', watch);
 
   Object.defineProperty(context, 'request', {
-    value: guardApi(context.request, run, log, 'request', contextBaseURL(context)),
+    value: guardApi(context.request, run, logOf, 'request', contextBaseURL(context)),
     writable: false,
   });
   // The guard keeps the one use of the DevTools protocol a run has, for itself: the virtual passkey device of the
@@ -711,17 +866,48 @@ async function installVirtualPasskey(page: Page): Promise<void> {
   });
 }
 
-/** Logs the requests the contexts of this test sent without the guard's route; one outside the list fails the test. */
-function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
-  for (const context of contextsOfThisTest) {
-    for (const request of guardedContexts.get(context)?.() ?? []) {
-      const { record, violation } = uncheckedRecord(request, run, Date.now());
-      log.add(record);
-      if (violation) log.violation(violation);
-    }
+/**
+ * Logs the requests one context sent without the guard's route since the last call (guardedContexts, `final` as
+ * there); one outside the list fails. `prefix` starts the refusal of one that ended before the test it is logged in.
+ */
+function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestLog, final: boolean, prefix = ''): void {
+  for (const request of guardedContexts.get(context)?.(final) ?? []) {
+    const { record, violation } = uncheckedRecord(request, run, Date.now());
+    log.add(record);
+    if (violation) log.violation(`${prefix}${violation}`);
   }
+}
+
+/** The start of a refusal on the run's wallet page that happened while no test ran (takeBetweenTests says the same). */
+const BETWEEN_TESTS_PREFIX = "between two tests, on the page of the run's wallet: ";
+
+/**
+ * At the start of a test: the requests of the run's wallet page that ended without the route since the last test
+ * ended, counted in this test's log with the prefix of everything else that happened between two tests.
+ */
+function logUncheckedBetweenTests(run: EnvironmentRun, log: TestLog): void {
+  if (runWalletState) logUncheckedOf(runWalletState.context, run, log, false, BETWEEN_TESTS_PREFIX);
+}
+
+/**
+ * Logs the requests the contexts of this test, and the shared context of the run's wallet, sent without the guard's
+ * route; one outside the list fails the test. Each request is listed once (guardedContexts). The shared context stays
+ * open: only its requests that ended without the route count now, those in flight at the next check or its close.
+ */
+function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
+  const contexts = new Set(contextsOfThisTest);
+  const shared = runWalletState?.context;
+  if (shared) contexts.add(shared);
+  for (const context of contexts) logUncheckedOf(context, run, log, context !== shared);
   contextsOfThisTest = [];
 }
+
+/**
+ * The real newContext of each guarded browser, kept for the guard's own use: the shared context of the run's wallet
+ * (fixture `runWallet`) lives through several tests and logs into the test that runs now, so it is made here and
+ * guarded with sharedLog, not with the log of the test that happens to create it. A spec never gets it.
+ */
+const unguardedNewContext = new WeakMap<Browser, Browser['newContext']>();
 
 /**
  * A browser of the run: a new context gets the guard of the test that runs now (none outside a test), with service
@@ -729,6 +915,7 @@ function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
  */
 function guardBrowser(browser: Browser, run: EnvironmentRun): Browser {
   const newContext = browser.newContext.bind(browser);
+  unguardedNewContext.set(browser, newContext);
   Object.defineProperty(browser, 'newContext', {
     configurable: false,
     writable: false,
@@ -739,7 +926,7 @@ function guardBrowser(browser: Browser, run: EnvironmentRun): Browser {
         throw NOT_ALLOWED_IN_A_RUN(`serviceWorkers: ${String(options.serviceWorkers)}`, run);
       if (options.storageState !== undefined) throw NOT_ALLOWED_IN_A_RUN('A stored session (storageState)', run);
       const context = await newContext({ ...options, serviceWorkers: 'block' });
-      await guardContext(context, run, log);
+      await guardContext(context, run, () => log);
       return context;
     },
   });
@@ -834,10 +1021,14 @@ function contextBaseURL(context: BrowserContext): string | undefined {
   return (context as unknown as { _options?: { baseURL?: string } })._options?.baseURL;
 }
 
+/**
+ * A request context behind the guard. `logOf` is the log of one test, or (for the `request` of the run's wallet page)
+ * the function that names the log current when a request starts; the request writes its line there.
+ */
 function guardApi(
   api: APIRequestContext,
   run: EnvironmentRun,
-  log: TestLog,
+  logOf: TestLog | (() => TestLog),
   source: 'request',
   baseURL: string | undefined,
 ): APIRequestContext {
@@ -855,7 +1046,8 @@ function guardApi(
           property === 'fetch'
             ? String(options.method || (typeof urlOrRequest === 'string' ? 'GET' : urlOrRequest.method())).toUpperCase()
             : property.toUpperCase();
-        return log.track(source, method, url, send(urlOrRequest, options, method, url));
+        const log = logOf instanceof TestLog ? logOf : logOf();
+        return log.track(source, method, url, send(urlOrRequest, options, method, url, log));
       };
 
       async function send(
@@ -863,6 +1055,7 @@ function guardApi(
         options: Record<string, unknown>,
         method: string,
         url: string,
+        log: TestLog,
       ): Promise<APIResponse> {
         // Playwright repeats a request with maxRetries on a reset connection; the log would show one request for two.
         const retries = options.maxRetries;
@@ -1393,6 +1586,329 @@ if (CURRENT.run) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// The run's wallet: one passkey wallet per run, shared by every test that asks for `runWallet`
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** What a test of the run's wallet gets: the one open wallet page, at the desk, and the address it was opened at. */
+export interface RunWallet {
+  /** The page of the run's wallet, at the desk (/wallet, button Settings visible) when the test body starts. */
+  page: Page;
+  /** runEnvironment().passkeyAppUrl: the address whose passkeys the wallet-api of the run takes. */
+  app: string;
+}
+
+interface RunWalletState {
+  context: BrowserContext;
+  page: Page;
+  app: string;
+  /** The test that created it. */
+  createdBy: string;
+  /** The last test that had it. */
+  lastTest: string;
+}
+
+/** The run's wallet of this worker, once a test created it; the page lives until the end of the worker. */
+let runWalletState: RunWalletState | undefined;
+/** Why this worker has no wallet (any more): every later test that asks for it is skipped with this reason. */
+let runWalletLost: string | undefined;
+/** The spec file of the test that runs now, for the route recording of the wallet page in ci. */
+let runWalletFile = '';
+
+/** How long creating the wallet may take: its own limit, besides the test's. */
+const RUN_WALLET_CREATION_MS = 100_000;
+/**
+ * How long the steps of the creation may take, below RUN_WALLET_CREATION_MS, so a creation that hangs ends on the
+ * `failed` path (marker, the last wallet-api call) and leaves time for the context to close.
+ */
+const RUN_WALLET_STEPS_MS = 80_000;
+/** How long a later test waits for the desk to show after the in-app way back or a reload. */
+const DESK_WAIT_MS = 15_000;
+
+function markerFile(run: EnvironmentRun): string {
+  return path.join(run.outputDir, RUN_WALLET_MARKER);
+}
+
+function writeMarker(run: EnvironmentRun, marker: RunWalletMarker): void {
+  fs.mkdirSync(run.outputDir, { recursive: true });
+  fs.writeFileSync(markerFile(run), `${JSON.stringify(marker)}\n`);
+}
+
+/** The run's marker: absent only where the file is not there (ENOENT); `error` where it exists and cannot be read. */
+function readMarker(run: EnvironmentRun): { exists: boolean; marker: RunWalletMarker | undefined; error?: string } {
+  const file = readMarkerFile(() => fs.readFileSync(markerFile(run), 'utf8'));
+  return { exists: file.exists, marker: parseRunWalletMarker(file.text), error: file.error };
+}
+
+/** A line of the test's log that says what became of the run's wallet in it, for the operator reading the log. */
+function noteRunWallet(
+  log: TestLog | undefined,
+  event: 'created' | 'taken over' | 'skipped' | 'failed' | 'lost',
+  text: string,
+): void {
+  log?.add({ type: 'run-wallet', event, text: redactText(text), time: new Date().toISOString() });
+}
+
+/** Skips the test with `reason`, noted in its log; never returns. */
+function skipRunWalletTest(testInfo: TestInfo, log: TestLog | undefined, reason: string): never {
+  noteRunWallet(log, 'skipped', reason);
+  testInfo.skip(true, reason);
+  throw new Error(reason);
+}
+
+/** The wallet's desk: path /wallet of the app (any query), with its button Settings visible. */
+function atDeskPath(page: Page): boolean {
+  try {
+    return new URL(page.url()).pathname.replace(/\/+$/, '') === '/wallet';
+  } catch {
+    return false;
+  }
+}
+
+async function deskShows(page: Page, timeout: number): Promise<boolean> {
+  if (!atDeskPath(page)) return false;
+  return page
+    .getByRole('button', { name: 'Settings' })
+    .waitFor({ state: 'visible', timeout })
+    .then(
+      () => true,
+      () => false,
+    );
+}
+
+/**
+ * Creates the run's wallet through the screens, as a customer does: a fresh passkey wallet with PRF on a virtual
+ * passkey device, in a context of its own that the guard watches with sharedLog (in ci: isolated from external hosts
+ * and with its navigations recorded, as the `page` fixture). Fails at once, naming the call, when a wallet-api call of
+ * the creation is not answered with 2xx or gets no answer (refusedCreationCall), not after the screens' wait.
+ */
+async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<RunWalletState> {
+  const run = CURRENT.run;
+  const app = CURRENT.info.passkeyAppUrl;
+  let context: BrowserContext;
+  if (run) {
+    const newContext = unguardedNewContext.get(browser);
+    if (!newContext) throw new Error(`The browser of the run on ${run.name} has no request guard (guardBrowser).`);
+    context = await newContext({ serviceWorkers: 'block' });
+    await guardContext(context, run, sharedLog, betweenTests);
+  } else {
+    context = await browser.newContext();
+  }
+  try {
+    const page = await context.newPage();
+    if (!run) {
+      await isolateFromExternalHosts(page);
+      page.on('framenavigated', (frame) => {
+        if (frame !== page.mainFrame()) return;
+        try {
+          recordVisitedRoute(new URL(frame.url()).pathname, runWalletFile);
+        } catch {
+          // about:blank and similar non-URL navigations carry no path to record.
+        }
+      });
+    }
+    await installVirtualPasskey(page);
+
+    let refuse: (error: Error) => void = () => undefined;
+    const refused = new Promise<never>((_resolve, reject) => (refuse = reject));
+    refused.catch(() => undefined);
+    // The wallet-api calls of the creation so far, for the failure that names where it stopped.
+    let lastCall = 'none';
+    const onResponse = (response: PageResponse): void => {
+      const request = response.request();
+      const status = response.status();
+      if (!creationCall(request.url())) return;
+      lastCall = `${request.method()} ${new URL(request.url()).pathname} answered ${status}`;
+      if (status >= 200 && status < 300) return;
+      void (async () => {
+        const body = await response.text().catch(() => undefined);
+        const retryAfter = await response.headerValue('retry-after').catch(() => null);
+        const text = refusedCreationCall({ method: request.method(), url: request.url(), status, body, retryAfter });
+        if (text) refuse(new Error(text));
+      })();
+    };
+    const onFailed = (request: Request): void => {
+      const text = failedCreationCall(request.method(), request.url(), request.failure()?.errorText ?? 'failed');
+      if (text) refuse(new Error(text));
+    };
+    page.on('response', onResponse);
+    page.on('requestfailed', onFailed);
+    // The steps of a customer who creates a wallet (as shared/wallet-sell.spec.ts did it for itself). A step that fails
+    // fails the creation with its own message and the last wallet-api call.
+    const failure = (what: string): Error =>
+      new Error(`The run's wallet could not be created: ${what} (last wallet-api call of the creation: ${lastCall}).`);
+    const steps = (async () => {
+      await page.goto(`${app}/wallet?lang=en`);
+      // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
+      await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Create a new wallet' }).click();
+      await page.getByLabel('Wallet name').fill('Live check');
+      await page.getByRole('button', { name: 'Create wallet' }).click();
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 45_000 });
+    })().catch((error: unknown) => {
+      throw failure(String(error instanceof Error ? error.message : error).split('\n')[0]);
+    });
+    steps.catch(() => undefined);
+    // The steps' own limit, below the fixture's: the creation always ends on the `failed` path, with the marker saying
+    // so and the call it stopped at, never in Playwright's timeout of the fixture.
+    let stepsTimer: NodeJS.Timeout | undefined;
+    const overdue = new Promise<never>((_resolve, reject) => {
+      stepsTimer = setTimeout(
+        () => reject(failure(`the wallet desk did not show within ${RUN_WALLET_STEPS_MS / 1000} s`)),
+        RUN_WALLET_STEPS_MS,
+      );
+    });
+    overdue.catch(() => undefined);
+    try {
+      await Promise.race([steps, refused, overdue]);
+    } finally {
+      clearTimeout(stepsTimer);
+      page.off('response', onResponse);
+      page.off('requestfailed', onFailed);
+    }
+    const title = testInfo.titlePath.filter(Boolean).join(' > ');
+    return { context, page, app, createdBy: title, lastTest: title };
+  } catch (error) {
+    // The page goes with the failure: nothing of it runs on into the next test.
+    await context.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Brings the run's wallet back to its desk for the next test, without a new opening (no page.goto of a wallet page,
+ * which asks the passkey again): a dialog is closed with Escape, then the app's own router goes to /wallet (as a link
+ * of the app does), then, if the desk still does not show, page.reload(), which keeps the open wallet. False when the
+ * desk does not come back: the previous test left the app, or the wallet closed.
+ */
+async function backToDesk(page: Page): Promise<boolean> {
+  if (page.isClosed()) return false;
+  if (await deskShows(page, 2_000)) return true;
+  const inApp = async (): Promise<void> => {
+    await page.keyboard.press('Escape').catch(() => undefined);
+    if (atDeskPath(page)) return;
+    // createBrowserRouter follows popstate: it renders /wallet from the history entry, without loading the document.
+    await page
+      .evaluate(() => {
+        const state = (window.history.state ?? {}) as { idx?: number };
+        window.history.pushState({ usr: null, key: 'run-wallet', idx: (state.idx ?? 0) + 1 }, '', '/wallet');
+        window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+      })
+      .catch(() => undefined);
+  };
+  await inApp();
+  if (await deskShows(page, DESK_WAIT_MS)) return true;
+  const reloaded = await page.reload().then(
+    () => true,
+    () => false,
+  );
+  if (!reloaded) return false;
+  await inApp();
+  return deskShows(page, DESK_WAIT_MS);
+}
+
+/** Closes the run's wallet: at the end of the worker, or when it is lost. What its page still did goes to the logs. */
+async function closeRunWallet(): Promise<void> {
+  const wallet = runWalletState;
+  runWalletState = undefined;
+  if (wallet) await wallet.context.close().catch(() => undefined);
+  const run = CURRENT.run;
+  if (!run) return;
+  // The shared page's requests are tracked in betweenTests, which no test's end waits for: here they write their lines
+  // (closing the context ends them; also those of a creation that failed), and what the context sent without the route
+  // and was not counted yet is counted now, once: into the test that runs now, else between tests (the next test or
+  // the end of the worker).
+  await betweenTests.settle(run.settleLimitMs ?? SETTLE_LIMIT_MS);
+  if (wallet) logUncheckedOf(wallet.context, run, sharedLog(), true);
+}
+
+/**
+ * The run's wallet for a test (fixture `runWallet`):
+ * - the first test of a worker that asks creates it (createRunWallet), in a run on a real environment only when the
+ *   run may (registration budget: walletSlotOpen of the run's start) and has not created one yet (the marker in the
+ *   run's output directory: at most one registration per run, also after a failure and a new worker); every other
+ *   test is skipped with the reason;
+ * - every later test of the worker gets the same page, brought back to the desk without a new opening (backToDesk); a
+ *   wallet that does not come back is lost, and the rest of the worker's tests are skipped with the reason.
+ * In ci there is no budget and no marker: each worker creates its own wallet.
+ */
+async function takeRunWallet(browser: Browser, testInfo: TestInfo, log: TestLog | undefined): Promise<RunWalletState> {
+  const run = CURRENT.run;
+  const title = testInfo.titlePath.filter(Boolean).join(' > ');
+  if (runWalletLost) skipRunWalletTest(testInfo, log, runWalletLost);
+  if (runWalletState) {
+    const wallet = runWalletState;
+    if (!(await backToDesk(wallet.page))) {
+      const where = wallet.page.isClosed() ? 'a closed page' : redactUrl(wallet.page.url());
+      runWalletLost =
+        `The run's wallet is lost: "${wallet.lastTest}" left its page at ${where}, and the wallet desk (/wallet with ` +
+        `Settings) did not come back without a new opening (which would ask for the passkey again and cost a challenge ` +
+        `of wallet-api). ` +
+        `The rest of this run's wallet tests are skipped; the next run checks them.`;
+      noteRunWallet(log, 'lost', runWalletLost);
+      await closeRunWallet();
+      skipRunWalletTest(testInfo, log, runWalletLost);
+    }
+    noteRunWallet(log, 'taken over', `the run's wallet created in "${wallet.createdBy}", at its desk`);
+    wallet.lastTest = title;
+    return wallet;
+  }
+  let start = 0;
+  if (run) {
+    // A start that is no time (the config checks it at the start of the run) cannot tell the slot nor the marker:
+    // markerDecision skips with that reason.
+    try {
+      start = runStartedAt(process.env);
+    } catch {
+      start = NaN;
+    }
+    if (Number.isSafeInteger(start) && !walletSlotOpen(start))
+      skipRunWalletTest(testInfo, log, budgetSkipReason(start));
+    const { exists, marker, error } = readMarker(run);
+    const decision = markerDecision(exists, marker, start, error);
+    if (!decision.create) {
+      runWalletLost = decision.reason;
+      skipRunWalletTest(testInfo, log, decision.reason);
+    }
+    // Written before the first wallet-api call: a worker that dies in the creation still counts as this run's one try.
+    writeMarker(run, { run: start, state: 'creating', createdBy: title, time: new Date().toISOString() });
+  }
+  try {
+    runWalletState = await createRunWallet(browser, testInfo);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (run) {
+      writeMarker(run, {
+        run: start,
+        state: 'failed',
+        createdBy: title,
+        time: new Date().toISOString(),
+        error: redactText(message.split('\n')[0]).slice(0, 500),
+      });
+      const after = readMarker(run);
+      const decision = markerDecision(true, after.marker, start, after.error);
+      runWalletLost = decision.create ? undefined : decision.reason;
+    }
+    noteRunWallet(log, 'failed', message);
+    throw new Error(run ? `${message} No other test of this run creates a wallet; the next run tries again.` : message);
+  }
+  if (run) {
+    writeMarker(run, { run: start, state: 'open', createdBy: title, time: new Date().toISOString() });
+  }
+  noteRunWallet(log, 'created', `a fresh passkey wallet, created in this test`);
+  return runWalletState;
+}
+
+/**
+ * After a test failed while this worker holds the run's wallet: Playwright starts a new worker for the next test, and
+ * the page with the wallet goes with this one. The marker names the failed test, so the next worker's skip says why.
+ */
+function noteRunWalletAtRisk(run: EnvironmentRun, title: string): void {
+  const { marker } = readMarker(run);
+  if (!marker || marker.state !== 'open') return;
+  writeMarker(run, { ...marker, lostIn: title });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // The fixtures
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -1430,13 +1946,23 @@ type EnvironmentFixtures = {
   environmentLog: TestLog | undefined;
   /** Asked for by a test that needs a passkey: its page then has a virtual passkey device (installVirtualPasskey). */
   virtualPasskey: void;
+  /**
+   * The run's one passkey wallet, shared by every test that asks for it, at its desk when the test body starts (see
+   * takeRunWallet). A test that asks for it takes neither `page` nor `virtualPasskey`.
+   */
+  runWallet: RunWallet;
 };
-type EnvironmentWorkerFixtures = { refusedAfterTests: void };
+type EnvironmentWorkerFixtures = {
+  refusedAfterTests: void;
+  /** Holds the run's wallet for the worker: at the end of the worker it closes the wallet's context, before the browser. */
+  runWalletHolder: void;
+};
 
 export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>({
   // What was refused after the last test of this worker (a final afterAll runs after the log of every test is
   // written): one stdout line with its request lines for the reporter, which logs them and fails the run, and an error
-  // of the worker's end, which fails the run as well.
+  // of the worker's end, which fails the run as well. What the page of the run's wallet did after the last test
+  // (closed by runWalletHolder before this runs) is logged here too.
   refusedAfterTests: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
@@ -1444,6 +1970,7 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       const run = CURRENT.run;
       if (!run) return;
       const log = new TestLog();
+      takeBetweenTests(log);
       takeNodeRefusals(log);
       if (log.violations.length === 0 && log.records.length === 0) return;
       process.stdout.write(
@@ -1479,6 +2006,18 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     { scope: 'worker' },
   ],
 
+  // Set up after the browser, so torn down before it: the wallet's context closes while the browser still runs, and
+  // no request of its page runs after the worker's last log (refusedAfterTests takes what it did after the last test).
+  // It hands out nothing: a spec that takes it gets no browser behind the shield.
+  runWalletHolder: [
+    async ({ browser }, use) => {
+      void browser;
+      await use();
+      await closeRunWallet();
+    },
+    { scope: 'worker' },
+  ],
+
   environmentLog: [
     async ({ serviceWorkers, storageState }, use, testInfo) => {
       const run = CURRENT.run;
@@ -1492,15 +2031,27 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       currentLog = log;
       contextsOfThisTest = [];
       takeNodeRefusals(log);
+      takeBetweenTests(log);
+      logUncheckedBetweenTests(run, log);
+      sharedTestLog = log;
       try {
         await use(log);
+        sharedTestLog = undefined;
         await log.settle(run.settleLimitMs ?? SETTLE_LIMIT_MS);
       } finally {
+        sharedTestLog = undefined;
         currentLog = undefined;
       }
+      // A line of the wallet page is written when its request ends; one that ended after this test's body ended went to
+      // the log between tests, and comes into this test's log now, before the next test starts.
+      takeBetweenTests(log);
       logUncheckedRequests(run, log);
       takeNodeRefusals(log);
       log.closed = true;
+      // A failed test ends this worker, and the run's wallet with it: the marker names the test for the next worker.
+      if (runWalletState && (testInfo.status !== testInfo.expectedStatus || log.violations.length > 0)) {
+        noteRunWalletAtRisk(run, testInfo.titlePath.filter(Boolean).join(' > '));
+      }
       await writeLog(testInfo, run, log);
       if (log.violations.length > 0) {
         throw new Error(`The request guard of ${run.name} stopped requests:\n- ${log.violations.join('\n- ')}`);
@@ -1512,7 +2063,7 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
   context: async ({ context, environmentLog }, use) => {
     const run = CURRENT.run;
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
-    if (run && environmentLog) await guardContext(context, run, environmentLog);
+    if (run && environmentLog) await guardContext(context, run, () => environmentLog);
     await use(run ? shield(context, run) : context);
   },
 
@@ -1544,6 +2095,18 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     await installVirtualPasskey(unshield(page) as Page);
     await use();
   },
+
+  // The run's one wallet (takeRunWallet): created by the first test that asks, handed to every later one at its desk.
+  // Its own time limit covers the creation, so the test keeps its own for its body.
+  runWallet: [
+    async ({ browser, runWalletHolder, environmentLog }, use, testInfo) => {
+      void runWalletHolder;
+      runWalletFile = testInfo.file;
+      const wallet = await takeRunWallet(unshield(browser) as Browser, testInfo, environmentLog);
+      await use({ page: CURRENT.run ? shield(wallet.page, CURRENT.run) : wallet.page, app: wallet.app });
+    },
+    { timeout: RUN_WALLET_CREATION_MS },
+  ],
 
   request: async ({ request, environmentLog, baseURL }, use) => {
     const run = CURRENT.run;
