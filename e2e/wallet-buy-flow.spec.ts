@@ -1199,6 +1199,10 @@ test.describe('wallet buy page with walletBuyFlow off', () => {
     await expect(buy.getByRole('button', { name: 'Click here once you have issued the transfer' })).toBeEnabled({
       timeout: 30_000,
     });
+    // The asset's name inside its field is as high as its text: a higher one pushes the text over the field's edge.
+    const asset = buy.locator('.h-\\[58px\\] input').last();
+    await expect(asset).toHaveValue('BTC');
+    expect((await asset.boundingBox())?.height).toBeLessThan(30);
     await shot(page, 'wallet-buy-app-form-390.png');
 
     // Not the wallet's two steps, and not their fitted page.

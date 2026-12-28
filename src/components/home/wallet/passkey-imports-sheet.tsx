@@ -391,7 +391,7 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
   }
 
   return (
-    <PasskeySheet title={t('Imported wallets')} onClose={close} busy={blocked}>
+    <PasskeySheet title={t('Imported wallets')} onClose={close} busy={blocked} mark="passkey-imports-sheet">
       {error && (
         <p role="alert" className="mb-3 text-sm leading-[1.43] text-dfxRedBlue-400">
           {error}

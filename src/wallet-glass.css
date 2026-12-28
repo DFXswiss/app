@@ -90,7 +90,7 @@
   .dfx-wallet-glass main > section:has(> h2),
   .dfx-wallet-glass main > section:has(> h3),
   .dfx-wallet-glass main section:has(> #hardware-choice-title),
-  .dfx-wallet-glass section:has(> div > [data-glass='back']) > div:last-child > section:has(> h2),
+  .dfx-wallet-glass .passkey-page-head + div > section:has(> h2),
   .dfx-wallet-glass [data-glass='sheet-head'] + div > h3:not(:first-child) {
     margin-block-start: var(--glass-section-gap);
   }
@@ -199,6 +199,21 @@
     background: var(--glass-ground);
   }
 
+  /* An amount and its unit stay on one line; the label beside them wraps instead. */
+  .dfx-wallet-glass [data-testid='passkey-cancel-payment'] > dl dd {
+    white-space: nowrap;
+  }
+
+  /* The sheet of the imported wallets shows a refusal above what was there: the browser must not scroll it out of sight
+     to hold the rest in place. The two buttons of its review keep their text on one line. */
+  .dfx-wallet-glass .passkey-imports-sheet {
+    overflow-anchor: none;
+
+    & .bg-dfxGray-300 > .grid-cols-2 > button {
+      padding-inline: 8px;
+    }
+  }
+
   .dfx-wallet-glass .fixed.bottom-5[role='status'] {
     z-index: 60;
     text-align: center;
@@ -224,7 +239,8 @@
   }
 
   /* Fields are white on the ground and, inside a white card, in the ground's colour. Neither has a border at rest:
-     the focus ring and the red border of a refused value are the only lines. */
+     the focus ring and the red border of a refused value are the only lines. The asset picker of the SDK is a field of
+     its own (58px) with the name as an input inside, which keeps the height of its text. */
   .dfx-wallet-glass
     :is(input, select):not(
       [type='checkbox'],
@@ -232,7 +248,8 @@
       [type='file'],
       [type='range'],
       .wtk-amount,
-      .passkey-amount-field *
+      .passkey-amount-field *,
+      .relative.h-\[58px\] *
     ) {
     min-block-size: 52px;
     border-radius: var(--glass-field-radius);
@@ -402,7 +419,7 @@
       [data-glass='back'],
       [data-glass='close'],
       [data-testid='passkey-flow-back'] > button,
-      [role='dialog']:has([data-testid='passkey-confirm-password']) > .sticky > button
+      [role='dialog'].passkey-confirm-sheet > .sticky > .h-11
     ) {
     inline-size: var(--glass-circle);
     block-size: var(--glass-circle);
@@ -414,7 +431,9 @@
       transform: scale(var(--glass-heading-scale));
     }
 
-    &:is([data-glass='close'], .dfx-modal-header > button, [role='dialog'] > .sticky > button) > svg {
+    &[data-glass='close'] > svg,
+    .dfx-modal-header > & > svg,
+    [role='dialog'] > .sticky > & > svg {
       stroke-width: 1.75;
     }
 
@@ -1000,18 +1019,18 @@
         background: var(--glass-ground);
       }
 
-      & > div:last-child {
+      & > .px-5 {
         padding-inline: var(--glass-gutter);
         padding-block-end: var(--glass-gutter);
       }
     }
   }
 
-  .dfx-wallet-glass [role='dialog']:has([data-testid='passkey-confirm-password']) > .sticky {
+  .dfx-wallet-glass [role='dialog'].passkey-confirm-sheet > .sticky {
     isolation: isolate;
     background: var(--glass-ground);
 
-    & > button {
+    & > .h-11 {
       border-radius: 50%;
       background: var(--glass-clear);
       box-shadow: var(--glass-inner), var(--glass-edge), var(--glass-shadow);
@@ -1223,7 +1242,7 @@
   }
 
   .dfx-wallet-glass [role='dialog'] > [data-glass='sheet-head'].sticky:not([data-glass^='choice-'] *),
-  .dfx-wallet-glass [role='dialog']:has([data-testid='passkey-confirm-password']) > .sticky,
+  .dfx-wallet-glass [role='dialog'].passkey-confirm-sheet > .sticky,
   .dfx-wallet-glass .dfx-modal-header {
     background: var(--glass-ground);
     box-shadow: none;
@@ -1435,19 +1454,19 @@
       max-width: var(--glass-camera-width);
     }
 
-    & section:has(#passkey-wallet-page-title) {
+    & .passkey-page {
       margin-block-start: 0;
       overflow: visible;
       color: white;
     }
 
-    & :is(section, div):has(> #passkey-wallet-page-title) {
+    & .passkey-page-head {
       padding: calc(var(--glass-card-top) + env(safe-area-inset-top)) var(--glass-gutter) 0;
       margin: 0;
       color: white;
       background: transparent;
 
-      & > h1 {
+      & > #passkey-wallet-page-title {
         color: white;
       }
     }
@@ -1509,7 +1528,7 @@
         background: var(--glass-camera-ground);
       }
 
-      & .passkey-camera-stage:not(:has(.passkey-camera-hint)) video {
+      & .passkey-camera-stage:not(:has(.passkey-camera-hint)) .passkey-camera-video {
         visibility: hidden;
       }
     }
@@ -1531,7 +1550,7 @@
     container-type: normal;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 
-    & > video {
+    & > .passkey-camera-video {
       z-index: 0;
       pointer-events: none;
     }
@@ -1545,7 +1564,7 @@
       margin: 0 16px 16px;
     }
 
-    & > div:has(> [data-testid='passkey-send-finder']) {
+    & > .passkey-camera-finder {
       position: relative;
       grid-area: 1 / 1;
       container-type: size;
@@ -1857,12 +1876,14 @@
   }
 
   @supports (backdrop-filter: blur(1px) url('#lg-optics') saturate(1)) {
-    .dfx-wallet-glass:where(:has(> [data-glass-refraction='true'], #app-root > [data-glass-refraction='true']))
-      :is([data-glass='back'], [data-glass='close'], [data-testid='passkey-flow-back'] > button) {
-      --glass-control-backdrop: url('#lg-optics') var(--glass-backdrop);
+    /* Only the root is asked for the filter; its buttons take the value from it. A `button` below this :has() would make
+       the browser restyle the whole page whenever an element is added or removed. */
+    .dfx-wallet-glass :is([data-glass='back'], [data-glass='close'], [data-testid='passkey-flow-back'] > button) {
+      --glass-control-backdrop: var(--glass-refracted-backdrop);
     }
 
     .dfx-wallet-glass:where(:has(> [data-glass-refraction='true'], #app-root > [data-glass-refraction='true'])) {
+      --glass-refracted-backdrop: url('#lg-optics') var(--glass-backdrop);
       --glass-lens-filter: url('#lg-lens-optics');
     }
   }
@@ -1872,8 +1893,8 @@
     color: var(--glass-ink);
     text-align: start;
 
-    &[aria-checked='true'] span:has(+ .passkey-glass-toggle),
-    &[aria-checked='false'] .passkey-glass-toggle + span {
+    &[aria-checked='true'] .passkey-glass-off,
+    &[aria-checked='false'] .passkey-glass-on {
       color: var(--glass-secondary);
     }
 

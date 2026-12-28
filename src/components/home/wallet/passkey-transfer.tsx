@@ -499,7 +499,7 @@ const CAMERA_CONTAINED = 'h-[min(560px,70dvh)] rounded-[20px]';
 // so the panel lines up with them. A phone stays full-bleed.
 const CAMERA_STAGE =
   'passkey-camera-stage relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#04121f] text-white [container-type:size] sm:mx-4 sm:w-auto sm:rounded-[20px]';
-const CAMERA_FINDER_LAYER = 'pointer-events-none absolute inset-0 z-[1] overflow-hidden';
+const CAMERA_FINDER_LAYER = 'passkey-camera-finder pointer-events-none absolute inset-0 z-[1] overflow-hidden';
 const CAMERA_FINDER =
   'absolute left-1/2 top-1/2 aspect-square w-[min(236px,64cqh,64cqw)] -translate-x-1/2 -translate-y-1/2 rounded-[22px] sm:w-[min(220px,40cqh)]';
 const CAMERA_HINT =
@@ -1332,7 +1332,9 @@ export function SendAmount({
   tight?: boolean;
 }): JSX.Element {
   return (
-    <div className={`grid justify-items-center gap-1 text-center ${tight ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}>
+    <div
+      className={`passkey-review-amount grid justify-items-center gap-1 text-center ${tight ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
+    >
       <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">{value}</p>
       {extra}
     </div>
@@ -1868,7 +1870,7 @@ export function PasskeyRecipientCapture({
             autoPlay
             muted
             playsInline
-            className="absolute inset-0 z-0 h-full w-full object-cover"
+            className="passkey-camera-video absolute inset-0 z-0 h-full w-full object-cover"
           />
         ) : null}
         {cameraOff ? (

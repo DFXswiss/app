@@ -581,12 +581,7 @@ function tradeOpened(target: '/wallet/buy' | '/wallet/sell', parent: string): [s
 }
 
 async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}, path = '/wallet', glass = false) {
-  // The fallback stands for a page that is gone while an answer is drawn (slowPart).
-  const desk = (
-    <Suspense fallback={<p>The page is gone</p>}>
-      <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />
-    </Suspense>
-  );
+  const desk = <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />;
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <RouterProbe />
@@ -596,6 +591,9 @@ async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}
         desk
       )}
     </MemoryRouter>,
+    // The fallback stands for a page that is gone while an answer is drawn (slowPart). It is the wrapper, so that a
+    // test that renders the desk again keeps the same one.
+    { wrapper: ({ children }) => <Suspense fallback={<p>The page is gone</p>}>{children}</Suspense> },
   );
   await act(async () => undefined);
   return view;

@@ -430,9 +430,9 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           >
             <span className={text}>{t('Glass effect')}</span>
             <span aria-hidden="true" className="flex items-center gap-2 text-sm font-medium">
-              <span>{t('Off')}</span>
+              <span className="passkey-glass-off">{t('Off')}</span>
               <span className="passkey-glass-toggle" />
-              <span>{translate('screens/settings', 'On')}</span>
+              <span className="passkey-glass-on">{translate('screens/settings', 'On')}</span>
             </span>
           </button>
         )}

@@ -1053,6 +1053,8 @@ test.describe('Passkey sheet states', () => {
     await expect(off).toHaveCSS('color', 'rgb(7, 36, 64)');
     await expect(on).toHaveCSS('color', 'rgb(86, 98, 120)');
     await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
+    // The ring of the keyboard focus belongs to the picture above only: these show the sheet at rest.
+    await effect.blur();
     await shot(page, 'passkey-glass-settings-off.png');
     await page.setViewportSize(DESKTOP);
     await expect(effect).not.toBeChecked();
@@ -2255,6 +2257,10 @@ test.describe('Passkey cancel payment', () => {
     await keep.scrollIntoViewIfNeeded();
     await expect(keep).toBeInViewport();
     await expect(page.getByText('Refund to your wallet', { exact: true })).toBeInViewport();
+    // An amount never breaks before its unit: its line is one line of text high.
+    const refund = page.getByTestId('passkey-cancel-payment').locator('dd').first();
+    await expect(refund).toHaveText(/BTC$/);
+    expect((await refund.boundingBox())?.height).toBeLessThan(30);
     await shot(page, 'passkey-tx-cancel-review.png');
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible();

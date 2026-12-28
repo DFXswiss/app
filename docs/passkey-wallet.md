@@ -320,7 +320,8 @@ Bei Bankeinzahlungen (auch ohne Zuordnung), Bankauszahlungen, Empfehlungsprämie
 Wechselgeld und Startguthaben auf Waystone siehst du mit `walletGlassDesign` den Titel als Art des Vorgangs.
 
 Unter **Settings** → **Display** wählst du mit **Glass effect** (**Glaseffekt**) zwischen **Off** (**Aus**) und **On**
-(**An**). Aus macht die Flächen deckend; Grössen, Kanten und Schatten bleiben gleich. Die untere Leiste, die Auswahlfenster und der Verlauf bleiben erhalten.
+(**An**). Aus macht die Flächen deckend; Grössen, Kanten und Schatten bleiben gleich. Die untere Leiste,
+die Auswahlfenster und der Verlauf bleiben erhalten.
 Die gespeicherte Wahl gilt für diesen Browser, auch auf der Anmeldeseite. Lehnt der Browser das Speichern ab, gilt beim
 nächsten Abgleich (Änderung bei reduzierter Transparenz, erhöhtem Kontrast oder erzwungenen Farben, Rückkehr aus dem
 Browser-Cache oder Änderung in einem anderen Tab) oder Neuladen wieder die zuletzt gespeicherte Wahl oder, falls keine

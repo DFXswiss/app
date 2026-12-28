@@ -161,13 +161,13 @@ export default function PasskeyWalletPage({
       <section
         ref={section}
         {...(splitName ? { 'aria-label': title } : { 'aria-labelledby': 'passkey-wallet-page-title' })}
-        className={`${fit ? 'flex min-h-0 flex-1 flex-col overflow-x-hidden' : ''}${
+        className={`passkey-page${fit ? ' flex min-h-0 flex-1 flex-col overflow-x-hidden' : ''}${
           deskStageInset ? ' sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]' : ''
         } text-left text-dfxBlue-800`}
       >
         {sendBarHidden ? null : (
           <div
-            className={`relative z-10 flex min-h-[52px] items-center gap-2 px-2${
+            className={`passkey-page-head relative z-10 flex min-h-[52px] items-center gap-2 px-2${
               fit ? ' shrink-0' : ' max-sm:[.p-5_&]:-mx-[var(--dfx-page-padding-inline,1.25rem)]'
             }`}
           >

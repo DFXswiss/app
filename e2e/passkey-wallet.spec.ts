@@ -2328,6 +2328,12 @@ test.describe('Passkey wallet design', () => {
   test('shows the copied toast over the wallet-outside-DFX sheet', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    // The toast goes after 4s, which a slow machine needs for the picture: here it stays.
+    await page.addInitScript(() => {
+      const later = window.setTimeout.bind(window);
+      window.setTimeout = ((run: TimerHandler, delay?: number, ...rest: unknown[]) =>
+        delay === 4000 ? 0 : later(run, delay, ...rest)) as typeof window.setTimeout;
+    });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');

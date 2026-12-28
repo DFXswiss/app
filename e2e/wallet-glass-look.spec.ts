@@ -47,14 +47,16 @@ const layout = (page: Page) =>
   );
 
 // The layout once nothing moves any more: the fonts are there (a title gets wider with its own), and a chat has scrolled
-// to its last message.
+// to its last message. One equal reading is not enough: a chat can start to scroll after it.
 async function layoutAtRest(page: Page): Promise<string[]> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   let last = await layout(page);
+  let equal = 0;
   await expect(async () => {
     const before = last;
     last = await layout(page);
-    expect(last).toEqual(before);
+    equal = last.join('\n') === before.join('\n') ? equal + 1 : 0;
+    expect(equal).toBeGreaterThanOrEqual(3);
   }).toPass({ intervals: [100] });
   return last;
 }
@@ -91,6 +93,56 @@ test.describe('with the glass effect off', () => {
     expect(parseFloat(await settings.evaluate((element) => getComputedStyle(element).outlineWidth))).toBeGreaterThan(1);
   });
 });
+
+// The ring belongs to the keyboard: a click or a tap on the switch must not draw a line around its row. Each browser has
+// its own rule for when a pressed control shows its focus, so both engines are asked. The image of the gate has both.
+for (const engine of ['chromium', 'webkit'] as const) {
+  test(`a click or a tap on the switch leaves no line around its row in ${engine}`, async ({ playwright, baseURL }) => {
+    const browser = await playwright[engine].launch();
+    try {
+      const context = await browser.newContext({
+        baseURL,
+        hasTouch: true,
+        locale: 'en-US',
+        reducedMotion: 'reduce',
+        viewport: { width: 390, height: 844 },
+      });
+      // This browser has not the proxy of the gate: what no fixture answers ends here instead.
+      await context.route(
+        (url) => url.hostname !== 'localhost',
+        (route) => route.abort(),
+      );
+      // The API of the gate is port 9, which WebKit refuses before a fixture can answer: here it is a port it asks for.
+      await context.addInitScript(() => {
+        const ask = window.fetch.bind(window);
+        window.fetch = (input, init) =>
+          ask(typeof input === 'string' ? input.replace('http://127.0.0.1:9/', 'http://127.0.0.1:3999/') : input, init);
+      });
+      const page = await context.newPage();
+      await openDesk(page, 'unlocked', true);
+      await registerThroughGuidance(page);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const effect = page.getByRole('dialog', { name: 'Settings' }).getByRole('switch', { name: 'Glass effect' });
+      await expect(effect).toBeChecked();
+      await effect.click();
+      await expect(effect).not.toBeChecked();
+      await expect(effect).toHaveCSS('outline-style', 'none');
+      await effect.tap();
+      await expect(effect).toBeChecked();
+      await expect(effect).toHaveCSS('outline-style', 'none');
+      await effect.tap();
+      await expect(effect).not.toBeChecked();
+      await expect(effect).toHaveCSS('outline-style', 'none');
+      // With the keyboard the ring is there.
+      await effect.blur();
+      await page.keyboard.press('Tab');
+      await effect.focus();
+      await expect(effect).not.toHaveCSS('outline-style', 'none');
+    } finally {
+      await browser.close();
+    }
+  });
+}
 
 test.describe('where more contrast is asked for', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
@@ -396,6 +448,63 @@ test.describe('the sliding selection', () => {
     await page.clock.runFor(100);
     await expect(group).not.toHaveAttribute('data-glass-lifted');
     expect((await places(page)).moving).toBeNull();
+  });
+
+  // Such a selector makes the browser restyle the whole page whenever an element is added or removed anywhere, as the lens
+  // is on every press: a frame of 50ms and more on a slow phone.
+  test('no style asks for a bare tag below a :has()', async ({ page }) => {
+    await openCurrency(page);
+    const found = await page.evaluate(() => {
+      const wrong: string[] = [];
+      // main stands once on a page. Every other element here can stand on it many times.
+      const tag = /[\s>+~(,](a|button|div|h[1-6]|header|img|input|li|p|section|span|svg|ul|video)(:[\w-]+)*\s*([,)]|$)/;
+      const split = (selector: string) => {
+        const parts = [''];
+        let depth = 0;
+        for (const char of selector) {
+          depth += Number(char === '(') - Number(char === ')');
+          if (char === ',' && depth === 0) parts.push('');
+          else parts[parts.length - 1] += char;
+        }
+        return parts;
+      };
+      const afterHas = (selector: string) => {
+        // The text after the first :has(), without what later :has() and :not() hold.
+        let rest = '';
+        let depth = 0;
+        let skipped = 0;
+        let found = false;
+        for (let index = 0; index < selector.length; index++) {
+          if (!skipped && /^:(has|not)\($/.test(selector.slice(index, index + 5))) {
+            found = found || selector.startsWith(':has(', index);
+            skipped = depth + 1;
+          }
+          depth += Number(selector[index] === '(') - Number(selector[index] === ')');
+          if (found && !skipped) rest += selector[index];
+          if (skipped && selector[index] === ')' && depth < skipped) skipped = 0;
+        }
+        return rest;
+      };
+      const walk = (rules: CSSRuleList, parents: string[]) => {
+        for (const rule of Array.from(rules)) {
+          let selectors = parents;
+          if (rule instanceof CSSStyleRule) {
+            const own = split(rule.selectorText);
+            selectors = parents.length
+              ? parents.flatMap((parent) =>
+                  own.map((part) => (part.includes('&') ? part.replaceAll('&', parent) : `${parent} ${part}`)),
+                )
+              : own;
+            wrong.push(...selectors.filter((selector) => tag.test(afterHas(selector))));
+          }
+          const inner = (rule as CSSGroupingRule).cssRules;
+          if (inner) walk(inner, selectors);
+        }
+      };
+      for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules, []);
+      return wrong;
+    });
+    expect(found).toEqual([]);
   });
 
   test('with the effect off the pill slides to the new option instead of jumping', async ({ page }) => {

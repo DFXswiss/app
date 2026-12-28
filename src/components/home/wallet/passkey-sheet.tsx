@@ -13,6 +13,7 @@ export default function PasskeySheet({
   busy,
   returnFocus,
   choice,
+  mark = '',
   children,
 }: PropsWithChildren<{
   title: string;
@@ -20,6 +21,8 @@ export default function PasskeySheet({
   busy?: boolean;
   returnFocus?: HTMLElement | null;
   choice?: { trigger: HTMLButtonElement; closing: boolean };
+  // A class that names the sheet for its styles.
+  mark?: string;
 }>): JSX.Element {
   const glass = useContext(GlassDesignContext);
   const { translate } = useSettingsContext();
@@ -94,7 +97,7 @@ export default function PasskeySheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="max-h-[92vh] w-full overflow-y-auto rounded-t-[20px] bg-white text-left text-dfxBlue-800 sm:max-h-[86vh] sm:w-[520px] sm:max-w-[calc(100%-40px)] sm:rounded-[20px]"
+        className={`${mark} max-h-[92vh] w-full overflow-y-auto rounded-t-[20px] bg-white text-left text-dfxBlue-800 sm:max-h-[86vh] sm:w-[520px] sm:max-w-[calc(100%-40px)] sm:rounded-[20px]`.trim()}
       >
         <div
           className="sticky top-0 z-10 flex items-center gap-3 bg-white p-5"
