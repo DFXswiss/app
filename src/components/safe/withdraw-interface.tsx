@@ -15,8 +15,7 @@ export const WithdrawInterface = () => {
   const { bankAccounts } = useBankAccountContext();
 
   async function onConfirmWithdraw(): Promise<void> {
-    await confirmWithdraw();
-    setCompletionType(SafeOperationType.WITHDRAW);
+    if (await confirmWithdraw()) setCompletionType(SafeOperationType.WITHDRAW);
   }
 
   const handleFetchWithdrawInfo = useCallback(

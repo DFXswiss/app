@@ -637,7 +637,7 @@ describe('useSafe orders', () => {
 
   it('places receive, swap, withdrawal and send orders with the one amount given', async () => {
     const { result } = await renderLoaded();
-    const confirms: (() => Promise<void>)[] = [
+    const confirms: (() => Promise<boolean>)[] = [
       result.current.confirmReceive,
       result.current.confirmSwap,
       result.current.confirmWithdraw,
@@ -789,10 +789,25 @@ describe('useSafe orders', () => {
       mockOverrides[POST_ORDER] = () => Promise.resolve({ orderId: 10 });
       await act(() => result.current.fetchSwapInfo(swap));
       confirmation.resolve({});
-      await confirmed;
+      await act(() => expect(confirmed).resolves.toBe(false));
 
-      await act(() => result.current.confirmSwap());
+      await act(() => expect(result.current.confirmSwap()).resolves.toBe(true));
       expect(lastCall().url).toBe('custody/order/10/confirm');
+    });
+
+    it('has the Safe loaded again when its confirmation ends late: no completion does it', async () => {
+      const confirmation = deferred<object>();
+      const { result } = await renderLoaded();
+      await act(() => result.current.fetchSwapInfo(swap));
+      mockOverrides['POST custody/order/9/confirm'] = () => confirmation.promise;
+      const confirmed = result.current.confirmSwap();
+      act(() => result.current.endOrderForm());
+      const loads = urls('GET').length;
+
+      confirmation.resolve({});
+      await act(() => expect(confirmed).resolves.toBe(false));
+
+      expect(urls('GET').slice(loads)).toEqual(['custody/account/6/balance', 'custody/account/6/order']);
     });
   });
 

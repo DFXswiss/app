@@ -6,8 +6,8 @@
  * mail-only (KycOnly) account, or an account adding a multi-account IBAN, gets no bank account row.
  *
  * Not covered (by design / environment limits):
- * - Custody account portfolio data on /safe: no factory or seed for custody accounts
- *   (test-data.md has no createCustody*); empty Safe UI is asserted instead.
+ * - The Safe with data while the API has its custody routes off: the case of the order forms asks the API first and is
+ *   skipped then (fixtures/custody.ts); the case beside it checks the error hint /safe shows instead.
  * - App/TOTP 2FA: customer mail branch only (see auth.spec.ts).
  */
 
@@ -17,6 +17,7 @@ import type { FrameLocator, Page } from '@playwright/test';
 import {
   addSpecialExternalAccount,
   apiGet,
+  apiPost,
   completeMailLogin,
   decryptPii,
   expect,
@@ -24,13 +25,16 @@ import {
   normPath,
   openScreen,
   queryOne,
+  queryRows,
   required,
   requestMailLogin,
   TEST_IBAN,
   test,
   testEmail,
+  trackRow,
   waitForRow,
 } from './fixtures';
+import { custodyRoutesMounted, custodyUserId, fundSafe, safeUnavailableReason } from './fixtures/custody';
 import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
@@ -607,7 +611,7 @@ test.describe('Account area e2e', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // /safe — custody dashboard empty/setup state (no custody factory)
+  // /safe — the error hint without the custody routes, the order forms with them
   // ---------------------------------------------------------------------------
 
   // The e2e API runs ENVIRONMENT=loc, where the product switch `custody` is off (as on dev, stg and prd), so
@@ -615,6 +619,7 @@ test.describe('Account area e2e', () => {
   // hint instead of the portfolio; see the custody entry of docs/test-architecture.md for what a green run does not prove.
   test('/safe shows the error hint while the custody routes are not mounted', async ({ page }) => {
     const user = await createUser({ tag: 'acct-safe', language: 'EN' });
+    test.skip(await custodyRoutesMounted(user.jwt), 'the API mounts the custody routes: the case of the orders runs');
 
     let custodyAccount404 = 0;
     page.on('response', (response) => {
@@ -633,6 +638,89 @@ test.describe('Account area e2e', () => {
     ).toBeVisible();
     await expect(page.getByText('Total portfolio value', { exact: true })).toHaveCount(0);
     expect(custodyAccount404, 'GET /v1/custody/account answered 404').toBeGreaterThan(0);
+  });
+
+  // Two Safes for one customer: the own one, and the one of another customer who gave this customer the right to act
+  // on it. The grant is written by SQL, as the accepted invitation leaves it; the balance of the other Safe is a starting
+  // state as well (fundSafe), and so is its new amount after the order, as the harness runs no custody job.
+  test('/safe books an order on the selected Safe, opens a new form for another one and loads its balance after the order', async ({
+    page,
+  }) => {
+    test.setTimeout(180000);
+    const newCustomer = async (tag: string) => {
+      const user = await createUser({ tag, country: 'CH', kycLevel: 50, completePersonalData: true, language: 'EN' });
+      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
+      return user;
+    };
+    const newSafe = async (jwt: string, title: string): Promise<number> => {
+      const { id } = await apiPost<{ id: number }>('custody/account', { title }, { jwt });
+      trackRow('custody_account', id);
+      return id;
+    };
+
+    const customer = await newCustomer('acct-safe-orders');
+    const unavailable = await safeUnavailableReason(customer.jwt, 'acct-safe-orders-probe');
+    test.skip(unavailable !== undefined, unavailable);
+
+    const owner = await newCustomer('acct-safe-owner');
+    await apiPost('custody', { addressType: 'EVM' }, { jwt: owner.jwt });
+    const ownSafe = await newSafe(customer.jwt, 'E2E own Safe');
+    const otherSafe = await newSafe(owner.jwt, 'E2E other Safe');
+    const [grant] = await queryRows<{ id: number }>(
+      `INSERT INTO custody_account_access ("accountId", "userDataId", "accessLevel", active, created, updated)
+       VALUES ($1, $2, 'Write', true, NOW(), NOW()) RETURNING id`,
+      [otherSafe, customer.userDataId],
+    );
+    trackRow('custody_account_access', grant.id);
+    await fundSafe(owner.userDataId);
+
+    await gotoWithSession(page, '/safe', customer.jwt);
+    await expect(page.getByText('Total portfolio value', { exact: true })).toBeVisible({ timeout: 30000 });
+    await page.getByRole('button', { name: 'Deposit', exact: true }).click();
+
+    const amount = page.getByPlaceholder('0.00').first();
+    const confirm = page.getByRole('button', { name: 'Click here once you have issued the transfer', exact: true });
+    const balanceRow = (balance: string) => page.locator('div').filter({ hasText: new RegExp(`^${balance}`) });
+    const order = async (value: string): Promise<{ path: string; orderId: number }> => {
+      const answer = page.waitForResponse(
+        (r) => r.request().method() === 'POST' && /^\/v1\/custody\/.*order$/.test(new URL(r.url()).pathname),
+      );
+      await amount.fill(value);
+      const response = await answer;
+      const body = (await response.json()) as { orderId: number };
+      expect(response.status(), JSON.stringify(body)).toBe(201);
+      await expect(confirm).toBeVisible({ timeout: 20000 });
+      return { path: new URL(response.url()).pathname, orderId: body.orderId };
+    };
+
+    // the own Safe is selected at first
+    const first = await order('100');
+    expect(first.path).toBe(`/v1/custody/account/${ownSafe}/order`);
+
+    await page.getByRole('button', { name: /^E2E own Safe/ }).click();
+    await page.getByRole('button', { name: /^E2E other Safe/ }).click();
+    await expect(balanceRow('500').first()).toBeVisible({ timeout: 20000 });
+    await expect(amount).toHaveValue('');
+    await expect(confirm).toHaveCount(0);
+
+    const second = await order('200');
+    expect(second.path).toBe(`/v1/custody/account/${otherSafe}/order`);
+    const booked = `SELECT status, "accountId", "initiatedById", "userId" FROM custody_order WHERE id = $1`;
+    const onOtherSafe = {
+      accountId: otherSafe,
+      initiatedById: customer.userDataId,
+      userId: await custodyUserId(owner.userDataId),
+    };
+    expect(await queryOne(booked, [second.orderId])).toEqual({ status: 'Created', ...onOtherSafe });
+
+    await confirm.click();
+    await expect(page.getByText('Deposit Complete', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    expect(await queryOne(booked, [second.orderId])).toEqual({ status: 'Confirmed', ...onOtherSafe });
+    expect(await queryOne(booked, [first.orderId])).toMatchObject({ status: 'Created', accountId: ownSafe });
+
+    await queryRows(`UPDATE custody_balance SET balance = 700 WHERE "userId" = $1`, [onOtherSafe.userId]);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(balanceRow('700').first()).toBeVisible({ timeout: 20000 });
   });
 
   // /safe without a session: shared/account-signed-out.spec.ts.

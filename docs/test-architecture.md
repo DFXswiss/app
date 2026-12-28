@@ -429,12 +429,17 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   credits a relation or that Aktionariat answers with such a reference. The other RealUnit staff screens of that spec
   (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
   empty state or an error hint and prove no more than that the screen does not crash.
-- **The custody dashboard `/safe` has no full-stack case with data.** The e2e API runs `ENVIRONMENT=loc`, where the
-  product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no custody controller
-  (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
+- **The full-stack case of the custody dashboard `/safe` with data is skipped on this stack.** The e2e API runs
+  `ENVIRONMENT=loc`, where the product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no
+  custody controller (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
   (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
   the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
-  not that the portfolio, its balances, history or orders load.
+  not that the portfolio, its balances, history or orders load. The case of that spec that books an order on the
+  selected Safe, changes to another Safe and has its balance loaded after the order asks the API first
+  (`e2e-stack/specs/fixtures/custody.ts`) and is skipped with the reason it gave until the API has the flags `custody`
+  and `custodyWalletLogin` on and `DISABLED_PROCESSES` holds `!CustodyWalletLogin`. When it runs, SQL writes the right
+  to act on the other customer's Safe (`custody_account_access`) and the balances of that Safe, so it does not prove an
+  invitation or a completed deposit.
 - **The payment-link cases start from payment links written with SQL.** `createPaymentLink`
   (`e2e-stack/specs/fixtures/factories.ts`) sets `user_data.paymentLinksAllowed` and writes a Lightning deposit, a
   Sell `deposit_route` with its `bank_data` and its `route` label row, an Active `payment_link` with a `pl_` id and a
@@ -452,13 +457,13 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` case also checks that another owner's Lightning route
   without it is not recognized. A green run does not prove how staff set it, that a route stays hidden without it on
   `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
-- **No payment is driven through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The `Lightning` process is on
+- **No payment is settled through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The `Lightning` process is on
   in the stack (`e2e-stack/compose.yml`), so a payment link's quote has its Lightning method and the `/pl` cases of
   `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with its quote; the block "Payment links: EVM
   payment to the own address of the quote" drives the EVM payment details and the in-app wallet. The `/pl/pos` case
-  with an access key (Create Payment and the payment it drives) is not written yet and stays `test.fixme`, and the
-  jobs that confirm and forward payments stay off. A green run proves nothing about a Lightning invoice, the POS flow
-  with an access key or a settled payment.
+  with an access key creates a payment on the terminal and cancels it there, with the API's first answer about pending
+  payments held back until then. The jobs that confirm and forward payments stay off. A green run proves nothing about a
+  Lightning invoice or a settled payment.
 - **The e2e API runs with a larger libuv thread pool.** `e2e-stack/compose.yml` sets `UV_THREADPOOL_SIZE=64` for the
   `api` service. The
   stack's network has no route out, so each lookup of an external host name fails only after about 5 s and holds a

@@ -11,8 +11,7 @@ export const DepositInterface = () => {
   const { setCompletionType } = useOrderUIContext();
 
   async function onConfirmPayment(): Promise<void> {
-    await confirmPayment();
-    setCompletionType(SafeOperationType.DEPOSIT);
+    if (await confirmPayment()) setCompletionType(SafeOperationType.DEPOSIT);
   }
 
   return (

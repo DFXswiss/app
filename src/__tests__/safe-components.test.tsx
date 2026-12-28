@@ -149,6 +149,7 @@ jest.mock('src/contexts/window.context', () => ({ useWindowContext: () => ({ wid
 jest.mock('src/hooks/blockchain.hook', () => ({ useBlockchain: () => ({ toString: (b: string) => `chain ${b}` }) }));
 jest.mock('src/contexts/safe.context', () => ({ useSafeForm: () => mockSafe }));
 
+import type { JSX } from 'react';
 import {
   CustodyAccessLevel,
   CustodyAccount,
@@ -424,7 +425,7 @@ describe('order forms', () => {
         ],
       };
       fetchSendInfo.mockResolvedValue({ paymentInfo: { amount: 5, sourceAsset: 'ZCHF' } });
-      confirmSend.mockResolvedValue(undefined);
+      confirmSend.mockResolvedValue(true);
       Object.assign(mockSafe, {
         sendableAssets: [ZCHF],
         fetchSendInfo,

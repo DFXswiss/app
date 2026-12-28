@@ -19,8 +19,7 @@ export const SwapInterface = () => {
   const { setCompletionType } = useOrderUIContext();
 
   async function onConfirmPayment(): Promise<void> {
-    await confirmSwap();
-    setCompletionType(SafeOperationType.SWAP);
+    if (await confirmSwap()) setCompletionType(SafeOperationType.SWAP);
   }
 
   return (
