@@ -112,121 +112,163 @@
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/*",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts): what the open wallet reads of its own account at wallet-api (config, settings, assets, addresses, history, portfolio, its event stream and sign requests)"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): what the open wallet reads of its own account at wallet-api (config, settings, assets, addresses, history, portfolio, its event stream and sign requests)"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/authenticate/begin",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the passkey prompt that /wallet opens by itself or Log in opens, which finds no wallet on the fresh device; stores a challenge only"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the passkey prompt that /wallet opens by itself, which finds no wallet on the fresh device of the fixture and of shared/wallet-signed-out.spec.ts; and a write (owner order of 2026-12-28, dev only): the prompt that Log in of shared/wallet-unlock.spec.ts opens for the run's wallet; stores a challenge only"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/register/begin",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the challenge for registering the fresh wallet with its passkey"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the challenge for registering the run's wallet with its passkey"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/register/finish",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): registering the fresh wallet with its passkey; stores that wallet and nothing of anyone else"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): registering the run's wallet with its passkey, at most one per run and seven in any 60 minutes (the fixture's budget); stores that wallet and nothing of anyone else"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/session/activity",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet keeps its own session alive"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet keeps its own session alive"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/session/reload-secret",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet stores the secret that opens it again after a reload"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet stores the secret that opens it again after a reload"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/bitcoin/Bitcoin/account",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet names its Bitcoin account to wallet-api, which answers its balance; no transaction is prepared or sent"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet names its Bitcoin account to wallet-api, which answers its balance; no transaction is prepared or sent"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/spark/identity-challenge",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet proves its Spark identity to open its Spark session"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet proves its Spark identity to open its Spark session"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/spark/sign-requests/*",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet answers the sign requests of its own Spark session; it holds nothing, so nothing is paid"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet answers the sign requests of its own Spark session; it holds nothing, so nothing is paid"
     },
     {
       "method": "PUT",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/addresses",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet stores its own addresses at wallet-api"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet stores its own addresses at wallet-api"
     },
     {
       "method": "PUT",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/spark/session",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet opens its own Spark session at wallet-api"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet opens its own Spark session at wallet-api"
     },
     {
       "method": "PUT",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/dfx-link",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet stores the link to its own DFX account after \"To bank\" signed it in"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet stores the link to its own DFX account after a page of the wallet signed it in at DFX"
     },
     {
       "method": "DELETE",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/spark/session",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the fresh wallet ends its own Spark session at wallet-api when the page leaves it"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the run's wallet ends its own Spark session at wallet-api when the page leaves it"
     },
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/auth/signMessage",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts): the message the wallet signs to sign in at DFX with its address"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the message the wallet signs to sign in at DFX with its address"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/auth",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the DFX sign-in of the fresh wallet's address, which creates its DFX account; no mail, no KYC, no payment"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the DFX sign-in of the run's wallet with its address (\"To bank\", Recommendations, Support), which creates its DFX account at the first sign-in of the run; no mail, no KYC, no payment"
     },
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v2/user",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts): the fresh wallet's own DFX account (KYC level, trading limit)"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the own DFX account of the run's wallet (KYC level, trading limit)"
     },
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/bankAccount",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts): the bank accounts of the fresh wallet's own DFX account, an empty list"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): the bank accounts of the own DFX account of the run's wallet, an empty list"
     },
     {
       "method": "GET",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/sell/address-check",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts): whether the sale shows its notice for the wallet's address; a read"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts): whether the sale shows its notice for the wallet's address; a read"
     },
     {
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/historyGrant",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the open wallet asks DFX for a grant to read its own transaction history"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the open wallet asks DFX for a grant to read its own transaction history"
     },
     {
       "method": "DELETE",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/historyGrant/*",
-      "why": "passkey wallet (shared/wallet-sell.spec.ts), a write (owner decision of 2026-12-27, dev only): the open wallet gives its own history grant back"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the open wallet gives its own history grant back"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/settings",
+      "why": "shared/wallet-settings.spec.ts, a write (owner order of 2026-12-28, dev only): the run's wallet stores its display currency (another one, then the one before) and its Expert mode (on, then off again); each test leaves the setting as it found it"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/diagnostics",
+      "why": "shared/wallet-settings.spec.ts, a write (owner order of 2026-12-28, dev only): Record a diagnostic of the run's wallet stores one diagnostic row of the device's passkey support for that wallet; no mail, no ticket"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/destination",
+      "why": "shared/wallet-send.spec.ts, a write (owner order of 2026-12-28, dev only): Send of the run's wallet asks wallet-api what the entered address is (its own receive address) before the amount step; no payment is prepared"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/logout",
+      "why": "shared/wallet-unlock.spec.ts, a write (owner order of 2026-12-28, dev only): Sign out ends the session of the run's wallet at wallet-api"
+    },
+    {
+      "method": "POST",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/wallet/authenticate/finish",
+      "why": "shared/wallet-unlock.spec.ts, a write (owner order of 2026-12-28, dev only): Log in after the sign-out opens the run's wallet again with its passkey; stores the new session of that wallet"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v2/user/ref",
+      "why": "shared/wallet-account.spec.ts: the referral data of the own DFX account of the run's wallet, which Recommendations read; a new account has none"
+    },
+    {
+      "method": "GET",
+      "host": "dev.api.dfx.swiss",
+      "path": "/v1/support/issue",
+      "why": "shared/wallet-account.spec.ts: the support tickets of the own DFX account of the run's wallet, an empty list"
     },
     {
       "method": "POST",

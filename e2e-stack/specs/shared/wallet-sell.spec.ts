@@ -1,29 +1,31 @@
 /**
- * The sale of the DFX Web Wallet for a new customer, end to end against the environment's own services: a fresh
- * passkey wallet is created on a virtual passkey device (fixture `virtualPasskey`, fixtures/environment.ts), the sale
- * opens from it, and its form shows what a customer without a balance and without a bank account gets: the asset of
- * the wallet's network, the balance line, the notice of the missing bank account and a Continue that stays disabled.
+ * The sale of the DFX Web Wallet for a new customer, end to end against the environment's own services: the sale opens
+ * from the run's open passkey wallet (fixture `runWallet`, fixtures/environment.ts: one wallet per run, created
+ * through the screens on a virtual passkey device by the first test that asks for it), and its form shows what a
+ * customer without a balance and without a bank account gets: the asset of the wallet's network, the balance line, the
+ * notice of the missing bank account and a Continue that stays disabled. Back leads to the desk again.
  *
  * It goes no further on purpose. The sale sells Bitcoin on Mainnet, where a new wallet holds nothing and no test coins
  * exist, so no offer is asked for and nothing is sent; the test adds no bank account, so the run stores no payout
- * data. What it does store on every run is the wallet itself and its DFX account (owner decision of 2026-12-27 for
- * dev; docs/test-environments.md, "The passkey wallet on dev").
+ * data. What it stores is the DFX sign-in of the run's wallet, which opens its DFX account at the first sign-in of the
+ * run (owner decision of 2026-12-27 for dev; docs/test-environments.md, "The passkey wallet on dev"). The wallet itself
+ * is the fixture's.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json. The switches walletTradePages and walletSellFlow are read from the switch set of
  * the environment the run tests (fixtures/environment.ts, featureSwitch): without both the wallet has no sale of its
- * own, and the test is skipped before it creates a wallet - no sale was checked, so it does not pass.
+ * own, and the test is skipped - no sale was checked, so it does not pass.
  *
- * A passkey belongs to its relying party, so the wallet opens at the address whose passkeys the wallet-api of the run
- * takes (runEnvironment().passkeyAppUrl): the app itself on dev, http://localhost:3001 in the test stack (compose.yml,
- * PASSKEY_ORIGIN; global.setup.ts forwards it to the stack's app), where the wallet's network is the stack's Bitcoin
- * regtest and the new wallet holds nothing either. Owns no route: /wallet and its pages belong to the ci-only passkey
- * specs, which walk the sale itself with a balance and a bank account.
+ * A passkey belongs to its relying party, so the run's wallet opens at the address whose passkeys the wallet-api of the
+ * run takes (runEnvironment().passkeyAppUrl): the app itself on dev, http://localhost:3001 in the test stack
+ * (compose.yml, PASSKEY_ORIGIN; global.setup.ts forwards it to the stack's app), where the wallet's network is the
+ * stack's Bitcoin regtest and the new wallet holds nothing either. Owns no route: /wallet and its pages belong to the
+ * ci-only passkey specs, which walk the sale itself with a balance and a bank account.
  *
- * What the test plants: nothing. No database, no test data; the wallet is created through the screens.
+ * What the test plants: nothing. No database, no test data.
  */
 
-import { expect, featureSwitch, runEnvironment, test } from '../fixtures/environment';
+import { expect, featureSwitch, test } from '../fixtures/environment';
 
 test.describe('Passkey wallet: the sale for a new customer', () => {
   test(
@@ -34,27 +36,18 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
         { type: 'topic-label', description: 'New passkey wallet: the sale form opens' },
       ],
     },
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    async ({ page, virtualPasskey }) => {
+    async ({ runWallet }) => {
       // The wallet's own sale needs both switches: walletTradePages opens /wallet/sell from "To bank", walletSellFlow
       // shows the two steps there (fixtures/wallet-sell.ts, walletSellFlowOn). Without them the environment has no
-      // sale to check: the test is skipped, before a wallet is created, and never passes as a sale check.
+      // sale to check: the test is skipped and never passes as a sale check.
       const tradePages = featureSwitch('walletTradePages');
       const sellFlow = featureSwitch('walletSellFlow');
       test.skip(!tradePages || !sellFlow, 'walletTradePages or walletSellFlow is off in this environment: no sale');
-      test.setTimeout(150_000);
-
-      const app = runEnvironment().passkeyAppUrl;
-      await page.goto(`${app}/wallet?lang=en`);
-
-      // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
-      await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
-      await page.getByRole('button', { name: 'Create a new wallet' }).click();
-      await page.getByLabel('Wallet name').fill('Live check');
-      await page.getByRole('button', { name: 'Create wallet' }).click();
+      const { page } = runWallet;
 
       // The open wallet: its settings and its two actions.
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
+      const settings = page.getByRole('button', { name: 'Settings' });
+      await expect(settings).toBeVisible();
       const actions = page.getByRole('navigation', { name: 'Actions' });
       // With the glass design (switch walletGlassDesign) the two actions also name the bank business they lead to.
       const send = actions.getByRole('button', { name: /^Send( or sell)?$/ });
@@ -84,8 +77,13 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       await expect(page.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0 BTC');
       await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
 
-      // The wallet keeps asking for news while it is open: the page leaves it, so no request is running at the end.
-      await page.goto(`${app}/version.json`);
+      // Back leaves the sale for the page it came from (the Send page, or with the glass design the desk) and from
+      // there to the desk, where the next test of the run's wallet starts.
+      await page.getByRole('region', { name: 'Sell' }).getByRole('button', { name: 'Back' }).first().click();
+      const sendPage = page.getByRole('region', { name: 'Send' });
+      await expect(settings.or(sendPage).first()).toBeVisible({ timeout: 30_000 });
+      if (!(await settings.isVisible())) await sendPage.getByRole('button', { name: 'Back' }).first().click();
+      await expect(settings).toBeVisible({ timeout: 30_000 });
     },
   );
 });

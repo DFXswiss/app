@@ -1,0 +1,83 @@
+/**
+ * The desk of the run's open DFX Web Wallet (fixture `runWallet`, fixtures/environment.ts), against the environment's
+ * own services: what a new customer's wallet shows on /wallet - its settings, its two actions and its total, its
+ * history, which is empty, and the EUR and CHF cash balances where wallet-api offers them.
+ *
+ * The wallet is the one the run created through the screens (a new customer: no balance, no bank account, no KYC);
+ * every test starts and ends on its desk and only reads what the desk loads (GET /v1/wallet/*). Nothing is sent and
+ * nothing is stored by these tests. The cash balances are shown only while GET /v1/wallet/config of the environment's
+ * wallet-api offers them (the desk then has the section Cash balances); without it that test is skipped with the reason.
+ * Their actions (deposit, buy, sell, pay out) are not pressed: each signs in to DFX and opens the order page of
+ * /wallet/fiat-balance, whose deposit details are no read the lists take (docs/test-environments.md, "The DFX Web
+ * Wallet on dev").
+ *
+ * Not covered: a balance, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
+ * and has no transaction), the portfolio chart over time (a new wallet has no points), pull to refresh (a touch gesture).
+ *
+ * A shared test (docs/test-environments.md, "Shared and ci-only spec files"); its line of
+ * e2e-stack/test-environments.json says where it runs. Owns no route: /wallet belongs to the ci-only passkey specs.
+ * What the tests plant: nothing.
+ */
+
+import { expect, test } from '../fixtures/environment';
+
+test.describe('DFX Web Wallet: the desk', () => {
+  test(
+    'the open wallet shows its settings, its two actions and its total balance',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'Wallet / Desk' },
+        { type: 'topic-label', description: 'Open wallet shows its balance and actions' },
+      ],
+    },
+    async ({ runWallet }) => {
+      const { page } = runWallet;
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+      // With the glass design (switch walletGlassDesign) the two actions also name the bank business they lead to.
+      const actions = page.getByRole('navigation', { name: 'Actions' });
+      await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeEnabled();
+      await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeEnabled();
+      await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });
+    },
+  );
+
+  test(
+    'the history of a new wallet says that it has no transactions yet',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'Wallet / Desk' },
+        { type: 'topic-label', description: 'History of a new wallet is empty' },
+      ],
+    },
+    async ({ runWallet }) => {
+      const { page } = runWallet;
+      await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('No transactions yet.')).toBeVisible({ timeout: 30_000 });
+    },
+  );
+
+  test(
+    'the cash balances show EUR and CHF with their actions where wallet-api offers them',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'Wallet / Desk' },
+        { type: 'topic-label', description: 'Cash balances show EUR and CHF' },
+      ],
+    },
+    async ({ runWallet }) => {
+      const { page } = runWallet;
+      // The section follows wallet-api's answer (features.fiatBalances of GET /v1/wallet/config), read on the desk the
+      // config already loaded: Total balance shows once the desk has its data.
+      await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });
+      const section = page.getByRole('region', { name: 'Cash balances' });
+      test.skip((await section.count()) === 0, "this environment's wallet-api offers no cash balances");
+
+      await expect(section.getByText('Loading balances…')).toHaveCount(0, { timeout: 30_000 });
+      for (const currency of ['EUR', 'CHF']) {
+        const row = section.getByRole('listitem', { name: currency, exact: true });
+        await expect(row).toBeVisible();
+        await expect(row.getByRole('button')).toHaveCount(4);
+      }
+    },
+  );
+});

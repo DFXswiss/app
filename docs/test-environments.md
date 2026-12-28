@@ -4,7 +4,8 @@ The full-stack tests under `e2e-stack/` can run in four places. This document sa
 what is planned. The technical reference is `e2e-stack/README.md`, section "Where a test runs: ci, dev, stg, prd".
 
 **Exists:** `e2e-stack/test-environments.json`, the list of allowed requests `e2e-stack/allowed-requests.json`, the
-run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, and the three tests below.
+run mode `e2e-stack/playwright.environments.config.ts` with its request guard and log, the three first tests and the
+shared tests of the DFX Web Wallet below.
 Which spec file runs where is only in `e2e-stack/test-environments.json`.
 
 ## Purpose
@@ -42,36 +43,137 @@ Only when every answer is yes:
 3. It triggers nothing: no mail, no payment, no compliance check, no stored change on the server.
 4. It is fast and stable.
 
-One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The three exceptions are the passkey
-wallet, the key pair login and the company sign-in on dev, below.
+One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The exceptions are the passkey
+wallet with the functions of the DFX Web Wallet, the key pair login and the company sign-in on dev, below.
 
 ## The passkey wallet on dev
 
 Owner decision of 2026-12-27: the live check on dev walks the sale of the DFX Web Wallet with a fresh passkey wallet,
-so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it.
+so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it. Since the owner order of 2026-12-28 the
+wallet is the run's one wallet of the fixture `runWallet`, which every test of the area Wallet shares
+([The DFX Web Wallet on dev](#the-dfx-web-wallet-on-dev)).
 
-- It breaks criteria 1 to 3 on purpose, on dev only: every run creates a new wallet at wallet-api and, with the
+- It breaks criteria 1 to 3 on purpose, on dev only: a run creates at most one new wallet at wallet-api and, with the
   wallet's sign-in, a new DFX account. It adds no bank account, asks for no offer and sends nothing; no mail, no KYC
   and no payment follows.
 - The list of dev in `e2e-stack/allowed-requests.json` may therefore name writes (`WRITING_ENVIRONMENTS` in
   `e2e-stack/specs/fixtures/test-environments.ts`). Each write is an entry of its own whose reason starts with the
-  test and says `a write (owner decision of 2026-12-27, dev only)`. The lists of stg and prd take reads only, as
-  before, and loading the lists refuses a write there.
+  test and says `a write (owner decision of 2026-12-27, dev only)`, or for a write of the wallet functions
+  `a write (owner order of 2026-12-28, dev only)`. The lists of stg and prd take reads only, as before, and loading
+  the lists refuses a write there.
 - A write names its exact path, never all of `/v1/wallet/*`: the dev list holds for every spec switched on for dev, so
-  it allows only what this test sends. Everything else of wallet-api that writes - submitting, preparing or speeding
-  up a transaction, the settings - stays blocked before it leaves. `specs/test-environments.unit.spec.ts` pins the
-  whole set of writes; a new one is a decision of the owner and a change of that test.
+  it allows only what these tests send. Everything else of wallet-api that writes - submitting, preparing or speeding
+  up a transaction, blocking a passkey, storing words, keys or addresses of another wallet - stays blocked before it
+  leaves. `specs/test-environments.unit.spec.ts` pins the whole set of writes; a new one is a decision of the owner and
+  a change of that test.
 - The test enters the sale as a customer does (Send, then "To bank") and needs the switches `walletTradePages` and
-  `walletSellFlow`. Where one is off it is skipped before it creates a wallet, so a run never reports a sale it did
-  not check as passed.
-- The passkey comes from the fixture `virtualPasskey` of `e2e-stack/specs/fixtures/environment.ts`: a Chromium
-  virtual passkey device that answers every passkey prompt by itself. The spec gets no DevTools session.
+  `walletSellFlow`. Where one is off it is skipped, so a run never reports a sale it did not check as passed.
+- The passkey comes from the fixture `runWallet` of `e2e-stack/specs/fixtures/environment.ts`, whose page has a
+  Chromium virtual passkey device that answers every passkey prompt by itself (the fixture `virtualPasskey` gives one
+  to a page of its own). The spec gets no DevTools session.
 - It stays `false` for stg and prd: a run would store a wallet and an account there. On prd that is customer-like data
   on the production system, which criteria 2 and 3 forbid.
 - It runs in `ci` as well. A passkey belongs to its relying party, so the test opens the wallet at
   `runEnvironment().passkeyAppUrl`: the app itself on dev, and in the test stack `http://localhost:3001`, the only
   address whose passkeys the stack's wallet-api takes (`specs/global.setup.ts` forwards it to the stack's app). The
   sale with a balance and a bank account stays in the ci-only passkey specs.
+
+## The DFX Web Wallet on dev
+
+Owner order of 2026-12-28: "ich will volle testabdeckung der dev-app.dfx.swiss/wallet funktionen" - every function
+of the DFX Web Wallet at `/wallet` on dev is checked by the live check, one tile per function, in the area Wallet of
+`e2e-stack/live-topics.json`. The files are `shared/wallet-*.spec.ts`, `true` for ci and dev, `false` for stg and prd.
+
+- A run registers at most one wallet: the fixture `runWallet` of `e2e-stack/specs/fixtures/environment.ts` opens it
+  once and every test of the area shares its page, which starts and ends at the desk. wallet-api takes 10 registrations
+  per address and hour; the fixture creates the wallet only in a run that starts in an even 5-minute slot, so at most
+  seven in any 60 minutes (start delays included; six per clock hour), and skips the tests of the other runs, naming
+  the budget.
+  Only `shared/wallet-signed-out.spec.ts` opens a page of its own, without registering. How the fixture keeps the
+  wallet, restores the desk before each test and skips the rest once the wallet is lost:
+  [`e2e-stack/README.md`, "The run's wallet (`runWallet`)"](../e2e-stack/README.md#the-runs-wallet-runwallet), with
+  its rules in `e2e-stack/specs/fixtures/run-wallet.ts` and `e2e-stack/specs/environment-checks/run-wallet.check.ts`.
+- A test never opens a page of the wallet again (each opening is a passkey sign-in), reloads it at most, and needs no
+  fixed wait: the whole run stays below its 200 s. One exception: after Sign out, `shared/wallet-unlock.spec.ts` waits
+  1.5 s once every logout it saw was answered, because the app sends the logout twice and the second can leave after
+  the first answer (the test takes every answer: at least one 2xx, a repeat only as 401 `SessionInvalid`).
+- What a test changes it changes back in the same test. A step that cannot be undone is walked up to its confirmation
+  and cancelled there. Nothing moves value, sends a mail, starts KYC, pays or opens a support ticket.
+- A tile whose page is switched off is skipped with `featureSwitch()`; what wallet-api offers is read from its answer.
+
+The writes of the wallet functions on the dev list, each `a write (owner order of 2026-12-28, dev only)`:
+
+| Write                                 | Test                      | Why                                                     |
+| ------------------------------------- | ------------------------- | ------------------------------------------------------- |
+| `POST /v1/wallet/settings`            | `wallet-settings.spec.ts` | the display currency and expert mode, set and reset     |
+| `POST /v1/wallet/diagnostics`         | `wallet-settings.spec.ts` | "Record diagnostic" stores one diagnostic of the wallet |
+| `POST /v1/wallet/destination`         | `wallet-send.spec.ts`     | Send checks the wallet's own address as destination     |
+| `POST /v1/wallet/logout`              | `wallet-unlock.spec.ts`   | "Sign out" ends the wallet's session                    |
+| `POST /v1/wallet/authenticate/finish` | `wallet-unlock.spec.ts`   | "Log in" opens the wallet again with its passkey        |
+
+The reads `GET /v2/user/ref` (Recommendations) and `GET /v1/support/issue` (Support) were added as well. Every other
+write of wallet-api and the DFX API stays blocked; `specs/test-environments.unit.spec.ts` pins the set and names
+examples that must stay blocked (revoking a passkey, imported seeds, xpubs, addresses, private keys, the order of a
+bank purchase, a support ticket, a mail, KYC and the app's error report).
+
+### Inventory
+
+"ci" names the main ci-only specs that check the function in the test stack today, not all of them; "dev" the tile of this order, or the gap
+with its reason and what an owner decision would allow.
+
+| Function                                                                    | ci today                                                                                                                                                                  | dev                                                                                                                                                            |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signed out: open or create a wallet                                         | `passkey-open.spec.ts`, `passkey-wallet.spec.ts`                                                                                                                          | Wallet / Signed out: "Wallet offers to open or create a wallet"                                                                                                |
+| Link to a new wallet (`/wallet/new`)                                        | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Signed out: "New wallet link opens the welcome step"                                                                                                  |
+| Desk: balance and actions                                                   | `passkey-wallet.spec.ts`, `passkey-portfolio.spec.ts`                                                                                                                     | Wallet / Desk: "Open wallet shows its balance and actions"                                                                                                     |
+| History                                                                     | `passkey-business-history.spec.ts`, `passkey-tx-links.spec.ts`                                                                                                            | Wallet / Desk: "History of a new wallet is empty"                                                                                                              |
+| Cash balances (EUR, CHF)                                                    | `passkey-fiat-balances.spec.ts`, `fiat-balance.spec.ts`                                                                                                                   | Wallet / Desk: "Cash balances show EUR and CHF"                                                                                                                |
+| Receive: Bitcoin address                                                    | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Receive: "Receive shows the wallet's Bitcoin address"                                                                                                 |
+| Receive: buy by bank transfer                                               | `passkey-wallet-buy-paused.spec.ts`                                                                                                                                       | Wallet / Receive: "Receive offers to buy Bitcoin by bank transfer" (the button; the form is a gap)                                                             |
+| Send: address and amount                                                    | `passkey-btc-amount.spec.ts`, `passkey-custom-fee.spec.ts`                                                                                                                | Wallet / Send: "Send refuses an amount above the balance"                                                                                                      |
+| Sell (To bank)                                                              | `passkey-wallet.spec.ts`                                                                                                                                                  | Sell / Passkey wallet: "New passkey wallet: the sale form opens"                                                                                               |
+| Settings and their groups                                                   | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Settings: "Settings open with their groups"                                                                                                           |
+| Display currency                                                            | `passkey-fiat-values.spec.ts`                                                                                                                                             | Wallet / Settings: "Display currency changes and changes back"                                                                                                 |
+| Expert mode and network                                                     | `passkey-wallet-networks.spec.ts`                                                                                                                                         | Wallet / Settings: "Expert mode turns on and off again"                                                                                                        |
+| Glass effect                                                                | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Settings: "Glass effect turns off and on again"                                                                                                       |
+| Reload data                                                                 | `passkey-reload.spec.ts`                                                                                                                                                  | Wallet / Settings: "Reload data loads the wallet again"                                                                                                        |
+| Passkey status                                                              | `passkey-last-passkey.spec.ts`                                                                                                                                            | Wallet / Settings: "Passkey status names the passkeys"                                                                                                         |
+| Diagnostic                                                                  | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Settings: "A diagnostic is recorded"                                                                                                                  |
+| Recovery phrase                                                             | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Security: "Recovery phrase shows its 12 words"                                                                                                        |
+| Recovery word check ("Check my words")                                      | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Security: "Check my words confirms the written words" (runs in the page, sends nothing)                                                               |
+| Wallet data for other apps (exit)                                           | `passkey-exit.spec.ts`                                                                                                                                                    | Wallet / Security: "Wallet data for other apps is shown"                                                                                                       |
+| Block passkey                                                               | `passkey-wallet-block.spec.ts`                                                                                                                                            | Wallet / Security: "Block passkey asks first and can be cancelled"                                                                                             |
+| Imported wallets                                                            | `passkey-imports.spec.ts`                                                                                                                                                 | Wallet / Security: "Imported wallets list opens"                                                                                                               |
+| Further wallets                                                             | `passkey-wallets.spec.ts`                                                                                                                                                 | Wallet / Security: "Further wallets list opens"                                                                                                                |
+| Hardware wallets                                                            | `hardware-wallet.spec.ts`, `passkey-wallet.spec.ts`                                                                                                                       | Wallet / Security: "Hardware wallets page offers the devices"                                                                                                  |
+| DFX Ultra                                                                   | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Security: "DFX Ultra explains its setups"                                                                                                             |
+| Recommendations                                                             | `passkey-referral.spec.ts`                                                                                                                                                | Wallet / Account: "Recommendations ask for a verified account"                                                                                                 |
+| Support tickets                                                             | `wallet-support.spec.ts`                                                                                                                                                  | Wallet / Account: "Support lists the tickets"                                                                                                                  |
+| New support ticket                                                          | `wallet-support.spec.ts`                                                                                                                                                  | Wallet / Account: "New ticket asks for an e-mail address first"                                                                                                |
+| Reload keeps the wallet open                                                | `passkey-reload.spec.ts`, `passkey-reload-pages.spec.ts`                                                                                                                  | Wallet / Session: "Wallet stays open after a reload"                                                                                                           |
+| Sign out and log in again                                                   | `passkey-wallet-lock.spec.ts`, `passkey-open.spec.ts`                                                                                                                     | Wallet / Session: "Wallet locks and opens again with its passkey"                                                                                              |
+| Bank purchase form (`/wallet/buy`)                                          | `passkey-wallet-buy-paused.spec.ts`                                                                                                                                       | gap: it asks for a quote and payment details at once (`PUT /v1/buy/quote`, `PUT /v1/buy/paymentInfos`); an owner decision on these writes would allow the form |
+| KYC (`/wallet/kyc`)                                                         | `passkey-kyc.spec.ts`                                                                                                                                                     | gap: no link of the wallet leads there and it starts a KYC step; KYC of a person is excluded                                                                   |
+| Language                                                                    | `passkey-wallet.spec.ts`                                                                                                                                                  | gap: signed in at DFX it stores the language (`PUT /v2/user`); a decision on that write would allow it                                                         |
+| Testnet                                                                     | `passkey-wallet-networks-dev.spec.ts`                                                                                                                                     | gap: another network and account; funds only from a faucet                                                                                                     |
+| Payments, fees, confirmation, cancel, speed-up, Lightning, Spark            | `passkey-speed-up*.spec.ts`, `passkey-cancel*.spec.ts`, `passkey-custom-fee*.spec.ts`, `passkey-transaction-confirmation.spec.ts`, `passkey-spark-identity-proof.spec.ts` | gap: they move value; dev runs Bitcoin mainnet                                                                                                                 |
+| A transaction (`/wallet/tx/:txid`), CoinTracking export                     | `passkey-tx-links.spec.ts`, `passkey-business-history-cases.spec.ts`                                                                                                      | gap: the run's wallet has no transaction                                                                                                                       |
+| Deep links `/wallet/receive/address`, `/wallet/send/address`                | `passkey-reload-pages.spec.ts`                                                                                                                                            | gap: opening them is a second passkey sign-in of the run                                                                                                       |
+| Cash order page (`/wallet/fiat-balance`)                                    | `fiat-balance.spec.ts`                                                                                                                                                    | gap: it asks for deposit and order details                                                                                                                     |
+| Scanning a code                                                             | `passkey-send-scan.spec.ts`, `passkey-wallets-scan.spec.ts`                                                                                                               | gap: needs a camera                                                                                                                                            |
+| Password wallet, change password                                            | `passkey-password-*.spec.ts`, `passkey-imports-password.spec.ts`                                                                                                          | gap: a second registration per run would exceed the budget                                                                                                     |
+| E-mail account                                                              | `passkey-email.spec.ts`                                                                                                                                                   | gap: it registers a mail                                                                                                                                       |
+| Invitation                                                                  | `passkey-invitation.spec.ts`                                                                                                                                              | gap: needs a verified referrer                                                                                                                                 |
+| Unknown passkey, use another passkey                                        | `passkey-open.spec.ts`                                                                                                                                                    | gap: needs a foreign credential; sign-out and log-in cover the passkey prompt                                                                                  |
+| Offline view, idle lock, several tabs                                       | `passkey-offline*.spec.ts`, `passkey-wallet-lock.spec.ts`, `passkey-open-bfcache.spec.ts`                                                                                 | gap: the guard allows no rerouted request and no second page                                                                                                   |
+| Renaming a further or imported wallet                                       | `passkey-wallets.spec.ts`                                                                                                                                                 | gap: it stores the name (`POST /v1/wallet/wallets/:id/name`), which no list allows; an owner decision on that write would allow the tile                       |
+| Adding imported seeds, xpubs, private keys                                  | `passkey-imports.spec.ts`, `passkey-wallets.spec.ts`                                                                                                                      | gap: they store keys of another wallet                                                                                                                         |
+| Connecting a hardware wallet                                                | `hardware-wallet.spec.ts`                                                                                                                                                 | gap: needs a device                                                                                                                                            |
+| DFX Ultra activation                                                        | none                                                                                                                                                                      | gap: not offered yet                                                                                                                                           |
+| Blocking the passkey itself                                                 | `passkey-wallet-block.spec.ts`                                                                                                                                            | gap: cannot be undone                                                                                                                                          |
+| Referral link and invitations of a verified account; sending a ticket, chat | `passkey-referral.spec.ts`, `wallet-support.spec.ts`                                                                                                                      | gap: a verified account is KYC; a ticket reaches support                                                                                                       |
+| Pull to refresh, installable app, platform views                            | `passkey-wallet.spec.ts`, `passkey-wallet-hosted.spec.ts`                                                                                                                 | gap: Chromium only, no touch, no install prompt                                                                                                                |
+| Unknown path below `/wallet`                                                | `passkey-wallet.spec.ts`                                                                                                                                                  | gap: its error screen sends `POST /v1/log/clientError`, which the guard blocks and which fails the run                                                         |
 
 ## The company sign-in on dev
 
@@ -138,7 +240,7 @@ comes from `featureSwitch()` and `runEnvironment()`, not from a branch in the te
 ## Topics of the shared tests
 
 Each shared test is one tile of the live check's dashboard, under its area and group. `e2e-stack/live-topics.json` is
-the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API, WalletPartner) and their groups, in the order
+the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API, WalletPartner, Wallet) and their groups, in the order
 the dashboard shows them. Every shared test names its group and a label with two annotations in its declaration:
 
 ```ts
@@ -161,10 +263,13 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
-and those lists take reads only (on dev also the writes of the passkey wallet, the key pair login and the company sign-in, above). Everything else - from the browser, the test or Node - is blocked before it leaves
-and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no database, test data
-or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the environment's own
-feature switches.
+and those lists take reads only (on dev also the writes of the passkey wallet and the functions of the DFX Web Wallet,
+the key pair login and the company sign-in, above). Everything else - from the browser, the test or Node - is blocked
+before it leaves and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no
+database, test data or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the
+environment's own feature switches, except a test of the run's one wallet (fixture `runWallet`): it gets the page of
+that wallet, which the earlier tests of the run used
+([`e2e-stack/README.md`, "The run's wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)).
 
 The guard protects against mistakes in an honest spec, not against a spec written to evade it; the rest is the
 review, with the owners `.github/CODEOWNERS` names. How the guard works and what it checks: `e2e-stack/README.md`,
@@ -174,13 +279,16 @@ review, with the owners `.github/CODEOWNERS` names. How the guard works and what
 
 Every run is logged as JSON lines: the run (environment, start, end, result, app and API version), each test (with its
 topic, above) and step, each console error or warning, and each request on its own line with method, address, status,
-size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured is `null`.
-Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails the run,
-and so does a version that cannot be read; a test waits for its requests still running before its log is written. A
-failed test keeps its screenshot; no trace is recorded (with its recording on, a page on dev stopped answering after a
-navigation). A blocked error report of the app (POST /v1/log/clientError) stays blocked, and its line names what the
-app reported: type, message, route and build, redacted, never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no
-pass.
+size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured
+is `null`. Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails
+the run, and so does a version that cannot be read; a test waits for its requests still running before its log is
+written, except those of the page of the run's wallet: each of them is logged where it ends, in the test then running,
+else in the next test or after the last test, and only the close of that page at the end of the run waits for them
+([`e2e-stack/README.md`, "The run's wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A failed test keeps its
+screenshot; no trace is recorded (with its recording on, a page on dev stopped answering after a navigation). A blocked
+error report of the app (POST /v1/log/clientError) stays blocked, and its line names what the app reported: type,
+message, route and build, redacted, never the account or the stack. A run with nothing switched on says so and ends with
+exit code 3, no pass.
 
 ## The first three tests
 
@@ -199,8 +307,8 @@ takes is only its line of `e2e-stack/test-environments.json`; this list names th
 
 The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
-and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key
-pair login and the company sign-in, above).
+and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the
+functions of the DFX Web Wallet, the key pair login and the company sign-in, above).
 Until then it stays outside `shared/`.
 
 ## How to switch a test on

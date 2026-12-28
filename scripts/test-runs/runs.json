@@ -788,6 +788,20 @@
       "topics": ["passkey wallet"],
       "files": ["passkey-wallet-buy-paused.spec.ts", "passkey-wallet.spec.ts"]
     },
+    {
+      "name": "e2e/passkey wallet functions",
+      "topics": ["passkey wallet"],
+      "files": [
+        "shared/wallet-account.spec.ts",
+        "shared/wallet-desk.spec.ts",
+        "shared/wallet-receive.spec.ts",
+        "shared/wallet-security.spec.ts",
+        "shared/wallet-send.spec.ts",
+        "shared/wallet-settings.spec.ts",
+        "shared/wallet-signed-out.spec.ts",
+        "shared/wallet-unlock.spec.ts"
+      ]
+    },
 
     {
       "name": "visual/account",
