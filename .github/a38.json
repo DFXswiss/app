@@ -40,6 +40,16 @@
       "reason": "GitHub-hosted Build and test of the PR suite on public runners: the type check and Jest in its scope (light), or the whole Jest suite and build:dev and widget:dev (the full run PR CI full). This public repository does not measure that work locally."
     },
     {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "announce",
+      "reason": "Sets the commit statuses of the light checks on the head of a dispatch into develop to pending. Checks out nothing; not a code or test suite."
+    },
+    {
+      "workflow": ".github/workflows/pr.yml",
+      "job": "report",
+      "reason": "Sets the commit statuses of the light checks on the head of a dispatch into develop to the results of the two light jobs. Checks out nothing; not a code or test suite."
+    },
+    {
       "workflow": ".github/workflows/full-stack-e2e.yml",
       "job": "heads",
       "reason": "On-demand full-stack E2E (workflow_dispatch only): resolves the commits of the four repositories (git ls-remote). GitHub-hosted, needs the API deploy key; not a local author-measured job."

@@ -792,8 +792,9 @@
           >). <code>isWalletArea</code> hides the main app's header on every wallet path (<a
             href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/components/home/wallet/passkey-wallet-routes.ts#L98-L101"
             >passkey-wallet-routes.ts:98-101</a
-          >). The Passkey tile of <code>/login</code> is a link to <code>/wallet</code>, not a sign-in, except for the
-          one return path of <code>LOGIN_RETURN_PATHS</code> (<a
+          >). At that commit the Passkey tile of <code>/login</code> was a link to <code>/wallet</code>, not a sign-in (since
+          27 December 2026 it opens <code>/login/passkey</code>, which signs in to the DFX account), except for the one
+          return path of <code>LOGIN_RETURN_PATHS</code> (<a
             href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/util/login-return.ts#L8"
             >login-return.ts:8</a
           >). With an integrator's <code>redirect-uri</code> or in a frame the app offers no wallet entry at all (<a
@@ -2055,7 +2056,10 @@
                 <td>superseded: the DFX Web Wallet signs the single-use challenge (exception removed)</td>
               </tr>
               <tr>
-                <td>The Passkey tile of <code>/login</code> is a link</td>
+                <td>
+                  The Passkey tile of <code>/login</code> is a link (at the linked commit; it opens
+                  <code>/login/passkey</code> now)
+                </td>
                 <td>
                   <a
                     href="https://github.com/DFXswiss/app/blob/8969f16f98dae8d9035a09a7051d864919e6c637/src/config/feature-tree.ts#L1636-L1648"

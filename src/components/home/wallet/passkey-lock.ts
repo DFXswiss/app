@@ -11,13 +11,27 @@ import { getOpenPasskey, setOpenPasskey, wipeImports } from './passkey-session';
 export type WalletLockReason = 'idle' | 'other-tab' | 'signed-out';
 
 let lockReason: WalletLockReason | undefined;
+// The wallet of this tab was closed since its last login, with or without a reason.
+let walletClosed = false;
 const reasonListeners = new Set<() => void>();
 
 export function getWalletLockReason(): WalletLockReason | undefined {
   return lockReason;
 }
 
+// Whether the wallet of this tab was locked or signed out since its last login, also by a lock without a reason: the
+// next opening of /wallet then opens no passkey prompt by itself (loginStart of connect-passkey.tsx).
+export function walletClosedInTab(): boolean {
+  return walletClosed;
+}
+
+// The wallet closed without lockOpenPasskey ("Use another passkey", a blocked passkey).
+export function markWalletClosed(): void {
+  walletClosed = true;
+}
+
 export function setWalletLockReason(next: WalletLockReason | undefined): void {
+  walletClosed = next !== undefined;
   if (lockReason === next) return;
   lockReason = next;
   reasonListeners.forEach((listener) => listener());
@@ -49,7 +63,10 @@ export function lockOpenPasskey(reason?: WalletLockReason): void {
   clearPortfolioCache();
   resetUnshownErrorCode();
   setOpenPasskey(undefined);
-  if (open) setWalletLockReason(reason);
+  if (open) {
+    setWalletLockReason(reason);
+    markWalletClosed();
+  }
   // After a take-over by another tab, that tab may keep its own new session for a reload by now: only the entry of
   // this tab's session goes.
   void forgetOpenPasskey(reason === 'other-tab' ? open?.token : undefined);

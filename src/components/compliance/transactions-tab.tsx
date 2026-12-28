@@ -1,6 +1,6 @@
 import { Transaction, TransactionState, useTransaction } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Dispatch, Fragment, SetStateAction, useEffect, useRef, useState, type JSX } from 'react';
+import { Dispatch, Fragment, SetStateAction, useEffect, useState, type JSX } from 'react';
 import { ChangeRouteDialog } from 'src/components/compliance/change-route-dialog';
 import { ChargebackModal } from 'src/components/compliance/chargeback-modal';
 import { RecallDetailsModal } from 'src/components/compliance/recall-details-modal';
@@ -17,6 +17,7 @@ import {
   useCompliance,
   UserDataDetail,
 } from 'src/hooks/compliance.hook';
+import { TransactionDetails, useTransactionDetails } from 'src/hooks/compliance-transaction-details.hook';
 import { TransactionReloadMarks, useTransactionReloadMarks } from 'src/hooks/transaction-reload-marks.hook';
 import {
   getCurrentBuyRoute,
@@ -70,6 +71,8 @@ interface TransactionsTableProps {
   onStatusChanged?: () => void | Promise<boolean | void>;
   /** The reload marks of the rows, kept by the screen so that they survive a switch to another tab. */
   reloadMarks?: TransactionReloadMarks;
+  /** The loaded details of the rows, kept by the screen like `expandedTxUid`, so that an expanded row keeps them. */
+  details?: TransactionDetails;
 }
 
 export function TransactionsTable({
@@ -93,12 +96,21 @@ export function TransactionsTable({
   onExpandTxUid,
   onStatusChanged,
   reloadMarks,
+  details,
 }: TransactionsTableProps): JSX.Element {
   const { getTransactionByUid } = useTransaction();
   const { downloadTransactionPdf, stopTransaction, resumeTransaction, changeBuyCryptoRoute } = useCompliance();
-  const [txDetailCache, setTxDetailCache] = useState<Map<string, Transaction>>(new Map());
-  const [txDetailLoading, setTxDetailLoading] = useState<string>();
-  const [txDetailErrors, setTxDetailErrors] = useState<Map<string, string>>(new Map());
+  // Without the screen the table keeps the details itself.
+  const ownDetails = useTransactionDetails(userDataId);
+  const {
+    txDetailCache,
+    setTxDetailCache,
+    txDetailLoading,
+    setTxDetailLoading,
+    txDetailErrors,
+    setTxDetailErrors,
+    newestLoadsRef,
+  } = details ?? ownDetails;
   const [isPdfDownloading, setIsPdfDownloading] = useState(false);
   const [pdfError, setPdfError] = useState<string>();
   const [stoppingTxId, setStoppingTxId] = useState<number>();
@@ -111,14 +123,14 @@ export function TransactionsTable({
   const [recallBankTxId, setRecallBankTxId] = useState<number>();
   const [viewingRecall, setViewingRecall] = useState<RecallInfo>();
   const [routeChangeTxId, setRouteChangeTxId] = useState<number>();
-  // The newest detail reload per transaction uid: an older answer that arrives later is dropped.
-  const detailRequestsRef = useRef<Map<string, number>>(new Map());
   // The rows that wait for a reload or whose list reload failed (stopping a second row must not release the first).
   // The screen keeps them, so that they survive a switch to another tab; without the screen the table keeps its own.
   const ownReloadMarks = useTransactionReloadMarks(transactions);
   const {
     stopsInFlight,
     setStopsInFlight,
+    resumesInFlight,
+    setResumesInFlight,
     refundsInFlight,
     setRefundsInFlight,
     routeChangesInFlight,
@@ -144,9 +156,9 @@ export function TransactionsTable({
   // The first load of a row and every reload after an action: only the newest request of a transaction is shown, and it
   // ends the spinner of its row.
   async function loadTxDetail(uid: string, failureMessage: string): Promise<void> {
-    const request = (detailRequestsRef.current.get(uid) ?? 0) + 1;
-    detailRequestsRef.current.set(uid, request);
-    const isNewest = (): boolean => detailRequestsRef.current.get(uid) === request;
+    const load = Symbol(uid);
+    newestLoadsRef.current.set(uid, load);
+    const isNewest = (): boolean => newestLoadsRef.current.get(uid) === load;
     try {
       const loadedDetail = await getTransactionByUid(uid);
       if (!isNewest()) return;
@@ -161,8 +173,18 @@ export function TransactionsTable({
       });
       setTxDetailError(uid, e instanceof Error ? e.message : failureMessage);
     }
+    newestLoadsRef.current.delete(uid);
     setTxDetailLoading((current) => (current === uid ? undefined : current));
   }
+
+  // On the return from another tab the kept details may be old. The expanded row shows them until its reload answers,
+  // and a load that still runs, such as the reload after an action, is not doubled; any other row loads again when opened.
+  useEffect(() => {
+    setTxDetailCache((prev) => new Map(Array.from(prev).filter(([uid]) => uid === expandedTxUid)));
+    if (expandedTxUid && txDetailCache.has(expandedTxUid) && !newestLoadsRef.current.has(expandedTxUid)) {
+      void loadTxDetail(expandedTxUid, 'Failed to refresh transaction details');
+    }
+  }, []);
 
   // After a stop, resume, refund or route change, also a refused one: the API may know a newer status than this screen.
   // Settles once both the list and the detail have reloaded. A row whose list reload failed is marked stale as soon as
@@ -212,7 +234,12 @@ export function TransactionsTable({
     }
   }
 
-  async function confirmResume(txId: number): Promise<void> {
+  // The row is marked like that of a stop, so it offers no second resume after a switch to another tab and back.
+  function confirmResume(txId: number): Promise<void> {
+    return markWhile(txId, setResumesInFlight, () => resume(txId));
+  }
+
+  async function resume(txId: number): Promise<void> {
     const tx = transactions.find((t) => t.id === txId);
     setResumingTxId(txId);
     setResumeErrors((prev) => withoutTxError(prev, txId));
@@ -806,7 +833,7 @@ export function TransactionsTable({
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                           onClick={() => openResume(tx.id)}
-                                          disabled={resumingTxId === tx.id}
+                                          disabled={resumesInFlight.has(tx.id)}
                                         >
                                           {resumingTxId === tx.id ? 'Resuming...' : 'Resume'}
                                         </button>
@@ -823,6 +850,7 @@ export function TransactionsTable({
                                         <button
                                           className="px-3 py-1 text-xs text-white bg-dfxRed-100 hover:bg-dfxRed-100/80 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                           onClick={() => setChargebackTxId(tx.id)}
+                                          disabled={refundsInFlight.has(tx.id)}
                                         >
                                           Chargeback
                                         </button>

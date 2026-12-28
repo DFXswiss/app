@@ -147,7 +147,7 @@ jest.mock('src/contexts/settings.context', () => {
 });
 jest.mock('src/contexts/window.context', () => ({ useWindowContext: () => ({ width: 2000 }) }));
 jest.mock('src/hooks/blockchain.hook', () => ({ useBlockchain: () => ({ toString: (b: string) => `chain ${b}` }) }));
-jest.mock('src/hooks/safe.hook', () => ({ useSafe: () => mockSafe }));
+jest.mock('src/contexts/safe.context', () => ({ useSafeForm: () => mockSafe }));
 
 import {
   CustodyAccessLevel,
