@@ -24,7 +24,7 @@
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the tests plant: nothing.
  */
 
-import type { Request } from '@playwright/test';
+import type { Request, Response } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 
 test.describe('DFX Web Wallet: the session', () => {
@@ -71,20 +71,76 @@ test.describe('DFX Web Wallet: the session', () => {
       const { page } = runWallet;
       await page.getByRole('button', { name: 'Settings' }).click();
       const sheet = page.getByRole('dialog', { name: 'Settings' });
-      // The app signs out also where wallet-api refuses the logout: only its answer shows that the session ended there.
-      const logout = page
-        .waitForResponse(
-          (response) =>
-            response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/wallet/logout'),
-          { timeout: 30_000 },
-        )
-        .catch(() => null);
-      await sheet.getByRole('button', { name: 'Sign out' }).click();
-      const answer = await logout;
-      if (answer === null)
-        throw new Error('Sign out sent no POST /v1/wallet/logout, or it was not answered within 30 s.');
-      expect(answer.ok(), `POST /v1/wallet/logout answered ${answer.status()}`).toBe(true);
-      await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
+      // The app signs out also where wallet-api refuses the logout: only its answers show that the session ended there.
+      // Sign out sends the logout twice (passkey-guard.ts endWalletSession and passkey-reload.ts forgetOpenPasskey), and
+      // wallet-api ends the session for one and answers the other 401 SessionInvalid, in either order. So every answer
+      // is taken, from the click until the sign-out shows and every logout sent was answered, then once more after a
+      // short pause for a late repeat.
+      const answers: Promise<{ status: number; code: unknown }>[] = [];
+      let sent = 0;
+      let ended = 0;
+      const isLogout = (request: Request): boolean =>
+        request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/wallet/logout');
+      const onRequest = (request: Request): void => {
+        if (isLogout(request)) sent += 1;
+      };
+      const onResponse = (response: Response): void => {
+        if (!isLogout(response.request())) return;
+        ended += 1;
+        answers.push(
+          response
+            .json()
+            .catch(() => null)
+            .then((body: unknown) => ({
+              status: response.status(),
+              code: (body as { code?: unknown } | null)?.code ?? null,
+            })),
+        );
+      };
+      const onFailed = (request: Request): void => {
+        if (!isLogout(request)) return;
+        ended += 1;
+        answers.push(Promise.resolve({ status: 0, code: request.failure()?.errorText ?? 'no answer' }));
+      };
+      page.on('request', onRequest);
+      page.on('response', onResponse);
+      page.on('requestfailed', onFailed);
+      try {
+        await sheet.getByRole('button', { name: 'Sign out' }).click();
+        await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({
+          timeout: 30_000,
+        });
+        const settled = (): boolean => sent > 0 && ended === sent;
+        await expect
+          .poll(settled, { message: 'every POST /v1/wallet/logout was answered', timeout: 30_000 })
+          .toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        await expect
+          .poll(settled, { message: 'every POST /v1/wallet/logout was answered', timeout: 30_000 })
+          .toBe(true);
+      } finally {
+        page.off('request', onRequest);
+        page.off('response', onResponse);
+        page.off('requestfailed', onFailed);
+      }
+      const seen = await Promise.all(answers);
+      const named = seen.map(({ status, code }) => `${status} ${String(code)}`).join(', ');
+      expect(
+        seen.some(({ status }) => status >= 200 && status < 300),
+        `no POST /v1/wallet/logout answered 2xx (answers: ${named})`,
+      ).toBe(true);
+      const others = seen.filter(({ status }) => status < 200 || status >= 300);
+      expect(
+        others.filter(({ status, code }) => !(status === 401 && code === 'SessionInvalid')),
+        `a POST /v1/wallet/logout answered other than 2xx or a repeat's 401 SessionInvalid (answers: ${named})`,
+      ).toEqual([]);
+      if (seen.length > 1) {
+        test.info().annotations.push({
+          type: 'app defect',
+          description:
+            'Sign out ends the session twice (passkey-guard.ts endWalletSession and passkey-reload.ts forgetOpenPasskey/endSession); wallet-api answers the repeat 401 SessionInvalid',
+        });
+      }
       await expect(page.getByText('Log in with your passkey')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
 

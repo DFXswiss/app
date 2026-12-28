@@ -1026,8 +1026,10 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   "started creating" its wallet, not that it created one). Playwright starts a new worker after a
   failed test, which loses the page; when a test fails while the wallet is open, the marker names it (`lostIn`). A
   later worker of the same run finds the marker and creates no second wallet: its wallet tests are skipped with the
-  reason (the loss and the failed test, or the failed creation). In `ci` the marker does not apply: each worker
-  creates its own wallet.
+  reason (the loss and the failed test, or the failed creation). Only a missing file (`ENOENT`) counts as no marker: a
+  file that cannot be read, a malformed marker, a marker without a run start or a run start that is no time count as
+  "cannot tell", and the wallet tests are skipped with that reason, never with a second registration. In `ci` the
+  marker does not apply: each worker creates its own wallet.
 - **Fail fast.** While the wallet is created, an answer other than 2xx to `register/begin`, `register/finish` or
   `authenticate/begin` (also a 5xx of front-api, for example 503 `backend-api unavailable`), or such a call without an
   answer, fails the creating test at once, naming method, path, status, wallet-api's code from the JSON body and

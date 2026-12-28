@@ -104,28 +104,64 @@ export function parseRunWalletMarker(text: string | undefined): RunWalletMarker 
   }
 }
 
+/** The marker file as a worker read it: absent, its text, or a read that failed (`error`, its code or message). */
+export interface MarkerFile {
+  exists: boolean;
+  text?: string;
+  error?: string;
+}
+
+/**
+ * Reads the marker file with `read` (fs.readFileSync of the marker in environment.ts, a stand-in in the tests). Only
+ * ENOENT means that there is none; any other failure (no permission, a directory, an I/O error) is a file that exists and
+ * cannot be read, so the run cannot tell whether it registered already.
+ */
+export function readMarkerFile(read: () => string): MarkerFile {
+  try {
+    return { exists: true, text: read() };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === 'ENOENT') return { exists: false };
+    return {
+      exists: true,
+      error: typeof code === 'string' ? code : error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 /**
  * What a worker that has no wallet of its own does in a run on a real environment, from the run's marker:
- * - no marker file, or a readable marker of another run (the runner empties the output directory at each start, so
- *   only a run that kept it leaves one): this run has not tried yet, so this worker creates the wallet;
- * - a marker of this run (also one it cannot read): this run already created or tried to create its wallet, and a
- *   worker Playwright started again after a failed test has lost the page that held it (a PRF wallet lives only in the
- *   browser context that created it). It creates no second one: at most one registration per run.
+ * - no marker file (ENOENT only, readMarkerFile), or a readable marker of another run (the runner empties the output
+ *   directory at each start, so only a run that kept it leaves one): this run has not tried yet, so this worker creates
+ *   the wallet;
+ * - a marker of this run: this run already created or tried to create its wallet, and a worker Playwright started again
+ *   after a failed test has lost the page that held it (a PRF wallet lives only in the browser context that created it).
+ *   It creates no second one: at most one registration per run;
+ * - anything it cannot tell from (a file it cannot read, a malformed marker, a marker without a run start, a run start
+ *   of its own that is no time): it counts as this run's, so no second registration, and the reason says so.
  */
 export function markerDecision(
   exists: boolean,
   marker: RunWalletMarker | undefined,
   runStart: number,
+  readError?: string,
 ): { create: true } | { create: false; reason: string } {
-  if (!exists || (marker && marker.run !== runStart)) return { create: true };
-  if (!marker) {
-    return {
-      create: false,
-      reason:
-        `The run's wallet is lost: this run already created its wallet (its marker ${RUN_WALLET_MARKER} cannot be read), ` +
-        `and a run registers at most one wallet. The next run checks this function.`,
-    };
+  const cannotTell = (why: string): { create: false; reason: string } => ({
+    create: false,
+    reason:
+      `The run's wallet cannot be created: ${why}, so this run cannot tell whether it registered its wallet already, ` +
+      `and a run registers at most one wallet. The next run checks this function.`,
+  });
+  if (!Number.isSafeInteger(runStart) || runStart <= 0) {
+    return cannotTell(`the start of this run (${RUN_STARTED_AT_ENV}) is no time in epoch milliseconds`);
   }
+  if (!exists) return { create: true };
+  if (readError !== undefined) return cannotTell(`its marker ${RUN_WALLET_MARKER} cannot be read (${readError})`);
+  if (!marker) return cannotTell(`its marker ${RUN_WALLET_MARKER} is malformed`);
+  if (!Number.isSafeInteger(marker.run) || marker.run <= 0) {
+    return cannotTell(`its marker ${RUN_WALLET_MARKER} names no run start`);
+  }
+  if (marker.run !== runStart) return { create: true };
   if (marker.state === 'failed') {
     return {
       create: false,

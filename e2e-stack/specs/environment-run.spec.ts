@@ -58,6 +58,7 @@ import {
   failedCreationCall,
   markerDecision,
   parseRunWalletMarker,
+  readMarkerFile,
   RouteWatch,
   refusedCreationCall,
   RUN_STARTED_AT_ENV,
@@ -448,9 +449,43 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
         `POST /v1/wallet/register/finish answered 429. A run registers at most one wallet; the next run checks this ` +
         `function.`,
     );
-    // A marker file that cannot be read still counts as this run's: no second registration.
-    const unreadable = markerDecision(true, parseRunWalletMarker('{not json'), EVEN_START);
-    expect(unreadable.create).toBe(false);
+    // A malformed marker still counts as this run's: no second registration.
+    const malformed = markerDecision(true, parseRunWalletMarker('{not json'), EVEN_START);
+    expect(malformed.create ? '' : malformed.reason).toContain('its marker run-wallet.json is malformed');
+  });
+
+  test('only a missing marker file is no marker: anything the run cannot tell from skips without a registration', () => {
+    const fail = (code: string) => () => {
+      throw Object.assign(new Error(`${code}: the marker`), { code });
+    };
+    expect(readMarkerFile(fail('ENOENT'))).toEqual({ exists: false });
+    expect(readMarkerFile(fail('EACCES'))).toEqual({ exists: true, error: 'EACCES' });
+    expect(readMarkerFile(fail('EISDIR'))).toEqual({ exists: true, error: 'EISDIR' });
+    expect(readMarkerFile(() => '{"state":"open"}')).toEqual({ exists: true, text: '{"state":"open"}' });
+
+    const reasonOf = (decision: ReturnType<typeof markerDecision>): string =>
+      decision.create ? 'created a second wallet' : decision.reason;
+    const unreadable = readMarkerFile(fail('EACCES'));
+    expect(
+      reasonOf(markerDecision(unreadable.exists, parseRunWalletMarker(unreadable.text), EVEN_START, unreadable.error)),
+    ).toBe(
+      "The run's wallet cannot be created: its marker run-wallet.json cannot be read (EACCES), so this run cannot tell " +
+        'whether it registered its wallet already, and a run registers at most one wallet. The next run checks this ' +
+        'function.',
+    );
+    // A marker without a run start (or one that is no number) is no marker of another run.
+    expect(reasonOf(markerDecision(true, parseRunWalletMarker('{"state":"open"}'), EVEN_START))).toContain(
+      'its marker run-wallet.json names no run start',
+    );
+    expect(
+      reasonOf(markerDecision(true, parseRunWalletMarker('{"run":"soon","state":"failed"}'), EVEN_START)),
+    ).toContain('names no run start');
+    // A run start of its own that is no time decides nothing, also without a marker file.
+    for (const start of [NaN, 0, -1, 1.5]) {
+      expect(reasonOf(markerDecision(false, undefined, start))).toContain(
+        `the start of this run (${RUN_STARTED_AT_ENV}) is no time in epoch milliseconds`,
+      );
+    }
   });
 
   test('a marker survives its file, and a file of another shape is no marker', () => {
@@ -667,20 +702,29 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
       const opened = Date.now();
       openStreams.add(opened);
       let timer: NodeJS.Timeout | undefined;
+      let answered = false;
       const begin = setTimeout(() => {
         response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
         response.write('retry: 500\n\n');
+        answered = true;
         timer = setInterval(() => response.write('data: tick\n\n'), 300);
       }, 1_500);
       response.on('close', () => {
         clearTimeout(begin);
         clearInterval(timer);
         openStreams.delete(opened);
+        // A connection that ended after its answer had begun (the guard cut it, the browser had its events) is a hit of
+        // its own as well, before its close.
+        if (answered) hits.push('DELIVERED /v1/wallet/events');
         hits.push('CLOSED /v1/wallet/events');
       });
     } else if (request.method === 'GET' && url.pathname === '/v1/wallet/streams') {
-      // For the check: how many stream connections are open and were opened less than a second ago.
-      json(200, { fresh: [...openStreams].filter((opened) => Date.now() - opened < 1_000).length });
+      // For the check: how many stream connections of this run were delivered (above), and how many are open and were
+      // opened less than a second ago.
+      json(200, {
+        delivered: hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length,
+        fresh: [...openStreams].filter((opened) => Date.now() - opened < 1_000).length,
+      });
     }
     // The versions the reporter of every run reads (environment-reporter.ts, readVersions).
     else if (request.method === 'GET' && url.pathname === '/version.json') json(200, { commit: STAND_IN_COMMIT });
@@ -799,6 +843,8 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
     });
     expect(openAtFirstEnd.length, 'a stream connection still open when the first test ended').toBeGreaterThan(0);
     for (const line of openAtFirstEnd) expect(testName(line)).not.toBe(FIRST);
+    // The first test waited for a delivered connection and the page's reconnect, so there are at least two.
+    expect(wallet.hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length).toBeGreaterThanOrEqual(1);
     expect(streams.length).toBeGreaterThanOrEqual(2);
     expect(streams.length).toBe(wallet.hits.filter((hit) => hit === 'GET /v1/wallet/events').length);
     for (const line of streams) {

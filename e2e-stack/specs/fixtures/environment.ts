@@ -75,6 +75,7 @@ import {
   failedCreationCall,
   markerDecision,
   parseRunWalletMarker,
+  readMarkerFile,
   refusedCreationCall,
   RouteWatch,
   RUN_WALLET_MARKER,
@@ -1612,14 +1613,10 @@ function writeMarker(run: EnvironmentRun, marker: RunWalletMarker): void {
   fs.writeFileSync(markerFile(run), `${JSON.stringify(marker)}\n`);
 }
 
-function readMarker(run: EnvironmentRun): { exists: boolean; marker: RunWalletMarker | undefined } {
-  let text: string;
-  try {
-    text = fs.readFileSync(markerFile(run), 'utf8');
-  } catch {
-    return { exists: false, marker: undefined };
-  }
-  return { exists: true, marker: parseRunWalletMarker(text) };
+/** The run's marker: absent only where the file is not there (ENOENT); `error` where it exists and cannot be read. */
+function readMarker(run: EnvironmentRun): { exists: boolean; marker: RunWalletMarker | undefined; error?: string } {
+  const file = readMarkerFile(() => fs.readFileSync(markerFile(run), 'utf8'));
+  return { exists: file.exists, marker: parseRunWalletMarker(file.text), error: file.error };
 }
 
 /** A line of the test's log that says what became of the run's wallet in it, for the operator reading the log. */
@@ -1837,10 +1834,17 @@ async function takeRunWallet(browser: Browser, testInfo: TestInfo, log: TestLog 
   }
   let start = 0;
   if (run) {
-    start = runStartedAt(process.env);
-    if (!walletSlotOpen(start)) skipRunWalletTest(testInfo, log, budgetSkipReason(start));
-    const { exists, marker } = readMarker(run);
-    const decision = markerDecision(exists, marker, start);
+    // A start that is no time (the config checks it at the start of the run) cannot tell the slot nor the marker:
+    // markerDecision skips with that reason.
+    try {
+      start = runStartedAt(process.env);
+    } catch {
+      start = NaN;
+    }
+    if (Number.isSafeInteger(start) && !walletSlotOpen(start))
+      skipRunWalletTest(testInfo, log, budgetSkipReason(start));
+    const { exists, marker, error } = readMarker(run);
+    const decision = markerDecision(exists, marker, start, error);
     if (!decision.create) {
       runWalletLost = decision.reason;
       skipRunWalletTest(testInfo, log, decision.reason);
@@ -1860,7 +1864,8 @@ async function takeRunWallet(browser: Browser, testInfo: TestInfo, log: TestLog 
         time: new Date().toISOString(),
         error: redactText(message.split('\n')[0]).slice(0, 500),
       });
-      const decision = markerDecision(true, readMarker(run).marker, start);
+      const after = readMarker(run);
+      const decision = markerDecision(true, after.marker, start, after.error);
       runWalletLost = decision.create ? undefined : decision.reason;
     }
     noteRunWallet(log, 'failed', message);

@@ -15,7 +15,10 @@
  * wallets page shows its devices or, where wallet-api refuses the wallet list, its notice; both are read from what the
  * wallet shows, never assumed. A test whose app switch is off is skipped with the reason.
  *
- * Not covered: the voluntary check of the recovery words, the CoinTracking exports (only with a merged history that has
+ * The voluntary check of the recovery words (Check my words) runs in the page alone and sends nothing; the test answers
+ * one position wrong, then every asked position right, with the words held in memory only and never named.
+ *
+ * Not covered: the CoinTracking exports (only with a merged history that has
  * entries), Block passkey itself, adding an imported, watch-only or private-key wallet, connecting a hardware wallet
  * and activating DFX Ultra (docs/test-environments.md, "The DFX Web Wallet on dev").
  *
@@ -90,6 +93,82 @@ test.describe('DFX Web Wallet: security and export', () => {
       }
       await expect(sheet).toHaveCount(0);
       // Done closes the words; the settings behind them close with closeSheet.
+      if (await page.getByRole('dialog', { name: 'Settings' }).isVisible()) {
+        await closeSheet(page, page.getByRole('dialog', { name: 'Settings' }));
+      }
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+    },
+  );
+
+  test(
+    'Check my words asks words of the recovery phrase and says when every answer is right',
+    {
+      annotation: [
+        { type: 'topic-group', description: 'Wallet / Security' },
+        { type: 'topic-label', description: 'Check my words confirms the written words' },
+      ],
+    },
+    async ({ runWallet }) => {
+      const { page } = runWallet;
+      const settings = await openSettings(page);
+      await openGroup(settings, 'Export');
+      await settings.getByRole('button', { name: 'Export recovery phrase' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Export recovery phrase' });
+      for (const box of await sheet.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
+        await box.check();
+      }
+      await sheet.getByRole('button', { name: 'Show recovery phrase' }).click();
+      // The check runs in the page alone (passkey-words-sheet.tsx: pickRecoveryChallenge, recoveryWordOptions and
+      // checkRecoveryWord of @dfx.swiss/wallet; "nothing is stored or sent"). The words are read into memory only to
+      // answer: no assertion, message, annotation or locator names a word (each choice is clicked by its place), and the
+      // sheet is closed in every case, so no later step shows them.
+      try {
+        const items = sheet.getByTestId('passkey-recovery-words').getByRole('listitem');
+        await expect(items).toHaveCount(12, { timeout: 30_000 });
+        // Each item is its number, then its word.
+        const words = (await items.allInnerTexts()).map((text) => text.trim().split(/\s+/).pop() ?? '');
+        expect(
+          words.every((word) => /^[a-z]+$/.test(word)),
+          'every item ends with a word of the list',
+        ).toBe(true);
+        await sheet.getByRole('button', { name: 'Check my words', exact: true }).click();
+        await expect(sheet.getByRole('heading', { name: 'Check your words' })).toBeVisible();
+
+        const asked = sheet.getByTestId('passkey-recovery-check');
+        const feedback = sheet.getByTestId('passkey-recovery-check-feedback');
+        const passed = sheet.getByTestId('passkey-recovery-check-passed');
+        let first = true;
+        for (let round = 0; round < 12 && (await asked.count()) > 0; round += 1) {
+          const question = (await asked.locator('legend').innerText()).trim();
+          const legend = question.match(/(\d+)/);
+          expect(legend, 'the check names the position it asks').not.toBeNull();
+          const right = words[Number(legend?.[1]) - 1];
+          const options = asked.getByRole('button');
+          const texts = (await options.allInnerTexts()).map((text) => text.trim());
+          const rightAt = texts.indexOf(right);
+          expect(rightAt, 'the word at the asked position is one of the choices').toBeGreaterThanOrEqual(0);
+          if (first) {
+            // One wrong answer first: the check says so and asks the same position again.
+            const wrongAt = texts.findIndex((text) => text !== right);
+            expect(wrongAt, 'the choices hold a wrong word').toBeGreaterThanOrEqual(0);
+            await options.nth(wrongAt).click();
+            await expect(feedback).toHaveText('That is not right. Look at your paper again.');
+            first = false;
+          }
+          await options.nth(rightAt).click();
+          // The next position (another question) or the end, before the next round reads the question.
+          await expect(passed.or(asked.locator('legend').filter({ hasNotText: question })).first()).toBeVisible();
+        }
+        // Every position answered: one answer was wrong at first, so the end says that not all were right at once.
+        await expect(passed).toHaveText(
+          'You found every word, but not all at the first try. Correct those words on your paper.',
+        );
+      } finally {
+        const done = sheet.getByRole('button', { name: 'Done', exact: true });
+        if (await done.isVisible()) await done.click();
+        else await page.keyboard.press('Escape');
+      }
+      await expect(sheet).toHaveCount(0);
       if (await page.getByRole('dialog', { name: 'Settings' }).isVisible()) {
         await closeSheet(page, page.getByRole('dialog', { name: 'Settings' }));
       }
