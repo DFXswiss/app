@@ -85,6 +85,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ConnectMail from '../components/home/wallet/connect-mail';
 import type { WalletType } from '../contexts/wallet.context';
 import { useUserGuard } from '../hooks/guard.hook';
+import { LOGIN_RETURN_KEY, pendingLoginReturnTarget } from '../util/login-return';
 
 function GuardedSettings(): JSX.Element {
   useUserGuard('/login');
@@ -178,5 +179,23 @@ describe('the verification-call link from the mail through the sign-in', () => {
     await mailCallbackFrom('/settings?code=kyc-hash&a=call&user=a%40b.example');
 
     expect(mockHandling.redirectPath).toBe('/settings?a=call');
+  });
+
+  // A wallet sign-in that loads /login again (a reload, the return of an external wallet) finds the section in this
+  // tab's store (LOGIN_RETURN_KEY): exactly the constant, nothing else of the address bar.
+  it('keeps exactly the section in the store of this tab for a sign-in that loads /login again', async () => {
+    await mailCallbackFrom('/settings?code=kyc-hash&a=call&user=a%40b.example&session=token');
+
+    expect(pendingLoginReturnTarget()).toBe('/settings?a=call');
+    const stored = JSON.parse(sessionStorage.getItem(LOGIN_RETURN_KEY) ?? 'null') as { path?: unknown };
+    expect(stored.path).toBe('/settings?a=call');
+    expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).not.toMatch(/code|user|session|kyc-hash|token/);
+  });
+
+  it('keeps nothing in the store for another value of the anchor', async () => {
+    await mailCallbackFrom('/settings?a=delete');
+
+    expect(pendingLoginReturnTarget()).toBeUndefined();
+    expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
   });
 });

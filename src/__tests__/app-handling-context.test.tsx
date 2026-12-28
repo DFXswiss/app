@@ -237,6 +237,71 @@ describe('AppHandlingContextProvider', () => {
     });
   });
 
+  // The verification-call link of the mails (LOGIN_RETURN_ANCHORS): a wallet sign-in that loads /login again (a reload,
+  // the return of an external wallet) still returns to the section the guard of /settings kept. Each case unmounts the
+  // provider and mounts it again, as a page load of the tab does.
+  describe('the verification-call section across a page load of the sign-in', () => {
+    const SECTION = '/settings?a=call';
+
+    afterEach(() => sessionStorage.removeItem(LOGIN_RETURN_KEY));
+
+    it('keeps the section the guard set for the next page load of this tab', async () => {
+      const first = await renderProvider({ pathname: '/login' });
+      act(() => ctx.setRedirectPath(SECTION));
+      first.unmount();
+
+      await renderProvider({ pathname: '/login' });
+      expect(ctx.redirectPath).toBe(SECTION);
+    });
+
+    it('restores a consumed section no more: it is used once', async () => {
+      rememberLoginReturn(SECTION);
+      const first = await renderProvider({ pathname: '/login' });
+      expect(ctx.redirectPath).toBe(SECTION);
+      act(() => ctx.setRedirectPath(undefined));
+      first.unmount();
+
+      await renderProvider({ pathname: '/login' });
+      expect(ctx.redirectPath).toBeUndefined();
+      expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+    });
+
+    it('restores no section older than 30 minutes', async () => {
+      rememberLoginReturn(SECTION, Date.now() - LOGIN_RETURN_TTL_MS - 1);
+      await renderProvider({ pathname: '/login' });
+      expect(ctx.redirectPath).toBeUndefined();
+      expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+    });
+
+    it('prefers a stored kyc redirect', async () => {
+      rememberLoginReturn(SECTION);
+      sessionStorage.setItem('dfx.kyc.redirect', '/kyc?wallet=RealUnit');
+      try {
+        await renderProvider({ pathname: '/login' });
+        expect(ctx.redirectPath).toBe('/kyc?wallet=RealUnit');
+      } finally {
+        sessionStorage.removeItem('dfx.kyc.redirect');
+      }
+    });
+
+    // No other value of the anchor and no other parameter (code=, user=, session=) is kept for a page load, nor restored
+    // from the store when something else wrote it there.
+    it.each(['/settings?a=call&code=kyc-hash', '/settings?a=delete', '/settings?a=call&session=token'])(
+      'keeps %s for no page load',
+      async (path) => {
+        const first = await renderProvider({ pathname: '/login' });
+        act(() => ctx.setRedirectPath(path));
+        expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+        first.unmount();
+
+        sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify({ path, at: Date.now() }));
+        await renderProvider({ pathname: '/login' });
+        expect(ctx.redirectPath).toBeUndefined();
+        expect(sessionStorage.getItem(LOGIN_RETURN_KEY)).toBeNull();
+      },
+    );
+  });
+
   it('leaves the redirect unset when sessionStorage.getItem throws', async () => {
     const original = window.sessionStorage;
     Object.defineProperty(window, 'sessionStorage', {
