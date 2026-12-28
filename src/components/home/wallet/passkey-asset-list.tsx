@@ -1,7 +1,8 @@
 import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
-import { useContext, useState, type JSX, type ReactNode } from 'react';
+import { useContext, useId, useState, type JSX, type ReactNode } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { addressGroups } from './passkey-bitcoin';
 import {
   formatAssetBalance,
   formatFiatHolding,
@@ -10,6 +11,7 @@ import {
   type ShownPortfolioRow,
 } from './passkey-portfolio';
 import { GlassDesignContext } from './passkey-glass/context';
+import { GlassFold } from './passkey-glass/fold';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
@@ -64,6 +66,7 @@ interface PasskeyAssetListProps {
   onCopyAddress?: (address: string) => void;
 }
 
+const ASSET_PREVIEW = 2;
 const FIAT_NAMES: Record<FiatHoldingCurrency, string> = { EUR: 'Euro', CHF: 'Swiss franc' };
 
 // The icon the app's asset selectors show for a symbol (an asset's or a fiat currency's; they name the variant by the
@@ -170,6 +173,8 @@ export default function PasskeyAssetList({
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [all, setAll] = useState(false);
+  const listId = useId();
 
   function toggle(key: string): void {
     setExpanded((current) => {
@@ -185,20 +190,27 @@ export default function PasskeyAssetList({
   // shows the Bitcoin icon in place of the label over the address.
   const icons = FeatureFlags.walletAssetIcons;
 
-  function addressPanel(id: string, expand: NonNullable<RowView['expand']>): JSX.Element {
+  function addressPanel(id: string, title: string, expand: NonNullable<RowView['expand']>): JSX.Element {
     const row = expand.read();
     return (
       <div id={id} data-testid="passkey-asset-address" className="border-t border-dfxGray-400">
         <div className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2">
           <div className="min-w-0">
-            {expand.labelIcon ? (
+            {/* The glass row names no kind of address: On-Chain, Spark and Lightning belong to Receive. */}
+            {glass ? (
+              <b className="text-sm font-semibold">{t('Address')}</b>
+            ) : expand.labelIcon ? (
               <AssetIcon icon={expand.labelIcon} label={row.label} />
             ) : (
               <b className="font-medium">{row.label}</b>
             )}
             {/* The Spark address is no on-chain address: it gets no chain. */}
-            {'address' in row && expand.family !== 'spark' && <PasskeyOnchainIcon className="ml-1" />}
-            {'address' in row ? (
+            {!glass && 'address' in row && expand.family !== 'spark' && <PasskeyOnchainIcon className="ml-1" />}
+            {'address' in row && glass ? (
+              <p className="break-words font-mono text-sm leading-[1.43] [font-feature-settings:'calt'_0]">
+                {addressGroups(row.address).join(' ')}
+              </p>
+            ) : 'address' in row ? (
               <p
                 className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"
                 title={row.address}
@@ -213,7 +225,7 @@ export default function PasskeyAssetList({
             <button
               type="button"
               className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              aria-label={`${t('Copy address')} ${row.label}`}
+              aria-label={`${t('Copy address')} ${glass ? title : row.label}`}
               onClick={() => expand.onCopy(row.address)}
             >
               <CopyIcon />
@@ -287,7 +299,7 @@ export default function PasskeyAssetList({
             {view.below}
           </div>
         )}
-        {open && view.expand && addressPanel(panelId, view.expand)}
+        {open && view.expand && addressPanel(panelId, view.title, view.expand)}
       </li>
     );
   }
@@ -423,11 +435,22 @@ export default function PasskeyAssetList({
     };
   }
 
+  // The glass list shows the first two assets; from the third on it folds.
+  function listOf(views: RowView[]): JSX.Element {
+    const folds = Boolean(glass) && views.length > ASSET_PREVIEW;
+    return (
+      <>
+        <ul id={listId}>{(folds && !all ? views.slice(0, ASSET_PREVIEW) : views).map(rowOf)}</ul>
+        {folds && <GlassFold expanded={all} controls={listId} onToggle={() => setAll(!all)} />}
+      </>
+    );
+  }
+
   let body: JSX.Element;
   if (networkRows) {
-    body = <ul>{networkRows.map((item, index) => rowOf(networkView(item), index))}</ul>;
+    body = listOf(networkRows.map(networkView));
   } else if (rows && rows.length > 0) {
-    body = <ul>{rows.map((row, index) => rowOf(holdingView(row), index))}</ul>;
+    body = listOf(rows.map(holdingView));
   } else if (rows) {
     body = <p className="px-4 py-4 text-dfxGray-800">{t('No assets yet')}</p>;
   } else if (failed) {

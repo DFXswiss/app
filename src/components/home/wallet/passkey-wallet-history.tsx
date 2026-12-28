@@ -1,7 +1,9 @@
 import type { JSX, ReactNode } from 'react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassDesignContext } from './passkey-glass/context';
+import { GlassFold } from './passkey-glass/fold';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { GLASS_BUY_ICON, GLASS_RECEIVE_ICON, GLASS_SEND_ICON, RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
@@ -51,6 +53,7 @@ export interface PasskeyHistory {
   truncated?: boolean;
 }
 
+const HISTORY_OPEN = 10;
 export const HISTORY_TRUNCATED = 'Only your most recent transactions are shown.';
 
 const icons: Record<PasskeyTx['type'] | 'clock' | 'failed', string> = {
@@ -106,6 +109,7 @@ export default function PasskeyWalletHistory({
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
   const marker = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   useEffect(() => {
@@ -205,7 +209,6 @@ export default function PasskeyWalletHistory({
                       </span>
                     )}
                     {tx.date || kind}
-                    {glass && tx.onchain && <PasskeyOnchainIcon className="ml-1" />}
                     {glass && tx.date && <span className="block text-sm font-normal text-dfxGray-800">{kind}</span>}
                     {tx.pending && (
                       <span className="block font-semibold text-dfxYellow-700">
@@ -292,27 +295,6 @@ export default function PasskeyWalletHistory({
               {translate('screens/home', 'Show more')}
             </button>
           )}
-          {glass && (history.items.length > preview || history.hasMore) && (
-            <button
-              type="button"
-              data-glass="history-fold"
-              aria-expanded={expanded}
-              aria-controls={historyId}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {translate('screens/home', expanded ? 'Show less' : 'Show all')}
-              <svg
-                viewBox="0 0 24 24"
-                className={expanded ? 'h-5 w-5 rotate-180' : 'h-5 w-5'}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                aria-hidden="true"
-              >
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            </button>
-          )}
           {expanded && loading && (
             <div aria-label={translate('screens/home', 'Loading more transactions')}>
               {[0, 1, 2].map((i) => (
@@ -336,17 +318,39 @@ export default function PasskeyWalletHistory({
           )}
         </>
       )}
-      {children}
     </>
   );
+  // More than ten entries scroll inside the glass card, so Show less stays in sight.
+  const long = Boolean(history && (history.items.length > HISTORY_OPEN || history.hasMore));
+  function toggle(): void {
+    flushSync(() => setExpanded(!expanded));
+    // The card changes its height by up to a screen: it starts at the top of the window again.
+    if (long) card.current?.scrollIntoView?.({ block: 'start' });
+  }
   return (
-    <section
-      id={glass ? historyId : undefined}
-      className="mt-[32px] grid text-left text-dfxBlue-800"
-      aria-label={translate('screens/home', 'History')}
-    >
+    <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={translate('screens/home', 'History')}>
       <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>
-      {glass ? <div className="passkey-history-card">{rows}</div> : rows}
+      {glass ? (
+        <div ref={card} className="passkey-history-card">
+          <div
+            id={historyId}
+            className="passkey-history-rows"
+            data-long={(expanded && long) || undefined}
+            tabIndex={expanded && long ? 0 : undefined}
+          >
+            {rows}
+          </div>
+          {history && (history.items.length > preview || history.hasMore) && (
+            <GlassFold expanded={expanded} controls={historyId} onToggle={toggle} />
+          )}
+          {children}
+        </div>
+      ) : (
+        <>
+          {rows}
+          {children}
+        </>
+      )}
     </section>
   );
 }

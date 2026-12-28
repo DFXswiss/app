@@ -407,7 +407,7 @@ test.describe('Passkey wallet home states', () => {
       account: { history: [DESK_UNCONFIRMED, DESK_SENT, ...historyRows(5)], historyComplete: false },
     });
     await expect(page.getByText('Unconfirmed').first()).toBeVisible();
-    await page.getByRole('button', { name: 'Show all' }).click();
+    await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByText('Only your most recent transactions are shown.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-home-history-capped.png');
   });
@@ -1318,7 +1318,7 @@ test.describe('Passkey payments in the history', () => {
     await expect(preview.nth(1)).toBeVisible();
     await expect(history.getByText('Received Bitcoin', { exact: true })).toHaveCount(0);
     await shot(page, 'passkey-home-outgoing.png');
-    await history.getByRole('button', { name: 'Show all', exact: true }).click();
+    await history.getByRole('button', { name: 'Show more', exact: true }).click();
     await expect(preview).toHaveCount(3);
     await expect(history.getByText('Received Bitcoin', { exact: true })).toHaveClass('sr-only');
     await expect(preview.nth(2)).toHaveAccessibleName(/Received Bitcoin/);
@@ -1947,7 +1947,7 @@ async function openWithBusinessHistory(
 async function openBusinessWallet(page: Page): Promise<BusinessState> {
   const state = await openWithBusinessHistory(page);
   await expect(page.getByRole('button', { name: /^Swapped/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Show all' }).click();
+  await page.getByRole('button', { name: 'Show more' }).click();
   return state;
 }
 

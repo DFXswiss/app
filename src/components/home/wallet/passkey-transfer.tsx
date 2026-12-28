@@ -18,6 +18,7 @@ import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { Lnurl } from '../../../util/lnurl';
 import {
+  addressGroups,
   amountSats,
   amountText,
   bitcoinAddressHint,
@@ -837,10 +838,6 @@ function CameraSurface({
       {children}
     </div>
   );
-}
-
-function addressGroups(address: string): string[] {
-  return address.match(/.{1,4}/g) ?? [];
 }
 
 export function PasskeyReceivePanel({

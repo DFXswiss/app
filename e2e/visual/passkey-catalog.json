@@ -1038,7 +1038,7 @@
       "id": "history-populated",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-history-populated",
-      "description": "The first two transactions and Show all"
+      "description": "The first two transactions and Show more"
     },
     {
       "id": "history-expanded",

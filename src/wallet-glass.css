@@ -283,7 +283,6 @@
     }
   }
 
-  .dfx-wallet-glass [data-testid='passkey-asset-address'] button.bg-white,
   .dfx-wallet-glass #passkey-wallet-details button.bg-white {
     --glass-fill: var(--glass-ground);
   }
@@ -891,13 +890,49 @@
     background: var(--glass-surface);
     border-radius: var(--glass-group-radius);
 
-    & > :not(section) {
+    & > :not(section, .passkey-history-rows),
+    & > .passkey-history-rows > * {
       min-inline-size: 0;
       padding-inline: var(--glass-gutter);
       overflow-wrap: anywhere;
     }
 
-    & > [data-testid^='passkey-history-'] {
+    & > .passkey-history-rows {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-auto-rows: max-content;
+      min-inline-size: 0;
+    }
+
+    /* Ten rows, or what fits above the dock: from there on the rows scroll under Show less. */
+    &:has(> [data-long]) {
+      --history-top: max(12px, env(safe-area-inset-top));
+      scroll-margin-block-start: var(--history-top);
+      max-block-size: calc(100dvh - var(--glass-home-dock-reserve) - var(--history-top));
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+
+    & > [data-long] {
+      max-block-size: 660px;
+      overflow-y: auto;
+      outline-offset: -3px;
+
+      & > :last-child {
+        padding-block-end: 24px;
+      }
+
+      &::after {
+        position: sticky;
+        inset-block-end: 0;
+        block-size: 24px;
+        margin-block-start: -24px;
+        background: linear-gradient(transparent, var(--glass-surface));
+        content: '';
+        pointer-events: none;
+      }
+    }
+
+    & [data-testid^='passkey-history-']:is(button, a, div) {
       position: relative;
       border: none;
       outline-offset: -3px;
@@ -935,12 +970,14 @@
       }
     }
 
-    & > :first-child {
+    & > :first-child,
+    & > .passkey-history-rows > :first-child {
       border-start-start-radius: var(--glass-group-radius);
       border-start-end-radius: var(--glass-group-radius);
     }
 
-    & > :last-child {
+    & > :last-child,
+    & > .passkey-history-rows:last-child > :last-child {
       border-end-start-radius: var(--glass-group-radius);
       border-end-end-radius: var(--glass-group-radius);
     }
@@ -981,16 +1018,66 @@
     }
   }
 
-  .dfx-wallet-glass [data-glass='history-fold'] {
+  .dfx-wallet-glass [data-glass='fold'] {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
+    inline-size: 100%;
     min-block-size: var(--glass-circle);
     border-block-start: var(--glass-hairline) solid var(--glass-divider);
     outline-offset: -3px;
-    color: var(--glass-ink);
+    color: var(--glass-secondary);
     font-weight: 500;
+  }
+
+  /* An asset row: its icon at 28px, the line between two rows inside the card's gutter, the address without one. */
+  .dfx-wallet-glass [data-testid='passkey-asset-row'] {
+    border: 0;
+
+    & + &::before {
+      display: block;
+      margin-inline: var(--glass-gutter);
+      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+      content: '';
+    }
+
+    & [data-testid='passkey-asset-icon'],
+    & [data-testid='passkey-asset-icon-placeholder'] {
+      inline-size: 28px;
+      block-size: 28px;
+
+      & > *,
+      & > * > svg {
+        inline-size: 100% !important;
+        block-size: 100% !important;
+      }
+    }
+
+    & [data-testid='passkey-asset-value'] > :first-child {
+      font-weight: 600;
+    }
+
+    & [data-testid='passkey-asset-value'] > .text-dfxBlue-400,
+    & [data-testid='passkey-asset-address'] b {
+      color: var(--glass-label);
+    }
+
+    & > [data-testid='passkey-asset-address'] {
+      border: 0;
+      padding-block-end: 4px;
+    }
+
+    @media (max-width: 359px) {
+      & > * {
+        padding-inline: 12px;
+      }
+
+      & [data-testid='passkey-asset-value'] {
+        padding-inline-start: 0;
+        font-size: 14px;
+      }
+    }
   }
 
   /* The payment prompt is mounted next to the router, outside the layout provider. */
@@ -2074,10 +2161,15 @@
     font-weight: 600;
     line-height: 1.35;
 
-    /* The rate stays on one line beside "Details" on the narrowest phones, as its placeholder does. */
-    @media (max-width: 359px) {
+    /* The rate stays on one line beside "Details" in a narrow box, as its placeholder does: on the narrowest phones and
+       in the right column of a phone held sideways. */
+    @container (max-width: 300px) {
       font-size: 14px;
     }
+  }
+
+  .dfx-wallet-glass .wtk-ratebox {
+    container-type: inline-size;
   }
 
   .dfx-wallet-glass .wtk-rate-control {

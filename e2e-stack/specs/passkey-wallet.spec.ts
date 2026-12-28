@@ -923,7 +923,7 @@ test.describe('Passkey wallet with wallet-api', () => {
         await reloadUntilShown(page, confirmed);
       }
 
-      const all = history.getByRole('button', { name: 'Show all' });
+      const all = history.getByRole('button', { name: 'Show more' });
       const less = history.getByRole('button', { name: 'Show less' });
       const newestFirst = [...payments].reverse();
       if (!switchOn('walletGlassDesign')) {

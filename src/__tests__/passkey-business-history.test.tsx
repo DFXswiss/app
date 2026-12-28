@@ -565,7 +565,7 @@ describe('PasskeyBusinessHistory', () => {
           </GlassDesignContext.Provider>
         </MemoryRouter>,
       );
-      const fold = await screen.findByRole('button', { name: 'Show all' });
+      const fold = await screen.findByRole('button', { name: 'Show more' });
       expect(screen.getByText('Swap')).toHaveClass('block', 'text-dfxGray-800');
       expect(screen.getByText('Buy')).toHaveClass('block', 'text-dfxGray-800');
       expect(screen.getAllByTestId('passkey-history-row')).toHaveLength(2);

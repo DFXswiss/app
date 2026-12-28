@@ -464,6 +464,42 @@ describe('PasskeyAssetList', () => {
       expect(within(euro).getByTestId('passkey-asset-name').children).toHaveLength(2);
     });
 
+    it('shows the whole address in groups under a glass row, without the kind of address', () => {
+      const shown = addresses('Bitcoin');
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyAssetList rows={[mainnetRow]} currency="EUR" addresses={shown} />
+        </GlassDesignContext.Provider>,
+      );
+      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      expect(screen.queryByTestId('passkey-asset-address')).toBeNull();
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      const panel = screen.getByTestId('passkey-asset-address');
+      const { address } = shown.read() as { address: string };
+      expect(within(panel).getByText('Address')).toBeInTheDocument();
+      expect(within(panel).getByText((address.match(/.{1,4}/g) as string[]).join(' '))).toBeInTheDocument();
+      expect(within(panel).queryByTestId('passkey-onchain-icon')).toBeNull();
+      fireEvent.click(within(panel).getByRole('button', { name: 'Copy address Bitcoin' }));
+      expect(shown.onCopy).toHaveBeenCalledWith(address);
+      fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
+      expect(screen.queryByTestId('passkey-asset-address')).toBeNull();
+    });
+
+    it('folds the glass list from the third asset on', () => {
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyAssetList rows={[mainnetRow, euroRow, rows[1]]} currency="EUR" />
+        </GlassDesignContext.Provider>,
+      );
+      expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(2);
+      const fold = screen.getByRole('button', { name: 'Show more' });
+      expect(fold).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(fold);
+      expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(3);
+      fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+      expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(2);
+    });
+
     it('shows no icon and every subtitle while the switch is off', () => {
       FeatureFlags.walletAssetIcons = false;
       render(<PasskeyAssetList rows={[mainnetRow, euroRow]} currency="EUR" addresses={addresses('Bitcoin')} />);

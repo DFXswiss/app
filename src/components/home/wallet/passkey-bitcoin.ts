@@ -263,6 +263,11 @@ export function bitcoinAddressHint(network: PasskeyBitcoinNetwork): string {
   return ADDRESS_HINT[network];
 }
 
+// An address in groups of four.
+export function addressGroups(address: string): string[] {
+  return address.match(/.{1,4}/g) ?? [];
+}
+
 // First and last characters, with an ellipsis once the value is longer than both ends plus two.
 export function shortMiddle(value: string, head = 10, tail = 8): string {
   if (value.length <= head + tail + 2) return value;

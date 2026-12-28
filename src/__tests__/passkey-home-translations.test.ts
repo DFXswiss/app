@@ -137,7 +137,6 @@ const addedHomeKeys = [
   'To your bank account',
   'Send to a contact',
   'Available soon',
-  'Show all',
   'Show less',
   'Show more',
   'That is all your transactions.',

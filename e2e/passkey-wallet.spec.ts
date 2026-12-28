@@ -2111,12 +2111,12 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await expect(page.getByText('Bitcoin purchase')).toHaveClass('sr-only');
     await expect(page.getByText('Payout pending')).toHaveCount(0);
-    const showMore = page.getByRole('button', { name: 'Show all' });
+    const showMore = page.getByRole('button', { name: 'Show more' });
     const historyCard = page.locator('.passkey-history-card');
     await expect(historyCard).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(historyCard).toHaveCSS('border-radius', '26px');
     await expect(historyCard.getByTestId('passkey-history-row')).toHaveCount(2);
-    await expect(historyCard.getByRole('button', { name: 'Show all' })).toHaveCSS('border-top-style', 'solid');
+    await expect(historyCard.getByRole('button', { name: 'Show more' })).toHaveCSS('border-top-style', 'solid');
     await expect(page.getByTestId('passkey-history-row')).toHaveCount(2);
     await showMore.scrollIntoViewIfNeeded();
     await expect(showMore).toBeInViewport();
@@ -2213,7 +2213,7 @@ test.describe('Passkey wallet design', () => {
       };
     });
     await openWallet(page);
-    await page.getByRole('button', { name: 'Show all' }).click();
+    await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByText('Could not load transactions.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await waitForGlassRest(page);
@@ -2247,7 +2247,7 @@ test.describe('Passkey wallet design', () => {
       };
     });
     await openWallet(page);
-    await page.getByRole('button', { name: 'Show all' }).click();
+    await page.getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByLabel('Loading more transactions')).toBeVisible();
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-loading.png', { fullPage: true });
