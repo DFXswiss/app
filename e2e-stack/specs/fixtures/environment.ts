@@ -17,10 +17,11 @@
  *   code pass. A refused attempt is logged as blocked and fails the test, also when it was made at module level.
  * - The browser's allowed requests go out through the guard's own HTTP client (passOn), not through the browser. The
  *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
- *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; that answer names its
- *   own address in the header of fixtures/guard-final-url.ts, because the browser sees it under the first. Each hop is
- *   logged with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request
- *   fixtures give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; after any redirect
+ *   that answer names its own address in the header of fixtures/guard-final-url.ts, because the browser sees it under
+ *   the first, and a direct answer never carries that header. Each hop is logged with the times the guard measured
+ *   (`timing: "guard"`); `fetch` goes through the same client. The request fixtures give only the total time
+ *   (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
  * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
  *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
  *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
@@ -549,6 +550,7 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
     }
     let body: Buffer | null = request.postDataBuffer();
     let passed: Passed;
+    let redirects = 0;
     for (let hop = 0; ; hop += 1) {
       try {
         passed = await passOn(method, url, headers, body);
@@ -579,11 +581,14 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
       body = keepBody ? body : null;
       method = method2;
       url = next;
+      redirects += 1;
     }
 
-    // The browser gets the final answer under the address it asked for; after a redirect the answer names its real
-    // address in GUARD_FINAL_URL_HEADER, so a test can refuse what did not come from the address it checked.
-    const answerHeaders = url === firstUrl ? passed.headers : { ...passed.headers, [GUARD_FINAL_URL_HEADER]: url };
+    // The browser gets the final answer under the address it asked for. After at least one redirect - also a chain that
+    // returns to the address asked - the answer names its real address in GUARD_FINAL_URL_HEADER, so a test can refuse
+    // every redirected answer; a direct answer never carries it, not even when the server sent one itself.
+    const { [GUARD_FINAL_URL_HEADER]: _planted, ...ownHeaders } = passed.headers;
+    const answerHeaders = redirects > 0 ? { ...ownHeaders, [GUARD_FINAL_URL_HEADER]: url } : ownHeaders;
     const { outcome, reason } = await fulfilOrAborted(
       route,
       { status: passed.status, headers: answerHeaders, body: passed.body },

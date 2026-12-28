@@ -21,6 +21,7 @@ import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
 import { runSwitchSet } from './feature-switches';
+import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 import type { AllowedRequest, EnvironmentAddresses } from './test-environments';
 
 export const STAND_IN_NAME = 'stand-in';
@@ -140,6 +141,8 @@ export async function startStandIn(): Promise<StandIn> {
   const closed = http.createServer();
   const unreachablePort = await listen(closed);
   await new Promise<void>((resolve) => closed.close(() => resolve()));
+  // The addresses whose round-trip challenge has gone out and is on its way back (via=round-trip, below).
+  const roundTrips = new Set<string>();
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://stand-in');
     hits.push(`${request.method} ${url.pathname}`);
@@ -185,13 +188,33 @@ export async function startStandIn(): Promise<StandIn> {
         });
       });
     } else if (url.pathname === '/v1/auth/challenge') {
-      // A company challenge; with via=redirect it is answered through a redirect to the same path and address, which
-      // the guard follows itself (environment-checks/challenge-redirect.check.ts).
+      // A company challenge, which the guard follows itself through any redirect
+      // (environment-checks/challenge-redirect.check.ts):
+      // - via=redirect: a redirect to the same path and address without `via`;
+      // - via=round-trip: A -> B -> A, a redirect to via=back, which redirects back to exactly the first address; the
+      //   second arrival there answers the challenge, so the final address equals the one asked;
+      // - via=planted: a direct answer that carries the guard's header itself, which the guard removes.
       const address = url.searchParams.get('address') ?? '';
-      if (url.searchParams.get('via') === 'redirect') {
-        response.writeHead(302, { location: `/v1/auth/challenge?address=${encodeURIComponent(address)}` });
+      const challengeAt = (via: string | null): string =>
+        `/v1/auth/challenge?address=${encodeURIComponent(address)}${via === null ? '' : `&via=${via}`}`;
+      const redirectTo = (location: string): void => {
+        response.writeHead(302, { location });
         response.end();
-      } else json(200, { challenge: `stand-in challenge for ${address}` });
+      };
+      const via = url.searchParams.get('via');
+      if (via === 'redirect') redirectTo(challengeAt(null));
+      else if (via === 'back') redirectTo(challengeAt('round-trip'));
+      else if (via === 'round-trip' && !roundTrips.has(address)) {
+        roundTrips.add(address);
+        redirectTo(challengeAt('back'));
+      } else if (via === 'planted') {
+        const text = JSON.stringify({ challenge: `stand-in challenge for ${address}` });
+        response.writeHead(200, { 'content-type': 'application/json', [GUARD_FINAL_URL_HEADER]: `${outside}/planted` });
+        response.end(text);
+      } else {
+        roundTrips.delete(address);
+        json(200, { challenge: `stand-in challenge for ${address}` });
+      }
     } else if (url.pathname === '/v1/slow') setTimeout(() => json(200, { slow: true }), 150);
     else if (url.pathname === '/v1/delayed') setTimeout(() => json(200, { delayed: true }), 500);
     else if (url.pathname === '/v1/trickle') {

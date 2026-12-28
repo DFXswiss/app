@@ -8,9 +8,10 @@
  * Wallet.signMessage and recovered by ethers to the signer's address; the keys 1 and N - 1 at the ends of the group
  * order; a low s and both values of v; a fresh random key is inside the group order and signs as ethers does; a
  * malformed key or address is refused; the issued challenge is signed only when the page asks for exactly it, from the
- * API of the run, at the challenge path, for the signer's account, in a 200 that came without a redirect, and every
- * other request gets no signature; issuedChallengeOf reads the first address of a redirect chain and the final address
- * from the guard's header or the answer. Every line and branch of evm-signer.ts runs here; the branches RFC 6979 has
+ * API of the run, at the challenge path, for the signer's account, in a 200 that came without any redirect, and every
+ * other request gets no signature; issuedChallengeOf counts a redirect the browser recorded (redirectedFrom) and one
+ * the guard's header names, each on its own, also a round trip back to the address asked, and a header cannot hide a
+ * redirect the browser followed. Every line and branch of evm-signer.ts runs here; the branches RFC 6979 has
  * for a chance below 2^-127 the signer does not carry (see its nonce).
  */
 
@@ -133,6 +134,7 @@ test.describe('evm-signer', () => {
     const issued: IssuedChallenge = {
       apiUrl: `${apiUrl}/`,
       challengeUrl,
+      redirected: false,
       finalUrl: challengeUrl,
       status: 200,
       challenge: 'Sign this challenge: 7d8a0a5f',
@@ -153,15 +155,18 @@ test.describe('evm-signer', () => {
     const refusals: [IssuedChallenge, SignRequest, string][] = [
       [{ ...issued, status: 302 }, asked, 'answered 302, not 200'],
       [{ ...issued, status: 500 }, asked, 'answered 500, not 200'],
+      // any redirect, also a round trip that ends at the address asked
+      [{ ...issued, redirected: true }, asked, `through a redirect (final address ${challengeUrl})`],
       [
-        { ...issued, finalUrl: `https://evil.example${CHALLENGE_PATH}?address=${signer.address}` },
+        { ...issued, redirected: true, finalUrl: `https://evil.example${CHALLENGE_PATH}?address=${signer.address}` },
         asked,
-        `through a redirect to https://evil.example${CHALLENGE_PATH}`,
+        `through a redirect (final address https://evil.example${CHALLENGE_PATH}`,
       ],
+      // a final address other than the one asked, even without a recorded redirect
       [
         { ...issued, finalUrl: `${apiUrl}${CHALLENGE_PATH}?address=${other}` },
         asked,
-        `through a redirect to ${apiUrl}${CHALLENGE_PATH}?address=${other}`,
+        `answered by ${apiUrl}${CHALLENGE_PATH}?address=${other}, not by ${challengeUrl}`,
       ],
       [at(`https://evil.example${CHALLENGE_PATH}?address=${signer.address}`), asked, 'not from the API'],
       [at(`${apiUrl}/v1/auth/other?address=${signer.address}`), asked, `not from ${CHALLENGE_PATH}`],
@@ -177,7 +182,7 @@ test.describe('evm-signer', () => {
     }
   });
 
-  test('issuedChallengeOf names the first address asked and the address that actually answered', () => {
+  test('issuedChallengeOf counts every redirect, of the guard or of the browser, and names both addresses', () => {
     const apiUrl = 'https://dev.api.dfx.swiss/';
     const asked = `https://dev.api.dfx.swiss${CHALLENGE_PATH}?address=0xabc`;
     const elsewhere = `https://dev.api.dfx.swiss${CHALLENGE_PATH}?address=0xdef`;
@@ -192,28 +197,65 @@ test.describe('evm-signer', () => {
       of: ChallengeRequest,
     ): ChallengeAnswer => ({ url: () => url, status: () => status, headers: () => headers, request: () => of });
 
-    // a direct 200: asked and answered at the same address
-    expect(issuedChallengeOf(apiUrl, answer(asked, 200, {}, request(asked)), 'c')).toEqual({
+    const refusal = (issued: IssuedChallenge) => challengeMismatch('0xabc', issued, { message: 'c', address: '0xabc' });
+
+    // a direct 200: asked and answered at the same address, no redirect, signed
+    const direct = issuedChallengeOf(apiUrl, answer(asked, 200, {}, request(asked)), 'c');
+    expect(direct).toEqual({
       apiUrl,
       challengeUrl: asked,
+      redirected: false,
       finalUrl: asked,
       status: 200,
       challenge: 'c',
     });
+    expect(refusal(direct)).toBeUndefined();
+
     // the guard followed a redirect: the browser sees the first address, the header names the final one
     const guarded = issuedChallengeOf(
       apiUrl,
       answer(asked, 200, { [GUARD_FINAL_URL_HEADER]: elsewhere }, request(asked)),
       'c',
     );
-    expect(guarded).toMatchObject({ challengeUrl: asked, finalUrl: elsewhere });
-    expect(challengeMismatch('0xabc', guarded, { message: 'c', address: '0xabc' })).toContain('through a redirect');
+    expect(guarded).toMatchObject({ challengeUrl: asked, redirected: true, finalUrl: elsewhere });
+    expect(refusal(guarded)).toContain('through a redirect');
+
+    // the guard followed A -> B -> A: the final address equals the one asked, and the header alone records the redirect
+    const roundTrip = issuedChallengeOf(
+      apiUrl,
+      answer(asked, 200, { [GUARD_FINAL_URL_HEADER]: asked }, request(asked)),
+      'c',
+    );
+    expect(roundTrip).toMatchObject({ challengeUrl: asked, redirected: true, finalUrl: asked });
+    expect(refusal(roundTrip)).toContain(`through a redirect (final address ${asked})`);
+
     // the browser followed two redirects itself: the chain leads back to the first address
     const chain = request(elsewhere, request(`${asked}&hop=1`, request(asked)));
     expect(issuedChallengeOf(apiUrl, answer(elsewhere, 200, {}, chain), 'c')).toMatchObject({
       challengeUrl: asked,
+      redirected: true,
       finalUrl: elsewhere,
     });
+
+    // the browser followed A -> B -> A itself: every address is the one asked, its own chain records the redirect
+    const browserRoundTrip = issuedChallengeOf(
+      apiUrl,
+      answer(asked, 200, {}, request(asked, request(elsewhere, request(asked)))),
+      'c',
+    );
+    expect(browserRoundTrip).toMatchObject({ challengeUrl: asked, redirected: true, finalUrl: asked });
+    expect(refusal(browserRoundTrip)).toContain('through a redirect');
+
+    // without the guard (ci) a server sends the header with the first address to hide a redirect the browser followed:
+    // the browser's own record decides, the header neither hides it nor moves the final address
+    const hidden = issuedChallengeOf(
+      apiUrl,
+      answer(elsewhere, 200, { [GUARD_FINAL_URL_HEADER]: asked }, request(elsewhere, request(asked))),
+      'c',
+    );
+    expect(hidden).toMatchObject({ challengeUrl: asked, redirected: true, finalUrl: elsewhere });
+    expect(refusal(hidden)).toContain(`through a redirect (final address ${elsewhere})`);
+
     // the redirect itself: its status refuses it
     expect(issuedChallengeOf(apiUrl, answer(asked, 302, {}, request(asked)), 'c').status).toBe(302);
   });

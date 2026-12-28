@@ -95,8 +95,10 @@ wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
 - The key reaches the run in the variable `E2E_COMPANY_WALLET_KEY` (64 hex digits). Without it the test is skipped
   with a message naming what it needs; the other tests of the file run. The test holds the key in Node
   (`specs/fixtures/evm-signer.ts`, only `crypto`) and signs the challenge for the page's wallet; the key never enters
-  the page or the log. It signs only the challenge the API issued for its account, in a 200 answered by the address the
-  page asked (a redirect, also one the guard followed, gets no signature), and only for the one request open.
+  the page or the log. It signs only the challenge the API issued for its account, in a 200 answered directly by the
+  address the page asked, and only for the one request open. Any redirect gets no signature: one the browser recorded,
+  whatever header the answer carries, one the guard followed (its header `x-e2e-guard-final-url`), and a round trip
+  that ends at the address asked.
 - The test reads the position from the sign-in's answer, not from the environment, and records it as an annotation
   `switch`: with `capabilities.canViewPaymentSummary` true it expects the dashboard and a payment summary answered
   with 200; otherwise the screen of an unknown path in its layout and no summary request. The check of the summary
