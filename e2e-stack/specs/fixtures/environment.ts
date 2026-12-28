@@ -223,6 +223,26 @@ export function featureSwitch(name: string): boolean {
   return value;
 }
 
+/**
+ * One feature of the wallet-api the app of this run uses, as that wallet-api names it in `features` of its
+ * GET /v1/wallet/config (no session; on dev a read of the list's GET /v1/wallet/*), asked with the test's `request`
+ * at the run's API address. The test stack's wallet-api runs `loc`, whose features differ from dev's (wallet-api,
+ * src/config/environments/). Recorded on the case as `wallet-api:<name>=on|off`; a wallet-api that answers no boolean
+ * for the feature fails the test.
+ */
+export async function walletApiFeature(request: APIRequestContext, name: string): Promise<boolean> {
+  const response = await request.get(`${CURRENT.info.apiUrl}/v1/wallet/config`);
+  const body = (await response.json().catch(() => null)) as { features?: Record<string, unknown> } | null;
+  const value = response.ok() ? new Map(Object.entries(body?.features ?? {})).get(name) : undefined;
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `wallet-api of ${CURRENT.info.name} names no feature ${name} in GET /v1/wallet/config (HTTP ${response.status()})`,
+    );
+  }
+  base.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
+  return value;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The log of one test
 // ---------------------------------------------------------------------------------------------------------------------

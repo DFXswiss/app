@@ -11,7 +11,8 @@
  * - the imported wallets, the further wallets and the hardware wallets are opened and left; nothing is added (adding
  *   one stores recovery words, keys or addresses at wallet-api, and a hardware wallet needs a device);
  * - DFX Ultra is walked through its explanation and the choice of a setup; its activation is not available yet.
- * The further wallets need wallet-api's wallet management (the desk shows Manage wallets only then); the hardware
+ * The further wallets need wallet-api's feature walletManagement (its GET /v1/wallet/config; off in the test stack's
+ * `loc` wallet-api, where the test is skipped with that reason; on, a refused list fails it); the hardware
  * wallets page shows its devices or, where wallet-api refuses the wallet list, its notice; both are read from what the
  * wallet shows, never assumed. A test whose app switch is off is skipped with the reason.
  *
@@ -28,7 +29,7 @@
  */
 
 import type { Locator, Page } from '@playwright/test';
-import { expect, featureSwitch, test } from '../fixtures/environment';
+import { expect, featureSwitch, test, walletApiFeature } from '../fixtures/environment';
 
 /** Opens Settings from the desk; returns the sheet. */
 async function openSettings(page: Page): Promise<Locator> {
@@ -294,8 +295,14 @@ test.describe('DFX Web Wallet: security and export', () => {
         { type: 'topic-label', description: 'Further wallets list opens' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       test.skip(!featureSwitch('walletManagement'), 'walletManagement is off in this environment: no further wallets');
+      // wallet-api refuses the wallet list (GET /v1/wallet/wallets) with 403 WalletFeatureDisabled while its feature
+      // walletManagement is off, and the sheet then says "Further wallets are not available yet." instead of a list.
+      test.skip(
+        !(await walletApiFeature(request, 'walletManagement')),
+        "this environment's wallet-api has walletManagement off: it lists no further wallets",
+      );
       const { page } = runWallet;
       const settings = await openSettings(page);
       const manage = settings.getByRole('button', { name: /^Manage wallets/ });
@@ -305,7 +312,13 @@ test.describe('DFX Web Wallet: security and export', () => {
       }
       await manage.click();
       const sheet = page.getByRole('dialog', { name: 'Wallets' });
-      await expect(sheet.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
+      const list = sheet.getByRole('list', { name: 'Wallets' });
+      const refused = sheet.getByRole('alert');
+      await expect(list.or(refused).first()).toBeVisible({ timeout: 30_000 });
+      if (await refused.isVisible()) {
+        throw new Error(`The wallet list was refused: ${(await refused.innerText()).trim()}`);
+      }
+      await expect(list).toBeVisible();
       await expect(sheet.getByRole('button', { name: 'Add wallet', exact: true })).toBeEnabled();
       await closeSheet(page, sheet);
     },

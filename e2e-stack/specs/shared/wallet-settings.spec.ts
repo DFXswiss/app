@@ -8,9 +8,9 @@
  * - the display currency: another currency, then the one before (POST /v1/wallet/settings, twice), each answered with a
  *   2xx naming the chosen currency, so the one before is the stored one at the end. The app shows a choice before
  *   wallet-api answers, so the screen alone proves no save. Where the switch walletDataCentral is off (the currency
- *   stays in the browser) or wallet-api answers WalletFeatureDisabled, the test is skipped with that reason. To learn
- *   the second before any choice, the test first reloads the page (switch walletReload; no passkey, no sign-in) and
- *   takes the answer to the desk's read of the settings (GET /v1/wallet/settings);
+ *   stays in the browser) or wallet-api's feature walletSettings is off (its GET /v1/wallet/config, read before any
+ *   choice; the test stack's `loc` wallet-api), the test is skipped with that reason; a save answered
+ *   WalletFeatureDisabled all the same skips it too;
  * - Expert mode: on, then off again (POST /v1/wallet/settings, twice; each choice shows only once wallet-api stored it).
  *   Where wallet-api cannot store it (the line "Expert mode cannot be saved for this wallet yet") the test is skipped
  *   with that reason, read from the screen;
@@ -28,8 +28,8 @@
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the tests plant: nothing.
  */
 
-import type { Locator, Page, Request, Response } from '@playwright/test';
-import { expect, featureSwitch, test } from '../fixtures/environment';
+import type { Locator, Page, Response } from '@playwright/test';
+import { expect, featureSwitch, test, walletApiFeature } from '../fixtures/environment';
 
 /** Opens Settings from the desk; returns the sheet. */
 async function openSettings(page: Page): Promise<Locator> {
@@ -80,38 +80,6 @@ async function settingsBody(answer: Response): Promise<{ code?: unknown; error?:
 async function settingsOff(answer: Response): Promise<boolean> {
   const body = await settingsBody(answer);
   return body !== null && (body.code === SETTINGS_OFF || body.error === SETTINGS_OFF);
-}
-
-/**
- * Reloads the page of the run's wallet and returns the answer to the desk's read of the settings
- * (GET /v1/wallet/settings, once per session), or null where none came in time. The desk reads them only when its
- * session opens, and where wallet-api refuses that read with SETTINGS_OFF the app sends no save of the currency
- * afterwards (passkey-desk.tsx, settingsOff): only a new read tells. The reload (switch walletReload) opens the wallet
- * again with the secret it stored at wallet-api, without the passkey: the test checks that it sent no sign-in and that
- * the desk is back.
- */
-async function reloadReadingSettings(page: Page): Promise<Response | null> {
-  const signIns: string[] = [];
-  const watchSignIn = (request: Request): void => {
-    const pathname = new URL(request.url()).pathname;
-    if (/\/wallet\/authenticate\/(begin|finish)$/.test(pathname)) signIns.push(`${request.method()} ${pathname}`);
-  };
-  const read = page
-    .waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v1/wallet/settings'),
-      { timeout: 60_000 },
-    )
-    .catch(() => null);
-  page.on('request', watchSignIn);
-  try {
-    await page.reload();
-    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
-  } finally {
-    page.off('request', watchSignIn);
-  }
-  expect(signIns, 'the reload signed in again instead of keeping the wallet open').toEqual([]);
-  return read;
 }
 
 /**
@@ -171,21 +139,18 @@ test.describe('DFX Web Wallet: settings', () => {
         { type: 'topic-label', description: 'Display currency changes and changes back' },
       ],
     },
-    async ({ runWallet }) => {
+    async ({ runWallet, request }) => {
       test.skip(
         !featureSwitch('walletDataCentral'),
         'walletDataCentral is off in this environment: the display currency is kept in this browser, wallet-api stores none',
       );
+      // While wallet-api's feature walletSettings is off it refuses the settings read of the session with SETTINGS_OFF,
+      // and then the app saves no choice. With it on, a missing save fails the test below.
+      test.skip(
+        !(await walletApiFeature(request, 'walletSettings')),
+        "this environment's wallet-api has walletSettings off: it stores no display currency",
+      );
       const { page } = runWallet;
-      // Whether wallet-api refused the settings read of the session: then the app saves no choice. Without the switch
-      // walletReload a reload would lock the wallet: the test goes on, and a missing save fails it below.
-      if (featureSwitch('walletReload')) {
-        const read = await reloadReadingSettings(page);
-        expect(read, 'the desk read no settings (GET /v1/wallet/settings) after the reload').not.toBeNull();
-        if (read !== null && (await settingsOff(read))) {
-          test.skip(true, `this environment's wallet-api answers ${SETTINGS_OFF}: it stores no display currency`);
-        }
-      }
       const sheet = await openSettings(page);
       const currencies = sheet.getByRole('group', { name: 'Currency' });
       const before = (await currencies.locator('button[aria-pressed="true"]').innerText()).trim();
