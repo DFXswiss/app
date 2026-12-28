@@ -240,9 +240,11 @@
 
   /* Fields are white on the ground and, inside a white card, in the ground's colour. Neither has a border at rest:
      the focus ring and the red border of a refused value are the only lines. The asset picker of the SDK is a field of
-     its own (58px) with the name as an input inside, which keeps the height of its text. */
+     its own (58px) with the name as an input inside, which keeps the height of its text. A field for the password
+     manager only (sr-only) stays hidden from the eye. */
   .dfx-wallet-glass
     :is(input, select):not(
+      .sr-only,
       [type='checkbox'],
       [type='radio'],
       [type='file'],

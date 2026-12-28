@@ -756,6 +756,10 @@ test.describe('Passkey login', () => {
       ),
     ).toBeChecked();
     await expect(page.getByRole('button', { name: 'Set password' })).toBeVisible();
+    // The username is there for the password manager, not for the eye.
+    const username = await page.getByTestId('passkey-password-username').boundingBox();
+    expect(username?.width).toBeLessThanOrEqual(1);
+    expect(username?.height).toBeLessThanOrEqual(1);
     await expect(page).toHaveScreenshot('passkey-login-password-set.png', { fullPage: true });
 
     await page.getByLabel('Password', { exact: true }).fill('short');
