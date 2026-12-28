@@ -658,6 +658,10 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const prepare = await holdAnswer(page, 'POST', /^\/v1\/wallet\/spark\/send$/);
     await showOnCamera(invoice.invoice);
     await scan(page);
+    // The scanned invoice opens its entry step; Continue starts the prepared send, as in scannedOffer.
+    const entry = page.getByTestId('passkey-spark-send-entry');
+    await expect(entry).toBeVisible({ timeout: 90_000 });
+    await entry.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect.poll(prepare.reached, { timeout: 90_000 }).toBe(true);
     await expect(page.getByTestId('passkey-spark-send-preparing')).toContainText('Preparing the payment…');
     await expect(payment.locator('dt').first()).toHaveText('To');
