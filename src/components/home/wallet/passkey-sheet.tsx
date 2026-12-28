@@ -1,4 +1,4 @@
-import { PropsWithChildren, useContext, useEffect, useId, useLayoutEffect, useRef, type JSX } from 'react';
+import { PropsWithChildren, useContext, useEffect, useId, useRef, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassDesignContext } from './passkey-glass/context';
 
@@ -12,7 +12,6 @@ export default function PasskeySheet({
   onClose,
   busy,
   returnFocus,
-  choice,
   mark = '',
   children,
 }: PropsWithChildren<{
@@ -20,7 +19,6 @@ export default function PasskeySheet({
   onClose: () => void;
   busy?: boolean;
   returnFocus?: HTMLElement | null;
-  choice?: { trigger: HTMLButtonElement; closing: boolean };
   // A class that names the sheet for its styles.
   mark?: string;
 }>): JSX.Element {
@@ -33,20 +31,7 @@ export default function PasskeySheet({
   const close = useRef(onClose);
   const focusTarget = useRef(returnFocus);
   close.current = onClose;
-  const trigger = choice?.trigger;
-  const closing = choice?.closing;
-  useLayoutEffect(() => {
-    if (!trigger) return;
-    const panel = dialog.current as HTMLDivElement;
-    const from = trigger.getBoundingClientRect();
-    const to = panel.getBoundingClientRect();
-    panel.style.setProperty('--choice-x', `${from.left - to.left}px`);
-    panel.style.setProperty('--choice-y', `${from.top - to.top}px`);
-    panel.style.setProperty('--choice-width', `${from.width}px`);
-    panel.style.setProperty('--choice-height', `${from.height}px`);
-  }, [trigger]);
   useEffect(() => {
-    if (closing) return;
     const previous =
       focusTarget.current === undefined ? (document.activeElement as HTMLElement | null) : focusTarget.current;
     focusSheetUnlessInside(dialog.current);
@@ -57,7 +42,7 @@ export default function PasskeySheet({
         dialog.current.querySelectorAll<HTMLElement>(
           'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex="0"]',
         ),
-      ).filter((item) => !item.closest('[inert]'));
+      );
       if (!items.length) {
         event.preventDefault();
         return;
@@ -77,22 +62,16 @@ export default function PasskeySheet({
       document.removeEventListener('keydown', keydown);
       if (previous?.isConnected) previous.focus();
     };
-  }, [closing]);
+  }, []);
   return (
     <div
-      aria-hidden={closing}
-      data-glass={choice && (choice.closing ? 'choice-out' : 'choice-in')}
       className="fixed inset-0 z-50 flex items-end justify-center bg-[rgba(7,36,64,0.5)] sm:items-center sm:p-5"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          if (choice) event.preventDefault();
-          onClose();
-        }
+        if (event.target === event.currentTarget) onClose();
       }}
     >
       <div
         ref={dialog}
-        inert={closing}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"

@@ -79,10 +79,10 @@
     padding-inline: var(--dfx-page-padding-inline);
   }
 
-  #app-root.dfx-wallet-glass .dfx-wallet-content:has(main > .passkey-home-dock) {
+  #app-root.dfx-wallet-glass .dfx-wallet-content:has(main > .passkey-home-dock, [data-testid='passkey-welcome']) {
     padding-block-start: calc(var(--glass-card-top) + env(safe-area-inset-top));
 
-    & main:has(> .passkey-home-dock) {
+    & main:has(> .passkey-home-dock, [data-testid='passkey-welcome']) {
       margin-block-start: 0;
     }
   }
@@ -719,7 +719,7 @@
       border-radius: 999px;
       padding: 0;
 
-      &:is(:active, [data-glass-pressed], [data-choice-pressed]) {
+      &:is(:active, [data-glass-pressed]) {
         --dock-shadow: 0 2px 3px rgb(7 36 64 / 11%);
       }
 
@@ -838,7 +838,7 @@
       clip-path: polygon(var(--dock-outline));
     }
 
-    &:is(:active, [data-glass-pressed], [data-choice-pressed]) {
+    &:is(:active, [data-glass-pressed]) {
       --dock-rim: linear-gradient(rgb(255 255 255 / 35%) 12%, rgb(0 0 0 / 8%) 45%, rgb(0 0 0 / 18%) 82%);
     }
 
@@ -1126,115 +1126,119 @@
     }
   }
 
-  .dfx-wallet-glass .fixed:is([data-glass='choice-in'], [data-glass='choice-out']) {
-    --choice-ease: cubic-bezier(0.28, 0.72, 0.28, 1);
-    align-items: flex-end;
-    background: transparent;
-
-    &::before {
-      position: absolute;
-      inset: 0;
-      background: var(--glass-veil);
-      content: '';
-      animation: wallet-veil 430ms both;
-    }
-
-    & > [role='dialog'] {
-      position: relative;
-      isolation: isolate;
-      overflow: visible;
-      display: flex;
-      flex-direction: column;
-      max-inline-size: var(--glass-sheet-width);
-      border-radius: var(--glass-sheet-radius);
-      background: transparent;
-      box-shadow: none;
-
-      & > div:last-child {
-        min-block-size: 0;
-        border-radius: 0 0 var(--glass-sheet-radius) var(--glass-sheet-radius);
-        overflow-y: auto;
-      }
-
-      &::before {
-        position: absolute;
-        z-index: -1;
-        inset: 0;
-        content: '';
-        border-radius: inherit;
-        background: var(--glass-ground);
-        transform-origin: top left;
-        animation: wallet-choice 430ms var(--choice-ease) both;
-      }
-
-      & > div {
-        animation: wallet-choice-label 215ms ease-out 215ms both;
-      }
-
-      & > [data-glass='sheet-head'] {
-        background: transparent;
-        box-shadow: none;
-
-        &::after {
-          display: none;
-        }
-      }
-    }
-
-    &[data-glass='choice-out'] {
-      &::before {
-        animation: wallet-veil-out 330ms both;
-      }
-
-      & > [role='dialog'] {
-        &::before {
-          animation: wallet-choice-out 230ms var(--choice-ease) 100ms both;
-        }
-
-        & > div {
-          animation: wallet-veil-out 100ms ease-in both;
-        }
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      &::before,
-      & > [role='dialog'] {
-        animation: wallet-veil 150ms both;
-      }
-
-      &[data-glass='choice-out']::before,
-      &[data-glass='choice-out'] > [role='dialog'] {
-        animation-name: wallet-veil-out;
-      }
-
-      & > [role='dialog']::before {
-        border-radius: inherit;
-      }
-
-      & > [role='dialog']::before,
-      & > [role='dialog'] > div {
-        animation: none !important;
-      }
-    }
-  }
-
   .dfx-wallet-glass .passkey-action-choice {
     overflow: hidden;
     border-radius: var(--glass-group-radius);
     background: var(--glass-surface);
 
-    & > button + button {
-      border-top: var(--glass-hairline) solid var(--glass-divider);
+    & > button {
+      position: relative;
+    }
+
+    /* The line between two rows starts at their text. */
+    & > button + button::before {
+      position: absolute;
+      inset: 0 16px auto 68px;
+      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+      content: '';
     }
 
     & > button:enabled:active {
       background: var(--glass-track);
     }
 
+    & > button:enabled .text-dfxGray-800 {
+      color: var(--glass-label);
+    }
+
     & > button:disabled {
       color: var(--glass-secondary);
       opacity: 1;
+    }
+
+    & > button[data-primary='true'] > span.grid.h-10.w-10 {
+      background: var(--wallet-accent, #1e6ef7);
+      color: #fff;
+    }
+  }
+
+  /* The welcome view of an empty wallet: its card is as high as the card with the balance and the chart. */
+  .dfx-wallet-glass .passkey-wallet-welcome {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 12px;
+    min-block-size: 238px;
+    text-align: center;
+  }
+
+  .dfx-wallet-glass .passkey-wallet-access {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-block-end: 3px;
+    border-block-start: var(--glass-hairline) solid rgb(255 255 255 / 30%);
+    padding-block-start: 12px;
+    font-size: 14px;
+    line-height: 1.43;
+    white-space: nowrap;
+
+    @container (max-width: 272px) {
+      gap: 4px;
+      font-size: 13px;
+
+      & > svg {
+        inline-size: 16px;
+        block-size: 16px;
+      }
+    }
+  }
+
+  .dfx-wallet-glass main:has([data-testid='passkey-welcome']) .passkey-action-choice > button {
+    padding-block: 20px;
+
+    & .font-medium {
+      font-weight: 600;
+    }
+  }
+
+  .dfx-wallet-glass main.passkey-choice-main .passkey-action-choice {
+    margin-block-start: 12px;
+  }
+
+  @media (max-width: 639px) {
+    .dfx-wallet-glass main.passkey-choice-main {
+      padding-block-start: calc(env(safe-area-inset-top, 0px) + var(--glass-card-top));
+    }
+  }
+
+  @media (max-height: 740px) {
+    .dfx-wallet-glass .passkey-wallet-welcome {
+      min-block-size: 0;
+      padding-block: 12px;
+    }
+
+    .dfx-wallet-glass main:has([data-testid='passkey-welcome']) .passkey-action-choice > button {
+      padding-block: 8px;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 499px) {
+    .dfx-wallet-glass main:has([data-testid='passkey-welcome']) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--glass-gutter);
+      align-items: center;
+      max-inline-size: none;
+
+      & > :not(header, section) {
+        grid-column: 1 / -1;
+      }
+
+      & > section {
+        margin-block-start: 0;
+      }
     }
   }
 
@@ -1243,48 +1247,6 @@
       opacity: 0;
     }
     to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes wallet-veil-out {
-    from {
-      opacity: 1;
-    }
-    to {
-      opacity: 0;
-    }
-  }
-
-  @keyframes wallet-choice {
-    from {
-      transform: translate(var(--choice-x), var(--choice-y));
-      clip-path: inset(0 calc(100% - var(--choice-width)) calc(100% - var(--choice-height)) 0 round 26px);
-    }
-    to {
-      transform: none;
-      clip-path: inset(0 round var(--glass-sheet-radius));
-    }
-  }
-
-  @keyframes wallet-choice-out {
-    from {
-      transform: none;
-      clip-path: inset(0 round var(--glass-sheet-radius));
-    }
-    to {
-      transform: translate(var(--choice-x), var(--choice-y));
-      clip-path: inset(0 calc(100% - var(--choice-width)) calc(100% - var(--choice-height)) 0 round 26px);
-    }
-  }
-
-  @keyframes wallet-choice-label {
-    from {
-      transform: translateY(8px);
-      opacity: 0;
-    }
-    to {
-      transform: translateY(0);
       opacity: 1;
     }
   }
@@ -1330,7 +1292,7 @@
     border-radius: 50%;
   }
 
-  .dfx-wallet-glass [role='dialog'] > [data-glass='sheet-head'].sticky:not([data-glass^='choice-'] *),
+  .dfx-wallet-glass [role='dialog'] > [data-glass='sheet-head'].sticky,
   .dfx-wallet-glass [role='dialog'].passkey-confirm-sheet > .sticky,
   .dfx-wallet-glass .dfx-modal-header {
     background: var(--glass-ground);
@@ -2157,15 +2119,11 @@
   }
 
   .dfx-wallet-glass .wtk-rate-value {
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 1.35;
-
     /* The rate stays on one line beside "Details" in a narrow box, as its placeholder does: on the narrowest phones and
        in the right column of a phone held sideways. */
-    @container (max-width: 300px) {
-      font-size: 14px;
-    }
+    font-size: clamp(13px, 4.7cqi, 16px);
+    font-weight: 600;
+    line-height: 21.6px;
   }
 
   .dfx-wallet-glass .wtk-ratebox {

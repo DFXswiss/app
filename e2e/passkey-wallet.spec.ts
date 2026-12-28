@@ -1577,117 +1577,11 @@ test.describe('Passkey wallet design', () => {
     }
   });
 
-  test('ignores clicks on Buy until the Receive sheet finishes opening', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.clock.install();
-    await openWallet(page);
-    let signIns = 0;
-    await page.route('**/v1/auth/signMessage*', (route) => {
-      signIns += 1;
-      return route.fallback();
-    });
-    const trigger = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Receive or buy' });
-    await expect(trigger).toBeEnabled();
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-    const url = page.url();
-    await trigger.click();
-    const sheet = page.getByRole('dialog', { name: 'Receive' });
-    await expect(sheet).toBeVisible();
-    // An option that cannot be used yet has no role: the test finds it by its text, as a finger does by its place.
-    const buy = await sheet.locator('button').filter({ hasText: /^Buy/ }).boundingBox();
-    if (!buy) throw new Error('Buy is missing');
-    const pressBuy = () => page.mouse.click(buy.x + buy.width / 2, buy.y + buy.height / 2);
-    for (const wait of [0, 429]) {
-      await page.clock.runFor(wait);
-      await pressBuy();
-      await expect(sheet).toBeVisible();
-      expect(page.url()).toBe(url);
-      expect(signIns).toBe(0);
-    }
-    await page.clock.runFor(1);
-    await pressBuy();
-    await expect(page.locator('[data-glass="choice-out"]')).toBeVisible();
-    await page.clock.runFor(330);
-    await expect(sheet).not.toBeAttached();
-    await page.clock.resume();
-    await expect.poll(() => signIns).toBeGreaterThan(0);
-  });
-
-  test('blocks the next dock tap while the sheet shrinks back to its trigger', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.clock.install();
-    await openWallet(page);
-    const dock = page.getByRole('navigation', { name: 'Actions' });
-    const trigger = dock.getByRole('button', { name: 'Receive or buy' });
-    await expect(trigger).toBeEnabled();
-    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-    const shadow = () => trigger.evaluate((node) => getComputedStyle(node).getPropertyValue('--dock-shadow'));
-    const resting = await shadow();
-    const other = dock.getByRole('button', { name: 'Send or sell' });
-    await trigger.click();
-    expect(await shadow()).not.toBe(resting);
-    const dialog = page.getByRole('dialog', { name: 'Receive' });
-    await expect(dialog).toBeVisible();
-    await page.clock.runFor(90);
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(trigger).not.toHaveAttribute('data-choice-pressed');
-    expect(await shadow()).toBe(resting);
-    const position = await other.boundingBox();
-    if (!position) throw new Error('Send is missing');
-    await page.keyboard.press('Escape');
-    const closing = page.locator('[data-glass="choice-out"]');
-    await expect(closing).toBeVisible();
-    await page.mouse.click(position.x + position.width / 2, position.y + position.height / 2);
-    await expect(other).toHaveAttribute('aria-expanded', 'false');
-    const motion = await closing.evaluate((veil) => {
-      const panel = veil.querySelector('[role="dialog"]') as HTMLElement;
-      const animations = veil.getAnimations({ subtree: true });
-      const sample = (ms: number) => {
-        for (const animation of animations) {
-          animation.pause();
-          animation.currentTime = ms;
-        }
-        const surface = getComputedStyle(panel, '::before');
-        return {
-          y: surface.transform === 'none' ? 0 : new DOMMatrixReadOnly(surface.transform).m42,
-          clip: surface.clipPath,
-          veil: Number(getComputedStyle(veil, '::before').opacity),
-          label: Number(getComputedStyle(panel.firstElementChild as Element).opacity),
-        };
-      };
-      return [sample(0), sample(60), sample(120), sample(240), sample(330)];
-    });
-    const [start, fade, early, late, end] = motion;
-    expect(start.y).toBe(0);
-    expect(start.label).toBe(1);
-    expect(fade.label).toBeGreaterThan(0);
-    expect(fade.label).toBeLessThan(1);
-    expect(early.label).toBe(0);
-    expect(early.y).toBeGreaterThan(0);
-    expect(late.y).toBeGreaterThan(early.y);
-    expect(late.y).toBeLessThan(end.y);
-    expect(late.clip).not.toBe(early.clip);
-    expect(early.veil).toBeGreaterThan(late.veil);
-    expect(late.veil).toBeGreaterThan(0);
-    expect(end.veil).toBe(0);
-    await page.clock.runFor(330);
-    await expect(closing).not.toBeAttached();
-    await page.clock.resume();
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await other.click();
-    await expect(page.getByRole('dialog', { name: 'Send' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(closing).not.toBeAttached();
-    await expect(other).toBeFocused();
-  });
-
   for (const [device, width, height] of [
     ['phone', 390, 844],
     ['desk', 1280, 720],
   ] as const) {
-    test(`shows the bank options and both action sheets on ${device}`, async ({ page }) => {
+    test(`shows the bank options and both selections on ${device}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await openWallet(page);
       const dock = page.getByRole('navigation', { name: 'Actions' });
@@ -1697,21 +1591,15 @@ test.describe('Passkey wallet design', () => {
       await expect(send).toBeEnabled();
       await expect(page).toHaveScreenshot(`passkey-dock-bank-${device}.png`);
       await receive.click();
-      const sheet = page.getByRole('dialog');
-      await expect(sheet.getByRole('button', { name: /^Buy / })).toBeVisible();
-      await expect(sheet).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-      await expect(sheet).toHaveCSS('border-radius', '32px');
-      await expect
-        .poll(() => sheet.evaluate((panel) => getComputedStyle(panel, '::before').backgroundColor))
-        .toBe('rgb(242, 242, 247)');
+      const receiveChoice = walletPage(page, 'Receive');
+      await expect(receiveChoice.getByRole('button', { name: /^Buy / })).toBeVisible();
+      await expect(dock).toHaveCount(0);
       await waitForGlassRest(page);
       await expect(page).toHaveScreenshot(`passkey-choice-receive-${device}.png`);
-      await page.mouse.click(4, 4);
-      await expect(page.locator('[data-glass="choice-out"]')).toHaveCount(0);
-      await expect(sheet).not.toBeAttached();
+      await receiveChoice.getByRole('button', { name: 'Back' }).click();
       await expect(receive).toBeFocused();
       await send.click();
-      await expect(sheet.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
+      await expect(walletPage(page, 'Send').getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
       await waitForGlassRest(page);
       await expect(page).toHaveScreenshot(`passkey-choice-send-${device}.png`);
     });
@@ -1755,10 +1643,8 @@ test.describe('Passkey wallet design', () => {
     await expect.poll(() => receive.evaluate((node) => getComputedStyle(node, '::after').transform)).toBe('none');
     expect(await receive.boundingBox()).toEqual(receiveBox);
     await page.mouse.up();
-    await expect(page.getByRole('dialog', { name: 'Receive' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
     await expect(receive).toBeFocused();
-    await expect(page.locator('[data-glass="choice-out"]')).toHaveCount(0);
     await scan.click();
     await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
     const send = walletPage(page, SEND_PAGE);
@@ -1776,6 +1662,9 @@ test.describe('Passkey wallet design', () => {
     await page.goBack();
     await expect(scan).toBeFocused();
     await openSend(page);
+    await send.getByRole('button', { name: 'Back' }).click();
+    // Send was opened from its selection, so Back passes it.
+    await expect(page.locator('.passkey-action-choice')).toBeVisible();
     await send.getByRole('button', { name: 'Back' }).click();
     await expect(sendButton).toBeFocused();
     await page.emulateMedia({ forcedColors: 'active' });

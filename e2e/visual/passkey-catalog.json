@@ -720,13 +720,13 @@
       "id": "choice-receive-phone",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-phone",
-      "description": "Receive Bitcoin and Buy sheet (phone)"
+      "description": "Selection of Receive with Buy (phone)"
     },
     {
       "id": "choice-send-phone",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-send-phone",
-      "description": "Send Bitcoin, Sell and disabled contact entry (phone)"
+      "description": "Selection of Send with Sell and the disabled contact entry (phone)"
     },
     {
       "id": "dock-bank-desk",
@@ -738,13 +738,13 @@
       "id": "choice-receive-desk",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-receive-desk",
-      "description": "Receive Bitcoin and Buy sheet (desk)"
+      "description": "Selection of Receive with Buy (desk)"
     },
     {
       "id": "choice-send-desk",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-choice-send-desk",
-      "description": "Send Bitcoin, Sell and disabled contact entry (desk)"
+      "description": "Selection of Send with Sell and the disabled contact entry (desk)"
     },
     {
       "id": "dock-direct-desk",
@@ -1272,19 +1272,19 @@
       "id": "glass-choice-off",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off",
-      "description": "Receive Bitcoin and Buy sheet with the glass effect off"
+      "description": "Selection of Receive with Buy with the glass effect off"
     },
     {
       "id": "glass-send-choice-off",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-send-choice-off",
-      "description": "Send Bitcoin, Sell and disabled Send to a contact with the glass effect off"
+      "description": "Selection of Send with Sell and the disabled contact entry with the glass effect off"
     },
     {
       "id": "glass-home-dfx-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error",
-      "description": "Wallet home after the DFX sign-in for Sell failed"
+      "description": "Selection of Send after the DFX sign-in for Sell failed"
     },
     {
       "id": "glass-settings-off-desk",
@@ -1314,19 +1314,19 @@
       "id": "glass-choice-off-desk",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-choice-off-desk",
-      "description": "Receive Bitcoin and Buy sheet with the glass effect off (1280 × 720)"
+      "description": "Selection of Receive with Buy with the glass effect off (1280 × 720)"
     },
     {
       "id": "glass-send-choice-off-desk",
       "source": "src/components/home/wallet/passkey-action-choice.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-send-choice-off-desk",
-      "description": "Send Bitcoin, Sell and disabled Send to a contact with the glass effect off (1280 × 720)"
+      "description": "Selection of Send with Sell and the disabled contact entry with the glass effect off (1280 × 720)"
     },
     {
       "id": "glass-home-dfx-error-desk",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-glass-home-dfx-error-desk",
-      "description": "Wallet home after the DFX sign-in for Sell failed (1280 × 720)"
+      "description": "Selection of Send after the DFX sign-in for Sell failed (1280 × 720)"
     },
     {
       "id": "send-prepare-expired",

@@ -3,6 +3,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyDfxLogo from './passkey-dfx-logo';
 import { GlassDesignContext } from './passkey-glass/context';
 import { currencySymbol, formatWalletAmount, type WalletCurrency } from './passkey-price';
+import { GLASS_PASSKEY_ICON } from './passkey-wallet-icons';
 import { WALLET_ROOT } from './passkey-wallet-routes';
 
 // The card background shared by the wallet card and the welcome step before a new wallet.
@@ -30,6 +31,8 @@ interface PasskeyWalletCardProps {
   // False: the wallet has no details below the card, so the card offers no Show wallet.
   collapsible?: boolean;
   busy?: boolean;
+  // The wallet is known to be empty and unused (passkey-empty-wallet.ts): the card greets instead of showing a balance.
+  welcome?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onSettings: () => void;
   // The user just came back from a page the settings opened; Settings takes the focus again.
@@ -55,6 +58,7 @@ export default function PasskeyWalletCard({
   expanded,
   collapsible = true,
   busy,
+  welcome,
   onExpandedChange,
   onSettings,
   focusSettings,
@@ -77,7 +81,7 @@ export default function PasskeyWalletCard({
   return (
     <header
       className={`overflow-hidden rounded-[20px] p-[20px] text-white shadow-[0_3px_20px_-10px_rgba(0,0,0,0.25),0_12px_32px_rgba(7,36,64,0.14)] [container-type:inline-size]${
-        glass && collapsible ? ' passkey-wallet-card-fold' : ''
+        glass && collapsible && !welcome ? ' passkey-wallet-card-fold' : ''
       }`}
       style={{ background: `${PASSKEY_CARD_BACKGROUND.backgroundImage} center / cover` }}
     >
@@ -153,61 +157,89 @@ export default function PasskeyWalletCard({
           <span className="[@container(max-width:359px)]:sr-only">{t('Settings')}</span>
         </button>
       </div>
-      <p className="mt-8 text-sm leading-[1.43] text-white/80">{t('Total balance')}</p>
-      <button
-        className={`mt-1 block min-h-[44px] max-w-full text-left ${focus}`}
-        onClick={() => onExpandedChange(!expanded)}
-      >
-        <span className="sr-only">{t('Total balance')} </span>
-        {formatted === undefined ? (
-          <span className="mt-1 block text-lg font-semibold text-white/80">
-            {t(syncing ? 'Syncing…' : 'Not available yet')}
-          </span>
-        ) : (
-          <span className="flex items-baseline gap-1 whitespace-nowrap">
-            <span className="text-4xl font-bold leading-[1.1] sm:text-5xl">{formatted.slice(0, lastSeparator)}</span>
-            <span className="text-xl font-normal leading-normal">
-              <span>{formatted.slice(lastSeparator)}</span> <span>{currencySymbol(currency)}</span>
-            </span>
-          </span>
-        )}
-        {formatted !== undefined && testValue && (
-          <span data-testid="passkey-test-value" className="block text-sm leading-[1.43] text-white/80">
-            {t(TEST_VALUE_HINT)}
-          </span>
-        )}
-      </button>
-      {(expanded || chartAlways) && chart ? (
-        <div className={glass ? 'mt-[20px] passkey-wallet-card-chart' : 'mt-[20px]'}>{chart}</div>
-      ) : null}
-      {collapsible && (
-        <button
-          data-glass={glass ? 'card-fold' : undefined}
-          aria-expanded={expanded}
-          aria-controls="passkey-wallet-details"
-          className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
-          onClick={() => onExpandedChange(!expanded)}
-        >
-          {t(expanded ? 'Hide wallet' : 'Show wallet')}
-          <span
-            aria-hidden="true"
-            className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 motion-safe:transition-transform motion-safe:duration-[240ms] ${
-              expanded ? 'rotate-180' : ''
-            }`}
-          >
+      {welcome ? (
+        <>
+          <div className="passkey-wallet-welcome" data-testid="passkey-welcome">
+            <p className="text-4xl font-bold leading-[1.1]">{t('Welcome')}</p>
+            <p className="text-[20px] font-semibold leading-[1.3] text-white/80">{t('Your wallet is ready')}</p>
+          </div>
+          <p className="passkey-wallet-access">
             <svg
+              aria-hidden="true"
               viewBox="0 0 24 24"
-              className="h-5 w-5"
+              className="h-5 w-5 shrink-0"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.75"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <path d="M6 9l6 6 6-6" />
+              <path d={GLASS_PASSKEY_ICON} />
             </svg>
-          </span>
-        </button>
+            {t('Only you have access to your bitcoin')}
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="mt-8 text-sm leading-[1.43] text-white/80">{t('Total balance')}</p>
+          <button
+            className={`mt-1 block min-h-[44px] max-w-full text-left ${focus}`}
+            onClick={() => onExpandedChange(!expanded)}
+          >
+            <span className="sr-only">{t('Total balance')} </span>
+            {formatted === undefined ? (
+              <span className="mt-1 block text-lg font-semibold text-white/80">
+                {t(syncing ? 'Syncing…' : 'Not available yet')}
+              </span>
+            ) : (
+              <span className="flex items-baseline gap-1 whitespace-nowrap">
+                <span className="text-4xl font-bold leading-[1.1] sm:text-5xl">
+                  {formatted.slice(0, lastSeparator)}
+                </span>
+                <span className="text-xl font-normal leading-normal">
+                  <span>{formatted.slice(lastSeparator)}</span> <span>{currencySymbol(currency)}</span>
+                </span>
+              </span>
+            )}
+            {formatted !== undefined && testValue && (
+              <span data-testid="passkey-test-value" className="block text-sm leading-[1.43] text-white/80">
+                {t(TEST_VALUE_HINT)}
+              </span>
+            )}
+          </button>
+          {(expanded || chartAlways) && chart ? (
+            <div className={glass ? 'mt-[20px] passkey-wallet-card-chart' : 'mt-[20px]'}>{chart}</div>
+          ) : null}
+          {collapsible && (
+            <button
+              data-glass={glass ? 'card-fold' : undefined}
+              aria-expanded={expanded}
+              aria-controls="passkey-wallet-details"
+              className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
+              onClick={() => onExpandedChange(!expanded)}
+            >
+              {t(expanded ? 'Hide wallet' : 'Show wallet')}
+              <span
+                aria-hidden="true"
+                className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 motion-safe:transition-transform motion-safe:duration-[240ms] ${
+                  expanded ? 'rotate-180' : ''
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </span>
+            </button>
+          )}
+        </>
       )}
     </header>
   );

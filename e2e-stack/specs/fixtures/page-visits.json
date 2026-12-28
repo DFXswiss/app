@@ -597,6 +597,10 @@
     "as": "wallet",
     "text": "Bank purchase"
   },
+  "/wallet/receive/choice": {
+    "as": "wallet",
+    "text": "By bank transfer"
+  },
   "/wallet/referral": {
     "as": "wallet",
     "text": "Your referral stats"
@@ -615,6 +619,10 @@
     "as": "wallet",
     "text": "To bank",
     "keeps": "No camera was found."
+  },
+  "/wallet/send/choice": {
+    "as": "wallet",
+    "text": "To your bank account"
   },
   "/wallet/tx/{txid}": {
     "as": "wallet",

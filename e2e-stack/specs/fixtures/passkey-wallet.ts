@@ -192,15 +192,15 @@ export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send' | 
     Senden: /^Senden( oder verkaufen)?$/,
   }[action];
   await actions.getByRole('button', { name }).click();
-  const sheet = page.getByRole('dialog', { name: action, exact: true });
-  const destination = walletPage(page, action);
-  await expect(sheet.or(destination)).toBeVisible();
-  if (await sheet.isVisible()) {
-    const row = action === 'Senden' ? /^Bitcoin senden / : new RegExp(`^${action} Bitcoin `);
-    await sheet.getByRole('button', { name: row }).click();
-    await expect(sheet).not.toBeAttached();
+  // Where Receive offers Buy or Send offers Sell, the action opens its selection first. Send then goes to the camera.
+  const choice = page.locator('.passkey-action-choice');
+  await expect(choice.or(walletPage(page, action)).first()).toBeVisible();
+  if (await choice.isVisible()) {
+    const row = { Receive: /^Receive /, Send: /^Scan QR code /, Senden: /^QR-Code scannen / }[action];
+    await choice.getByRole('button', { name: row }).click();
+    await expect(choice).toHaveCount(0);
   }
-  await expect(destination).toBeVisible();
+  await expect(walletPage(page, action)).toBeVisible();
 }
 
 /**

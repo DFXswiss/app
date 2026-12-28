@@ -1,6 +1,5 @@
-import { useContext, useEffect, useRef, useState, type JSX } from 'react';
+import { useContext, useEffect, useRef, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import PasskeyActionChoice from './passkey-action-choice';
 import { GlassDesignContext } from './passkey-glass/context';
 import { GLASS_RECEIVE_ICON, GLASS_SCAN_ICON, GLASS_SEND_ICON, RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
@@ -10,12 +9,13 @@ export type WalletAction = 'Receive' | 'Send';
 interface PasskeyWalletActionsProps {
   busy?: boolean;
   entryKey?: string;
-  onChoiceOpen?: (open: boolean) => void;
   onBuy?: () => void;
   onSell?: () => void;
   // The action whose page the user just came back from; it takes the focus again.
   focused?: WalletAction;
-  onAction: (action: WalletAction, fromChoice?: boolean) => void;
+  onAction: (action: WalletAction) => void;
+  // Glass dock: Receive offers Buy or Send offers Sell, so the button opens their selection.
+  onChoose?: (action: WalletAction) => void;
 }
 
 const actions: WalletAction[] = ['Receive', 'Send'];
@@ -30,22 +30,14 @@ export default function PasskeyWalletActions({
   busy,
   focused,
   entryKey = 'default',
-  onChoiceOpen,
   onBuy,
   onSell,
   onAction,
+  onChoose = onAction,
 }: PasskeyWalletActionsProps): JSX.Element {
   const { translate } = useSettingsContext();
   const scanOrigin = useContext(GlassDesignContext);
   const buttons = useRef<Partial<Record<WalletAction | 'Scan', HTMLButtonElement | null>>>({});
-  const [choice, setChoice] = useState<{ action: WalletAction; trigger: HTMLButtonElement } | undefined>(undefined);
-  const offered = choice && (choice.action === 'Receive' ? onBuy : onSell);
-
-  useEffect(() => {
-    if (!choice || !onChoiceOpen) return;
-    onChoiceOpen(true);
-    return () => onChoiceOpen(false);
-  }, [choice, onChoiceOpen]);
 
   useEffect(() => {
     if (!focused) return;
@@ -53,77 +45,53 @@ export default function PasskeyWalletActions({
     (buttons.current[scan ? 'Scan' : focused] as HTMLButtonElement).focus();
   }, [entryKey, focused, scanOrigin]);
 
-  useEffect(() => {
-    if (choice && (busy || !scanOrigin || !offered)) setChoice(undefined);
-  }, [busy, scanOrigin, choice, offered]);
-
   if (scanOrigin) {
     const t = (key: string) => translate('screens/home', key);
     const bank = { Receive: onBuy, Send: onSell };
-    const openBitcoin = (action: WalletAction): void => {
-      scanOrigin.current.delete(entryKey);
-      if (choice) onAction(action, true);
-      else onAction(action);
-    };
     return (
-      <>
-        <nav aria-label={t('Actions')} className="passkey-home-dock">
-          {dockActions.map((action) => {
-            const trade = action !== 'Scan' && bank[action];
-            const name = trade ? (action === 'Receive' ? 'Receive or buy' : 'Send or sell') : action;
-            return (
-              <button
-                key={action}
-                type="button"
-                aria-label={t(name)}
-                aria-haspopup={trade ? 'dialog' : undefined}
-                aria-expanded={trade ? choice?.action === action : undefined}
-                data-glass={action === 'Scan' ? 'primary' : 'dock-action'}
-                className={action === 'Scan' ? 'passkey-home-scan' : 'passkey-home-dock-action'}
-                ref={(element) => {
-                  buttons.current[action] = element;
-                }}
-                disabled={busy}
-                onClick={(event) => {
-                  if (choice) return;
-                  if (action === 'Scan') {
-                    scanOrigin.current.add(entryKey);
-                    onAction('Send');
-                  } else if (trade) setChoice({ action, trigger: event.currentTarget });
-                  else openBitcoin(action);
-                }}
+      <nav aria-label={t('Actions')} className="passkey-home-dock">
+        {dockActions.map((action) => {
+          const trade = action !== 'Scan' && bank[action];
+          const name = trade ? (action === 'Receive' ? 'Receive or buy' : 'Send or sell') : action;
+          return (
+            <button
+              key={action}
+              type="button"
+              aria-label={t(name)}
+              data-glass={action === 'Scan' ? 'primary' : 'dock-action'}
+              className={action === 'Scan' ? 'passkey-home-scan' : 'passkey-home-dock-action'}
+              ref={(element) => {
+                buttons.current[action] = element;
+              }}
+              disabled={busy}
+              onClick={() => {
+                if (action === 'Scan') scanOrigin.current.add(entryKey);
+                else scanOrigin.current.delete(entryKey);
+                if (trade) onChoose(action);
+                else onAction(action === 'Receive' ? 'Receive' : 'Send');
+              }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d={dockIcons[action]} />
-                </svg>
-                {action !== 'Scan' && (
-                  <span>
-                    {t(action)}
-                    {trade && <small>{t(action === 'Receive' ? 'Buy' : 'Sell')}</small>}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-        {choice && offered && !busy && (
-          <PasskeyActionChoice
-            key={choice.action}
-            {...choice}
-            onClose={() => setChoice(undefined)}
-            onAction={openBitcoin}
-            onBank={offered}
-          />
-        )}
-      </>
+                <path d={dockIcons[action]} />
+              </svg>
+              {action !== 'Scan' && (
+                <span>
+                  {t(action)}
+                  {trade && <small>{t(action === 'Receive' ? 'Buy' : 'Sell')}</small>}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
     );
   }
 

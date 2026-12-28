@@ -567,8 +567,7 @@ describe('Layout', () => {
     const history = screen.getByRole('region', { name: 'History' });
     const empty = screen.getByText('Not available yet');
     if (glass) {
-      expect(empty.parentElement).toHaveClass('passkey-history-card');
-      expect(empty.parentElement?.parentElement).toBe(history);
+      expect(empty.closest('.passkey-history-card')?.parentElement).toBe(history);
       expect(close).toHaveAttribute('data-glass', 'close');
       expect(close.parentElement).toHaveAttribute('data-glass', 'sheet-head');
       expect(back).toHaveAttribute('data-glass', 'back');

@@ -22,6 +22,8 @@ describe('passkey wallet routes', () => {
       home: '/wallet',
       receive: '/wallet/receive',
       'receive-address': '/wallet/receive/address',
+      'receive-choice': '/wallet/receive/choice',
+      'send-choice': '/wallet/send/choice',
       buy: '/wallet/buy',
       send: '/wallet/send',
       'send-address': '/wallet/send/address',
@@ -40,6 +42,8 @@ describe('passkey wallet routes', () => {
     expect(WALLET_PARENT).toEqual({
       receive: 'home',
       'receive-address': 'receive',
+      'receive-choice': 'home',
+      'send-choice': 'home',
       buy: 'receive',
       send: 'home',
       'send-address': 'send',
@@ -152,7 +156,10 @@ describe('passkey wallet routes', () => {
   it('knows a page was opened by its parent only from the parent marker', () => {
     expect(openedFromParent({ walletParent: '/wallet/send' }, 'send-address')).toBe(true);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send-address')).toBe(false);
-    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', '', undefined, true)).toBe(false);
+    // the selection of the glass design and its start on the home open the send form
+    expect(openedFromParent({ walletParent: '/wallet' }, 'send-address', '', undefined, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-address', '', undefined, true)).toBe(true);
+    expect(openedFromParent({ walletParent: '/wallet/send/choice' }, 'send-address')).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'receive-address', '', undefined, true)).toBe(false);
     expect(openedFromParent({ walletParent: '/wallet' }, 'send')).toBe(true);
     expect(openedFromParent({}, 'send')).toBe(false);
@@ -168,8 +175,8 @@ describe('passkey wallet routes', () => {
     }
   });
 
-  it('recognizes a mixed-case Send parent with a trailing slash only in the glass design', () => {
-    const state = { walletParent: '/Wallet/Send/' };
+  it('recognizes a mixed-case selection with a trailing slash only in the glass design', () => {
+    const state = { walletParent: '/Wallet/Send/Choice/' };
     expect(openedFromParent(state, 'send-address', '', undefined, true)).toBe(true);
     expect(openedFromParent(state, 'send-address', '', undefined, false)).toBe(false);
   });
@@ -183,22 +190,29 @@ describe('passkey wallet routes', () => {
   });
 
   it.each([
-    ['buy', '/wallet/receive'],
-    ['sell', '/wallet/send'],
-  ] as const)('accepts only the dock and the original tile as parents of %s', (page, tile) => {
-    expect(openedFromParent({ walletParent: '/wallet' }, page, '', undefined, true)).toBe(true);
-    expect(openedFromParent({ walletParent: '/wallet' }, page, '', undefined, false)).toBe(false);
-    for (const walletParent of ['/wallet/', '/Wallet']) {
-      expect(openedFromParent({ walletParent }, page, '', undefined, true)).toBe(true);
-      expect(openedFromParent({ walletParent }, page, '', undefined, false)).toBe(false);
-    }
-    expect(openedFromParent({ walletParent: '/wallet/unknown' }, page, '', undefined, true)).toBe(false);
-    expect(openedFromParent({}, page, '', undefined, true)).toBe(false);
-    expect(openedFromParent({ walletParent: tile }, page, '', undefined, true)).toBe(true);
-    expect(openedFromParent({ walletParent: '/login' }, page, '', undefined, true)).toBe(false);
-    expect(openedFromParent(null, page, '', undefined, true)).toBe(false);
-    expect(WALLET_PATHS[WALLET_PARENT[page]]).toBe(tile);
-  });
+    ['buy', '/wallet/receive', '/wallet/receive/choice'],
+    ['sell', '/wallet/send', '/wallet/send/choice'],
+  ] as const)(
+    'accepts the home and the selection as parents of %s, and its tile without glass',
+    (page, tile, choice) => {
+      expect(openedFromParent({ walletParent: '/wallet' }, page, '', undefined, true)).toBe(true);
+      expect(openedFromParent({ walletParent: '/wallet' }, page, '', undefined, false)).toBe(false);
+      for (const walletParent of ['/wallet/', '/Wallet']) {
+        expect(openedFromParent({ walletParent }, page, '', undefined, true)).toBe(true);
+        expect(openedFromParent({ walletParent }, page, '', undefined, false)).toBe(false);
+      }
+      expect(openedFromParent({ walletParent: '/wallet/unknown' }, page, '', undefined, true)).toBe(false);
+      expect(openedFromParent({}, page, '', undefined, true)).toBe(false);
+      expect(openedFromParent({ walletParent: choice }, page, '', undefined, true)).toBe(true);
+      expect(openedFromParent({ walletParent: choice }, page, '', undefined, false)).toBe(false);
+      expect(openedFromParent({ walletParent: tile }, page, '', undefined, true)).toBe(false);
+      expect(openedFromParent({ walletParent: tile }, page, '', undefined, false)).toBe(true);
+      expect(openedFromParent({ walletParent: '/login' }, page, '', undefined, true)).toBe(false);
+      expect(openedFromParent(null, page, '', undefined, true)).toBe(false);
+      expect(WALLET_PATHS[WALLET_PARENT[page]]).toBe(tile);
+      expect(WALLET_PATHS[walletParent(page, '', undefined, true)]).toBe(choice);
+    },
+  );
 
   it('opens the KYC page with the page that opened it as its return target', () => {
     expect(walletKycPath('buy')).toBe('/wallet/kyc?return=buy');

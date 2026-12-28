@@ -15,7 +15,7 @@
  * (`playwright test --list`), so a file that Playwright refuses to load fails before the merge
  * instead of stopping a full-stack run before its first test.
  *
- * Current state: GREEN — all 116 routes in App.tsx are claimed by exactly one suite's registry
+ * Current state: GREEN — all 118 routes in App.tsx are claimed by exactly one suite's registry
  * entry. Do not weaken or remove a claim just to keep this green; add real coverage instead.
  */
 import { spawnSync } from 'child_process';

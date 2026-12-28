@@ -54,6 +54,31 @@ it('keeps the glass fold at the end of the card and the same disclosure behaviou
   expect(screen.queryByRole('button', { name: 'Hide wallet' })).not.toBeInTheDocument();
 });
 
+it('greets an empty wallet instead of the balance and keeps the settings', () => {
+  const onSettings = jest.fn();
+  render(
+    <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+      <PasskeyWalletCard
+        currency="CHF"
+        total={0}
+        chart={<p>Chart</p>}
+        welcome
+        collapsible
+        expanded={false}
+        onExpandedChange={jest.fn()}
+        onHome={jest.fn()}
+        onSettings={onSettings}
+      />
+    </GlassDesignContext.Provider>,
+  );
+  expect(screen.getByTestId('passkey-welcome')).toHaveTextContent('WelcomeYour wallet is ready');
+  expect(screen.getByText('Only you have access to your bitcoin')).toBeVisible();
+  expect(screen.queryByText('Chart')).toBeNull();
+  for (const name of [/^Total balance/, 'Show wallet']) expect(screen.queryByRole('button', { name })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  expect(onSettings).toHaveBeenCalledTimes(1);
+});
+
 it('renders the total, the test-value hint and the wallet toggles without a currency switch', () => {
   const onExpandedChange = jest.fn();
   const onSettings = jest.fn();

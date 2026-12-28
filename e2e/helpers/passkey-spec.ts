@@ -632,18 +632,17 @@ export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send'): 
   const name = action === 'Receive' ? /^Receive( or buy)?$/ : /^Send( or sell)?$/;
   await actions.getByRole('button', { name }).click();
 
-  const sheet = page.getByRole('dialog', { name: action, exact: true });
-  const destination = walletPage(page, action);
-  await expect(sheet.or(destination)).toBeVisible();
-  if (await sheet.isVisible()) {
-    const row = new RegExp(`^${action} Bitcoin `);
-    await sheet.getByRole('button', { name: row }).click();
-    await expect(sheet).not.toBeAttached();
+  // Where Receive offers Buy or Send offers Sell, the action opens its selection first. Send then goes to the camera.
+  const choice = page.locator('.passkey-action-choice');
+  await expect(choice.or(walletPage(page, action)).first()).toBeVisible();
+  if (await choice.isVisible()) {
+    await choice.getByRole('button', { name: action === 'Receive' ? /^Receive / : /^Scan QR code / }).click();
+    await expect(choice).toHaveCount(0);
   }
-  await expect(destination).toBeVisible();
+  await expect(walletPage(page, action)).toBeVisible();
 }
 
-// Receive opens the QR page and Send opens the camera. The assertions keep the feature flag but do
+// Receive opens the QR page and Send the camera. The assertions keep the feature flag but do
 // not assume the router preserves the language parameter.
 export async function openReceive(page: Page): Promise<void> {
   await chooseDeskAction(page, 'Receive');

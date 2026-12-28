@@ -371,6 +371,8 @@ export function bankDetailsComplete(buy: Buy): boolean {
 
 // Stands in withoutBankDetails for a detail that was there; it is never shown.
 const DETAIL_GONE = '…';
+// The shape of the IBANs the DFX banks give out (CH and LI, 21 characters), for the placeholder of the next one.
+const IBAN_SHAPE = '0000 0000 0000 0000 0000 0';
 
 // The held quote while the customer's provider switch asks for another one: which details it had, so the transfer keeps
 // its rows and their labels, but none of the details themselves. The transfer is rendered from this copy, so an old
@@ -953,11 +955,10 @@ function BuyTransfer({
         : null}
       {row('iban', p('IBAN'), <IbanText iban={shownIban} />, shownIban, {
         mono: true,
-        // Zeros in the length of the IBAN, drawn as a bar: they break on a narrow phone as the IBAN does. The button beside
-        // it keeps its place.
+        // Drawn as bars that break on a narrow phone as an IBAN does. The button beside it keeps its place.
         waiting: (
           <span className="wtk-placeholder-text" aria-hidden="true">
-            <IbanText iban={'0'.repeat(shownIban.length)} />
+            <IbanText iban={IBAN_SHAPE} />
           </span>
         ),
         extra: updating ? (

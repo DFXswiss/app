@@ -92,6 +92,7 @@ export default function PasskeyBusinessHistory({
   reload = 0,
   onShown,
   payments,
+  hidden,
 }: {
   // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page; none for
   // the row of a payment the merged history does not hold.
@@ -100,6 +101,8 @@ export default function PasskeyBusinessHistory({
   reload?: number;
   onShown?: (shown: ShownHistoryList) => void;
   payments?: HistoryPayments;
+  // Loads and reports its list as always, but shows nothing (the welcome view of an empty wallet has no history).
+  hidden?: boolean;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -180,6 +183,7 @@ export default function PasskeyBusinessHistory({
     }));
   }
 
+  if (hidden) return <></>;
   if (!available || view.status === 'unavailable') return fallback;
 
   if (view.status !== 'loaded') {

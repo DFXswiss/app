@@ -50,7 +50,7 @@ describe('Passkey wallet history', () => {
       expect(within(row).getByText(labels[type])).toHaveClass('text-dfxGray-800');
       expect(within(row).getByTestId('passkey-history-network')).toBeVisible();
       expect(within(row).getByTestId('passkey-history-icon').querySelector('path')).toHaveAttribute('d', path);
-      if (type === 'send') expect(within(row).getByLabelText('On-chain')).toBeVisible();
+      expect(within(row).queryByLabelText('On-chain')).toBeNull();
       fireEvent.click(row);
       expect(onOpen).toHaveBeenCalledWith('payment');
     } finally {
@@ -79,7 +79,7 @@ describe('Passkey wallet history', () => {
     expect(screen.queryByText(type === 'send' ? 'Send' : 'Receive')).toBeNull();
   });
 
-  it('puts the kind beside the chain icon once for a pending sale without a date', () => {
+  it('puts the kind beside the network once for a pending sale without a date', () => {
     const previous = FeatureFlags.walletOnchainIcon;
     FeatureFlags.walletOnchainIcon = true;
     try {
@@ -92,7 +92,7 @@ describe('Passkey wallet history', () => {
       const line = screen.getByText('Sell');
       expect(line).toHaveClass('text-base', 'font-semibold');
       expect(within(line).getByTestId('passkey-history-network')).toHaveTextContent('BTC ·');
-      expect(within(line).getByLabelText('On-chain')).toBeVisible();
+      expect(within(line).queryByLabelText('On-chain')).toBeNull();
       expect(within(line).getByText('Payout pending')).toHaveClass('block');
     } finally {
       FeatureFlags.walletOnchainIcon = previous;

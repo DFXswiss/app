@@ -2,7 +2,7 @@
  * Auth / session area e2e — owns:
  *   /, /login, /login/mail, /login/wallet, /login/key-pair, /wallet, /wallet/receive, /wallet/receive/address,
  *   /wallet/buy, /wallet/send, /wallet/send/address, /wallet/sell, /wallet/ultra, /wallet/new, /wallet/tx/:txid,
- *   /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
+ *   /wallet/receive/choice, /wallet/send/choice, /wallet/hardware, /connect, /mail-login, /2fa, /account-merge
  *
  * Browser drives the real frontend; Postgres proves login, 2FA, and merge side-effects.
  *
@@ -2062,6 +2062,8 @@ test.describe('Auth area e2e', () => {
     '/wallet/send/address',
     '/wallet/sell',
     '/wallet/ultra',
+    '/wallet/receive/choice',
+    '/wallet/send/choice',
   ]) {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
       await ensurePasskeyPage();
@@ -2072,6 +2074,12 @@ test.describe('Auth area e2e', () => {
         await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, subpage);
         await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
         await expectWalletApiSideOff('ultra', 'loc');
+        return;
+      }
+      // The selections belong to the glass design (switch `walletGlassDesign`), which wallet-api knows nothing of.
+      if (subpage.endsWith('/choice') && !followSwitch('walletGlassDesign')) {
+        await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, subpage);
+        await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
         return;
       }
       await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);

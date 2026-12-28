@@ -181,16 +181,16 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await asset.click();
     await expect(asset).toHaveAttribute('aria-expanded', 'true');
     await look('asset detail');
-    for (const [trigger, sheet] of [
+    for (const [trigger, title] of [
       ['Receive or buy', 'Receive'],
       ['Send or sell', 'Send'],
     ]) {
       await page.getByRole('button', { name: trigger }).click();
-      const dialog = page.getByRole('dialog', { name: sheet });
-      await expect(dialog.locator('.passkey-action-choice')).not.toHaveAttribute('inert');
-      await look(`${sheet} sheet`);
-      await dialog.getByRole('button', { name: 'Close' }).click();
-      await expect(dialog).not.toBeAttached();
+      const selection = region(page, title);
+      await expect(selection.locator('.passkey-action-choice')).toBeVisible();
+      await look(`${title} selection`);
+      await selection.getByRole('button', { name: 'Back' }).click();
+      await expect(page.getByRole('button', { name: trigger })).toBeFocused();
     }
   },
 

@@ -1021,16 +1021,16 @@ test.describe('DFX Ultra states', () => {
 });
 
 test.describe('Passkey sheet states', () => {
-  test('shows a failed DFX sign-in on the home page after Sell closes the sheet', async ({ page }) => {
+  test('shows a failed DFX sign-in on the selection of Send', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openLoadedWallet(page);
     await page.route('**/v1/auth/signMessage*', (route) =>
       fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503),
     );
     await page.getByRole('button', { name: 'Send or sell' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Send' });
-    await sheet.getByRole('button', { name: /^Sell / }).click();
-    await expect(sheet).not.toBeAttached();
+    await region(page, 'Send')
+      .getByRole('button', { name: /^Sell / })
+      .click();
     await expect(page.getByText('DFX could not be reached', { exact: true })).toBeVisible();
     await shot(page, 'passkey-glass-home-dfx-error.png');
     await page.setViewportSize(DESKTOP);
@@ -1097,8 +1097,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
     await page.getByRole('button', { name: 'Receive or buy' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Receive' });
-    await expect(sheet.getByRole('button', { name: /^Buy / })).toBeVisible();
+    await expect(region(page, 'Receive').getByRole('button', { name: /^Buy / })).toBeVisible();
     await shot(page, 'passkey-glass-choice-off.png');
     await page.setViewportSize(DESKTOP);
     await shot(page, 'passkey-glass-choice-off-desk.png');
@@ -1110,7 +1109,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await expect(page.locator('#app-root')).toHaveClass(/dfx-wallet-opaque/);
     await page.getByRole('button', { name: 'Send or sell' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Send' });
+    const sheet = region(page, 'Send');
     await expect(sheet.getByRole('button', { name: /^Sell / })).toBeVisible();
     await expect(sheet.getByRole('button', { name: /^Send to a contact/ })).toBeDisabled();
     await shot(page, 'passkey-glass-send-choice-off.png');

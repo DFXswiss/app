@@ -7,9 +7,11 @@ export type WalletPage =
   | 'home'
   | 'receive'
   | 'receive-address'
+  | 'receive-choice'
   | 'buy'
   | 'send'
   | 'send-address'
+  | 'send-choice'
   | 'sell'
   | 'ultra'
   | 'referral'
@@ -26,6 +28,10 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   home: WALLET_ROOT,
   receive: `${WALLET_ROOT}/receive`,
   'receive-address': `${WALLET_ROOT}/receive/address`,
+  // The selections behind Receive and Send of the glass design, behind the switch `walletGlassDesign`: App.tsx answers
+  // 404 for them when the switch is off.
+  'receive-choice': `${WALLET_ROOT}/receive/choice`,
+  'send-choice': `${WALLET_ROOT}/send/choice`,
   buy: `${WALLET_ROOT}/buy`,
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
@@ -51,9 +57,11 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
+  'receive-choice': 'home',
   buy: 'receive',
   send: 'home',
   'send-address': 'send',
+  'send-choice': 'home',
   sell: 'send',
   ultra: 'home',
   referral: 'home',
@@ -67,9 +75,11 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
 export const WALLET_TITLES: Record<WalletSubpage, string> = {
   receive: 'Receive',
   'receive-address': 'Receive Bitcoin to my address',
+  'receive-choice': 'Receive',
   buy: 'Buy',
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
+  'send-choice': 'Send',
   sell: 'Sell',
   ultra: 'DFX Ultra',
   referral: 'Recommendations',
@@ -96,6 +106,8 @@ export function walletKycPath(from: WalletPage): string {
 // import of the switch names is a type only, which Node and the build drop). The names are typed against the switch
 // list (Feature of feature-flags.ts), so a renamed or removed switch fails the type check instead of counting as off.
 export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, Feature>> = {
+  'receive-choice': 'walletGlassDesign',
+  'send-choice': 'walletGlassDesign',
   ultra: 'ultra',
   referral: 'walletReferral',
   support: 'walletSupport',
@@ -119,9 +131,26 @@ export function walletKycReturn(search: string, isOn: WalletSwitchOn = everySwit
   return name === undefined || isOn(name) ? page : 'home';
 }
 
-// The page Back of a subpage returns to: the return target of the KYC page, the fixed parent of every other page.
-export function walletParent(page: WalletSubpage, search: string, isOn: WalletSwitchOn = everySwitchOn): WalletPage {
-  return page === 'kyc' ? walletKycReturn(search, isOn) : WALLET_PARENT[page];
+// The pages the selections of the glass design open.
+const GLASS_CHOICE: Partial<Record<WalletSubpage, 'receive-choice' | 'send-choice'>> = {
+  receive: 'receive-choice',
+  buy: 'receive-choice',
+  send: 'send-choice',
+  'send-address': 'send-choice',
+  sell: 'send-choice',
+};
+
+// The page Back of a subpage returns to: the return target of the KYC page, the fixed parent of every other page. In the
+// glass design (`glass`) Buy, Sell and the send form belong to the selection that opens them.
+export function walletParent(
+  page: WalletSubpage,
+  search: string,
+  isOn: WalletSwitchOn = everySwitchOn,
+  glass = false,
+): WalletPage {
+  if (page === 'kyc') return walletKycReturn(search, isOn);
+  const choice = glass && page !== 'receive' && page !== 'send' ? GLASS_CHOICE[page] : undefined;
+  return choice ?? WALLET_PARENT[page];
 }
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
@@ -199,7 +228,8 @@ export interface WalletNavigationState {
 }
 
 // `search`: the search of the page, for the return target of the KYC page (walletParent). `glass`: the glass design
-// reads the parent like the router (trailing slash, letter case) and takes the wallet home as a parent of Buy and Sell.
+// reads the parent like the router (trailing slash, letter case) and takes the wallet home and the selection as a parent
+// of every page the selection opens.
 export function openedFromParent(
   state: unknown,
   page: WalletSubpage,
@@ -209,9 +239,10 @@ export function openedFromParent(
 ): boolean {
   if (typeof state !== 'object' || state === null) return false;
   const parent = (state as WalletNavigationState).walletParent;
-  const target = walletParent(page, search, isOn);
+  const target = walletParent(page, search, isOn, glass);
   if (!glass) return parent === WALLET_PATHS[target];
   if (typeof parent !== 'string') return false;
   const from = findPage(trimSlash(parent));
-  return from === target || ((page === 'buy' || page === 'sell') && from === 'home');
+  const choice = GLASS_CHOICE[page];
+  return from === target || (choice !== undefined && (from === 'home' || from === choice));
 }
