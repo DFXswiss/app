@@ -1163,6 +1163,102 @@ test.describe('Auth area e2e', () => {
       .toBeTruthy();
   });
 
+  // The same reactivation for the verification-call link of the mails: the guard of /settings kept /settings?a=call as
+  // the sign-in target (LOGIN_RETURN_ANCHORS of src/util/login-return.ts). Activate address continues there, the screen
+  // scrolls to the section, and the reactivation consumes the target as every other sign-in does, so a later reader of
+  // it - Back of /connect, which goes to the waiting target or else /account - no longer leads to the section.
+  test('command-line login from /settings?a=call with a deleted address reactivates and opens the Verification Call section once', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    // an index of its own, away from the 50-61 of this file and the 9320 and 9321 of account.spec.ts: marking this
+    // address Deleted affects no other case
+    const wallet = testWallet(9322);
+    await signatureLogin(wallet);
+    const deleted = await queryOne<{ id: number; status: string }>(
+      `UPDATE "user" SET status = 'Deleted', "deactivationDate" = NOW() WHERE address = $1 RETURNING id, status`,
+      [wallet.address],
+    );
+    if (deleted == null || deleted.status !== 'Deleted') {
+      throw new Error(`failed to mark address ${wallet.address} as Deleted`);
+    }
+    await page.setViewportSize({ width: 1280, height: 400 });
+
+    await page.goto('/settings?a=call&blockchain=Ethereum');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { message: 'the guard sends to the sign-in', timeout: 15000 })
+      .toBe('/login');
+
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    const message = required(await messageNode.textContent(), 'command-line sign message');
+    const signatureInput = page.locator('input[name="signature"]');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(message));
+    await signatureInput.blur();
+    const login = page.getByRole('button', { name: 'Login' });
+    await expect(login).toBeEnabled();
+    await login.click();
+
+    await expect(page.getByRole('button', { name: 'Activate address' })).toBeVisible({ timeout: 20000 });
+    // Every address the page commits to after the click (the screen removes a=call about 100 ms after it scrolled, so a
+    // poll of the current address could miss it): the return must arrive on /settings with a=call.
+    const committed: URL[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) committed.push(new URL(frame.url()));
+    });
+    await page.getByRole('button', { name: 'Activate address' }).click();
+
+    await expect
+      .poll(
+        () => committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
+        { message: 'the reactivation continues to /settings?a=call', timeout: 20000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('a'), {
+        message: 'the screen removes a=call once it has scrolled',
+        timeout: 20000,
+      })
+      .toBeNull();
+    const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
+    await expect(heading).toBeInViewport({ timeout: 15000 });
+    await expect
+      .poll(
+        () =>
+          heading.evaluate((element) => {
+            let total = 0;
+            for (let node = element.parentElement; node; node = node.parentElement) total += node.scrollTop;
+            return total;
+          }),
+        { message: 'the scroll area must have scrolled to the section', timeout: 10000 },
+      )
+      .toBeGreaterThan(0);
+    const active = await queryOne<{ status: string }>('SELECT status FROM "user" WHERE id = $1', [deleted.id]);
+    expect(active?.status, 'the address is active again').not.toBe('Deleted');
+
+    // A later reader of the target, without a page load: Back of /connect goes to /account, not to the section.
+    await page.evaluate(() => {
+      window.history.pushState(null, '', '/connect');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/connect');
+    const back = headerBackButton(page);
+    await expect(back).toBeVisible({ timeout: 15000 });
+    await back.click();
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message: 'Back of /connect finds no waiting target any more',
+        timeout: 15000,
+      })
+      .toBe('/account');
+  });
+
   // ---------------------------------------------------------------------------
   // /login — injected wallet (MetaMask) cancel and failure
   // ---------------------------------------------------------------------------
