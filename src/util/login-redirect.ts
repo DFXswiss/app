@@ -19,10 +19,13 @@ const LOGIN_PAGES: readonly string[] = [
   '/login/key-pair',
 ];
 
+// Where a login of the login pages goes when no screen asked to be returned to.
+export const LOGIN_DEFAULT_TARGET = '/buy';
+
 // Where a login goes when no screen asked to be returned to. Only the login pages have a default.
 export function loginTarget(redirectPath: string | undefined, pathname: string): string | undefined {
   if (redirectPath) return redirectPath;
-  return LOGIN_PAGES.includes(normalizeRoute(pathname)) ? '/buy' : undefined;
+  return LOGIN_PAGES.includes(normalizeRoute(pathname)) ? LOGIN_DEFAULT_TARGET : undefined;
 }
 
 // The page a login that leaves the page returns to. A login target wins. Without one the API returns to

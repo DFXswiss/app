@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useRef, useState } from 'react';
 import { MdDelete, MdEdit } from 'react-icons/md';
 import { useNavigate } from 'react-router-dom';
@@ -33,6 +34,19 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
   const [deleteId, setDeleteId] = useState<number>();
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // The message belongs to the newest action that shows or clears one (a text load, a save, a delete): each takes the
+  // next ticket when it starts, and its answer shows a message only while that ticket is still the newest
+  const messageTicket = useRef(0);
+
+  function takeMessage(): number {
+    setError(undefined);
+    return ++messageTicket.current;
+  }
+
+  function showMessage(ticket: number, e: unknown, fallback: string): void {
+    if (ticket === messageTicket.current) setError(e instanceof Error ? e.message : fallback);
+  }
+
   function textOf(note: SupportNoteInfo): string | undefined {
     return note.content ?? loadedTexts[note.id];
   }
@@ -50,7 +64,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
     const known = textOf(note);
     if (known != null) return known;
 
-    setError(undefined);
+    const ticket = takeMessage();
     setLoading(note.id, true);
     try {
       const { content } = await getSupportNote(note.id);
@@ -58,7 +72,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
       setLoadedTexts((texts) => ({ ...texts, [note.id]: text }));
       return text;
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to load note');
+      showMessage(ticket, e, 'Failed to load note');
       return undefined;
     } finally {
       setLoading(note.id, false);
@@ -86,7 +100,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
   // After a Cancel the answer neither closes a form nor shows a message.
   async function handleUpdate(id: number): Promise<void> {
     const attempt = ++editAttempt.current;
-    setError(undefined);
+    const ticket = takeMessage();
     setIsSaving(true);
     try {
       const content = editContent.trim();
@@ -95,7 +109,7 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
       if (attempt === editAttempt.current) setEditingId(undefined);
       onChange();
     } catch (e: unknown) {
-      if (attempt === editAttempt.current) setError(e instanceof Error ? e.message : 'Failed to update note');
+      if (attempt === editAttempt.current) showMessage(ticket, e, 'Failed to update note');
     } finally {
       setIsSaving(false);
     }
@@ -103,13 +117,14 @@ export function NoteList({ notes, showUserDataIdLink, emptyMessage, onChange }: 
 
   async function confirmDelete(): Promise<void> {
     if (deleteId == null) return;
+    const ticket = takeMessage();
     setIsDeleting(true);
     try {
       await deleteSupportNote(deleteId);
       setDeleteId(undefined);
       onChange();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : 'Failed to delete note');
+      showMessage(ticket, e, 'Failed to delete note');
     } finally {
       setIsDeleting(false);
     }

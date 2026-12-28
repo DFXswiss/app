@@ -217,11 +217,15 @@ const REQUESTS: [string, (a: Api) => Promise<unknown>, { url: string; method: st
     { url: 'buyFiat/3/amlCheck', method: 'DELETE', data: { note: 'n' } },
   ],
   ['resetBuyFiatAml without a note', (a) => a.resetBuyFiatAml(3), { url: 'buyFiat/3/amlCheck', method: 'DELETE' }],
-  ['listSupportNotes without params', (a) => a.listSupportNotes({}), { url: 'support/note', method: 'GET' }],
+  [
+    'listSupportNotes without params',
+    (a) => a.listSupportNotes({}),
+    { url: 'support/note?withText=false', method: 'GET' },
+  ],
   [
     'listSupportNotes with all params',
     (a) => a.listSupportNotes({ search: 'abc', scope: 'Own' as never, userDataId: 7 }),
-    { url: 'support/note?search=abc&scope=Own&userDataId=7', method: 'GET' },
+    { url: 'support/note?search=abc&scope=Own&userDataId=7&withText=false', method: 'GET' },
   ],
   ['getSupportNote', (a) => a.getSupportNote(2), { url: 'support/note/2', method: 'GET' }],
   ['listSupportNoteUsers', (a) => a.listSupportNoteUsers(), { url: 'support/note/users', method: 'GET' }],
@@ -517,9 +521,14 @@ describe('useCompliance().saveCallOutcome branches', () => {
         expect(sent[1].url).toMatch(/42\/amlCheck/);
         expect(sent[1].data ?? {}).not.toHaveProperty('note');
         expect(sent[2].url).toBe('kyc/admin/log');
-        const reason = amlAction === 'Fail' ? `, ${table}-amlReason-ManualCheckPhoneFailed` : '';
+        const { amlCheck, amlReason } = context as { amlCheck?: string; amlReason?: string };
+        const details = {
+          Pass: '',
+          Fail: `, ${table}-amlReason-ManualCheckPhoneFailed`,
+          Reset: `, ${table}-previousAmlCheck-${amlCheck ?? 'none'}, ${table}-previousAmlReason-${amlReason ?? 'none'}`,
+        }[amlAction];
         expect(sent[2].data.comment).toBe(
-          `Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable, ${table}-amlCheck-${amlAction}${reason}; comment: checked`,
+          `Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable, ${table}-id-42, ${table}-amlCheck-${amlAction}${details}; comment: checked`,
         );
       }
     });
@@ -540,13 +549,26 @@ describe('useCompliance().saveCallOutcome branches', () => {
     expect(mockCall).not.toHaveBeenCalled();
   });
 
-  it('reports the log step when writing the KYC log fails', async () => {
+  it('reports the log step and the missing entry when writing the KYC log fails', async () => {
     mockCall.mockImplementation(async (cfg: { url: string }) => {
       if (cfg.url === 'kyc/admin/log') throw 'log down';
       return {};
     });
     const res = await api().saveCallOutcome(buyCrypto, CallOutcome.UNAVAILABLE, { signature: 'JR' });
-    expect(res).toEqual({ success: false, failedStep: 'log', completedSteps: ['userData'], message: 'log down' });
+    const logCall = mockCall.mock.calls.map(([cfg]) => cfg).find((cfg) => cfg.url === 'kyc/admin/log');
+    expect(res).toEqual({
+      success: false,
+      failedStep: 'log',
+      completedSteps: ['userData'],
+      message: 'log down',
+      missingLog: {
+        userDataId: (buyCrypto as { userDataId: number }).userDataId,
+        comment: logCall.data.comment,
+      },
+    });
+    expect(res.missingLog?.comment).toBe(
+      'Services - ManualCheckPhone; Editor: JR; result: userData-phoneCallStatus-Unavailable',
+    );
   });
 
   it('resets BuyCrypto with a null expected reason when the transaction carries none', async () => {

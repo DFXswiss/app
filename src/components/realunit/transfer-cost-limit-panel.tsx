@@ -1,7 +1,7 @@
-import { ApiError } from '@dfx.swiss/react';
 import { StyledButton, StyledButtonColor, StyledButtonSize, StyledButtonWidth } from '@dfx.swiss/react-components';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
+import { useRealunitAccess } from 'src/hooks/realunit-access.hook';
 import { useRealunitApi } from 'src/hooks/realunit-api.hook';
 
 interface TransferCostLimitPanelProps {
@@ -35,6 +35,8 @@ function displayEth(value: string | null): string {
 
 export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitPanelProps): JSX.Element {
   const { getTransferCostLimit, updateTransferCostLimit } = useRealunitApi();
+  // The API says in GET /v2/user whether it offers the limits to this session; the panel asks for them only then.
+  const isOffered = useRealunitAccess().capabilities.canManageTransferCostLimits;
 
   const [ethInput, setEthInput] = useState('');
   const [chfInput, setChfInput] = useState('');
@@ -43,13 +45,12 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasLoaded, setHasLoaded] = useState(false);
-  const [isNotAvailable, setIsNotAvailable] = useState(false);
   const isSubmittingRef = useRef(false);
   const loadGenRef = useRef(0);
 
   useEffect(() => {
-    loadLimit();
-  }, []);
+    if (isOffered) loadLimit();
+  }, [isOffered]);
 
   function loadLimit(): void {
     const gen = ++loadGenRef.current;
@@ -62,13 +63,8 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
         setEthInput(displayEth(limit.maxEthPerTransfer));
         setChfInput(displayChf(limit.maxChfPerCustomerMonth));
       })
-      .catch((e: ApiError) => {
+      .catch((e: Error) => {
         if (gen !== loadGenRef.current) return;
-        // The API serves this route only while its switch realUnit is on; otherwise it answers 404.
-        if (e.statusCode === 404) {
-          setIsNotAvailable(true);
-          return;
-        }
         setHasLoaded(false);
         setEthInput('');
         setChfInput('');
@@ -104,7 +100,7 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
       });
   }
 
-  if (isNotAvailable) {
+  if (!isOffered) {
     return (
       <div
         className="bg-white rounded-lg shadow-sm p-4 flex flex-col gap-3 text-left w-full"
@@ -197,7 +193,7 @@ export function RealunitTransferCostLimitPanel({ translate }: TransferCostLimitP
           color={StyledButtonColor.BLUE}
           deactivateMargin
           caps={false}
-          className="h-10"
+          className="self-start h-10"
           disabled={!canSave}
           isLoading={isSubmitting}
         />

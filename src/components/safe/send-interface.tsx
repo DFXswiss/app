@@ -14,11 +14,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useOrderUIContext } from 'src/contexts/order-ui.context';
+import { useSafeForm } from 'src/contexts/safe.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
 import { SafeOperationType } from 'src/dto/safe.dto';
 import useDebounce from 'src/hooks/debounce.hook';
-import { useSafe } from 'src/hooks/safe.hook';
 import { blankedAddress, findCustodyBalanceString } from 'src/util/utils';
 import { AssetInput } from '../order/asset-input';
 
@@ -31,7 +31,7 @@ interface SendFormData {
 export const SendInterface = () => {
   const { translate, translateError } = useSettingsContext();
   const { width } = useWindowContext();
-  const { sendableAssets, fetchSendInfo, confirmSend, portfolio, custodyBlockchains } = useSafe();
+  const { sendableAssets, fetchSendInfo, confirmSend, portfolio, custodyBlockchains } = useSafeForm();
   const { setCompletionType } = useOrderUIContext();
 
   const [quote, setQuote] = useState<CustodyOrder>();

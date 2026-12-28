@@ -138,20 +138,21 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 Relevant environment variables:
 
-| Variable                | Role                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `E2E_API_IMAGE`         | If set, use this pre-built API image instead of building one                                                    |
-| `E2E_API_REPO`          | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                          |
-| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one; it must be the `e2e` target (see below)    |
-| `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default `../wallet-api`                                              |
-| `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`) |
-| `E2E_FRONT_API_IMAGE`   | If set, use this pre-built front-api image instead of building one                                              |
-| `E2E_FRONT_API_REPO`    | Path to a checked-out DFXswiss/front-api; default `../front-api`                                                |
-| `E2E_TESTS_IMAGE`       | If set, use this pre-built tests image (Playwright and the specs of this checkout) instead of building one      |
-| `E2E_LOOPBACK_UPSTREAM` | Where the tests container forwards the browser's `localhost:3000` (default `http://front-api:3000`)             |
-| `E2E_PORT_API`          | Host port of front-api (default `3000`): the API, and wallet-api for `/v1/wallet/*` — debugging only            |
-| `E2E_PORT_FRONTEND`     | Host port for the frontend (default `3001`) — debugging only                                                    |
-| `E2E_WIDGET_URL`        | Internal URL of the widget host (default `http://frontend-widget`)                                              |
+| Variable                | Role                                                                                                                       |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `E2E_API_IMAGE`         | If set, use this pre-built API image instead of building one                                                               |
+| `E2E_API_REPO`          | Path to a checked-out API repo; default `../api` (ignored when `E2E_API_IMAGE` is set)                                     |
+| `E2E_WALLET_API_IMAGE`  | If set, use this pre-built wallet-api image instead of building one; it must be the `e2e` target (see below)               |
+| `E2E_WALLET_API_REPO`   | Path to a checked-out DFXswiss/wallet-api; default `../wallet-api`                                                         |
+| `E2E_ELECTRS_IMAGE`     | If set, use this pre-built electrs image instead of building it from the wallet-api checkout (`docker/electrs`)            |
+| `E2E_FRONT_API_IMAGE`   | If set, use this pre-built front-api image instead of building one                                                         |
+| `E2E_FRONT_API_REPO`    | Path to a checked-out DFXswiss/front-api; default `../front-api`                                                           |
+| `E2E_SWITCH_SET`        | `test` (default) or `prd`: the feature switches every app image is built with (CONTRIBUTING.md, "The switch set of a run") |
+| `E2E_TESTS_IMAGE`       | If set, use this pre-built tests image (Playwright and the specs of this checkout) instead of building one                 |
+| `E2E_LOOPBACK_UPSTREAM` | Where the tests container forwards the browser's `localhost:3000` (default `http://front-api:3000`)                        |
+| `E2E_PORT_API`          | Host port of front-api (default `3000`): the API, and wallet-api for `/v1/wallet/*` — debugging only                       |
+| `E2E_PORT_FRONTEND`     | Host port for the frontend (default `3001`) — debugging only                                                               |
+| `E2E_WIDGET_URL`        | Internal URL of the widget host (default `http://frontend-widget`)                                                         |
 
 ## api-webauthn
 
@@ -364,11 +365,11 @@ so:
 | `wallet-db-stg`, `wallet-db-dev`         | their databases (`images/wallet-db`)                                                                                                                                               |
 | `front-api-stg`, `front-api-dev`         | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                                                |
 | `wallet-link-dev`                        | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off                                                                                |
-| `frontend-stg`, `frontend-dev`           | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json`                            |
+| `frontend-stg`, `frontend-dev`           | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the switch set of the run (`E2E_SWITCH_SET`)                                   |
 | `wallet-api-locdev`, `wallet-api-locstg` | wallet-api with `ENVIRONMENT=loc` and the profile `dev` / `stg` on DEV's / STG's database, `localhost` on `http://localhost:3005` / `:3006`                                        |
 | `wallet-link-locdev`                     | passes front-api-locdev's wallet requests to `wallet-api-locdev`; its control port switches that link off                                                                          |
 | `front-api-locdev`, `front-api-locstg`   | front-api of the isolated loc builds: the harness's `api` (the `loc` login text) and their wallet-api                                                                              |
-| `frontend-locdev`, `frontend-locstg`     | the app built for the local API `http://localhost:3015` / `:3016` (BitcoinRegtest), served on `http://localhost:3005` / `:3006`; test switch set                                   |
+| `frontend-locdev`, `frontend-locstg`     | the app built for the local API `http://localhost:3015` / `:3016` (BitcoinRegtest), served on `http://localhost:3005` / `:3006`; the switch set of the run                         |
 | `tls-edge`                               | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                                                  |
 
 **The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
@@ -637,12 +638,12 @@ its update cases run on `frontend-pages` instead (`images/frontend-pages`):
   use, with this repository's `functions/` next to each build, so `_headers`, `_redirects`, `_routes.json` and the
   function answer as in production.
 - It holds four builds of this checkout, made one after the other by `images/frontend-pages/build-all.sh` with the
-  settings and the test switch set of the `frontend` image: `a`, the commit under test; `b`, the next deploy (one change
+  settings and the switch set of the `frontend` image: `a`, the commit under test; `b`, the next deploy (one change
   in the buy chunk, `next-deploy.mjs`, and its own build ID, which the menu shows); `b-broken`, `b` without
   `/icons/icon-512.png`, a file of the shell; and `off`, `a` with the switch `pwaAppShell` off (`switch-off.mjs`).
   `check-builds.mjs` fails the image build when `a` and `b` do not differ in the main script, the worker and the buy
-  chunk as a deploy of that change does. The four builds always take the test switch set: the update cases need the
-  switch on in `a` and `b`, and `off` switches it off itself, whatever an environment's file says.
+  chunk as a deploy of that change does. The four builds take the switch set of the run: the update cases need the
+  switch on in `a` and `b`, and `off` switches it off itself, whatever the set says.
 - Port 80 serves the live build; the control port 8099 switches it (`PUT /build/<name>`), which is a deploy for every
   browser of the stack, and lists the files of a build (`GET /files/<name>`). `specs/fixtures/pages-host.ts` wraps
   both and opens the service at `http://localhost:3004` (a socat forwarder in the tests container), a secure context
@@ -853,8 +854,11 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
 
 - it, or anything it imports, imports a local module outside a fixed list of modules that only read
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
-  `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page); so no database helpers,
-  test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know yet), or takes
+  `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page), `evm-signer.ts` (an
+  Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
+  `guard-final-url.ts` (the name of the header with which the guard names the final address of a redirect); so no
+  database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
+  yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
 - the spec imports a package outside `@playwright/test` (`expect` and types only), `assert`, `crypto`, `os`, `path`,
   `url` and `util`, so no `fs`, `module`, `vm`, `child_process`, `worker_threads`, `inspector`, `typescript` or network
@@ -877,22 +881,26 @@ a pull request with the owners `.github/CODEOWNERS` names. Its unit tests are `s
 
 To add a test to an environment:
 
-1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data. Take `test`,
+1. Write it as a shared test in a file of `specs/shared/`, without login, database or test data (the exceptions on dev
+   are the passkey wallet, the key pair login and the company sign-in, see
+   [docs/test-environments.md](../docs/test-environments.md#when-a-test-may-run-on-dev-stg-or-prd)). Take `test`,
    `expect`, `runEnvironment()` (the addresses) and `featureSwitch()` from `../fixtures/environment`, and give it its
    topic annotations.
 2. Name every request it sends in that environment's list of `allowed-requests.json` (method, host, path, and what it
    reads). The lists of stg and prd take reads only (`GET`, `HEAD`); loading the config refuses any other method
-   there. The list of dev may also name the writes of the passkey wallet and the key pair login (`WRITING_ENVIRONMENTS`,
-   [docs/test-environments.md](../docs/test-environments.md#the-passkey-wallet-on-dev)), each as an entry whose reason
+   there. The list of dev may also name the writes of the passkey wallet, the key pair login and the company sign-in
+   (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
+   [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
+   [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
    says so. A test that needs a passkey asks for the fixture `virtualPasskey`.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
 public, but it can start a background price refresh on the API that stores the price and, rarely, sends a monitoring
-mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the key pair login). Its run-mode path is proven against the local stand-in only.
+mail, and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key pair login and the company sign-in, see [docs/test-environments.md](../docs/test-environments.md#the-company-sign-in-on-dev)). Its run-mode path is proven against the local stand-in only.
 
 `specs/shared-run-mode.spec.ts` (ci only, needs the stack) runs every file of `specs/shared/` a second time in the run
-mode, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
+mode, except those it skips with a reason, as a child run with a test-only configuration, never against dev, stg or prd: the stack's app behind a loopback
 address that passes on reads only (`startAppStandIn`), the stack's front-api at `http://localhost:3000`, and the dev
 list of `allowed-requests.json` carried onto both (`standInListOf`). Reads of other hosts on that list (the pictures on
 `dfx.swiss`) are answered by the guard with an empty 200 and never sent (`answeredByGuard`, test-only configurations

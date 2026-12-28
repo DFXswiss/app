@@ -42,8 +42,8 @@ Only when every answer is yes:
 3. It triggers nothing: no mail, no payment, no compliance check, no stored change on the server.
 4. It is fast and stable.
 
-One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The two exceptions are the passkey
-wallet and the key pair login on dev, below.
+One "no" keeps it off. Registration, KYC, buys and sells stay in the test stack. The three exceptions are the passkey
+wallet, the key pair login and the company sign-in on dev, below.
 
 ## The passkey wallet on dev
 
@@ -71,6 +71,37 @@ so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it.
 - Its line is `ci` false: the test stack's wallet-api takes passkeys of its own relying party only
   (`http://localhost:3001`), not of the address the shared files open; in the stack the passkey wallet and its sale run
   in the ci-only passkey specs.
+
+## The company sign-in on dev
+
+The task owner ordered on 2026-12-27 (task 01a2b292) that the check on dev that a company wallet sees the
+WalletPartner dashboard at `/partner-dashboard` be written as a spec the live check runs; it also proves that another
+wallet does not see it. `shared/wallet-partner-dashboard.spec.ts` does it.
+
+- It breaks criterion 3 on purpose, on dev only: a company sign-in is part of the ordered check, and every company
+  sign-in stores one row of table `ip_log` (`IpCountryGuard` on `POST /v1/auth/signIn` calls `IpLogService.create`,
+  which saves the row with the IP, its country, the result, the path and the company wallet's address). That row is
+  the one stored change of this test on dev: one per sign-in, so one every 5 minutes once the key is set and none while
+  the case is skipped. The challenge stores nothing: the API keeps the challenge of `GET /v1/auth/challenge` in its
+  memory and drops it at the sign-in (`AuthService.getCompanyChallenge` and `companySignIn` of DFXswiss/backend), and
+  the refused challenge of a fresh key stores nothing either. No mail, no KYC and no payment follows.
+- The company sign-in is a write on the list of dev: `POST /v1/auth/signIn`, an entry of its own whose reason says
+  `a write (owner decision of 2026-12-27, dev only)`. The entry matches method and path only, so it would also let a
+  user sign-in through; the spec sends only the company sign-in.
+- The run needs a company wallet: one row of table `wallet` with `address` = the EIP-55 address of a key made for this
+  check and `isKycClient` false (role ClientCompany, the least that passes the summary route). No seed of the backend
+  creates one, and the seed script refuses dev; the admin route `POST /v1/admin/wallet` creates it, by a person with the
+  role Admin.
+- The key reaches the run in the variable `E2E_COMPANY_WALLET_KEY` (64 hex digits). Without it the test is skipped
+  with a message naming what it needs; the other tests of the file run. The test holds the key in Node
+  (`specs/fixtures/evm-signer.ts`, only `crypto`) and signs the challenge for the page's wallet; the key never enters
+  the page or the log. It signs only the challenge the API issued for its account, in a 200 answered by the address the
+  page asked (a redirect, also one the guard followed, gets no signature), and only for the one request open.
+- The test reads the position from the sign-in's answer, not from the environment, and records it as an annotation
+  `switch`: with `capabilities.canViewPaymentSummary` true it expects the dashboard and a payment summary answered
+  with 200; otherwise the screen of an unknown path in its layout and no summary request. The check of the summary
+  without a session expects 401 and is skipped with the annotation `switch` where the route answers 404 (the product
+  switch `partnerPaymentSummary` off). The file stays false for stg and prd: the list there takes no write.
 
 ## The key pair login on dev
 
@@ -104,8 +135,8 @@ comes from `featureSwitch()` and `runEnvironment()`, not from a branch in the te
 ## Topics of the shared tests
 
 Each shared test is one tile of the live check's dashboard, under its area and group. `e2e-stack/live-topics.json` is
-the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API) and their groups, in the order the dashboard
-shows them. Every shared test names its group and a label with two annotations in its declaration:
+the catalogue: the areas (App, Buy, Sell, Swap, Payments, Account, API, WalletPartner) and their groups, in the order
+the dashboard shows them. Every shared test names its group and a label with two annotations in its declaration:
 
 ```ts
 test('…', { annotation: [
@@ -127,7 +158,7 @@ position × 1000000 + group position × 1000 + position in the group, by file na
 ## Protection
 
 A run on dev, stg or prd may send only the requests its environment's list in `e2e-stack/allowed-requests.json` names,
-and those lists take reads only (on dev also the writes of the passkey wallet and the key pair login, above). Everything else - from the browser, the test or Node - is blocked before it leaves
+and those lists take reads only (on dev also the writes of the passkey wallet, the key pair login and the company sign-in, above). Everything else - from the browser, the test or Node - is blocked before it leaves
 and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no database, test data
 or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the environment's own
 feature switches.
@@ -165,7 +196,8 @@ takes is only its line of `e2e-stack/test-environments.json`; this list names th
 
 The price quote may not be switched on for dev, stg or prd without an owner decision: the quote request can start a
 background price refresh on the API that stores the price and, rarely, sends a monitoring mail. That fails criterion 3,
-and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet and the key pair login, above).
+and the lists of stg and prd take reads only (the list of dev names only the writes of the passkey wallet, the key
+pair login and the company sign-in, above).
 Until then it stays outside `shared/`.
 
 ## How to switch a test on

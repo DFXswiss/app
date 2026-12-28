@@ -169,7 +169,7 @@ async function renderAutoLogin(report: unknown = READY) {
       scrollRef={createRef<HTMLDivElement>()}
       wallet={'Passkey' as never}
       isConnect={false}
-      loginReturn="/partner/onboarding-fee"
+      loginReturn={() => '/partner/onboarding-fee'}
       onLogin={jest.fn()}
       onCancel={jest.fn()}
       onSwitch={jest.fn()}

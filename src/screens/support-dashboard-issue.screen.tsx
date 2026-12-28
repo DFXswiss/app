@@ -228,10 +228,14 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
 
   // Loads the suggestion that awaits a decision. Answers whether the server was read for the ticket still on screen. A
   // failure is named only while no other error is, so the poll never replaces one the clerk still has to read. An API
-  // that does not offer suggestions (an older one, or one that refuses them to the session) is never asked for one.
+  // that does not offer suggestions (an older one, or one that refuses them to the session) is never asked for one, and
+  // once it stops offering them, neither the shown suggestion nor the answer of a pending load counts any more.
   const loadSuggestion = useCallback(async (): Promise<boolean> => {
-    if (!id || !canHandleReplySuggestions) return false;
     const seq = ++suggestionLoadSeqRef.current;
+    if (!id || !canHandleReplySuggestions) {
+      setSuggestion(undefined);
+      return false;
+    }
     try {
       const loaded = await getReplySuggestion(+id);
       if (suggestionLoadSeqRef.current !== seq) return false;
@@ -245,7 +249,8 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       return false;
     }
   }, [id, canHandleReplySuggestions, getReplySuggestion]);
-  // For the effect below, which must not start over when the loader changes: it would add an accepted text twice.
+  // The loader of the newest render: for the effect below, which must not start over when the loader changes (it would
+  // add an accepted text twice), and for a decision that ends after the API stopped offering suggestions.
   const loadSuggestionRef = useRef(loadSuggestion);
   loadSuggestionRef.current = loadSuggestion;
 
@@ -429,7 +434,7 @@ export default function SupportDashboardIssueScreen(): JSX.Element {
       return accept ? item.text : undefined;
     } catch (e: unknown) {
       if (!isTicketOnScreen(ticketId)) return undefined;
-      const isRead = await loadSuggestion();
+      const isRead = await loadSuggestionRef.current();
       if (!isTicketOnScreen(ticketId)) return undefined;
       if (!isRead) setSuggestion(undefined);
       setActionError(e instanceof Error ? e.message : 'Suggestion update failed');

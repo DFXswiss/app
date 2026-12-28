@@ -83,6 +83,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { SafeOperationType } from 'src/dto/safe.dto';
 import SafeScreen from 'src/screens/safe.screen';
 
+const reloadPortfolio = jest.fn();
 const reloadOrderHistory = jest.fn();
 const downloadPdf = jest.fn();
 const setCompletionType = jest.fn();
@@ -112,6 +113,7 @@ beforeEach(() => {
     isLoadingHistory: false,
     isLoadingOrderHistory: false,
     error: undefined,
+    reloadPortfolio,
     reloadOrderHistory,
     downloadPdf,
     custodyAccounts: [{ id: 1 }],
@@ -149,18 +151,21 @@ describe('SafeScreen views', () => {
     [SafeOperationType.WITHDRAW, 'Withdraw Complete'],
     [SafeOperationType.SEND, 'Send Complete'],
     [SafeOperationType.SWAP, 'Swap Complete'],
-  ])('shows the end of an order (%s) and reads the activity again when it is closed', (type, title) => {
+  ])('shows the end of an order (%s), reads the balances again after it and the activity on close', (type, title) => {
     mockOrderUi.completionType = type;
     render(<SafeScreen />);
     expect(layout().title).toBe(title);
+    expect(reloadPortfolio).not.toHaveBeenCalled();
 
     layout().onBack?.();
     expect(setCompletionType).toHaveBeenCalledTimes(1);
+    expect(reloadPortfolio).toHaveBeenCalledTimes(1);
     expect(reloadOrderHistory).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByText(`completed ${type}`));
     expect(setCompletionType).toHaveBeenCalledTimes(2);
     expect(setCompletionType).toHaveBeenLastCalledWith();
+    expect(reloadPortfolio).toHaveBeenCalledTimes(2);
     expect(reloadOrderHistory).toHaveBeenCalledTimes(1);
   });
 

@@ -127,6 +127,7 @@ import {
   lockOpenPasskey,
   setWalletLockReason,
   subscribeWalletLockReason,
+  walletClosedInTab,
   type WalletLockReason,
 } from './passkey-lock';
 import PasskeyNewEntry, { type NewEntryExisting } from './passkey-new-entry';
@@ -408,8 +409,8 @@ export default function ConnectPasskey(
   // The automatic start of the passkey sign-in on /wallet (owner decision of 2026-12-26, no switch): where the login
   // card would show, the passkey prompt opens instead, without a click (loginCardStart below). Decided once when this
   // screen mounts, at most one prompt per opening of /wallet: a mount on a history entry whose start is over already
-  // (earlierEnd) starts none. It stays off, and today's views show, after a lock or a sign-out of this tab (lockReason),
-  // on a page that came with an invitation (`invited`), on /wallet/new and every other wallet page, and with an e-mail
+  // (earlierEnd) starts none. It stays off, and today's views show, after a lock or a sign-out of this tab, also one
+  // without a reason such as a DFX logout (walletClosedInTab), on a page that came with an invitation (`invited`), on /wallet/new and every other wallet page, and with an e-mail
   // account of this tab: its e-mail step shows when wallet-api offers the e-mail sign-in (owner decision of 2026-12-15),
   // otherwise the login card.
   // The hand-off of passkey-login-start.ts (switch walletPasskeyTilePrompt), which nothing sends any more, asks for the
@@ -426,7 +427,7 @@ export default function ConnectPasskey(
     if (lastEmailAccountOfTab() !== undefined) return false;
     if (loginStartAsked.current) return true;
     if (openedOnLogin) return earlierEnd === undefined;
-    return openedOnRoot && earlierEnd === undefined && !invited && getWalletLockReason() === undefined;
+    return openedOnRoot && earlierEnd === undefined && !invited && !walletClosedInTab();
   });
   // Read by the removal of the screen: whether the start of this opening is over (its prompt opened, or none will).
   const loginStartOverRef = useRef(!loginStart);

@@ -6,7 +6,7 @@
       "run": "node scripts/test-runs/start.js \"$ENTRY\" | tee /dev/stderr | grep -F \" $ENTRY\"",
       "line": "test-run ",
       "fail": "^test-run \\S+ \\S+ \\S+ fail ",
-      "enter": "node scripts/test-runs/start.js --record /dev/stdin"
+      "enter": "node scripts/test-runs/start.js --into-file /dev/stdin"
     },
     "response-times": {
       "file": "docs/response-times.csv",
@@ -14,7 +14,7 @@
       "line": "response-time ",
       "milliseconds": " ([0-9.]+)ms ",
       "over": 100,
-      "enter": "node scripts/response-times/update.js -"
+      "enter": "node scripts/response-times/update.js --into-file -"
     }
   }
 }

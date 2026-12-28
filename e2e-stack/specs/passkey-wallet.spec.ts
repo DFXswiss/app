@@ -3123,8 +3123,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await walletPersonalIbanCurrenciesCase(page, wallet);
   });
 
-  // Both positions of the switch walletSellFlow run: Staging and Production ship it off, where /wallet/sell frames the
-  // app's sell form (SALE_FLOWS: 'own' is skipped while the test switch set has it off, 'form' switches it off at
+  // Both positions of the switch walletSellFlow run: with the switch off, /wallet/sell frames the app's sell form
+  // (SALE_FLOWS: 'own' is skipped while the test switch set has it off, 'form' switches it off at
   // runtime with sellFlowOff).
   for (const flow of SALE_FLOWS) tradeTilesCase(flow);
 
@@ -4207,6 +4207,85 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].destination).toBe(deposit);
     expect(await mempoolTxids()).toContain(sent[0].txid);
+  });
+
+  test("the wallet's own sale ends a kept payment the Bitcoin network refuses for good: the amount step comes back with the reason", async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    test.skip(!walletSellFlowOn(), WALLET_SELL_FLOW_OFF);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E own sale refused wallet');
+    const mnemonic = await recoveryWords(page);
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 300_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    await chooseDeskAction(page, 'Send');
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await makeTradeReady(page, address, [], { sell: true });
+    const review = await reviewSale(page);
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+
+    // wallet-api goes away the moment the signed payment is submitted, so nobody can tell whether it was sent: the page
+    // keeps that payment.
+    const kept = page.getByTestId('sell-kept-payment');
+    await whileSubmitUnreachable(page, async () => {
+      await review.getByRole('button', { name: 'Sell now' }).click();
+      await expect(kept).toContainText('The payment may have been sent.', { timeout: 90_000 });
+    });
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+
+    // While the payment is kept, its coin is spent elsewhere with the wallet's own key (from its recovery words) and
+    // the spend is mined: the kept payment can never be broadcast.
+    await spendAccountElsewhere(regtestAccountTprv(mnemonic), await receiverAddress());
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+
+    // The page is left and opened anew: it still shows the kept payment, not a new amount.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
+    await expect(kept).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
+
+    // Try again submits the kept payment; the node refuses it and wallet-api answers BroadcastRejected, final. Nothing
+    // was sent, so the kept payment ends and the amount step comes back with wallet-api's sentence, never its code.
+    await page.getByTestId('wallet-sell-resubmit').click();
+    const form = page.getByTestId('wallet-sell-form');
+    await expect(form).toBeVisible({ timeout: 90_000 });
+    const refused = page.getByTestId('wallet-sell-send-error');
+    await expect(refused).toHaveText(
+      'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.',
+    );
+    await expect(refused).not.toContainText('BroadcastRejected');
+    await expect(kept).toHaveCount(0);
+    await expect(page.getByTestId('wallet-sell-resubmit')).toHaveCount(0);
+    await expect(page.getByTestId('wallet-sell-done')).toHaveCount(0);
+
+    // wallet-api holds the one payment as refused, and it never reached the node.
+    const rows = await waitFor(
+      'the kept sale to be rejected',
+      () => outgoingTransactions(account!.wallet_account_id),
+      (found) => found[0]?.status === 'rejected',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].destination).toBe(deposit);
+    expect(await mempoolTxids()).not.toContain(rows[0].txid);
+
+    // A new amount takes the sentence away: the sale starts over from the amount.
+    await form.getByRole('textbox', { name: 'You sell' }).fill('0.0005');
+    await expect(refused).toHaveCount(0);
   });
 });
 

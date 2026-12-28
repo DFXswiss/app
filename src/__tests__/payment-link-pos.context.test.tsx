@@ -346,6 +346,54 @@ describe('PaymentLinkPosContext', () => {
         await advance(0);
         expect(context.current().paymentStatus).toBe('Completed');
       });
+
+      // the check for a pending payment of the first wait stays open until the test answers it
+      function holdFirstCheck(): { resolve: (answer: unknown) => void; reject: (error: unknown) => void } {
+        const check = { resolve: (_: unknown): void => undefined, reject: (_: unknown): void => undefined };
+        let historyCalls = 0;
+        routeCalls({
+          'GET paymentLink/history': () => {
+            historyCalls += 1;
+            // the first call authenticates
+            if (historyCalls !== 2) return [{ payments: [newerPayment] }];
+            return new Promise((resolve, reject) => Object.assign(check, { resolve, reject }));
+          },
+          'GET paymentLink/payment/wait': () => new Promise(() => undefined),
+          'POST paymentLink/payment': {},
+        });
+        return check;
+      }
+
+      it.each([
+        [
+          'finds a payment',
+          (check: ReturnType<typeof holdFirstCheck>) => check.resolve([{ payments: [newerPayment] }]),
+        ],
+        ['is refused', (check: ReturnType<typeof holdFirstCheck>) => check.reject(apiError(401))],
+      ])('does nothing more when the check of an older wait %s late', async (_, answer) => {
+        const check = holdFirstCheck();
+        const context = renderContext();
+        await advance(0);
+        await act(async () => context.current().createPayment({ amount: 5 }));
+        await advance(0);
+        expect(waits()).toHaveLength(1);
+
+        answer(check);
+        await advance(60_000);
+        expect(waits()).toHaveLength(1);
+        expect(context.current().isAuthenticated).toBe(true);
+      });
+
+      it('starts no wait when the page is left during the check for a pending payment', async () => {
+        const check = holdFirstCheck();
+        const context = renderContext();
+        await advance(0);
+        context.unmount();
+
+        check.resolve([{ payments: [newerPayment] }]);
+        await advance(60_000);
+        expect(waits()).toHaveLength(0);
+      });
     });
 
     it('logs out when the wait is refused', async () => {

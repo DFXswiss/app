@@ -888,6 +888,54 @@ describe('ComplianceUserScreen', () => {
     expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
   });
 
+  it('keeps the failed download of each customer when the older one fails last', async () => {
+    const download12 = deferred<void>();
+    const download13 = deferred<void>();
+    mockDownloadUserFiles.mockReturnValueOnce(download12.promise).mockReturnValueOnce(download13.promise);
+    const { rerender } = await renderDossier();
+    fireEvent.click(screen.getByTestId('icon-file'));
+
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false'));
+    fireEvent.click(screen.getByTestId('icon-file'));
+    await act(async () => download13.reject(new Error('Zip 13 failed')));
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Zip 13 failed');
+
+    // customer 12 is still loading, also while customer 13 is shown
+    mockUserDataId = '12';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'true'));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    mockUserDataId = '13';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Zip 13 failed'));
+
+    await act(async () => download12.reject(new Error('Zip 12 failed')));
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('Zip 13 failed');
+
+    mockUserDataId = '12';
+    rerender(<ComplianceUserScreen />);
+    await waitFor(() => expect(screen.getByTestId('error-hint')).toHaveTextContent('Zip 12 failed'));
+  });
+
+  it('shows only the outcome of the newest download of a customer', async () => {
+    const older = deferred<void>();
+    const newer = deferred<void>();
+    mockDownloadUserFiles.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    await renderDossier();
+    fireEvent.click(screen.getByTestId('icon-file'));
+    fireEvent.click(screen.getByTestId('icon-file'));
+
+    await act(async () => older.reject(new Error('Older zip failed')));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'true');
+
+    await act(async () => newer.resolve());
+    expect(screen.getByTestId('icon-file')).toHaveAttribute('data-loading', 'false');
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
   it('shows a failed reload above the dossier that stays open', async () => {
     await renderDossier();
     mockGetUserData.mockRejectedValueOnce(new Error('Reload failed'));
