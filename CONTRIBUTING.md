@@ -4536,7 +4536,9 @@ classes their dark value, so a screen built from theme colours needs nothing of
 its own.
 
 - A colour the theme does not define (an arbitrary value or an inline style) has
-  no dark value: give it one with a `dark:` variant or `useThemeContext`.
+  no dark value: give it one with a `dark:` variant or `useThemeContext`. A
+  component `/wallet` shows as well takes a rule in that file instead, because a
+  `dark:` variant would reach the light wallet.
 - A new light surface, dark text or line class needs its rule in that file.
 - A design that stays light carries `data-dfx-theme="light"` on its root, as
   `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.

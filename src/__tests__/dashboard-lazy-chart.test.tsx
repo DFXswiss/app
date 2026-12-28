@@ -144,15 +144,25 @@ describe('LazyChart', () => {
       expect(theme({})).toEqual({ mode: 'dark' });
     });
 
-    it('keeps the other theme options of the chart', () => {
-      expect(theme({ options: { theme: { monochrome: { enabled: true } } } })).toEqual({
+    const monochrome = { color: '#092f62', enabled: true, shadeIntensity: 0.5 };
+
+    it('gives a single-colour chart a colour that shows on the dark ground and keeps its other theme options', () => {
+      const options: ApexOptions = { theme: { palette: 'palette2', monochrome } };
+      expect(theme({ options })).toEqual({
         mode: 'dark',
-        monochrome: { enabled: true },
+        palette: 'palette2',
+        monochrome: { color: '#5A81BB', enabled: true, shadeIntensity: 0.5 },
       });
+      expect(options.theme?.monochrome).toEqual({ color: '#092f62', enabled: true, shadeIntensity: 0.5 });
     });
 
     it('leaves a chart that chose its theme alone', () => {
-      expect(theme({ options: { theme: { mode: 'light' } } })).toEqual({ mode: 'light' });
+      expect(theme({ options: { theme: { mode: 'light', monochrome } } })).toEqual({ mode: 'light', monochrome });
+    });
+
+    it('keeps the colour of a single-colour chart in light mode', () => {
+      window.localStorage.setItem('dfx.srv.darkMode', 'false');
+      expect(theme({ options: { theme: { monochrome } } })).toEqual({ monochrome });
     });
 
     it('leaves a chart on an always light surface alone', () => {

@@ -64,6 +64,41 @@ describe('dark mode', () => {
     expect(rules).not.toHaveLength(0);
     for (const rule of rules) expect(rule).toContain("html.dark:not(:has([data-dfx-theme='light']))");
   });
+
+  // The value the rule of a selector sets: [red, green, blue, alpha].
+  const colour = (selector: string): number[] => {
+    const css = byName('styles/dark-mode.css').replace(/\\/g, '');
+    const [, body] = css.slice(css.indexOf(`    ${selector}`)).match(/\{([^}]*)\}/) ?? [];
+    const value = body.match(/color: ([^;!]*)/)?.[1].trim() ?? '';
+    if (value.startsWith('rgb')) return (value.match(/[\d.]+/g) ?? []).map(Number);
+    const hex = value.length === 4 ? value.replace(/[^#]/g, '$&$&') : value;
+    return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).concat(1);
+  };
+  const luminance = (rgb: number[]): number =>
+    rgb
+      .slice(0, 3)
+      .map((value) => value / 255)
+      .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+  const contrast = (text: number[], [red, green, blue, alpha]: number[], ground: number[]): number => {
+    const mixed = [red, green, blue].map((value, index) => alpha * value + (1 - alpha) * ground[index]);
+    const [dark, light] = [luminance(text), luminance(mixed)].sort((a, b) => a - b);
+    return (light + 0.05) / (dark + 0.05);
+  };
+
+  // WCAG AA for text. The grounds are the page and a card on it.
+  it.each([
+    ['the info notice of the passkey sign-in', '.text-dfxBlue-800,', '.bg-[#eef2f8]'],
+    ['its danger notice', '.text-dfxRedBlue-400', '.bg-[#f7ecef]'],
+    ['a signal red on a card', '.text-dfxRedBlue-400', '.bg-white,'],
+    ['the payment countdown', "span[style*='color: rgb(30, 41, 59)']", '.bg-white,'],
+  ])('keeps %s readable', (_name, text, background) => {
+    for (const ground of [
+      [7, 36, 64],
+      [8, 41, 72],
+    ])
+      expect(contrast(colour(text), colour(background), ground)).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 // The class a wallet page's frame takes for the distance of its title bar from the top edge on a phone

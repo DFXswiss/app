@@ -43,9 +43,14 @@ function withDrawn(options: ApexOptions | undefined, onDrawn: () => void): ApexO
   };
 }
 
+// The colour of a single-colour chart in dark mode (dfxBlue.300): the dark blue it has in light mode would vanish.
+const MONOCHROME_IN_DARK = '#5A81BB';
+
 // The options in the dark theme of ApexCharts, unless the chart chose a theme itself.
 function inDark(options: ApexOptions | undefined): ApexOptions {
-  return { ...options, theme: { mode: 'dark', ...options?.theme } };
+  const theme: ApexOptions['theme'] = { mode: 'dark', ...options?.theme };
+  if (theme.mode === 'dark' && theme.monochrome) theme.monochrome = { ...theme.monochrome, color: MONOCHROME_IN_DARK };
+  return { ...options, theme };
 }
 
 // Draws an ApexChart only once its place comes near the visible area, so a page with many charts draws the visible ones

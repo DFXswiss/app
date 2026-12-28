@@ -63,7 +63,7 @@
     .text-dfxRedBlue-200,
     .text-dfxRedBlue-300,
     .text-dfxRedBlue-400 {
-      color: #f5516c;
+      color: #f76d84;
     }
 
     .text-dfxGreen-300 {
@@ -159,6 +159,15 @@
       background-color: rgb(39 174 96 / 0.2);
     }
 
+    /* The notices of the passkey sign-in (/login/passkey). A `dark:` variant there would reach the light /wallet too. */
+    .bg-\[\#eef2f8\] {
+      background-color: #0a355c;
+    }
+
+    .bg-\[\#f7ecef\] {
+      background-color: rgb(245 81 108 / 0.15);
+    }
+
     /* A hairline that fades into the page fades into the dark page. */
     .from-white {
       --tw-gradient-from: #072440;
@@ -225,6 +234,11 @@
        as rgb(): only !important outranks that. */
     svg[style*='color: rgb(7, 36, 64)'],
     svg[style*='color:#072440' i] {
+      color: #fff !important;
+    }
+
+    /* The seconds of the payment countdown (src/components/circular-countdown.tsx), an inline colour as well. */
+    span[style*='color: rgb(30, 41, 59)'] {
       color: #fff !important;
     }
 
