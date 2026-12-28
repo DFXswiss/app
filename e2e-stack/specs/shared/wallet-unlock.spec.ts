@@ -71,7 +71,19 @@ test.describe('DFX Web Wallet: the session', () => {
       const { page } = runWallet;
       await page.getByRole('button', { name: 'Settings' }).click();
       const sheet = page.getByRole('dialog', { name: 'Settings' });
+      // The app signs out also where wallet-api refuses the logout: only its answer shows that the session ended there.
+      const logout = page
+        .waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/wallet/logout'),
+          { timeout: 30_000 },
+        )
+        .catch(() => null);
       await sheet.getByRole('button', { name: 'Sign out' }).click();
+      const answer = await logout;
+      if (answer === null)
+        throw new Error('Sign out sent no POST /v1/wallet/logout, or it was not answered within 30 s.');
+      expect(answer.ok(), `POST /v1/wallet/logout answered ${answer.status()}`).toBe(true);
       await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('Log in with your passkey')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);

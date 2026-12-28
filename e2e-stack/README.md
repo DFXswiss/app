@@ -1041,9 +1041,10 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
 `specs/environment-run.spec.ts` proves the rules on their own and, in child runs of
 `specs/environment-checks/run-wallet.check.ts` against a stand-in wallet, the one registration and one opening per run,
 the way back to the desk, the logs of the shared page, an event stream open beyond the guard's limit that holds no
-test, the fail fast and the budget. `specs/shared-run-mode.spec.ts` skips the shared files with a test that takes
-`runWallet`: creating the wallet registers a passkey, and the stand-in's loopback address is no relying party of the
-stack's wallet-api; they run in `ci` itself.
+test, the fail fast and the budget. `specs/shared-run-mode.spec.ts` skips the shared files with a test that takes a
+passkey (`runWallet` or `virtualPasskey`): the wallet package runs a passkey ceremony only on the relying party of its
+environment, which for a page on 127.0.0.1 is `localhost`, so it answers `wrong-origin` on the stand-in's loopback
+address before any ceremony; they run in `ci` itself and on dev.
 
 ## Relation to the existing suite under `e2e/`
 
