@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from './visual/fixtures';
-import { chooseDeskAction } from './helpers/passkey-spec';
+import { TO_REVIEW, enterSendAddress, openSendForm } from './helpers/passkey-spec';
 import { SEND_DESTINATION, fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 
 // The send amount in the display currency (switch walletFiatAmount, on in test.json with walletBtcAmount and
@@ -31,17 +31,13 @@ async function openSendAmount(page: Page): Promise<Locator> {
   });
   await registerThroughGuidance(page);
   await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
-  await chooseDeskAction(page, 'Send');
-  await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(SEND_DESTINATION);
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  const amount = page.getByTestId('passkey-send-amount');
-  await expect(amount).toBeVisible();
-  return amount;
+  const form = await openSendForm(page);
+  await enterSendAddress(form, SEND_DESTINATION);
+  await expect(form.getByTestId('passkey-send-recipient')).toBeVisible();
+  return form;
 }
 
-test.describe('Passkey wallet: send amount in CHF, EUR or USD', () => {
+test.describe('Passkey wallet: send amount in the display currency', () => {
   test('sends the whole sats of a CHF amount and shows them in BTC up to Payment sent', async ({ page }) => {
     const prepared: Record<string, unknown>[] = [];
     page.on('request', (request) => {
@@ -51,38 +47,33 @@ test.describe('Passkey wallet: send amount in CHF, EUR or USD', () => {
     });
     const amount = await openSendAmount(page);
 
-    // BTC, then sats, then the display currency (CHF) and the other two, then BTC again.
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await amount.getByRole('button', { name: 'sats, switch to CHF' }).click();
+    const enterIn = (name: string) => amount.getByRole('button', { name, exact: true }).click();
+    await enterIn('CHF');
     const field = amount.getByLabel('Amount (CHF)');
     await expect(field).toHaveValue('');
     await expect(amount.getByText('Available ≈ CHF 120.00', { exact: true })).toBeVisible();
 
     // More than the 150 000 sats of the wallet: refused on the amount step.
     await field.fill('120.01');
-    await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
-      'Your balance is not enough for this (including the network fee).',
-    );
-    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    const note = amount.locator('#passkey-send-amount-note');
+    await expect(note).toHaveText("You don't have that much available");
+    await amount.getByRole('button', { name: TO_REVIEW }).click();
+    await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
+    expect(prepared).toHaveLength(0);
 
     // CHF 40 at CHF 80 000 per bitcoin: 50 000 sats, shown in BTC with the test-value mark of a regtest wallet.
     await field.fill('40');
-    await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
-    await expect(amount.getByTestId('passkey-amount-btc')).toHaveText('0.0005 BTCTest value at the Bitcoin price');
+    await expect(note).toBeEmpty();
+    await expect(amount.getByTestId('passkey-amount-btc')).toHaveText('≈ 0.0005 BTCTest value at the Bitcoin price');
     await expect(amount.getByTestId('passkey-amount-fiat')).toHaveCount(0);
 
-    // The other currencies convert the same sats; the way back to CHF gives the typed amount again.
-    await amount.getByRole('button', { name: 'CHF, switch to EUR' }).click();
-    await expect(amount.getByLabel('Amount (EUR)')).toHaveValue('37.00');
-    await amount.getByRole('button', { name: 'EUR, switch to USD' }).click();
-    await expect(amount.getByLabel('Amount (USD)')).toHaveValue('45.00');
-    await amount.getByRole('button', { name: 'USD, switch to BTC' }).click();
+    // BTC names the same sats; the way back to CHF gives the typed amount again.
+    await enterIn('BTC');
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.0005');
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await amount.getByRole('button', { name: 'sats, switch to CHF' }).click();
+    await enterIn('CHF');
     await expect(amount.getByLabel('Amount (CHF)')).toHaveValue('40.00');
 
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await amount.getByRole('button', { name: TO_REVIEW }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(review.getByText('0.0005 BTC', { exact: true })).toBeVisible();
     expect(prepared).toHaveLength(1);

@@ -613,12 +613,15 @@ export async function deskControls(page: Page): Promise<Locator[]> {
   return ['Settings', /^Receive( or buy)?$/, /^Send( or sell)?$/].map((name) => page.getByRole('button', { name }));
 }
 
-// Camera, blocked camera and manual entry use the Send heading.
+// The form with the amount and the address, and the camera, a page of its own.
 export const SEND_PAGE = 'Send';
+export const SCAN_PAGE = 'Scan';
+// The button of the send form.
+export const TO_REVIEW = 'Continue to review';
 export const RECEIVE_PAGE = 'Receive';
 
 // A wallet subpage: its own route, a heading with the page title and a Back button.
-export function walletPage(page: Page, title: string): Locator {
+export function walletPage(page: Page, title: string | RegExp): Locator {
   return page.getByRole('region', { name: title });
 }
 
@@ -632,14 +635,45 @@ export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send'): 
   const name = action === 'Receive' ? /^Receive( or buy)?$/ : /^Send( or sell)?$/;
   await actions.getByRole('button', { name }).click();
 
-  // Where Receive offers Buy or Send offers Sell, the action opens its selection first. Send then goes to the camera.
+  // Where Receive offers Buy or Send offers Sell, the action opens its selection first. Send then goes to the camera,
+  // a page called Scan; without a Bitcoin payment the page keeps the name of its action.
   const choice = page.locator('.passkey-action-choice');
-  await expect(choice.or(walletPage(page, action)).first()).toBeVisible();
+  const target = action === 'Send' ? walletPage(page, /^(Send|Scan)$/) : walletPage(page, action);
+  await expect(choice.or(target).first()).toBeVisible();
   if (await choice.isVisible()) {
     await choice.getByRole('button', { name: action === 'Receive' ? /^Receive / : /^Scan QR code / }).click();
     await expect(choice).toHaveCount(0);
   }
-  await expect(walletPage(page, action)).toBeVisible();
+  await expect(target).toBeVisible();
+}
+
+// The selection behind Receive or Send, a page of its own.
+export async function openSelection(page: Page, action: 'Receive' | 'Send'): Promise<Locator> {
+  const name = action === 'Receive' ? 'Receive or buy' : 'Send or sell';
+  await page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name }).click();
+  await expect(page.locator('.passkey-action-choice')).toBeVisible();
+  return walletPage(page, action);
+}
+
+// The form with the amount and the address: the row Send of the selection, from the home page or back from the camera.
+export async function openSendForm(page: Page): Promise<Locator> {
+  const camera = walletPage(page, SCAN_PAGE);
+  if (await camera.isVisible()) await camera.getByRole('button', { name: 'Back' }).click();
+  const row = page.locator('.passkey-action-choice').getByRole('button', { name: /^Send Enter/ });
+  const dock = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: /^Send( or sell)?$/ });
+  await expect(row.or(dock).first()).toBeVisible();
+  if (await dock.isVisible()) await dock.click();
+  await row.click();
+  const form = page.getByTestId('passkey-send-form');
+  await expect(form).toBeVisible();
+  return form;
+}
+
+// Types a text into the address field of that form; Enter takes it over.
+export async function enterSendAddress(form: Locator, text: string): Promise<void> {
+  const field = form.getByRole('textbox', { name: 'Bitcoin address' });
+  await field.fill(text);
+  await field.press('Enter');
 }
 
 // Receive opens the QR page and Send the camera. The assertions keep the feature flag but do
@@ -701,25 +735,17 @@ export async function captureBankPurchasePending(page: Page, device: BankBaselin
   await page.setViewportSize(BANK_BASELINE_VIEWPORTS[device]);
   await registerUnlockedDesk(page);
   await installPendingDfxRoutes(page);
-  await openReceive(page);
-  const receive = walletPage(page, RECEIVE_PAGE);
-  const buy = receive.getByRole('button', { name: 'Bank purchase' });
+  const receive = await openSelection(page, 'Receive');
+  const buy = receive.getByRole('button', { name: /^Buy / });
   await buy.click();
-  await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
-  await expect(page).not.toHaveURL(/\/wallet\/buy/);
+  await expect(page).toHaveURL(/\/wallet\/receive\/choice\?feature=Passkey(?:&|$)/);
   await expect(page).not.toHaveURL(/\/buy/);
   await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
-  await expect(receive.getByTestId('passkey-receive-qr')).toBeVisible();
   await expect(receive.getByRole('heading', { level: 1, name: 'Buy with a bank transfer' })).toHaveCount(0);
   await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
   await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
   await expect(buy).toBeDisabled();
-  await shootFitted(
-    page,
-    `passkey-${device}-receive-bank-pending.png`,
-    receive.getByTestId('passkey-receive-stage'),
-    buy,
-  );
+  await shootFitted(page, `passkey-${device}-receive-bank-pending.png`, receive, buy);
 }
 
 export async function captureBankSalePending(page: Page, device: BankBaselineDevice): Promise<void> {
@@ -727,43 +753,33 @@ export async function captureBankSalePending(page: Page, device: BankBaselineDev
   await openCameraFixture(page);
   await registerUnlockedDesk(page);
   await installPendingDfxRoutes(page);
-  await openSend(page);
-  const send = walletPage(page, SEND_PAGE);
-  await send.getByRole('button', { name: 'To bank', exact: true }).click();
-  const opening = send.getByRole('button', { name: 'Opening…', exact: true });
-  await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
+  const send = await openSelection(page, 'Send');
+  const bank = send.getByRole('button', { name: /^Sell / });
+  await bank.click();
+  await expect(page).toHaveURL(/\/wallet\/send\/choice\?feature=Passkey(?:&|$)/);
   await expect(page).not.toHaveURL(/\/wallet\/sell/);
   await expect(page).not.toHaveURL(/\/sell(?:\?|$)/);
   await expect(send.getByRole('heading', { level: 1, name: 'Send' })).toBeVisible();
-  await expect(send.getByRole('button', { name: 'Paste' })).toBeVisible();
   await expect(send.getByRole('heading', { level: 1, name: 'Sell to my bank account' })).toHaveCount(0);
   await expect(page.getByTestId('passkey-handoff-spinner')).toHaveCount(0);
   await expect(page.getByText('Connecting to your DFX account…')).toHaveCount(0);
-  await expect(opening).toBeDisabled();
-  await expect(opening).toHaveAttribute('aria-busy', 'true');
-  await shootFitted(page, `passkey-${device}-send-bank-pending.png`, send.getByTestId('passkey-send-camera'), opening);
+  await expect(bank).toBeDisabled();
+  await shootFitted(page, `passkey-${device}-send-bank-pending.png`, send, bank);
 }
 
 export async function captureBankPurchaseError(page: Page, device: BankBaselineDevice): Promise<void> {
   await page.setViewportSize(BANK_BASELINE_VIEWPORTS[device]);
   await registerUnlockedDesk(page);
   await installFailedDfxRoutes(page);
-  await openReceive(page);
-  const receive = walletPage(page, RECEIVE_PAGE);
-  const buy = receive.getByRole('button', { name: 'Bank purchase' });
+  const receive = await openSelection(page, 'Receive');
+  const buy = receive.getByRole('button', { name: /^Buy / });
   await buy.click();
-  await expect(page).toHaveURL(/\/wallet\/receive\?feature=Passkey(?:&|$)/);
-  const notice = receive.getByTestId('passkey-receive-dfx');
-  await expect(notice).toContainText('DFX could not be reached');
-  await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+  await expect(page).toHaveURL(/\/wallet\/receive\/choice\?feature=Passkey(?:&|$)/);
+  await expect(receive.getByText('DFX could not be reached')).toBeVisible();
+  await expect(receive.getByText('Your wallet is fine. Try again in a moment.')).toBeVisible();
   await expect(receive.getByText('DFX sign-in failed.')).toHaveCount(0);
   await expect(buy).toBeEnabled();
-  await shootFitted(
-    page,
-    `passkey-${device}-receive-bank-error.png`,
-    receive.getByTestId('passkey-receive-stage'),
-    buy,
-  );
+  await shootFitted(page, `passkey-${device}-receive-bank-error.png`, receive, buy);
 }
 
 export async function captureBankSaleError(page: Page, device: BankBaselineDevice): Promise<void> {
@@ -771,18 +787,16 @@ export async function captureBankSaleError(page: Page, device: BankBaselineDevic
   await openCameraFixture(page);
   await registerUnlockedDesk(page);
   await installFailedDfxRoutes(page);
-  await openSend(page);
-  const send = walletPage(page, SEND_PAGE);
-  await send.getByRole('button', { name: 'To bank', exact: true }).click();
-  await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
-  const notice = send.getByTestId('passkey-send-dfx');
-  const bank = send.getByRole('button', { name: 'To bank', exact: true });
-  await expect(notice).toContainText('DFX could not be reached');
-  await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+  const send = await openSelection(page, 'Send');
+  const bank = send.getByRole('button', { name: /^Sell / });
+  await bank.click();
+  await expect(page).toHaveURL(/\/wallet\/send\/choice\?feature=Passkey(?:&|$)/);
+  await expect(send.getByText('DFX could not be reached')).toBeVisible();
+  await expect(send.getByText('Your wallet is fine. Try again in a moment.')).toBeVisible();
   await expect(send.getByText('DFX sign-in failed.')).toHaveCount(0);
   await expect(send.getByText('Camera access is blocked.')).toHaveCount(0);
   await expect(bank).toBeEnabled();
-  await shootFitted(page, `passkey-${device}-send-bank-error.png`, send.getByTestId('passkey-send-camera'), bank);
+  await shootFitted(page, `passkey-${device}-send-bank-error.png`, send, bank);
 }
 
 export const SEND_DESTINATION = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
@@ -911,13 +925,9 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
 }
 
 export async function openSendAmount(page: Page): Promise<Locator> {
-  const send = walletPage(page, SEND_PAGE);
-  await send.getByRole('button', { name: 'Enter', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Enter address' });
-  await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(SEND_DESTINATION);
-  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  const amount = page.getByTestId('passkey-send-amount');
-  await expect(amount).toBeVisible();
+  const amount = await openSendForm(page);
+  await enterSendAddress(amount, SEND_DESTINATION);
+  await expect(amount.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', SEND_DESTINATION);
   // The gate builds with test.json, where walletBtcAmount is on: the amount step opens in BTC.
   await expect(amount.getByText('Available 0.0015 BTC', { exact: true })).toBeVisible();
   return amount;
@@ -942,7 +952,7 @@ export async function openBlockedCamera(page: Page): Promise<Locator> {
   await denyCameraForScreenshot(page);
   await registerUnlockedDesk(page);
   await openSend(page);
-  return walletPage(page, SEND_PAGE);
+  return walletPage(page, SCAN_PAGE);
 }
 
 export async function openCameraFixture(page: Page, withVideo = false): Promise<void> {

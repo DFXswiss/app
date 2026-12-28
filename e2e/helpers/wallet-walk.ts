@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { BTC, CHF, EUR } from './handbook-api-fixtures';
-import { chooseDeskAction, openCameraFixture } from './passkey-spec';
+import { TO_REVIEW, chooseDeskAction, enterSendAddress, openCameraFixture, openSendForm } from './passkey-spec';
 import {
   DESK_CONFIG,
   DESK_RECEIVED,
@@ -12,7 +12,6 @@ import {
   openDesk,
   openSettingsGroup,
   registerThroughGuidance,
-  SEND_AMOUNT,
   SEND_DESTINATION,
   type DeskRouteOptions,
 } from './passkey-wallet';
@@ -247,16 +246,13 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await openWallet(page, { prepare: true, submit: 'ok' });
     await chooseDeskAction(page, 'Send');
     await look('scan');
-    await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
-    const enter = page.getByRole('dialog', { name: 'Enter address' });
-    await enter.getByRole('textbox', { name: 'Bitcoin address' }).fill(SEND_DESTINATION);
-    await look('enter address');
-    await enter.getByRole('button', { name: 'Continue', exact: true }).click();
-    const amount = page.getByTestId('passkey-send-amount');
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await amount.getByLabel('Amount (sats)').fill(String(SEND_AMOUNT));
-    await look('amount');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const form = await openSendForm(page);
+    await look('send form');
+    await enterSendAddress(form, SEND_DESTINATION);
+    // SEND_AMOUNT of the fixtures.
+    await form.getByLabel('Amount (BTC)').fill('0.0005');
+    await look('amount and address');
+    await form.getByRole('button', { name: TO_REVIEW }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
     await look('review');
@@ -298,7 +294,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
   'Buy below the minimum': async (page, look) => {
     await openWalletBuy(page, 'min');
     await page.getByRole('textbox', { name: 'You spend' }).fill('5');
-    await expect(page.getByTestId('wallet-buy-limit')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText(/^At least/, { timeout: 30_000 });
     await look('buy minimum');
   },
 
@@ -322,7 +318,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
 
   'Sell below the minimum': async (page, look) => {
     await openWalletSell(page, 'min');
-    await expect(page.getByTestId('wallet-sell-limit')).toHaveText(/^Minimum amount/, { timeout: 30_000 });
+    await expect(page.locator('#wallet-sell-amount-note')).toHaveText(/^At least/, { timeout: 30_000 });
     await look('sell minimum');
   },
 

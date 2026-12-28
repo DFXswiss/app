@@ -7,25 +7,25 @@ import {
   PREPARE_CHECK,
   RECEIVE_PAGE,
   SEND_DESTINATION,
+  SCAN_PAGE,
   SEND_PAGE,
   SEND_TXID,
+  TO_REVIEW,
   captureBankPurchaseError,
   captureBankPurchasePending,
   captureBankSaleError,
   captureBankSalePending,
   captureManualRecipient,
-  cameraThroughCapsule,
   chooseDeskAction,
   deskControls,
   enableReceiveShare,
+  enterSendAddress,
   expectBitcoinOnlyRows,
   expectNoPageErrors,
   expectPrimaryLook,
   expectReceiveCanvas,
   expectReceiveTile,
   expectRevealedRecoveryWords,
-  expectSendCameraReach,
-  expectSendTileRow,
   fulfillJson,
   installHandbookSend,
   installPasskeySpecHooks,
@@ -37,6 +37,7 @@ import {
   openRevoke,
   openSend,
   openSendAmount,
+  openSendForm,
   openSettings,
   pageControls,
   registerThroughGuidance,
@@ -128,16 +129,15 @@ test.describe('Passkey wallet', () => {
     const receive = walletPage(page, RECEIVE_PAGE);
     await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeFocused();
     await expect(page).toHaveTitle(/^Receive · DFX Web Wallet$/);
-    const buy = receive.getByRole('button', { name: 'Bank purchase' });
     await expect(receive.getByRole('button', { name: 'Copy' })).toBeEnabled();
-    await expect(buy).toBeEnabled();
-    await expect(buy.locator('svg')).toHaveCount(1);
-    await expect(buy.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(0);
+    await expect(receive.getByRole('button', { name: 'Bank purchase' })).toHaveCount(0);
     await expect(receive.getByRole('button', { name: /Receive Bitcoin to my address/ })).toHaveCount(0);
     await expect(receive.getByRole('button', { name: /Buy with a bank transfer/ })).toHaveCount(0);
 
-    // Back returns to /wallet. The desk was opened on /wallet directly (openDesk), so Receive records /wallet as its
-    // parent (walletParent) and Back walks history back to that /wallet entry (leavePage of passkey-desk.tsx).
+    // Back returns to the selection and from there to /wallet: each page records the one that opened it (walletParent),
+    // and Back walks history back to that entry (leavePage of passkey-desk.tsx).
+    await receive.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive\/choice\?feature=Passkey(?:&|$)/);
     await receive.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\?feature=Passkey(?:&|$)/);
     await expect(page.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeFocused();
@@ -149,32 +149,33 @@ test.describe('Passkey wallet', () => {
     // so Back walks history back) leave the history on that /wallet entry before Send.
     await chooseDeskAction(page, 'Receive');
     await walletPage(page, RECEIVE_PAGE).getByRole('button', { name: 'Back' }).click();
+    await expect(page.locator('.passkey-action-choice')).toBeVisible();
+    await walletPage(page, RECEIVE_PAGE).getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\?feature=Passkey(?:&|$)/);
     const source = page.url();
     await chooseDeskAction(page, 'Send');
     await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
     await expect(page).not.toHaveURL(/\/wallet\/send\/address/);
-    const send = walletPage(page, SEND_PAGE);
-    const bank = send.getByRole('button', { name: 'To bank', exact: true });
-    await expect(send.getByRole('button', { name: 'Paste' })).toBeEnabled();
-    await expect(send.getByRole('button', { name: 'Enter' })).toBeEnabled();
-    await expect(send.getByRole('button', { name: 'Contacts', exact: true })).toBeDisabled();
-    await expect(bank).toBeEnabled();
-    await expect(bank.locator('svg')).toHaveCount(1);
-    await expect(bank.locator('path[d="M9 6l6 6-6 6"]')).toHaveCount(0);
-    await expect(send.getByRole('button', { name: /Send Bitcoin to an address/ })).toHaveCount(0);
-    await expect(send.getByRole('button', { name: /Sell to my bank account/ })).toHaveCount(0);
+    const send = walletPage(page, SCAN_PAGE);
+    await expect(send.getByTestId('passkey-send-camera')).toBeVisible();
+    await expect(send.locator('.passkey-send-tiles')).toHaveCount(0);
 
-    // Genuine browser Back returns to the entry captured above. The wallet view stays on it.
+    // Genuine browser Back returns to the selection and then to the entry captured above. The wallet view stays on it.
     // In-app Back is a separate control and is not this path.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/wallet\/send\/choice\?feature=Passkey(?:&|$)/);
+    const choice = page.locator('.passkey-action-choice').getByRole('button');
+    await expect(choice).toHaveText([/^Send/, /^Sell/, /^Scan QR code/, /^Send to a contact/]);
+    await expect(choice.last()).toBeDisabled();
     await page.goBack();
     expect(page.url()).toBe(source);
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Send( or sell)?$/ })).toBeVisible();
     await page.goForward();
+    await page.goForward();
     await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
-    await expect(walletPage(page, SEND_PAGE).getByRole('button', { name: 'Enter' })).toBeVisible();
+    await expect(send.getByTestId('passkey-send-camera')).toBeVisible();
   });
 
   test('stays on the QR page while a bank purchase sign-in waits', async ({ page }) => {
@@ -476,7 +477,6 @@ test.describe('Passkey wallet', () => {
     const camera = page.getByTestId('passkey-send-camera');
     await expect(camera.getByTestId('passkey-send-scan')).toHaveJSProperty('videoWidth', 64);
     await expect(camera.getByTestId('passkey-send-finder')).toBeInViewport({ ratio: 1 });
-    await expect(camera.getByRole('button', { name: 'Enter', exact: true })).toBeInViewport({ ratio: 1 });
     const box = await camera.boundingBox();
     if (!box) throw new Error('Missing camera column');
     const left = Math.ceil(box.x + box.width + 30);
@@ -510,16 +510,15 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page, true);
       await registerUnlockedDesk(page);
       await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
+      const send = walletPage(page, SCAN_PAGE);
       await expect(send.getByTestId('passkey-send-scan')).toBeVisible();
       await expect(send.getByTestId('passkey-send-scan')).toHaveJSProperty('videoWidth', 64);
       await expect(send.getByText('Point the camera at a Bitcoin QR code', { exact: true })).toBeVisible();
-      await expectSendTileRow(send, true);
+      await expect(send.locator('.passkey-send-tiles')).toHaveCount(0);
       const camera = send.getByTestId('passkey-send-camera');
       const surface = await camera.boundingBox();
       const finder = await send.getByTestId('passkey-send-finder').boundingBox();
-      const tools = await camera.locator('.passkey-send-tiles').boundingBox();
-      if (!surface || !finder || !tools) throw new Error('Send camera geometry is missing');
+      if (!surface || !finder) throw new Error('Send camera geometry is missing');
       expect(surface.y).toBeCloseTo(0, 0);
       expect(surface.height).toBeCloseTo(viewport.height, 0);
       expect(surface.x).toBeCloseTo((viewport.width - surface.width) / 2, 0);
@@ -527,7 +526,7 @@ test.describe('Passkey wallet', () => {
       // The fixture paints a solid yellow frame. Sample outside the controls, on both sides of the stage boundary.
       const frame = await page.screenshot({ scale: 'css' });
       const samples = await page.evaluate(
-        async ({ png, surface, finder, tools }) => {
+        async ({ png, surface, finder }) => {
           const image = new Image();
           image.src = 'data:image/png;base64,' + png;
           await image.decode();
@@ -540,10 +539,10 @@ test.describe('Passkey wallet', () => {
           const pixel = (x: number, y: number) => Array.from(context.getImageData(x, y, 1, 1).data).slice(0, 3);
           return {
             clear: pixel(finder.x + finder.width / 2, finder.y + finder.height / 2),
-            shaded: [6, finder.y, tools.y - 12, tools.y + 4, surface.height - 4].map((y) => pixel(surface.x + 5, y)),
+            shaded: [6, finder.y, surface.height - 12, surface.height - 4].map((y) => pixel(surface.x + 5, y)),
           };
         },
-        { png: frame.toString('base64'), surface, finder, tools },
+        { png: frame.toString('base64'), surface, finder },
       );
       expect(samples.clear[0]).toBeGreaterThan(240);
       for (const sample of samples.shaded) {
@@ -553,12 +552,7 @@ test.describe('Passkey wallet', () => {
         expect(sample[1]).toBeLessThan(100);
         expect(sample[2]).toBeLessThan(10);
       }
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-camera'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      await shootFitted(page, sendShot(viewport.tag, 'send-camera'), camera);
     });
   }
 
@@ -573,13 +567,8 @@ test.describe('Passkey wallet', () => {
       ).toBeVisible();
       await expect(send.getByRole('button', { name: 'Allow camera' })).toBeVisible();
       await expect(send.getByText('Camera access is blocked.')).toHaveCount(0);
-      await expectSendTileRow(send);
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-denied'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      await expect(send.getByRole('button', { name: 'Enter address' })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-denied'), send.getByTestId('passkey-send-camera'));
     });
 
     test(`shows send scanning unsupported at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -590,16 +579,11 @@ test.describe('Passkey wallet', () => {
       });
       await registerUnlockedDesk(page);
       await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
+      const send = walletPage(page, SCAN_PAGE);
       await expect(send.getByRole('status')).toHaveText('QR scanning is not available in this browser.');
       await expect(send.getByRole('button', { name: 'Allow camera' })).toHaveCount(0);
-      await expectSendTileRow(send);
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-scan-unsupported'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      await expect(send.getByRole('button', { name: 'Enter address' })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-scan-unsupported'), send.getByTestId('passkey-send-camera'));
     });
 
     test(`shows send scanning without HTTPS at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -611,18 +595,13 @@ test.describe('Passkey wallet', () => {
       });
       await registerUnlockedDesk(page);
       await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
+      const send = walletPage(page, SCAN_PAGE);
       await expect(send.getByRole('status')).toHaveText(
         'QR scanning needs a secure connection (HTTPS). Paste or enter the address below.',
       );
       await expect(send.getByRole('button', { name: 'Allow camera' })).toHaveCount(0);
-      await expectSendTileRow(send);
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-scan-insecure'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      await expect(send.getByRole('button', { name: 'Enter address' })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-scan-insecure'), send.getByTestId('passkey-send-camera'));
     });
 
     test(`shows send scanning without a camera at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -638,16 +617,11 @@ test.describe('Passkey wallet', () => {
       });
       await registerUnlockedDesk(page);
       await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
+      const send = walletPage(page, SCAN_PAGE);
       await expect(send.getByRole('status')).toHaveText('No camera was found. Paste or enter the address below.');
       await expect(send.getByRole('button', { name: 'Allow camera' })).toHaveCount(0);
-      await expectSendTileRow(send);
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-no-camera'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      await expect(send.getByRole('button', { name: 'Enter address' })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-no-camera'), send.getByTestId('passkey-send-camera'));
     });
 
     test(`shows paste unavailable on send at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -660,17 +634,11 @@ test.describe('Passkey wallet', () => {
       });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
-      await send.getByRole('button', { name: 'Paste', exact: true }).click();
-      await expect(send.getByText('Paste is not available in this browser.', { exact: true })).toBeVisible();
-      await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-paste'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      const form = await openSendForm(page);
+      await form.getByRole('button', { name: 'Paste', exact: true }).click();
+      await expect(form.locator('#passkey-send-address-note')).toHaveText('Press and hold the field and choose Paste');
+      await expect(form.getByRole('textbox', { name: 'Bitcoin address' })).toBeFocused();
+      await shootFitted(page, sendShot(viewport.tag, 'send-paste'), form);
     });
 
     test(`shows the empty paste notice on send at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -683,64 +651,45 @@ test.describe('Passkey wallet', () => {
       });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
-      await send.getByRole('button', { name: 'Paste', exact: true }).click();
-      const notice = send.getByTestId('passkey-send-paste-invalid');
-      await expect(notice).toContainText('No Bitcoin address to paste');
-      await expect(notice).toContainText('Copy a Bitcoin address first, or enter it by hand.');
-      await expect(send.getByText('The clipboard is empty.')).toHaveCount(0);
-      await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-paste-empty'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      const form = await openSendForm(page);
+      await form.getByRole('button', { name: 'Paste', exact: true }).click();
+      await expect(form.locator('#passkey-send-address-note')).toHaveText('Clipboard is empty');
+      await expect(form.getByTestId('passkey-send-recipient')).toHaveCount(0);
+      await shootFitted(page, sendShot(viewport.tag, 'send-paste-empty'), form);
     });
 
     test(`shows the empty send amount at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
-      await expect(amount.getByText('bcrt1qw508…7kygt080', { exact: true })).toBeVisible();
       await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('');
-      await expect(amount.getByRole('button', { name: 'BTC, switch to sats' })).toBeVisible();
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-      await expectPrimaryLook(amount.getByRole('button', { name: 'Continue', exact: true }), false);
-      await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
+      const note = amount.locator('#passkey-send-amount-note');
+      await expect(note).toBeEmpty();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
+      await expect(note).toHaveText('Enter an amount');
+      await expect(amount.getByLabel('Amount (BTC)')).toBeFocused();
+      await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
     });
 
     // app#2013: the recipient is checked where it is entered. A mainnet address on the regtest wallet of the gate says
-    // so at the Enter field and keeps Continue off.
-    test(`shows a refused address in the Enter sheet at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+    // so at the field and is not taken over.
+    test(`shows a refused address on the send form at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
-      await send.getByRole('button', { name: 'Enter', exact: true }).click();
-      const dialog = page.getByRole('dialog', { name: 'Enter address' });
-      const input = dialog.getByRole('textbox', { name: 'Bitcoin address' });
-      await input.fill('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
-      await expect(dialog.getByTestId('passkey-send-address-error')).toHaveText(
+      const form = await openSendForm(page);
+      await enterSendAddress(form, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+      await expect(form.locator('#passkey-send-address-note')).toHaveText(
         'This address belongs to another Bitcoin network.',
       );
-      await expect(input).toHaveAttribute('aria-invalid', 'true');
-      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-      await dialog.getByRole('heading', { name: 'Enter address' }).click();
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-manual-invalid'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      await expect(form.getByRole('textbox', { name: 'Bitcoin address' })).toHaveAttribute('aria-invalid', 'true');
+      await expect(form.getByTestId('passkey-send-recipient')).toHaveCount(0);
+      await shootFitted(page, sendShot(viewport.tag, 'send-manual-invalid'), form);
     });
 
-    // A pasted (or scanned) Lightning request is no recipient of this wallet: the camera stage keeps it out with a notice.
+    // A pasted (or scanned) Lightning request is no recipient of this wallet: the form keeps it out with a note.
     test(`shows a refused recipient after a paste at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.addInitScript(() => {
@@ -751,19 +700,13 @@ test.describe('Passkey wallet', () => {
       });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
-      const send = walletPage(page, SEND_PAGE);
-      await send.getByRole('button', { name: 'Paste', exact: true }).click();
-      await expect(send.getByTestId('passkey-send-recipient-invalid')).toHaveText(
+      const form = await openSendForm(page);
+      await form.getByRole('button', { name: 'Paste', exact: true }).click();
+      await expect(form.locator('#passkey-send-address-note')).toHaveText(
         'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
       );
-      await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
-      await shootFitted(
-        page,
-        sendShot(viewport.tag, 'send-recipient-invalid'),
-        send.getByTestId('passkey-send-camera'),
-        send.getByRole('button', { name: 'To bank', exact: true }),
-      );
+      await expect(form.getByTestId('passkey-send-recipient')).toHaveCount(0);
+      await shootFitted(page, sendShot(viewport.tag, 'send-recipient-invalid'), form);
     });
 
     // The owner's example amount, 0.000001 BTC (100 sats), is below the 294-sat dust limit of the P2WPKH recipient.
@@ -771,18 +714,13 @@ test.describe('Passkey wallet', () => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.000001');
-      await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
-        'This amount is too small to send. The minimum is 0.00000294 BTC.',
-      );
+      await expect(amount.locator('#passkey-send-amount-note')).toContainText('0.00000294 BTC');
       await expect(amount.getByLabel('Amount (BTC)')).toHaveAttribute('aria-invalid', 'true');
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
+      await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
       await amount.getByLabel('Amount (BTC)').blur();
-      await expect(amount.getByLabel('Amount (BTC)')).toHaveCSS('border-width', '2px');
-      await expect(amount.getByLabel('Amount (BTC)')).toHaveCSS('border-radius', '26px');
-      await expect(amount.locator('.passkey-amount-field')).toHaveCSS('border-width', '0px');
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-dust'), amount);
     });
   }
@@ -792,11 +730,10 @@ test.describe('Passkey wallet', () => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
-      await expectPrimaryLook(amount.getByRole('button', { name: 'Continue', exact: true }), true);
+      await expect(amount.getByRole('button', { name: TO_REVIEW })).toBeEnabled();
+      await expectPrimaryLook(amount.getByRole('button', { name: TO_REVIEW }), true);
       await amount.getByLabel('Amount (BTC)').blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-amount'), amount);
     });
@@ -807,11 +744,10 @@ test.describe('Passkey wallet', () => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '15000', 'sats');
       await expect(amount.getByRole('button', { name: 'sats, switch to BTC' })).toBeVisible();
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+      await expect(amount.getByRole('button', { name: TO_REVIEW })).toBeEnabled();
       await amount.getByLabel('Amount (sats)').blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-sats'), amount);
     });
@@ -820,10 +756,9 @@ test.describe('Passkey wallet', () => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
-      await fillAmount(amount, '9'.repeat(21), 'sats');
-      const input = amount.getByLabel('Amount (sats)');
+      await fillAmount(amount, '9'.repeat(21));
+      const input = amount.getByLabel('Amount (BTC)');
       await input.blur();
       const measured = await input.evaluate((node) => ({
         scrollWidth: node.scrollWidth,
@@ -839,12 +774,11 @@ test.describe('Passkey wallet', () => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await amount.getByRole('button', { name: 'Send everything' }).click();
       await expect(amount.getByText('The network fee is taken from the amount.', { exact: true })).toBeVisible();
-      await expect(amount.getByLabel('Amount (BTC)')).toHaveCount(0);
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+      await expect(amount.getByRole('button', { name: 'Send everything' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(amount.getByRole('button', { name: TO_REVIEW })).toBeEnabled();
       await shootFitted(page, sendShot(viewport.tag, 'send-all'), amount);
     });
 
@@ -855,23 +789,22 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'insufficient');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       // More than the balance (0.0015 BTC) is refused at the amount step itself (exceedsBalance, switch
-      // walletFiatAmount, on in test.json): the inline message, Continue disabled, wallet-api not asked.
-      const continueButton = amount.getByRole('button', { name: 'Continue', exact: true });
+      // walletFiatAmount, on in test.json): the note beside the label, wallet-api not asked.
+      const continueButton = amount.getByRole('button', { name: TO_REVIEW });
       const sendCount = () =>
         page.evaluate(() => (window as unknown as HistoryWindow).__dfxHandbookPasskeySendCount ?? 0);
       await fillAmount(amount, '0.009');
-      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
-        'Your balance is not enough for this (including the network fee).',
-      );
-      await expect(continueButton).toBeDisabled();
+      const note = amount.locator('#passkey-send-amount-note');
+      await expect(note).toHaveText("You don't have that much available");
+      await continueButton.click();
+      await expect(page.getByTestId('passkey-send-review')).toHaveCount(0);
       expect(await sendCount()).toBe(0);
       // The whole balance passes the amount step but leaves nothing for the fee: wallet-api refuses it (the mock
       // answers InsufficientFunds), and the review shows its sentence.
       await fillAmount(amount, '0.0015');
-      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
+      await expect(note).toBeEmpty();
       await continueButton.click();
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
@@ -897,10 +830,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'fee-fallback');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00001');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(review.getByTestId('passkey-send-fee-fallback')).toHaveText(
         'Fast is not possible for this amount, so Normal is selected.',
@@ -918,10 +850,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'too-many-coins');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.001');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(review.getByTestId('passkey-send-review-error')).toContainText(
         'This amount needs too many coins for one payment. Please send a smaller amount.',
@@ -938,10 +869,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'complete');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible();
       await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
@@ -951,12 +881,11 @@ test.describe('Passkey wallet', () => {
       const ultraLabel = review.getByRole('button', { name: /^Ultra/ }).getByText('Ultra', { exact: true });
       await expect(fastLabel).toHaveCSS('font-weight', '600');
       await expect(ultraLabel).toHaveCSS('font-weight', '400');
-      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('0.00000213 BTC', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: /Slow/ })).toHaveCount(0);
       await expect(review.getByLabel(SEND_DESTINATION)).toBeVisible();
       await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
       await expect(review.getByText('Speed')).toHaveCount(0);
-      await expect(review.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-review'), review);
       if (viewport.tag !== 'desk' && viewport.tag !== 'phone') return;
       await review.getByRole('button', { name: /^Ultra/ }).click();
@@ -964,12 +893,12 @@ test.describe('Passkey wallet', () => {
       await expect(fastLabel).toHaveCSS('font-weight', '400');
       await expect(ultraLabel).toHaveCSS('font-weight', '600');
       await expect(review.getByRole('button', { name: /^Ultra/ })).toContainText('4 sat/vB');
-      await expect(review.getByText('284 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('0.00000284 BTC', { exact: true })).toBeVisible();
       await repaintVisibleStage(review);
       await shootFitted(page, sendShot(viewport.tag, 'send-review-ultra'), review);
       await review.getByRole('button', { name: /^Normal/ }).click();
       await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('0.00000141 BTC', { exact: true })).toBeVisible();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-normal'), review);
     });
 
@@ -978,17 +907,16 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'complete');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
       await review.getByRole('button', { name: 'Confirm and send' }).click();
       const done = page.getByTestId('passkey-send-done');
       await expect(done.getByRole('status')).toHaveText('Payment sent');
       await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
       await expect(done.getByText('Waiting for confirmation', { exact: true })).toBeVisible();
-      await expect(done.getByTestId('passkey-send-txid')).toHaveText(SEND_TXID);
+      await expect(done.getByTestId('passkey-send-txid')).toHaveAttribute('aria-label', SEND_TXID);
       await expect(done.getByText('This payment was already submitted.')).toHaveCount(0);
       await expect(done.getByRole('button', { name: 'Done' })).toBeVisible();
       await expect(page.locator('h1#passkey-wallet-page-title')).toHaveCount(0);
@@ -1003,10 +931,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'complete');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '15000', 'sats');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
       await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
@@ -1026,10 +953,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'sending');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
       await review.getByRole('button', { name: 'Confirm and send' }).click();
       await expect(review.getByRole('button', { name: 'Sending…' })).toBeDisabled();
@@ -1047,12 +973,11 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'complete');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
-      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('0.00000213 BTC', { exact: true })).toBeVisible();
       await review.getByRole('button', { name: 'Custom', exact: true }).click();
       await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveAttribute('aria-pressed', 'true');
       const field = review.getByLabel('Fee rate (sat/vB)');
@@ -1069,7 +994,7 @@ test.describe('Passkey wallet', () => {
       await field.fill('12');
       await expect(confirm).toBeDisabled();
       await review.getByRole('button', { name: 'Apply' }).click();
-      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByTestId('passkey-review-fee')).toHaveText('0.00001692 BTC');
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
       await expect(review.getByText('Apply the fee rate to update the payment.', { exact: true })).toHaveCount(0);
       const highFee = review.getByTestId('passkey-send-high-fee');
@@ -1097,7 +1022,7 @@ test.describe('Passkey wallet', () => {
       await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       await expect(field).toHaveValue('600');
-      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByTestId('passkey-review-fee')).toHaveText('0.00001692 BTC');
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
       await expect(confirm).toBeDisabled();
       await field.blur();
@@ -1114,7 +1039,7 @@ test.describe('Passkey wallet', () => {
       expect(await sendCount()).toBe(before + 1);
       await expect(review.getByText('FeeRateOutOfRange')).toHaveCount(0);
       await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
-      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByTestId('passkey-review-fee')).toHaveText('0.00001692 BTC');
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
       await expect(confirm).toBeDisabled();
       // 12 in the field again: the line asks for Apply, which describes the disabled Confirm and send.
@@ -1124,7 +1049,7 @@ test.describe('Passkey wallet', () => {
       await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
       // Normal prepares that payment again, and it can be confirmed.
       await review.getByRole('button', { name: /^Normal/ }).click();
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('0.00000141 BTC', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
       await expect(confirm).toBeEnabled();
     });
@@ -1134,10 +1059,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'prepare-error');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const notice = page.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
       await expect(notice).toContainText('Nothing was sent. Try again.');
@@ -1152,10 +1076,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'confirmed-error');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
       const notice = page.getByTestId('passkey-send-confirmed-error');
       await expect(notice).toContainText('The payment was not sent. Please start it again.');
@@ -1188,10 +1111,9 @@ test.describe('Passkey wallet', () => {
         await openCameraFixture(page);
         await installHandbookSend(page, submit.mode);
         await registerUnlockedDesk(page);
-        await openSend(page);
         const amount = await openSendAmount(page);
         await fillAmount(amount, '0.00015');
-        await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+        await amount.getByRole('button', { name: TO_REVIEW }).click();
         const review = page.getByTestId('passkey-send-review');
         await review.getByRole('button', { name: 'Confirm and send' }).click();
         const notice = page.getByTestId('passkey-send-confirmed-error');
@@ -1210,10 +1132,9 @@ test.describe('Passkey wallet', () => {
       await openCameraFixture(page);
       await installHandbookSend(page, 'submit-refused-reason');
       await registerUnlockedDesk(page);
-      await openSend(page);
       const amount = await openSendAmount(page);
       await fillAmount(amount, '0.00015');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await amount.getByRole('button', { name: TO_REVIEW }).click();
       const review = page.getByTestId('passkey-send-review');
       await review.getByRole('button', { name: 'Confirm and send' }).click();
       const notice = page.getByTestId('passkey-send-confirmed-error');
@@ -1281,7 +1202,7 @@ test.describe('Passkey wallet', () => {
     await expectBar(RECEIVE_PAGE);
     await walletPage(page, RECEIVE_PAGE).getByRole('button', { name: 'Back' }).click();
     await openSend(page);
-    await expectBar(SEND_PAGE);
+    await expectBar(SCAN_PAGE);
     await openSendAmount(page);
     await expectBar(SEND_PAGE);
   });
@@ -1647,13 +1568,8 @@ test.describe('Passkey wallet design', () => {
     await expect(receive).toBeFocused();
     await scan.click();
     await expect(page).toHaveURL(/\/wallet\/send\?feature=Passkey(?:&|$)/);
-    const send = walletPage(page, SEND_PAGE);
+    const send = walletPage(page, SCAN_PAGE);
     await expect(send.getByTestId('passkey-send-scan')).toHaveJSProperty('videoWidth', 64);
-    await expectSendCameraReach(send, true);
-    const cover = await page.addStyleTag({ content: '.passkey-send-tiles { background: white !important }' });
-    expect(await cameraThroughCapsule(send)).toBe(false);
-    await cover.evaluate((node) => node.remove());
-    await expectSendCameraReach(send, true);
     await expect(send.getByRole('button', { name: 'Back' })).toHaveCSS('color', 'rgb(7, 36, 64)');
     await send.getByRole('button', { name: 'Back' }).click();
     await expect(scan).toBeFocused();
@@ -1665,7 +1581,7 @@ test.describe('Passkey wallet design', () => {
     await send.getByRole('button', { name: 'Back' }).click();
     // Send was opened from its selection, so Back passes it.
     await expect(page.locator('.passkey-action-choice')).toBeVisible();
-    await send.getByRole('button', { name: 'Back' }).click();
+    await walletPage(page, SEND_PAGE).getByRole('button', { name: 'Back' }).click();
     await expect(sendButton).toBeFocused();
     await page.emulateMedia({ forcedColors: 'active' });
     await expect(receive).toHaveCSS('--dock-rim', 'ButtonText');

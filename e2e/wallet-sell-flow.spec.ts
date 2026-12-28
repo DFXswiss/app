@@ -284,16 +284,19 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
 
   test('step 1 below the minimum and above the balance', async ({ page }) => {
     await openForm(page, 'min');
-    await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Minimum amount: 0.0001 BTC', { timeout: 30_000 });
-    await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-sell-amount-note')).toHaveText('At least 0.0001 BTC', { timeout: 30_000 });
+    await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Available 0.0015 BTC');
+    await page.getByTestId('wallet-sell-primary').click();
+    await expect(amountField(page)).toBeFocused();
     await shot(page, 'wallet-sell-min-390.png');
     await fits(page, 'minimum');
 
     await amountField(page).fill('0.002');
-    await expect(page.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0.0015 BTC');
+    await expect(page.locator('#wallet-sell-amount-note')).toHaveText("You don't have that much available");
     // No offer is asked for above the balance: the rate line says so, never that one loads.
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Enter another amount');
-    await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
+    await page.getByTestId('wallet-sell-primary').click();
+    await expect(amountField(page)).toBeFocused();
     await shot(page, 'wallet-sell-over-390.png');
     await fits(page, 'above the balance');
   });
@@ -528,7 +531,7 @@ for (const effect of ['on', 'off'] as const) {
 
     test('below the minimum', async ({ page }) => {
       await openForm(page, 'min');
-      await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Minimum amount: 0.0001 BTC', { timeout: 30_000 });
+      await expect(page.locator('#wallet-sell-amount-note')).toHaveText('At least 0.0001 BTC', { timeout: 30_000 });
       await shots(page, 'min');
     });
 

@@ -539,8 +539,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     // 5 CHF, below the minimum of 10 CHF.
     await openForm(page, 'min');
     await page.getByRole('textbox', { name: 'You spend' }).fill('5');
-    await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Minimum amount: 10.00 CHF', { timeout: 30_000 });
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText('At least 10.00 CHF', { timeout: 30_000 });
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.getByRole('textbox', { name: 'You spend' })).toBeFocused();
     await shot(page, 'wallet-buy-min-390.png');
     await fitsEverywhere(page, 'minimum');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
@@ -649,10 +650,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     // 60 000 CHF, above the maximum of 50 000 CHF.
     await openForm(page, 'max');
     await page.getByRole('textbox', { name: 'You spend' }).fill('60000');
-    await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Maximum amount: 50 000.00 CHF', {
-      timeout: 30_000,
-    });
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText('At most 50 000.00 CHF', { timeout: 30_000 });
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.getByRole('textbox', { name: 'You spend' })).toBeFocused();
     await shot(page, 'wallet-buy-max-390.png');
     await fitsEverywhere(page, 'maximum');
   });
@@ -661,10 +661,9 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await openForm(page, 'ok');
     await quoted(page);
     await page.getByRole('textbox', { name: 'You spend' }).fill('1,000.50');
-    await expect(page.getByTestId('wallet-buy-limit')).toHaveText(
-      'Enter the amount without sign and thousands separator, with at most two decimals.',
-    );
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText('Digits only, for example 1000.50');
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.getByRole('textbox', { name: 'You spend' })).toBeFocused();
     await shot(page, 'wallet-buy-invalid-390.png');
     await fitsEverywhere(page, 'invalid amount');
   });
@@ -1321,7 +1320,7 @@ for (const effect of ['on', 'off'] as const) {
     test('below the minimum', async ({ page }) => {
       await openForm(page, 'min');
       await page.getByRole('textbox', { name: 'You spend' }).fill('5');
-      await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Minimum amount: 10.00 CHF', { timeout: 30_000 });
+      await expect(page.locator('#wallet-buy-amount-note')).toHaveText('At least 10.00 CHF', { timeout: 30_000 });
       await shots(page, 'min');
     });
 

@@ -2,7 +2,7 @@ import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
 import { darkEdges, outlines } from './helpers/glass-look';
 import { openDesk, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
-import { chooseDeskAction, openCameraFixture } from './helpers/passkey-spec';
+import { TO_REVIEW, enterSendAddress, openCameraFixture, openSendForm } from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
 import { WALLET_WALKS } from './helpers/wallet-walk';
@@ -171,8 +171,8 @@ test.describe('where more contrast is asked for', () => {
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(page.getByTestId('wallet-buy-primary')).toBeVisible();
       await page.getByRole('button', { name: 'Back' }).click();
-      // The purchase belongs to the page Receive, so its way back leads there first.
-      await expect(page).toHaveURL(/\/wallet\/receive$/);
+      // The purchase belongs to the selection behind Receive, so its way back leads there first.
+      await expect(page).toHaveURL(/\/wallet\/receive\/choice$/);
       await page.getByRole('button', { name: 'Back' }).click();
       const home = ['.passkey-history-card', 'header [role="group"].auto-cols-fr'];
       await expect(page.locator(home[0])).toBeVisible();
@@ -269,13 +269,24 @@ test.describe('Buy and Sell in the glass design', () => {
     await expectCard(page.locator('.wtk-ratebox'));
   });
 
-  test('a purchase below the minimum: the main button is off', async ({ page }) => {
+  test('a purchase below the minimum: a note beside the label, the main button leads to the field', async ({
+    page,
+  }) => {
     await openWalletBuy(page, 'min');
-    await page.getByRole('textbox', { name: 'You spend' }).fill('5');
-    await expect(page.getByTestId('wallet-buy-limit')).toBeVisible({ timeout: 30_000 });
+    const amount = page.getByRole('textbox', { name: 'You spend' });
+    await amount.fill('5');
+    await expect(page.locator('#wallet-buy-amount-note')).toHaveText('At least 10.00 CHF', { timeout: 30_000 });
+    await expect(amount).toHaveAttribute('aria-invalid', 'true');
+    await expectFrame(page);
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(amount).toBeFocused();
+    await expect(page.getByTestId('wallet-buy-transfer')).toHaveCount(0);
+  });
+
+  test('a purchase that waits for its offer: the main button is off', async ({ page }) => {
+    await openWalletBuy(page, 'loading');
     const main = page.getByTestId('wallet-buy-primary');
     await expect(main).toBeDisabled();
-    await expectFrame(page);
     // The disabled main button of the other glass pages, whose text keeps a contrast of 4.5:1.
     const fill = await fillOf(main);
     expect(fill.color).toBe('rgb(232, 237, 244)');
@@ -361,29 +372,24 @@ test.describe('Fields and quiet buttons', () => {
     await openCameraFixture(page);
     await openDesk(page, 'unlocked', true, { prepare: true });
     await registerThroughGuidance(page);
-    await chooseDeskAction(page, 'Send');
-    await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
-    const field = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+    const form = await openSendForm(page);
+    const field = form.getByRole('textbox', { name: 'Bitcoin address' });
     await expect(field).toHaveCSS('background-color', WHITE);
     await expect(field).toHaveCSS('border-top-color', CLEAR);
     await expect(field).toHaveCSS('border-radius', '12px');
     expect((await boxOf(field)).height).toBe(52);
-    // An address of another Bitcoin network is refused while it is typed.
-    await field.fill('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+    // An address of another Bitcoin network is refused.
+    await enterSendAddress(form, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
     await expect(field).toHaveAttribute('aria-invalid', 'true');
     await expect(field).toHaveCSS('border-top-color', 'rgb(174, 68, 95)');
-    await field.fill(SEND_DESTINATION);
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    await enterSendAddress(form, SEND_DESTINATION);
 
-    const amount = page.getByTestId('passkey-send-amount');
-    await expect(amount.getByLabel('Amount (BTC)')).toHaveCSS('text-align', 'start');
-    const everything = amount.getByRole('button', { name: 'Send everything' });
+    const everything = form.getByRole('button', { name: 'Send everything' });
     await expect(everything).toHaveCSS('background-color', CLEAR);
     await expect(everything).toHaveCSS('box-shadow', 'none');
     await expectText(everything, 14, 600, INK);
     expect((await boxOf(everything)).height).toBeGreaterThanOrEqual(44);
-    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toHaveCSS('font-weight', '600');
+    await expect(form.getByRole('button', { name: TO_REVIEW })).toHaveCSS('font-weight', '600');
   });
 
   test('fields have an edge where more contrast is asked for', async ({ page }) => {
@@ -391,19 +397,13 @@ test.describe('Fields and quiet buttons', () => {
     await openCameraFixture(page);
     await openDesk(page, 'unlocked', true, { prepare: true });
     await registerThroughGuidance(page);
-    await chooseDeskAction(page, 'Send');
-    await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
-    const field = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+    const form = await openSendForm(page);
+    const field = form.getByRole('textbox', { name: 'Bitcoin address' });
     await expect(field).toHaveCSS('border-top-width', '1px');
     await expect(field).toHaveCSS('border-top-color', INK);
-    await field.fill('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+    await enterSendAddress(form, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
     await expect(field).toHaveCSS('border-top-color', 'rgb(174, 68, 95)');
-    await field.fill(SEND_DESTINATION);
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-    const amount = page.getByTestId('passkey-send-amount').getByLabel('Amount (BTC)');
-    await expect(amount).toHaveCSS('border-top-width', '1px');
-    await expect(amount).toHaveCSS('border-top-color', INK);
+    await enterSendAddress(form, SEND_DESTINATION);
   });
 
   test('the texts and secondary buttons of a sheet look like those of a page', async ({ page }) => {
