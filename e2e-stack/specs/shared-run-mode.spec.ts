@@ -17,6 +17,7 @@
  */
 
 import * as fs from 'fs';
+import * as path from 'path';
 import { expect, test } from '@playwright/test';
 import { runStandIn, standInListOf, startAppStandIn, type AppStandIn } from './fixtures/environment-stand-in';
 import {
@@ -36,6 +37,10 @@ const STACK_API_URL = 'http://localhost:3000';
 const SHARED = environmentCheckedSpecs(loadRunTestEnvironments().entries);
 const TOPICS = readLiveTopics(SPECS_DIR, specFilesIn(SPECS_DIR)).topics;
 const DEV = environmentAddresses(fs.readFileSync(buildScriptFile(), 'utf8')).dev;
+/** The shared files whose tests need a passkey of the stack's relying party: the run's wallet or a passkey device. */
+const PASSKEY_SPECS = new Set(
+  SHARED.filter((spec) => /\b(runWallet|virtualPasskey)\b/.test(fs.readFileSync(path.join(SPECS_DIR, spec), 'utf8'))),
+);
 
 test.describe('Shared spec files in the run mode (stand-in of the test stack)', () => {
   let app: AppStandIn;
@@ -63,9 +68,11 @@ test.describe('Shared spec files in the run mode (stand-in of the test stack)', 
       );
       // A passkey belongs to its relying party: the stack's wallet-api takes passkeys of http://localhost:3001 only
       // (compose.yml, PASSKEY_ORIGIN), and the stand-in's loopback address is another origin, so no wallet can be
-      // created through it. The sale of a fresh passkey wallet runs in the stack in passkey-wallet.spec.ts.
+      // created through it. That holds for every file whose tests use the run's wallet (fixture runWallet) or a
+      // passkey device (virtualPasskey): they run in ci itself, and the fixture's run mode (budget, marker, fail fast,
+      // the shared page's logs) is proven against a stand-in wallet in environment-run.spec.ts.
       test.skip(
-        spec === 'shared/wallet-sell.spec.ts',
+        PASSKEY_SPECS.has(spec),
         'the stand-in address is no relying party of the stack’s wallet-api (PASSKEY_ORIGIN)',
       );
       // This check carries reads only and leaves no rows behind; the login of a fresh key pair writes a customer. In

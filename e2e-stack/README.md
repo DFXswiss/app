@@ -858,7 +858,8 @@ Loading the config refuses a file of `specs/shared/` or one that is `true` for d
   (`ALLOWED_LOCAL_MODULES`: `fixtures/environment.ts` and the files it is built from, `feature-switches.ts`,
   `routes.ts`, `url-path.ts`, `network-quiet.ts` (the shared files' wait for a quiet page), `evm-signer.ts` (an
   Ethereum key in the test process, only `crypto`, proven against ethers by `specs/evm-signer.unit.spec.ts`),
-  `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect); so no
+  `guard-final-url.ts` (the name of the header with which the guard marks an answer after any redirect),
+  `run-wallet.ts` (the pure rules of the run's wallet: budget, marker decision, texts of a refused call); so no
   database helpers, test-data factories, seeding, `regtest.ts` or `api-client.ts`, and no module the list does not know
   yet), or takes
   from `routes.ts` anything but its read-only helpers (`recordVisitedRoute` writes);
@@ -894,7 +895,8 @@ To add a test to an environment:
    (`WRITING_ENVIRONMENTS`; [the passkey wallet](../docs/test-environments.md#the-passkey-wallet-on-dev),
    [the key pair login](../docs/test-environments.md#the-key-pair-login-on-dev) and
    [the company sign-in](../docs/test-environments.md#the-company-sign-in-on-dev) on dev), each as an entry whose reason
-   says so. A test that needs a passkey asks for the fixture `virtualPasskey`.
+   says so. A test of the DFX Web Wallet asks for the fixture `runWallet` (the run's one wallet, below); another test
+   that needs a passkey asks for the fixture `virtualPasskey`.
 3. Set the environment to `true` in its line of `test-environments.json`.
 
 `price-quote.spec.ts` may not be switched on for dev, stg or prd without an owner decision: `PUT /v1/buy/quote` is
@@ -955,6 +957,71 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
   reported (type, message, route and build, redacted; never the account or the stack).
 - When no file is `true` for the environment, the run says so and ends with exit code 3, no test run and no pass.
+
+### The run's wallet (`runWallet`)
+
+A shared test of the DFX Web Wallet takes the fixture `runWallet` of `specs/fixtures/environment.ts`, not `page` and
+`virtualPasskey`. It gives `{ page, app }`: `page` is the run's one wallet page, behind the same shield as `page`, at the
+wallet's desk (path `/wallet`, button `Settings` visible) when the test body starts; `app` is
+`runEnvironment().passkeyAppUrl`, the address the wallet was opened at.
+
+```ts
+import { expect, test } from '../fixtures/environment';
+
+test('the desk shows the settings', { annotation: [/* topic-group, topic-label */] }, async ({ runWallet }) => {
+  const { page } = runWallet;
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // ... move inside the wallet by clicks only; end anywhere inside the app ...
+});
+```
+
+- **One wallet per run.** The first test of a worker that asks creates it: a fresh passkey wallet with PRF on a
+  virtual passkey device, through the screens (`/wallet?lang=en`, "Do you already have a DFX Web Wallet?", "Create a
+  new wallet", "Wallet name", "Create wallet", the desk). Its creation has a time limit of its own (100 s), so the test
+  keeps its own for its body. Every later test of the worker gets the same page, without a new sign-in: a PRF wallet
+  lives only in the browser context that created it (a virtual passkey's PRF output does not move to another context),
+  and each opening of a wallet page (`page.goto`) asks for the passkey again.
+- **Back at the desk.** Before each later test the fixture brings the page back to the desk without an opening: it
+  presses Escape (a dialog), lets the app's router go to `/wallet` (as a link of the app does) and, if the desk still
+  does not show, reloads the page (`page.reload()` keeps the open wallet). When the desk does not come back (the test
+  before left the app, for example with `page.goto` to another address, or closed the page), the wallet is lost: the
+  worker's remaining wallet tests are skipped with that reason. A wallet test therefore never calls `page.goto` to a
+  wallet page and never leaves the app.
+- **Logs.** The wallet's context is guarded like every other (`guardContext`). Each request, console line and refusal
+  of its page goes to the log of the test that runs when it starts; what the page does between two tests (the open
+  wallet keeps polling) goes to the next test's log, prefixed `between two tests` for a refusal, and after the last
+  test to the end of the worker (`refusedAfterTests`), whose context is closed first. A request is logged once; a
+  refusal still fails a test or the run. Each test's log also has a `run-wallet` line saying what became of the wallet
+  in it: `created`, `taken over`, `skipped`, `failed` or `lost`, with the reason.
+- **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
+  `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
+  the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute
+  slot of the epoch (`walletSlotOpen` in `specs/fixtures/run-wallet.ts`): at most 6 registrations an hour. The start
+  is `E2E_RUN_STARTED_AT` (epoch ms), which the config sets once in the runner when it is not set, so every worker,
+  also one started again, reads the same value. In a run of an odd slot each wallet test is skipped with the reason
+  (budget, start, when the next run checks it). In `ci` there is no budget.
+- **At most one registration per run.** Before the first wallet-api call the fixture writes `run-wallet.json` into
+  the run's output directory (`environment-results/<environment>/`, emptied by the runner at every start), with the
+  run's start, the creating test and the state (`creating`, `open`, `failed`). Playwright starts a new worker after a
+  failed test, which loses the page; when a test fails while the wallet is open, the marker names it (`lostIn`). A
+  later worker of the same run finds the marker and creates no second wallet: its wallet tests are skipped with the
+  reason (the loss and the failed test, or the failed creation). In `ci` the marker does not apply: each worker
+  creates its own wallet.
+- **Fail fast.** While the wallet is created, an answer other than 2xx to `register/begin`, `register/finish` or
+  `authenticate/begin` (also a 5xx of front-api, for example 503 `backend-api unavailable`), or such a call without an
+  answer, fails the creating test at once, naming method, path, status, wallet-api's code from the JSON body and
+  `Retry-After` when present, for example:
+
+  ```
+  The run's wallet could not be created: POST /v1/wallet/register/finish answered 429 RegistrationRateLimited
+  (Retry-After: 1800); wallet-api's registration limit (10 per address and hour) is reached.
+  ```
+
+`specs/environment-run.spec.ts` proves the rules on their own and, in child runs of
+`specs/environment-checks/run-wallet.check.ts` against a stand-in wallet, the one registration and one opening per run,
+the way back to the desk, the logs of the shared page, the fail fast and the budget. `specs/shared-run-mode.spec.ts`
+skips the shared files that use `runWallet` or `virtualPasskey`: the stand-in's loopback address is no relying party
+of the stack's wallet-api; they run in `ci` itself.
 
 ## Relation to the existing suite under `e2e/`
 

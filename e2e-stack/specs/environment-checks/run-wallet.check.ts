@@ -1,0 +1,41 @@
+/**
+ * Stand-in check (environment-run.spec.ts), never a spec of an environment: the run's wallet (fixture `runWallet` of
+ * fixtures/environment.ts) against a stand-in wallet that environment-run.spec.ts serves (startWalletStandIn): its
+ * /wallet asks wallet-api's authenticate/begin, shows the choice, creates a wallet with register/begin and
+ * register/finish, and then shows the desk (button Settings) and polls /v1/wallet/poll every 250 ms, logging a console
+ * warning each time, as long as it is open.
+ *
+ * The three tests run in this order in one worker: the first creates the wallet and leaves its desk inside the app, the
+ * second takes no wallet while the wallet page keeps polling, the third gets the same wallet back at its desk. The
+ * parent spec reads the log and the stand-in's hits: one registration, one document load of /wallet, and every request
+ * of the shared page in the log of the test that ran when it started, once. With a refused register/finish the first
+ * fails at once and the third is skipped; in a run of an odd 5-minute slot the first and the third are skipped.
+ */
+
+import { expect, test } from '../fixtures/environment';
+
+/** The wallet the first test created, which the third must get again (one worker: the module stays loaded). */
+let createdWallet: string | null = null;
+
+test('first: creates the run wallet and leaves its desk inside the app', async ({ runWallet }) => {
+  const { page } = runWallet;
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  createdWallet = await page.locator('#wallet-id').textContent();
+  expect(createdWallet).toMatch(/^w-/);
+  // The open wallet polls in this test too.
+  await expect.poll(async () => Number(await page.locator('#polls').textContent())).toBeGreaterThan(1);
+  await page.getByRole('link', { name: 'Leave' }).click();
+  await expect(page.getByText('elsewhere in the wallet')).toBeVisible();
+});
+
+test('between: a test without the wallet while its page keeps polling', async () => {
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+});
+
+test('second: gets the same wallet at its desk without a new registration', async ({ runWallet }) => {
+  const { page, app } = runWallet;
+  expect(new URL(page.url()).pathname).toBe('/wallet');
+  expect(app).toBe(new URL(page.url()).origin);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+  await expect(page.locator('#wallet-id')).toHaveText(createdWallet ?? 'the first test created no wallet');
+});

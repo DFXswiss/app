@@ -1,0 +1,209 @@
+/**
+ * The pure rules of the run's one wallet (fixture `runWallet` of fixtures/environment.ts): whether a run may create it
+ * (the registration budget), what the marker of a run says to a later worker, and how a refused wallet-api call reads
+ * for an operator. No file, no request, no clock of its own: environment.ts reads the time and the marker file and
+ * passes them in, so every rule here is proven on its own (environment-run.spec.ts).
+ *
+ * The budget: wallet-api allows 10 `POST /v1/wallet/register/finish` per client address and hour (sliding window,
+ * src/passkey/registration-limiter.ts of DFXswiss/wallet-api), and the live check starts a run every full fifth minute,
+ * 12 runs an hour from one address. So a run creates its wallet only when it started in an even 5-minute slot of the
+ * epoch: the timer starts at most one run per slot, inside its slot, so at most 6 runs an hour register one wallet each.
+ */
+
+/** The variable with the start time of a run (epoch ms), set once by its runner (playwright.environments.config.ts). */
+export const RUN_STARTED_AT_ENV = 'E2E_RUN_STARTED_AT';
+
+/** The length of the live check's slot: it starts a run every full fifth minute. */
+export const WALLET_SLOT_MS = 5 * 60 * 1000;
+
+/** The name of the marker file in the run's output directory (run.outputDir, emptied by the runner at each start). */
+export const RUN_WALLET_MARKER = 'run-wallet.json';
+
+/** The wallet-api calls of the creation that fail the creating test at once when not answered with 2xx. */
+export const CREATION_CALLS = ['/wallet/register/begin', '/wallet/register/finish', '/wallet/authenticate/begin'];
+
+/**
+ * The start time of the run from its variable: a whole, positive number of epoch milliseconds. Throws for anything
+ * else, so a run never guesses its slot.
+ */
+export function runStartedAt(env: Record<string, string | undefined>): number {
+  const raw = env[RUN_STARTED_AT_ENV];
+  const value = raw === undefined || !/^\d{1,16}$/.test(raw.trim()) ? NaN : Number(raw.trim());
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new Error(
+      `${RUN_STARTED_AT_ENV} must be the start time of the run in epoch milliseconds (set by playwright.environments.config.ts), not ${JSON.stringify(raw)}`,
+    );
+  }
+  return value;
+}
+
+/** Whether a run that started at `startMs` (epoch ms) may create a wallet: its 5-minute slot of the epoch is even. */
+export function walletSlotOpen(startMs: number): boolean {
+  return Math.floor(startMs / WALLET_SLOT_MS) % 2 === 0;
+}
+
+/** The UTC time of day of a start, `HH:MM:SS UTC`, for the texts an operator reads. */
+function utcTime(startMs: number): string {
+  return `${new Date(startMs).toISOString().slice(11, 19)} UTC`;
+}
+
+/** The start of the next even slot after `startMs`, as `HH:MM UTC`. */
+function nextOpenSlot(startMs: number): string {
+  const slot = Math.floor(startMs / WALLET_SLOT_MS);
+  const next = (slot % 2 === 0 ? slot + 2 : slot + 1) * WALLET_SLOT_MS;
+  return `${new Date(next).toISOString().slice(11, 16)} UTC`;
+}
+
+/** Why a test of the run's wallet is skipped in a run of an odd slot. */
+export function budgetSkipReason(startMs: number): string {
+  return (
+    `Registration budget of wallet-api: it registers at most 10 wallets per address and hour, and the live check runs ` +
+    `every 5 minutes, so only a run that starts in an even 5-minute slot creates the run's wallet. This run started at ` +
+    `${utcTime(startMs)}, in an odd slot, and creates no wallet; the next run (from ${nextOpenSlot(startMs)}) checks ` +
+    `this function.`
+  );
+}
+
+/** What a run wrote into its marker file: it created (or tried to create) its wallet, and what became of it. */
+export interface RunWalletMarker {
+  /** The start of the run that wrote it (RUN_STARTED_AT_ENV): a marker of another run is not this run's. */
+  run: number;
+  /** creating: the registration started; open: the wallet was at its desk; failed: the creation failed. */
+  state: 'creating' | 'open' | 'failed';
+  /** The test that created, or tried to create, the wallet. */
+  createdBy: string;
+  /** When the creation started (ISO). */
+  time: string;
+  /** Why the creation failed (state failed). */
+  error?: string;
+  /** The last test that failed while the wallet was open: Playwright then restarts the worker, and the page is lost. */
+  lostIn?: string;
+}
+
+/** The marker of a file's text; undefined when there is none or it cannot be read (a later worker then skips all the same). */
+export function parseRunWalletMarker(text: string | undefined): RunWalletMarker | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const parsed = JSON.parse(text) as Partial<RunWalletMarker> | null;
+    if (!parsed || typeof parsed !== 'object' || !['creating', 'open', 'failed'].includes(String(parsed.state))) {
+      return undefined;
+    }
+    return {
+      run: typeof parsed.run === 'number' ? parsed.run : NaN,
+      state: parsed.state as RunWalletMarker['state'],
+      createdBy: typeof parsed.createdBy === 'string' ? parsed.createdBy : 'an earlier test',
+      time: typeof parsed.time === 'string' ? parsed.time : '',
+      ...(typeof parsed.error === 'string' ? { error: parsed.error } : {}),
+      ...(typeof parsed.lostIn === 'string' ? { lostIn: parsed.lostIn } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What a worker that has no wallet of its own does in a run on a real environment, from the run's marker:
+ * - no marker file, or a readable marker of another run (the runner empties the output directory at each start, so
+ *   only a run that kept it leaves one): this run has not tried yet, so this worker creates the wallet;
+ * - a marker of this run (also one it cannot read): this run already created or tried to create its wallet, and a
+ *   worker Playwright started again after a failed test has lost the page that held it (a PRF wallet lives only in the
+ *   browser context that created it). It creates no second one: at most one registration per run.
+ */
+export function markerDecision(
+  exists: boolean,
+  marker: RunWalletMarker | undefined,
+  runStart: number,
+): { create: true } | { create: false; reason: string } {
+  if (!exists || (marker && marker.run !== runStart)) return { create: true };
+  if (!marker) {
+    return {
+      create: false,
+      reason:
+        `The run's wallet is lost: this run already created its wallet (its marker ${RUN_WALLET_MARKER} cannot be read), ` +
+        `and a run registers at most one wallet. The next run checks this function.`,
+    };
+  }
+  if (marker.state === 'failed') {
+    return {
+      create: false,
+      reason:
+        `This run already tried to create its wallet in "${marker.createdBy}", which failed` +
+        `${marker.error ? `: ${marker.error}` : ''}. A run registers at most one wallet; the next run checks this function.`,
+    };
+  }
+  const lost = marker.lostIn
+    ? `after "${marker.lostIn}" failed, Playwright restarted the worker, which loses the page that held the wallet`
+    : `a test failed, and Playwright restarted the worker, which loses the page that held the wallet`;
+  return {
+    create: false,
+    reason:
+      `The run's wallet is lost: it was created in "${marker.createdBy}", and ${lost} (a PRF wallet lives only in the ` +
+      `browser context that created it). A run registers at most one wallet; the next run checks this function.`,
+  };
+}
+
+/** Which wallet-api call of the creation an address is (its path ends in one of CREATION_CALLS); undefined otherwise. */
+export function creationCall(url: string): string | undefined {
+  let pathname: string;
+  try {
+    pathname = new URL(url).pathname.replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
+  return CREATION_CALLS.find((call) => pathname.endsWith(call));
+}
+
+/** wallet-api's error code of an answer body: `code`, else `error`, else `message` of its JSON; undefined without one. */
+export function errorCodeOf(body: string | undefined): string | undefined {
+  if (!body) return undefined;
+  try {
+    const parsed = JSON.parse(body) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    for (const key of ['code', 'error', 'message']) {
+      const value = parsed[key];
+      if (typeof value === 'string' && value.trim() !== '') return value.trim().slice(0, 200);
+      if (Array.isArray(value) && typeof value[0] === 'string') return value[0].slice(0, 200);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The failure of the creation for an answer of one of its wallet-api calls: undefined for a 2xx answer or another
+ * address; else `<METHOD> <path> answered <status> <code>` with the Retry-After when present, and what it means for the
+ * run. A 429 of register/finish is wallet-api's registration limit (10 per address and hour); a 5xx is front-api or
+ * wallet-api failing (for example 503 `backend-api unavailable`).
+ */
+export function refusedCreationCall(answer: {
+  method: string;
+  url: string;
+  status: number;
+  body?: string;
+  retryAfter?: string | null;
+}): string | undefined {
+  const call = creationCall(answer.url);
+  if (!call || (answer.status >= 200 && answer.status < 300)) return undefined;
+  const path = new URL(answer.url).pathname;
+  const code = errorCodeOf(answer.body);
+  const retry = answer.retryAfter ? ` (Retry-After: ${answer.retryAfter.trim().slice(0, 40)})` : '';
+  const meaning =
+    answer.status === 429 && call === '/wallet/register/finish'
+      ? "wallet-api's registration limit (10 per address and hour) is reached"
+      : answer.status === 429
+        ? "wallet-api's limit of sign-in and registration challenges per address is reached"
+        : answer.status >= 500
+          ? 'the API failed (front-api or wallet-api)'
+          : 'wallet-api refused the call';
+  return (
+    `The run's wallet could not be created: ${answer.method} ${path} answered ${answer.status}` +
+    `${code ? ` ${code}` : ''}${retry}; ${meaning}.`
+  );
+}
+
+/** The failure of the creation for a call of it that got no answer at all (blocked, aborted, connection lost). */
+export function failedCreationCall(method: string, url: string, failure: string): string | undefined {
+  if (!creationCall(url)) return undefined;
+  return `The run's wallet could not be created: ${method} ${new URL(url).pathname} got no answer (${failure.slice(0, 200)}).`;
+}

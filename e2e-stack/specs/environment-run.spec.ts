@@ -27,16 +27,44 @@
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
  * when the server planted the guard's header itself (the guard removes it).
+ * And the run's wallet (fixture `runWallet`): its rules on their own (fixtures/run-wallet.ts: the registration budget
+ * of the 5-minute slots, the marker decision, the texts of a refused wallet-api call), and in child runs of
+ * specs/environment-checks/run-wallet.check.ts against a stand-in wallet (startWalletStandIn below): one registration
+ * and one opening for all tests of a run, the wallet brought back to its desk inside the app, every request and console
+ * line of the shared page in the log of the test that ran when it started (between two tests: the next test, after the
+ * last: the end of the worker), each once; a refused register/finish fails the creating test at once with method,
+ * path, status, code and Retry-After, and the next worker creates no second wallet; a run of an odd slot creates none.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
  * Owns no route. What the test plants: nothing.
  */
 
 import * as fs from 'fs';
+import * as http from 'http';
+import type { AddressInfo } from 'net';
 import * as path from 'path';
 import { expect, test } from '@playwright/test';
-import { runStandIn, STAND_IN_SECRET, startStandIn, type StandIn } from './fixtures/environment-stand-in';
-import { REQUEST_KEYS } from './fixtures/test-environments';
+import {
+  runStandIn,
+  STAND_IN_COMMIT,
+  STAND_IN_SECRET,
+  startStandIn,
+  type StandIn,
+} from './fixtures/environment-stand-in';
+import {
+  budgetSkipReason,
+  creationCall,
+  failedCreationCall,
+  markerDecision,
+  parseRunWalletMarker,
+  refusedCreationCall,
+  RUN_STARTED_AT_ENV,
+  runStartedAt,
+  WALLET_SLOT_MS,
+  walletSlotOpen,
+  type RunWalletMarker,
+} from './fixtures/run-wallet';
+import { REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
 
 function filesBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -288,5 +316,418 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     // The stand-in answered every hop - direct 1, planted 1, redirect 2, round trip 3 - while the browser saw no
     // redirect (the check's own assertion): the guard followed them.
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/auth/challenge')).toHaveLength(7);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The run's wallet (fixture runWallet)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A start in an even 5-minute slot of the epoch (the run creates its wallet) and one in the odd slot after it. */
+const EVEN_START = WALLET_SLOT_MS * 2_000_000 + 1_234;
+const ODD_START = EVEN_START + WALLET_SLOT_MS;
+
+test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-wallet.ts)", () => {
+  test('a run creates its wallet only in an even 5-minute slot: at most 6 of the 12 runs an hour register one', () => {
+    expect(walletSlotOpen(EVEN_START)).toBe(true);
+    expect(walletSlotOpen(ODD_START)).toBe(false);
+    // The whole slot has one parity: its first and last millisecond, and a run started late in it by the timer.
+    const slotStart = EVEN_START - (EVEN_START % WALLET_SLOT_MS);
+    expect(walletSlotOpen(slotStart)).toBe(true);
+    expect(walletSlotOpen(slotStart + WALLET_SLOT_MS - 1)).toBe(true);
+    expect(walletSlotOpen(slotStart + WALLET_SLOT_MS)).toBe(false);
+    // Every hour, wherever it starts, with a run every full fifth minute and some seconds of delay each.
+    for (const hour of [Date.UTC(2026, 11, 28, 10), Date.UTC(2026, 11, 28, 10, 5), Date.UTC(2026, 11, 28, 23, 35)]) {
+      const starts = Array.from(
+        { length: 12 },
+        (_, index) => hour + index * WALLET_SLOT_MS + ((index * 7_000) % 50_000),
+      );
+      expect(starts.filter(walletSlotOpen)).toHaveLength(6);
+    }
+  });
+
+  test('the start of the run comes from its variable, and anything but epoch milliseconds stops the run', () => {
+    expect(runStartedAt({ [RUN_STARTED_AT_ENV]: String(EVEN_START) })).toBe(EVEN_START);
+    for (const value of [undefined, '', 'now', '-5', '0', '1.5', '12345678901234567']) {
+      expect(() => runStartedAt({ [RUN_STARTED_AT_ENV]: value }), String(value)).toThrow(RUN_STARTED_AT_ENV);
+    }
+  });
+
+  test('the skip of an odd slot says why, when the run started and when the next run checks it', () => {
+    const start = Date.UTC(2026, 11, 28, 10, 5, 12);
+    const reason = budgetSkipReason(start);
+    expect(walletSlotOpen(start), 'the test needs a start in an odd slot').toBe(false);
+    expect(reason).toContain('Registration budget of wallet-api');
+    expect(reason).toContain('at most 10 wallets per address and hour');
+    expect(reason).toContain('started at 10:05:12 UTC, in an odd slot, and creates no wallet');
+    expect(reason).toContain('the next run (from 10:10 UTC) checks this function');
+  });
+
+  test('the marker: no file creates, a marker of this run never creates again and says why', () => {
+    const marker = (fields: Partial<RunWalletMarker>): RunWalletMarker => ({
+      run: EVEN_START,
+      state: 'open',
+      createdBy: 'stand-in > wallet.spec.ts > the desk',
+      time: '2026-12-28T10:00:01.000Z',
+      ...fields,
+    });
+    expect(markerDecision(false, undefined, EVEN_START)).toEqual({ create: true });
+    // A readable marker of another run (an output directory the runner did not empty) is not this run's.
+    expect(markerDecision(true, marker({ run: EVEN_START - 2 * WALLET_SLOT_MS }), EVEN_START)).toEqual({
+      create: true,
+    });
+
+    const lost = markerDecision(true, marker({ lostIn: 'stand-in > wallet.spec.ts > the sale' }), EVEN_START);
+    expect(lost.create).toBe(false);
+    expect(lost.create ? '' : lost.reason).toBe(
+      `The run's wallet is lost: it was created in "stand-in > wallet.spec.ts > the desk", and after ` +
+        `"stand-in > wallet.spec.ts > the sale" failed, Playwright restarted the worker, which loses the page that held ` +
+        `the wallet (a PRF wallet lives only in the browser context that created it). A run registers at most one ` +
+        `wallet; the next run checks this function.`,
+    );
+    const creating = markerDecision(true, marker({ state: 'creating' }), EVEN_START);
+    expect(creating.create ? '' : creating.reason).toContain('a test failed, and Playwright restarted the worker');
+
+    const failed = markerDecision(
+      true,
+      marker({ state: 'failed', error: 'POST /v1/wallet/register/finish answered 429' }),
+      EVEN_START,
+    );
+    expect(failed.create ? '' : failed.reason).toBe(
+      `This run already tried to create its wallet in "stand-in > wallet.spec.ts > the desk", which failed: ` +
+        `POST /v1/wallet/register/finish answered 429. A run registers at most one wallet; the next run checks this ` +
+        `function.`,
+    );
+    // A marker file that cannot be read still counts as this run's: no second registration.
+    const unreadable = markerDecision(true, parseRunWalletMarker('{not json'), EVEN_START);
+    expect(unreadable.create).toBe(false);
+  });
+
+  test('a marker survives its file, and a file of another shape is no marker', () => {
+    const marker: RunWalletMarker = {
+      run: EVEN_START,
+      state: 'failed',
+      createdBy: 'a test',
+      time: '2026-12-28T10:00:01.000Z',
+      error: 'refused',
+      lostIn: 'another test',
+    };
+    expect(parseRunWalletMarker(JSON.stringify(marker))).toEqual(marker);
+    expect(parseRunWalletMarker(undefined)).toBeUndefined();
+    expect(parseRunWalletMarker('null')).toBeUndefined();
+    expect(parseRunWalletMarker('{"state":"done"}')).toBeUndefined();
+  });
+
+  test('a refused call of the creation names method, path, status, code and Retry-After; a 2xx or another call none', () => {
+    const api = 'https://dev.api.dfx.swiss';
+    expect(creationCall(`${api}/v1/wallet/register/finish`)).toBe('/wallet/register/finish');
+    expect(creationCall(`${api}/v1/wallet/authenticate/begin/?lang=en`)).toBe('/wallet/authenticate/begin');
+    expect(creationCall(`${api}/v1/wallet/authenticate/finish`)).toBeUndefined();
+    expect(creationCall('not an address')).toBeUndefined();
+
+    expect(
+      refusedCreationCall({ method: 'POST', url: `${api}/v1/wallet/register/finish`, status: 201, body: '{}' }),
+    ).toBeUndefined();
+    expect(
+      refusedCreationCall({ method: 'GET', url: `${api}/v1/wallet/balances`, status: 429, body: '{}' }),
+    ).toBeUndefined();
+    expect(
+      refusedCreationCall({
+        method: 'POST',
+        url: `${api}/v1/wallet/register/finish`,
+        status: 429,
+        body: '{"statusCode":429,"code":"RegistrationRateLimited","message":"Too many registrations"}',
+        retryAfter: '1800',
+      }),
+    ).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/register/finish answered 429 RegistrationRateLimited " +
+        "(Retry-After: 1800); wallet-api's registration limit (10 per address and hour) is reached.",
+    );
+    expect(
+      refusedCreationCall({
+        method: 'POST',
+        url: `${api}/v1/wallet/authenticate/begin`,
+        status: 503,
+        body: '{"statusCode":503,"message":"backend-api unavailable"}',
+      }),
+    ).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/authenticate/begin answered 503 backend-api unavailable; " +
+        'the API failed (front-api or wallet-api).',
+    );
+    expect(
+      refusedCreationCall({ method: 'POST', url: `${api}/v1/wallet/register/begin`, status: 429, body: '<html>' }),
+    ).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/register/begin answered 429; wallet-api's limit of sign-in " +
+        'and registration challenges per address is reached.',
+    );
+    expect(failedCreationCall('POST', `${api}/v1/wallet/register/finish`, 'net::ERR_BLOCKED_BY_CLIENT')).toBe(
+      "The run's wallet could not be created: POST /v1/wallet/register/finish got no answer (net::ERR_BLOCKED_BY_CLIENT).",
+    );
+    expect(failedCreationCall('GET', `${api}/v1/wallet/balances`, 'net::ERR_FAILED')).toBeUndefined();
+  });
+});
+
+/** A wallet the stand-in serves: the steps and screens the fixture walks, with a poll while it is open. */
+const WALLET_PAGE = `<!doctype html>
+<html><head><title>stand-in wallet</title><link rel="icon" href="data:,"></head>
+<body><main id="root">loading</main>
+<script>
+  const root = document.getElementById('root');
+  let polls = 0;
+  let timer = null;
+  const post = (path) =>
+    fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(
+      (answer) => answer.status,
+      () => 0,
+    );
+  function poll() {
+    if (timer) return;
+    timer = setInterval(async () => {
+      const status = await fetch('/v1/wallet/poll').then((answer) => answer.status, () => 'failed');
+      polls += 1;
+      console.warn('stand-in wallet poll ' + polls + ' ' + status);
+      const shown = document.getElementById('polls');
+      if (shown) shown.textContent = String(polls);
+    }, 250);
+  }
+  function render() {
+    const id = sessionStorage.getItem('stand-in-wallet');
+    if (!id) return;
+    if (location.pathname === '/wallet') {
+      root.innerHTML =
+        '<button type="button">Settings</button><p>wallet <span id="wallet-id"></span>, polls <span id="polls"></span></p>' +
+        '<a href="/wallet/elsewhere" id="leave">Leave</a>';
+      document.getElementById('wallet-id').textContent = id;
+      document.getElementById('polls').textContent = String(polls);
+      document.getElementById('leave').addEventListener('click', (event) => {
+        event.preventDefault();
+        history.pushState({ idx: 1 }, '', '/wallet/elsewhere');
+        render();
+      });
+    } else {
+      root.innerHTML = '<p>elsewhere in the wallet</p>';
+    }
+    poll();
+  }
+  window.addEventListener('popstate', render);
+  (async () => {
+    if (sessionStorage.getItem('stand-in-wallet')) return render();
+    const begin = await post('/v1/wallet/authenticate/begin');
+    if (begin !== 200) {
+      root.textContent = 'The sign-in failed (' + begin + ')';
+      return;
+    }
+    root.innerHTML =
+      '<p>Do you already have a DFX Web Wallet?</p><button type="button" id="create">Create a new wallet</button>';
+    document.getElementById('create').addEventListener('click', () => {
+      root.innerHTML = '<label>Wallet name <input id="name"></label><button type="button" id="go">Create wallet</button>';
+      document.getElementById('go').addEventListener('click', async () => {
+        const first = await post('/v1/wallet/register/begin');
+        const finish = first === 200 ? await post('/v1/wallet/register/finish') : first;
+        if (finish !== 200) {
+          root.textContent = 'The wallet could not be created (' + finish + ')';
+          return;
+        }
+        sessionStorage.setItem('stand-in-wallet', 'w-' + Math.random().toString(36).slice(2, 10));
+        render();
+      });
+    });
+  })();
+</script>
+</body></html>`;
+
+interface WalletStandIn {
+  url: string;
+  host: string;
+  /** Every request it got, as `METHOD /path`. */
+  hits: string[];
+  /** ok: register/finish answers 200; limited: 429 RegistrationRateLimited with Retry-After, as wallet-api's limiter. */
+  finish: 'ok' | 'limited';
+  /** The allowed list of a run against it. */
+  allowed: AllowedRequest[];
+  close: () => Promise<void>;
+}
+
+/** The stand-in wallet on 127.0.0.1: its page at /wallet and below, and the wallet-api calls it makes. */
+async function startWalletStandIn(): Promise<WalletStandIn> {
+  const stand = { finish: 'ok' } as WalletStandIn;
+  const hits: string[] = [];
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://wallet');
+    hits.push(`${request.method} ${url.pathname}`);
+    request.resume();
+    const json = (status: number, body: unknown, headers: Record<string, string> = {}): void => {
+      const text = JSON.stringify(body);
+      response.writeHead(status, { 'content-type': 'application/json', ...headers });
+      response.end(text);
+    };
+    const post = request.method === 'POST';
+    if (request.method === 'GET' && (url.pathname === '/wallet' || url.pathname.startsWith('/wallet/'))) {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end(WALLET_PAGE);
+    } else if (
+      post &&
+      (url.pathname === '/v1/wallet/authenticate/begin' || url.pathname === '/v1/wallet/register/begin')
+    ) {
+      json(200, { challenge: 'stand-in challenge' });
+    } else if (post && url.pathname === '/v1/wallet/register/finish') {
+      if (stand.finish === 'ok') json(200, { wallet: 'stand-in' });
+      else
+        json(
+          429,
+          { statusCode: 429, code: 'RegistrationRateLimited', message: 'Too many registrations' },
+          { 'retry-after': '1800' },
+        );
+    } else if (request.method === 'GET' && url.pathname === '/v1/wallet/poll') json(200, { open: true });
+    // The versions the reporter of every run reads (environment-reporter.ts, readVersions).
+    else if (request.method === 'GET' && url.pathname === '/version.json') json(200, { commit: STAND_IN_COMMIT });
+    else if (request.method === 'GET' && url.pathname === '/version') json(200, { commit: STAND_IN_COMMIT });
+    else json(404, { message: 'not found' });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const why = 'the stand-in wallet of the run-wallet check';
+  return Object.assign(stand, {
+    url: `http://${host}`,
+    host,
+    hits,
+    allowed: [
+      { method: 'GET', host, path: '/wallet', why },
+      { method: 'GET', host, path: '/wallet/*', why },
+      { method: 'POST', host, path: '/v1/wallet/authenticate/begin', why },
+      { method: 'POST', host, path: '/v1/wallet/register/begin', why },
+      { method: 'POST', host, path: '/v1/wallet/register/finish', why },
+      { method: 'GET', host, path: '/v1/wallet/poll', why },
+      { method: 'GET', host, path: '/version.json', why: 'the app version the reporter reads' },
+      { method: 'GET', host, path: '/version', why: 'the API version the reporter reads' },
+    ],
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  });
+}
+
+/** The last part of a test's title path in the log (`stand-in > run-wallet.check.ts > first: ...`). */
+function testName(line: Record<string, unknown>): string | null {
+  return typeof line.test === 'string' ? (line.test.split(' > ').pop() ?? null) : null;
+}
+
+const FIRST = 'first: creates the run wallet and leaves its desk inside the app';
+const BETWEEN = 'between: a test without the wallet while its page keeps polling';
+const SECOND = 'second: gets the same wallet at its desk without a new registration';
+
+test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
+  let wallet: WalletStandIn;
+
+  test.beforeAll(async () => {
+    wallet = await startWalletStandIn();
+  });
+
+  test.afterAll(async () => {
+    await wallet.close();
+  });
+
+  const runWalletCheck = (start: number) =>
+    runStandIn({
+      specs: { 'run-wallet.check.ts': true },
+      appUrl: wallet.url,
+      apiUrl: wallet.url,
+      allowed: wallet.allowed,
+      env: { [RUN_STARTED_AT_ENV]: String(start) },
+    });
+
+  test('one wallet for the run: one registration and one opening, every request of its page logged once in its test', async () => {
+    test.setTimeout(180_000);
+    wallet.hits.length = 0;
+    wallet.finish = 'ok';
+    const result = await runWalletCheck(EVEN_START);
+    const run = result.lines.find((line) => line.type === 'run');
+    expect(run?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    const tests = result.lines.filter((line) => line.type === 'test');
+    expect(tests.map((line) => [testName(line), line.result])).toEqual([
+      [FIRST, 'passed'],
+      [BETWEEN, 'passed'],
+      [SECOND, 'passed'],
+    ]);
+
+    // One registration, one sign-in challenge and one document load of /wallet for all three tests: the second got the
+    // wallet back at its desk through the app's router, without a new opening.
+    expect(wallet.hits.filter((hit) => hit === 'POST /v1/wallet/register/finish')).toHaveLength(1);
+    expect(wallet.hits.filter((hit) => hit === 'POST /v1/wallet/authenticate/begin')).toHaveLength(1);
+    expect(wallet.hits.filter((hit) => hit.startsWith('GET /wallet'))).toEqual(['GET /wallet']);
+
+    // The log says what became of the wallet in each test.
+    const notes = result.lines.filter((line) => line.type === 'run-wallet');
+    expect(notes.map((line) => [testName(line), line.event])).toEqual([
+      [FIRST, 'created'],
+      [SECOND, 'taken over'],
+    ]);
+
+    // Every poll the stand-in answered is one line of the guard, in the log of a test or, after the last test, of the
+    // end of the worker: none is lost and none is counted twice.
+    const polls = result.lines.filter(
+      (line) => line.type === 'request' && String(line.url).endsWith('/v1/wallet/poll') && line.timing === 'guard',
+    );
+    expect(polls.length).toBe(wallet.hits.filter((hit) => hit === 'GET /v1/wallet/poll').length);
+    for (const line of polls) expect([FIRST, BETWEEN, SECOND, null]).toContain(testName(line));
+    expect(polls.filter((line) => testName(line) === FIRST).length).toBeGreaterThanOrEqual(2);
+    // The test without the wallet logs what the shared page did while it ran: requests and console lines.
+    expect(polls.filter((line) => testName(line) === BETWEEN).length).toBeGreaterThanOrEqual(1);
+    const consoleLines = result.lines.filter(
+      (line) => line.type === 'console' && String(line.text).startsWith('stand-in wallet poll'),
+    );
+    expect(consoleLines.filter((line) => testName(line) === BETWEEN).length).toBeGreaterThanOrEqual(1);
+    expect(result.lines.filter((line) => line.type === 'request' && line.outcome === 'unchecked')).toEqual([]);
+  });
+
+  test('a refused register/finish fails the creating test at once, and the next worker creates no second wallet', async () => {
+    test.setTimeout(180_000);
+    wallet.hits.length = 0;
+    wallet.finish = 'limited';
+    const result = await runWalletCheck(EVEN_START);
+    expect(result.status, result.stderr).toBe(1);
+    const tests = result.lines.filter((line) => line.type === 'test');
+    expect(tests.map((line) => [testName(line), line.result])).toEqual([
+      [FIRST, 'failed'],
+      [BETWEEN, 'passed'],
+      [SECOND, 'skipped'],
+    ]);
+    const first = tests[0];
+    expect(String(first.error)).toContain(
+      "The run's wallet could not be created: POST /v1/wallet/register/finish answered 429 RegistrationRateLimited " +
+        "(Retry-After: 1800); wallet-api's registration limit (10 per address and hour) is reached.",
+    );
+    expect(String(first.error)).toContain('No other test of this run creates a wallet');
+    // At once, not after the 60 s the desk is waited for.
+    expect(Number(first.duration_ms)).toBeLessThan(30_000);
+    // The next worker (Playwright starts one after a failed test) read the marker and registered nothing.
+    expect(wallet.hits.filter((hit) => hit === 'POST /v1/wallet/register/finish')).toHaveLength(1);
+    const skipped = result.lines.find((line) => line.type === 'run-wallet' && testName(line) === SECOND);
+    expect(skipped).toMatchObject({ event: 'skipped' });
+    expect(String(skipped?.text)).toContain(`This run already tried to create its wallet in "`);
+    expect(String(skipped?.text)).toContain('which failed: The run');
+  });
+
+  test('a run of an odd 5-minute slot creates no wallet: its wallet tests are skipped with the budget', async () => {
+    test.setTimeout(180_000);
+    wallet.hits.length = 0;
+    wallet.finish = 'ok';
+    const result = await runWalletCheck(ODD_START);
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    expect(result.lines.filter((line) => line.type === 'test').map((line) => [testName(line), line.result])).toEqual([
+      [FIRST, 'skipped'],
+      [BETWEEN, 'passed'],
+      [SECOND, 'skipped'],
+    ]);
+    expect(
+      wallet.hits.filter((hit) => / \/(wallet|v1\/wallet)(\/|$)/.test(hit)),
+      'nothing reached the wallet',
+    ).toEqual([]);
+    const notes = result.lines.filter((line) => line.type === 'run-wallet');
+    expect(notes.map((line) => [testName(line), line.event])).toEqual([
+      [FIRST, 'skipped'],
+      [SECOND, 'skipped'],
+    ]);
+    for (const note of notes) expect(String(note.text)).toBe(budgetSkipReason(ODD_START));
   });
 });
