@@ -68,9 +68,10 @@ so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it.
   virtual passkey device that answers every passkey prompt by itself. The spec gets no DevTools session.
 - It stays `false` for stg and prd: a run would store a wallet and an account there. On prd that is customer-like data
   on the production system, which criteria 2 and 3 forbid.
-- Its line is `ci` false: the test stack's wallet-api takes passkeys of its own relying party only
-  (`http://localhost:3001`), not of the address the shared files open; in the stack the passkey wallet and its sale run
-  in the ci-only passkey specs.
+- It runs in `ci` as well. A passkey belongs to its relying party, so the test opens the wallet at
+  `runEnvironment().passkeyAppUrl`: the app itself on dev, and in the test stack `http://localhost:3001`, the only
+  address whose passkeys the stack's wallet-api takes (`specs/global.setup.ts` forwards it to the stack's app). The
+  sale with a balance and a bank account stays in the ci-only passkey specs.
 
 ## The company sign-in on dev
 

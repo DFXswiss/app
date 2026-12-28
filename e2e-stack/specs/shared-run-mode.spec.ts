@@ -63,7 +63,7 @@ test.describe('Shared spec files in the run mode (stand-in of the test stack)', 
       );
       // A passkey belongs to its relying party: the stack's wallet-api takes passkeys of http://localhost:3001 only
       // (compose.yml, PASSKEY_ORIGIN), and the stand-in's loopback address is another origin, so no wallet can be
-      // created through it. The sale of a fresh passkey wallet runs in the stack in passkey-wallet.spec.ts.
+      // created through it. In the stack the file runs in `ci` itself, at that address (global.setup.ts).
       test.skip(
         spec === 'shared/wallet-sell.spec.ts',
         'the stand-in address is no relying party of the stack’s wallet-api (PASSKEY_ORIGIN)',
