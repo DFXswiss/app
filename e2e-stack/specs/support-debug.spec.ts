@@ -25,9 +25,10 @@ import {
 import { cleanupCreatedData } from './fixtures/factories';
 import { testSwitch } from './fixtures/feature-switches';
 import type { TestRole } from './fixtures/auth';
+import { followSwitch } from './fixtures/follow-switch';
+import { expectUnknownPage } from './fixtures/switch-off';
 
 const PATH = '/support/debug';
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 function isDebugRequest(url: string, method: string): boolean {
   return method === 'POST' && new URL(url).pathname.endsWith('/v1/support/debug');
@@ -38,7 +39,7 @@ async function run(page: Page): Promise<void> {
 }
 
 async function expectRedirectedFromRoot(page: Page, message: string): Promise<void> {
-  if (ROOT_LOGIN_REDIRECT) {
+  if (followSwitch('rootLoginRedirect')) {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/account');
   } else {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { message, timeout: 15000 }).toBe('/');
@@ -62,7 +63,34 @@ async function debugStatus(jwt: string): Promise<number> {
 
 test.describe.configure({ mode: 'serial' });
 
+/** The switch debugQuery off: the page is unreachable, no page links to it, and nothing sends a query. */
+async function expectNoDebugQuery(page: Page): Promise<void> {
+  const { jwt } = await loginAs('Debug');
+  const queries: string[] = [];
+  page.on('request', (request) => {
+    if (isDebugRequest(request.url(), request.method())) queries.push(request.url());
+  });
+  await gotoWithSession(page, '/', jwt);
+  await expectUnknownPage(page, process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test', PATH, '/e2e-no-such-page');
+  await expect(page.getByRole('button', { name: 'Run' })).toHaveCount(0);
+  await openScreen(page, '/sitemap', jwt);
+  await expect(page.getByRole('link').first()).toBeVisible({ timeout: 15000 });
+  await expect(page.locator(`a[href$="${PATH}"]`)).toHaveCount(0);
+  expect(queries, 'queries sent to POST /v1/support/debug').toEqual([]);
+}
+
 test.describe('Support debug query', () => {
+  // Every case of this file is a function of the switch debugQuery in the switch set of the run, recorded on each. While
+  // it is off, one case proves the page unreachable in place of the others, which are then not declared, never skipped.
+  test.beforeEach(() => void followSwitch('debugQuery'));
+
+  if (!testSwitch('debugQuery')) {
+    test('/support/debug is no page of the app while the switch debugQuery is off', async ({ page }) => {
+      await expectNoDebugQuery(page);
+    });
+    return;
+  }
+
   test.afterAll(async () => {
     await cleanupCreatedData();
   });

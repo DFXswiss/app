@@ -37,7 +37,9 @@
  * settings groups Security, Export and Help are opened as a visitor does (openSettingsGroup), whatever the position of
  * walletSettingsGroups.
  *
- * What the tests plant: nothing in wallet-api. Each run uses a new address, so the cases do not depend on each other's
+ * What the tests plant: nothing in wallet-api. The two cases of the proof that the login offers no e-mail account
+ * (expectNoEmailLogin) hold wallet-api's real config answer back for three seconds, and one of them hands it on with
+ * `emailPasswordLogin` off (docs/test-architecture.md, reality declaration). Each run uses a new address, so the cases do not depend on each other's
  * accounts. Outcomes are checked on the screen first, then in wallet-api's tables.
  */
 
@@ -45,7 +47,7 @@ import type { Browser, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
 import { BUSINESS_HISTORY_SWITCH, btc, followAppSwitch, historyRegion } from './fixtures/business-history';
-import { expectEmailRoutesRefused, emailLoginOn as followEmailLogin } from './fixtures/email-login';
+import { expectEmailRoutesRefused, expectNoEmailLogin, emailLoginOn as followEmailLogin } from './fixtures/email-login';
 import { followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
@@ -203,6 +205,33 @@ test.describe('Wallet with e-mail and password', () => {
     expect(answer.status).toBeLessThan(300);
     expect((answer.body as { kdf?: unknown }).kdf).toBeDefined();
   });
+
+  // The proof of the off position (expectNoEmailLogin) tested itself: wallet-api's real config answer reaches the page
+  // three seconds late, once as it is and once with `emailPasswordLogin` off, the only thing the test changes in it.
+  for (const offered of [true, false]) {
+    test(`the proof that the login offers no e-mail account ${offered ? 'fails' : 'passes'} after a late config answer that names the feature ${offered ? 'on' : 'off'}`, async ({
+      page,
+    }) => {
+      test.setTimeout(240_000);
+      if (!(await emailLoginOn(page))) return;
+      let answered = 0;
+      await page.route(
+        (url) => url.pathname.endsWith('/v1/wallet/config'),
+        async (route) => {
+          const response = await route.fetch();
+          const config = (await response.json()) as { features: Record<string, unknown> };
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          answered += 1;
+          const features = { ...config.features, emailPasswordLogin: offered };
+          await route.fulfill({ response, json: { ...config, features } });
+        },
+      );
+      const proof = expectNoEmailLogin(page, ENV);
+      if (offered) await expect(proof).rejects.toThrow('Use e-mail and password');
+      else await proof;
+      expect(answered, 'the proof ended only after the config answer').toBeGreaterThan(0);
+    });
+  }
 
   test('creates a wallet, receives and sends on regtest, signs out, reloads and opens it in a second browser', async ({
     page,

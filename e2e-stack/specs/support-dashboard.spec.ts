@@ -34,10 +34,8 @@ import {
   createTransaction,
   createUser,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { recordCopiedTexts } from './fixtures/wallet-connect';
-
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 const STAFF_ROUTES = [
   '/support/dashboard',
@@ -112,12 +110,12 @@ async function holdNextRequest(page: Page, path: string): Promise<HeldRequest> {
 /**
  * Whether the harness's DFX API offers suggested replies to the staff session `jwt`: the capability
  * `canHandleReplySuggestions` of `GET /v2/user`, off while the API does not send it (CONTRIBUTING.md, "No app pull request
- * waits for the backend"). Records the position on the case (annotation `switch`, `dfx-api:replySuggestions=on|off`).
+ * waits for the backend"). Records the position on the case (annotation `switch`, `api:replySuggestions=on|off`).
  */
 async function offersReplySuggestions(jwt: string): Promise<boolean> {
   const user = await apiGet<{ capabilities?: { canHandleReplySuggestions?: unknown } }>('user', { jwt, version: 'v2' });
   const on = user.capabilities?.canHandleReplySuggestions === true;
-  test.info().annotations.push({ type: 'switch', description: `dfx-api:replySuggestions=${on ? 'on' : 'off'}` });
+  test.info().annotations.push({ type: 'switch', description: `api:replySuggestions=${on ? 'on' : 'off'}` });
   return on;
 }
 
@@ -145,7 +143,7 @@ function tableHeader(page: Page, label: string): Locator {
  * signals the feature through the data itself, the field `source` of the rows of its ticket list (DFXswiss/backend#7226).
  * Reads the row of ticket `issueId` from the same list call the dashboard makes (`GET support/issue/list`, searched for the
  * ticket's ID, which the API matches exactly) as the staff session `jwt`, records the position on the case (annotation
- * `switch`, `dfx-api:supportIssueSource=on|off`) and returns the source the API names, undefined while it sends none.
+ * `switch`, `api:supportIssueSource=on|off`) and returns the source the API names, undefined while it sends none.
  */
 async function listedTicketSource(jwt: string, issueId: number): Promise<string | undefined> {
   const listed = await apiGet<{ data: { id: number; source?: unknown }[] }>(`support/issue/list?query=${issueId}`, {
@@ -161,7 +159,7 @@ async function listedTicketSource(jwt: string, issueId: number): Promise<string 
   }
   test.info().annotations.push({
     type: 'switch',
-    description: `dfx-api:supportIssueSource=${source === undefined ? 'off' : 'on'}`,
+    description: `api:supportIssueSource=${source === undefined ? 'off' : 'on'}`,
   });
   return source;
 }
@@ -194,7 +192,7 @@ test.describe('Support dashboard (staff)', () => {
     for (const target of STAFF_ROUTES) {
       await gotoWithSession(page, target, customer.jwt);
       await page.waitForLoadState('networkidle');
-      if (ROOT_LOGIN_REDIRECT) {
+      if (followSwitch('rootLoginRedirect')) {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
             message: `User role must be redirected from ${target} to /account`,
@@ -215,7 +213,7 @@ test.describe('Support dashboard (staff)', () => {
     for (const target of EXPLICIT_DENIAL_ROUTES) {
       await gotoWithSession(page, target, customer.jwt);
       await page.waitForLoadState('networkidle');
-      if (ROOT_LOGIN_REDIRECT) {
+      if (followSwitch('rootLoginRedirect')) {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
             message: `explicit denial for ${target}: redirected to /account`,
@@ -1009,11 +1007,20 @@ test.describe('Support dashboard (staff)', () => {
     test(`/support/dashboard/issue/:id ${button} decides a suggested reply`, async ({ page }) => {
       const { jwt, userId } = await loginAs('Support');
       const on = await offersReplySuggestions(jwt);
-      test.skip(!on, 'the DFX API does not offer suggested replies (capability canHandleReplySuggestions)');
       const text = `E2E suggested reply ${Date.now()}`;
       const { issueId, messageId } = await submitReplySuggestion(jwt, text);
 
       await openScreen(page, `/support/dashboard/issue/${issueId}`, jwt);
+      // While the API does not offer the feature, the ticket shows nothing to decide, and the case ends there.
+      if (!on) {
+        await expect(page.getByText(SUGGESTION_CUSTOMER_MESSAGE, { exact: true }).first()).toBeVisible({
+          timeout: 15000,
+        });
+        await page.waitForLoadState('networkidle');
+        await expect(page.getByText(text, { exact: true })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: button, exact: true })).toHaveCount(0);
+        return;
+      }
       await expect(page.getByText('Suggested reply', { exact: true })).toBeVisible({ timeout: 15000 });
       await expect(page.getByText(text, { exact: true })).toBeVisible();
       const composer = page.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)');

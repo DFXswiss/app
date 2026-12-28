@@ -79,7 +79,7 @@ import {
   registerWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
-import { expectUnknownPage } from './fixtures/switch-off';
+import { afterNextPaint, expectUnknownPage } from './fixtures/switch-off';
 import { resetWalletLink } from './fixtures/wallet-api';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN, SIGN_IN } from './passkey-virtual-authenticator';
 
@@ -937,8 +937,16 @@ test.describe('Passkey wallet support', () => {
       await page.unroute(createRequest);
       await form.getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
-      // passkey-offline-read-only.spec.ts proves the switch walletOfflineView off.
-      if (followSwitch('walletOfflineView')) await expect(offlineView).toBeVisible({ timeout: 30_000 });
+      if (followSwitch('walletOfflineView')) {
+        await expect(offlineView).toBeVisible({ timeout: 30_000 });
+      } else {
+        // Without the offline view the support list stays on the page while the browser is offline.
+        await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+        await expect(walletPage(page, 'Support')).toBeVisible();
+        await afterNextPaint(page);
+        await expect(offlineView).toHaveCount(0);
+        await expect(walletPage(page, 'Support')).toBeVisible();
+      }
     } finally {
       await context.setOffline(false);
     }
