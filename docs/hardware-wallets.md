@@ -118,6 +118,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 
 ## Required API work
 
-- wallet-api names the receive address of an xpub wallet (its first unused index) instead of the app showing index 0.
+- wallet-api names the receive address of an xpub wallet (the first index after the highest used one,
+  `docs/own-key-wallets.md`, RCV-1 and API-2) instead of the app showing index 0.
 - wallet-api marks a device account as spendable by its device (not `WatchOnly`) and prepares its payments with the
   BIP-32 derivations and, for Trezor, the previous transactions.
