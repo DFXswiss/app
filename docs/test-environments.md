@@ -87,7 +87,8 @@ of the DFX Web Wallet at `/wallet` on dev is checked by the live check, one tile
 - A run registers at most one wallet: the fixture `runWallet` of `e2e-stack/specs/fixtures/environment.ts` opens it
   once and every test of the area shares its page, which starts and ends at the desk. wallet-api takes 10 registrations
   per address and hour; the fixture creates the wallet only in a run that starts in an even 5-minute slot, so at most
-  six an hour, and skips the tests of the other runs, naming the budget.
+  seven in any 60 minutes (start delays included; six per clock hour), and skips the tests of the other runs, naming
+  the budget.
   Only `shared/wallet-signed-out.spec.ts` opens a page of its own, without registering. How the fixture keeps the
   wallet, restores the desk before each test and skips the rest once the wallet is lost:
   [`e2e-stack/README.md`, "The run's wallet (`runWallet`)"](../e2e-stack/README.md#the-runs-wallet-runwallet), with
