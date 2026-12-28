@@ -51,7 +51,14 @@ function runBuild({ info = host(16, 32), fail = '', actions } = {}) {
   let status = 0;
   try {
     execFileSync('bash', ['-c', script], {
-      env: { PATH: process.env.PATH, LIB, LOG: log, INFO: info, FAIL: fail, ...(actions && { GITHUB_ACTIONS: actions }) },
+      env: {
+        PATH: process.env.PATH,
+        LIB,
+        LOG: log,
+        INFO: info,
+        FAIL: fail,
+        ...(actions && { GITHUB_ACTIONS: actions }),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
