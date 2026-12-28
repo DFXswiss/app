@@ -1,11 +1,11 @@
 /**
- * A load and a reload of every wallet page, for a PRF and a kept password account, against the real wallet-api, in both
- * positions of the switch `walletPasskeyOnOpen` (PW-RL-008 and PW-XI-001 of the passkey wallet catalogue, #1964): /wallet,
+ * A load and a reload of every wallet page, for a PRF and a kept password account, against the real wallet-api, in the
+ * positions of the switch `walletPasskeyOnOpen` the run can reach (PW-RL-008 and PW-XI-001 of the passkey wallet catalogue, #1964): /wallet,
  * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
  * transaction page.
- * - Switch off (the runtime switch-off, as a build with the switch off): the load and the reload keep the open wallet on
+ * - Switch off (as the switch set of the run has it, or by the runtime switch-off): the load and the reload keep the open wallet on
  *   the same page, without a passkey prompt.
- * - Switch on (test.json; CONTRIBUTING.md, "Passkey on every opening"): each load is an opening, so it asks for the
+ * - Switch on (CONTRIBUTING.md, "Passkey on every opening"): each load is an opening, so it asks for the
  *   passkey, the entry goes and its session ends, and the ceremony opens the wallet on that page; the reload of the same
  *   tab after it keeps the wallet there without a passkey prompt. Playwright's clock runs the delay after which an
  *   opening ends the session it removed; it is installed with the real navigation timing kept (installClock of
@@ -26,18 +26,16 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { installClock } from './fixtures/passkey-open';
+import { installClock, type OnOpen, onOpenPositions, setOnOpen } from './fixtures/passkey-open';
 import { backToDesk, countPasskeySignIns, expectDesk, openReceiveAddress } from './fixtures/passkey-wallet';
 import {
   ENV,
   expectOpenOn,
   keptEntry,
   logPagesAfterFailure,
-  type OnOpen,
   openedWithPasskey,
   openWalletOf,
   PAGES,
-  setOnOpen,
   transactionPage,
 } from './fixtures/reload-pages';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -122,7 +120,7 @@ test.describe('Passkey wallet: a load and a reload of every page, PRF and passwo
   // well below that; passkey-reload-pages.spec.ts proves twenty reloads of one wallet within the hour.
   // With walletPasskeyOnOpen on, each load of a page is an opening: it asks for the passkey and the ceremony opens the
   // wallet on that page; the reload after it keeps it without a passkey prompt. With it off, the load keeps it as well.
-  for (const onOpen of ['on', 'off'] as const) {
+  for (const onOpen of onOpenPositions()) {
     for (const kind of ['prf', 'password kept'] as const) {
       for (const group of [0, 1] as const) {
         const pages = group === 0 ? PAGES.slice(0, 4) : PAGES.slice(4);

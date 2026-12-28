@@ -15,10 +15,12 @@ import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   ENV,
   expectAsksForPasskey,
+  onOpenPositions,
   openNewWallet,
   PASSWORD_KEPT,
   PRF,
-  requireSwitches,
+  requireReload,
+  setOnOpen,
   signInWithPasskey,
 } from './fixtures/passkey-open';
 import { countPasskeySignIns } from './fixtures/passkey-wallet';
@@ -90,9 +92,11 @@ async function notRestored(page: Page): Promise<string> {
 
 // The case checks that the page really came back from the cache (pageshow with `persisted`): the page locked the
 // wallet when it went into the cache, so it shows the sign-in.
-for (const kind of [PRF, PASSWORD_KEPT]) {
+// Both cases are an opening, which asks for the passkey only with walletPasskeyOnOpen on; the position off is a case of
+// passkey-open.spec.ts.
+for (const kind of onOpenPositions().includes('on') ? [PRF, PASSWORD_KEPT] : []) {
   test.describe(`Passkey on every opening, the back/forward cache, ${kind.name}`, () => {
-    test.beforeAll(requireSwitches);
+    test.beforeAll(requireReload);
 
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);
@@ -106,6 +110,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         });
       });
       const loads = trackLoads(page);
+      await setOnOpen(page.context(), 'on');
       const { accountId } = await openNewWallet(page, kind, 'E2E open bfcache');
       await page.evaluate(() => ((window as unknown as { __e2eDocument?: string }).__e2eDocument = 'before Back'));
       // The visitor leaves once the opening's loads are done (see trackLoads).
@@ -143,6 +148,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
           (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache = event.persisted;
         });
       });
+      await setOnOpen(page.context(), 'on');
       const { accountId } = await openNewWallet(page, kind, 'E2E open restore bfcache');
       const hold: { release?: () => Promise<void> } = {};
       await page.route('**/v1/wallet/credentials', async (route) => {

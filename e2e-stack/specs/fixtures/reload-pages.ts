@@ -1,8 +1,8 @@
 /**
  * The helpers that passkey-reload-pages.spec.ts and passkey-load-reload-pages.spec.ts share: the wallet of a case on the
  * build of the password pair (openWalletOf), the wallet pages a load can land on (PAGES), what an open wallet on a page
- * looks like (expectOpenOn), the kept reload entry (keptEntry), a transaction page (transactionPage), and the position of
- * the switch `walletPasskeyOnOpen` a case runs in (setOnOpen, openedWithPasskey). The header of
+ * looks like (expectOpenOn), the kept reload entry (keptEntry), a transaction page (transactionPage), and a load that
+ * the switch `walletPasskeyOnOpen` makes an opening (openedWithPasskey). The header of
  * passkey-reload-pages.spec.ts describes the switches, the builds and what the cases plant; the cases of a load and a
  * reload of each page run in passkey-load-reload-pages.spec.ts, a file of their own so that the two files can fall into
  * different shards of the full-stack run.
@@ -10,7 +10,7 @@
 
 import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
-import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey, switchPasskeyOnOpenOff } from './passkey-open';
+import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './passkey-open';
 import {
   backToDesk,
   bitcoinReceiveAddress,
@@ -161,18 +161,6 @@ export async function expectOpenOn(page: Page, path: string, shows: (page: Page)
   await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
   // Still on that page once it shows: the open wallet did not move to another page.
   expect(new URL(page.url()).pathname).toBe(path);
-}
-
-/** The position of the switch `walletPasskeyOnOpen` a case runs in (the header of passkey-reload-pages.spec.ts). */
-export type OnOpen = 'on' | 'off';
-
-/**
- * Sets up the position of `walletPasskeyOnOpen` for every page of the case, before the first load. On: the test switch
- * set must have it on. Off: the runtime switch-off, as a build with the switch off.
- */
-export async function setOnOpen(context: BrowserContext, onOpen: OnOpen): Promise<void> {
-  if (onOpen === 'off') await switchPasskeyOnOpenOff(context);
-  else expect(switchOn('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
 }
 
 /**

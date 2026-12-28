@@ -6,7 +6,7 @@
  * and what the cases plant.
  */
 
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   expectDesk,
@@ -16,30 +16,42 @@ import {
   registerWallet,
   type StoredPasskey,
 } from './passkey-wallet';
-import { testSwitch } from './feature-switches';
+import { runSwitchSet, testSwitch } from './feature-switches';
+import { followSwitch } from './follow-switch';
 import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
+/** The cases need a kept wallet: the switch `walletReload` of the switch set of the run, which every set has on. */
+export function requireReload(): void {
+  expect(testSwitch('walletReload'), 'walletReload is on in every switch set').toBe(true);
+}
+
+/** The position of the switch `walletPasskeyOnOpen` a case runs in. */
+export type OnOpen = 'on' | 'off';
+
 /**
- * The switches these cases depend on, as the test switch set the harness builds with holds them
- * (fixtures/feature-switches.ts): every case needs `walletPasskeyOnOpen` and `walletReload` on (the switch-off case
- * switches the first off itself, at runtime); whether a display copy of the offline view is kept follows
- * `walletOfflineView`.
+ * The positions of `walletPasskeyOnOpen` a run can reach: the one of its switch set first and, with the switch on in a
+ * build of the test switch set, also off by the runtime switch-off (setOnOpen). Call it where the cases are declared: a
+ * position the run cannot reach declares no case, so none has to skip.
  */
-export function requireSwitches(): void {
-  expect(testSwitch('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
-  expect(testSwitch('walletReload'), 'test.json sets walletReload on').toBe(true);
+export function onOpenPositions(): readonly OnOpen[] {
+  if (!testSwitch('walletPasskeyOnOpen')) return ['off'];
+  return runSwitchSet() === 'test' ? ['on', 'off'] : ['on'];
 }
 
 /**
- * Switches `walletPasskeyOnOpen` off for every page of `context`, before its first load: the runtime switch-off
- * `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), which only a development build and a build of the test switch
- * set read, so the app runs as a build with the switch off. For the variant with the switch off of a case whose step is
- * an opening with the switch on (a load of a wallet page, a new tab; CONTRIBUTING.md, "Passkey on every opening").
+ * Puts every page of `context` into the position of `walletPasskeyOnOpen`, before its first load, and records the
+ * position of the switch set on the case. Where the set has the switch on, the position off is the runtime switch-off
+ * `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), recorded beside it as the annotation `runtime-switch-off`;
+ * only a development build and a build of the test switch set read it, so the app runs as a build with the switch off.
  */
-export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
+export async function setOnOpen(context: BrowserContext, onOpen: OnOpen): Promise<void> {
+  expect(onOpenPositions(), 'the positions of walletPasskeyOnOpen this run can reach').toContain(onOpen);
+  const isOn = followSwitch('walletPasskeyOnOpen');
+  if (onOpen === 'on' || !isOn) return;
   await context.addInitScript(() => {
     (window as unknown as { __dfxWalletPasskeyOnOpenOff?: boolean }).__dfxWalletPasskeyOnOpenOff = true;
   });
+  test.info().annotations.push({ type: 'runtime-switch-off', description: 'walletPasskeyOnOpen=off' });
 }
 
 export const ENV = 'locdev';
