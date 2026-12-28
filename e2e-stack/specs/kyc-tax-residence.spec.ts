@@ -96,6 +96,7 @@ import {
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { followLocChain } from './fixtures/loc-chain';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { testEmail } from './fixtures/test-data';
 import { walletBuyFlowOn } from './fixtures/wallet-buy';
@@ -1725,7 +1726,8 @@ test.describe('KYC step TaxResidence', () => {
     /**
      * A new passkey wallet whose DFX account may trade in every respect but the self-certification. Leaves the wallet on
      * its Receive page and returns the wallet's address, its DFX account and the virtual device. Returns undefined while
-     * the app switch walletTradePages is off: the tile then hands off to /buy, whose case is above.
+     * the app switch walletTradePages is off: the tile then hands off to /buy, whose case is above. It also does where
+     * the build of the run refuses the chain of the loc app (followLocChain): no purchase and no sale starts there.
      */
     async function tradeReadyWallet(
       page: Page,
@@ -1736,6 +1738,7 @@ test.describe('KYC step TaxResidence', () => {
       const device = await installPrfAuthenticator(page);
       await openWallet(page);
       await registerWallet(page, name);
+      if (!(await followLocChain(page))) return undefined;
       const address = await openReceiveAddress(page);
       // the tile signs in to the DFX API with the wallet's address, which creates the DFX account
       await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
