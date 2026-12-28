@@ -265,7 +265,8 @@ Wallet, the key pair login and the company sign-in, above). Everything else - fr
 blocked before it leaves
 and fails the run, naming it. Before anything is sent, each switched-on spec file is checked: no database, test data
 or seeding, and only code the check can follow. Each test starts with a fresh browser and uses the environment's own
-feature switches.
+feature switches, except a test of the run's one wallet (fixture `runWallet`): it gets the page of that wallet, which
+the earlier tests of the run used ([`e2e-stack/README.md`, "The run's wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)).
 
 The guard protects against mistakes in an honest spec, not against a spec written to evade it; the rest is the
 review, with the owners `.github/CODEOWNERS` names. How the guard works and what it checks: `e2e-stack/README.md`,
@@ -277,7 +278,10 @@ Every run is logged as JSON lines: the run (environment, start, end, result, app
 topic, above) and step, each console error or warning, and each request on its own line with method, address, status,
 size and its times (connection, first byte, download, total). A request above 100 ms is marked; a time nobody measured is `null`.
 Tokens, cookies, authorization headers and sensitive query values are removed first. An incomplete log fails the run,
-and so does a version that cannot be read; a test waits for its requests still running before its log is written. A
+and so does a version that cannot be read; a test waits for its requests still running before its log is written,
+except those of the page of the run's wallet: each of them is logged where it ends, in the test then running, else in
+the next test or after the last test, and only the close of that page at the end of the run waits for them
+([`e2e-stack/README.md`, "The run's wallet"](../e2e-stack/README.md#the-runs-wallet-runwallet)). A
 failed test keeps its screenshot; no trace is recorded (with its recording on, a page on dev stopped answering after a
 navigation). A blocked error report of the app (POST /v1/log/clientError) stays blocked, and its line names what the
 app reported: type, message, route and build, redacted, never the account or the stack. A run with nothing switched on says so and ends with exit code 3, no

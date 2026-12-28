@@ -319,6 +319,24 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     // redirect (the check's own assertion): the guard followed them.
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/auth/challenge')).toHaveLength(7);
   });
+
+  test('an allowed but unchecked request line after the last test fails the run, though it names no violation', async () => {
+    const result = await runStandIn({ standIn, specs: { 'unchecked-after-tests.check.ts': true } });
+    // The only test passed, and the guard named no violation: the line alone must fail the run.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.lines.filter((line) => line.type === 'request' && line.outcome === 'unchecked')).toEqual([
+      expect.objectContaining({ test: null, method: 'GET', url: `${standIn.url}/v1/read`, outcome: 'unchecked' }),
+    ]);
+    const run = result.lines.find((line) => line.type === 'run');
+    expect(run).toMatchObject({ result: 'failed', tests: { passed: 1 } });
+    expect(run?.problems).toEqual([
+      `after the last test: unchecked GET ${standIn.url}/v1/read: the browser sent it without the guard's route`,
+    ]);
+    expect(result.status, result.stderr).toBe(1);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -4,7 +4,9 @@
  * passkey opens it again.
  *
  * - The reload (switch walletReload) opens the wallet again with the secret it stored at wallet-api when it opened
- *   (POST /v1/wallet/session/reload-secret), without the passkey; the page is the same, so this is no new opening.
+ *   (POST /v1/wallet/session/reload-secret), without the passkey; the page is the same, so this is no new opening. As
+ *   the virtual passkey device answers by itself, the test also proves that the reload sent no
+ *   POST /v1/wallet/authenticate/begin or /finish (the page's request events).
  * - Sign out ends the wallet's session at wallet-api (POST /v1/wallet/logout) and the DFX session it opened, and shows
  *   the login card; Log in asks the passkey of the run's wallet, which only this page's virtual passkey device holds,
  *   and wallet-api opens a new session (POST /v1/wallet/authenticate/begin and /finish). Both writes of the dev list by
@@ -22,6 +24,7 @@
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the tests plant: nothing.
  */
 
+import type { Request } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 
 test.describe('DFX Web Wallet: the session', () => {
@@ -36,10 +39,23 @@ test.describe('DFX Web Wallet: the session', () => {
     async ({ runWallet }) => {
       test.skip(!featureSwitch('walletReload'), 'walletReload is off in this environment: a reload locks the wallet');
       const { page } = runWallet;
-      await page.reload();
-      await expect(page).toHaveURL(/\/wallet(\?|$)/);
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+      // The virtual passkey device answers every request of the passkey by itself, so a desk after the reload could
+      // also come from a new sign-in: the reload must ask wallet-api for none.
+      const signIns: string[] = [];
+      const watchSignIn = (request: Request): void => {
+        const pathname = new URL(request.url()).pathname;
+        if (/\/wallet\/authenticate\/(begin|finish)$/.test(pathname)) signIns.push(`${request.method()} ${pathname}`);
+      };
+      page.on('request', watchSignIn);
+      try {
+        await page.reload();
+        await expect(page).toHaveURL(/\/wallet(\?|$)/);
+        await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+      } finally {
+        page.off('request', watchSignIn);
+      }
+      expect(signIns, 'the reload signed in again instead of keeping the wallet open').toEqual([]);
     },
   );
 

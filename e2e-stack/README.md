@@ -918,7 +918,9 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 ```
 
 - No setup project, so no seeding and no database. Each test starts in a new browser context: no cookies, cache or
-  storage, service workers blocked.
+  storage, service workers blocked. The exception is a test of the run's wallet (fixture `runWallet`): it gets the one
+  context of that wallet, which the earlier tests of the run used, and the end of the test does not wait for the
+  requests of its page ([The run's wallet](#the-runs-wallet-runwallet)).
 - Every request of the browser, of `request`, `page.request` and of Node's `fetch` that is not on the list is blocked
   before it leaves, and the run fails naming it. Every WebSocket is blocked. A request of the request fixtures with
   `maxRetries` is refused the same way: Playwright would send it again after a reset connection, and the log would

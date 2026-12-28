@@ -5,8 +5,10 @@
  *
  * What the tests store, each restored where it is a setting (owner order of 2026-12-28, dev only; docs/test-environments.md,
  * "The DFX Web Wallet on dev"):
- * - the display currency: another currency, then the one before (POST /v1/wallet/settings, twice), each save waited for
- *   so the one before is the stored one at the end;
+ * - the display currency: another currency, then the one before (POST /v1/wallet/settings, twice), each answered with a
+ *   2xx naming the chosen currency, so the one before is the stored one at the end. The app shows a choice before
+ *   wallet-api answers, so the screen alone proves no save. Where the switch walletDataCentral is off (the currency
+ *   stays in the browser) or wallet-api answers WalletFeatureDisabled, the test is skipped with that reason;
  * - Expert mode: on, then off again (POST /v1/wallet/settings, twice; each choice shows only once wallet-api stored it).
  *   Where wallet-api cannot store it (the line "Expert mode cannot be saved for this wallet yet") the test is skipped
  *   with that reason, read from the screen;
@@ -24,7 +26,7 @@
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the tests plant: nothing.
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Locator, Page, Response } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 
 /** Opens Settings from the desk; returns the sheet. */
@@ -50,15 +52,43 @@ async function closeSettings(page: Page, sheet: Locator): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
 }
 
-/** Waits for the answer to the next save of the wallet's settings; a wallet-api without the route answers none. */
-function settingsSaved(page: Page): Promise<unknown> {
+/** How long a save of the display currency may take to be answered. */
+const SAVE_MS = 15_000;
+
+/** The code wallet-api answers while its switch walletSettings is off (src/components/home/wallet/passkey-portfolio.ts). */
+const SETTINGS_OFF = 'WalletFeatureDisabled';
+
+/** The answer to the next save of the wallet's settings (POST /v1/wallet/settings), or null when none came in time. */
+function nextSettingsSave(page: Page): Promise<Response | null> {
   return page
     .waitForResponse(
       (response) =>
         response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/wallet/settings'),
-      { timeout: 15_000 },
+      { timeout: SAVE_MS },
     )
-    .catch(() => undefined);
+    .catch(() => null);
+}
+
+/**
+ * Checks the answer to a save of the display currency: a 2xx whose stored currency is `currency`. The app shows a
+ * choice at once, before wallet-api answers (passkey-desk.tsx, chooseCurrency), so only the answer proves the save.
+ * Returns false where wallet-api says that it stores no settings (SETTINGS_OFF), true where it stored the currency.
+ */
+async function currencySaved(answer: Response | null, currency: string): Promise<boolean> {
+  if (answer === null) {
+    throw new Error(
+      `The app sent no POST /v1/wallet/settings for ${currency}, or it was not answered within ${SAVE_MS} ms: wallet-api stored nothing.`,
+    );
+  }
+  const body = (await answer.json().catch(() => null)) as {
+    code?: unknown;
+    error?: unknown;
+    currency?: unknown;
+  } | null;
+  if (body !== null && (body.code === SETTINGS_OFF || body.error === SETTINGS_OFF)) return false;
+  expect(answer.ok(), `POST /v1/wallet/settings for ${currency} answered ${answer.status()}`).toBe(true);
+  expect(body?.currency, `the currency wallet-api stored for ${currency}`).toBe(currency);
+  return true;
 }
 
 test.describe('DFX Web Wallet: settings', () => {
@@ -101,6 +131,10 @@ test.describe('DFX Web Wallet: settings', () => {
       ],
     },
     async ({ runWallet }) => {
+      test.skip(
+        !featureSwitch('walletDataCentral'),
+        'walletDataCentral is off in this environment: the display currency is kept in this browser, wallet-api stores none',
+      );
       const { page } = runWallet;
       const sheet = await openSettings(page);
       const currencies = sheet.getByRole('group', { name: 'Currency' });
@@ -109,16 +143,28 @@ test.describe('DFX Web Wallet: settings', () => {
 
       const otherButton = currencies.getByRole('button', { name: other, exact: true });
       const beforeButton = currencies.getByRole('button', { name: before, exact: true });
-      let saved = settingsSaved(page);
+      let answer = nextSettingsSave(page);
       await otherButton.click();
+      const stored = await currencySaved(await answer, other);
+      // Shown once stored: the app shows the currency wallet-api answered.
       await expect(otherButton).toHaveAttribute('aria-pressed', 'true');
-      await saved;
+      if (!stored) {
+        // Shown in this tab only: back to the currency before, then the reason.
+        await beforeButton.click();
+        await expect(beforeButton).toHaveAttribute('aria-pressed', 'true');
+        await closeSettings(page, sheet);
+        test.skip(true, `this environment's wallet-api answers ${SETTINGS_OFF}: it stores no display currency`);
+      }
 
       // Back to the currency before, so the wallet keeps its setting.
-      saved = settingsSaved(page);
+      answer = nextSettingsSave(page);
       await beforeButton.click();
+      expect(
+        await currencySaved(await answer, before),
+        'wallet-api stored the first change, then refused the second',
+      ).toBe(true);
       await expect(beforeButton).toHaveAttribute('aria-pressed', 'true');
-      await saved;
+      await expect(otherButton).toHaveAttribute('aria-pressed', 'false');
       await closeSettings(page, sheet);
     },
   );

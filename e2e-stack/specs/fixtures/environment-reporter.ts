@@ -88,6 +88,20 @@ function errorText(error: TestError | undefined): string | null {
   return redactText(error.message ?? error.value ?? 'error');
 }
 
+/**
+ * The problem a request line names, or null: blocked, unchecked and unfinished fail the run, in the log of a test and
+ * after the last test alike (an allowed request the browser sent without the guard's route is no violation of the
+ * guard, and still unchecked).
+ */
+function requestProblem(record: LogRecord): string | null {
+  if (record.type !== 'request') return null;
+  if (record.outcome !== 'blocked' && record.outcome !== 'unchecked' && record.outcome !== 'unfinished') return null;
+  // A line of the Node guard has no method: its reason names what was opened and where to.
+  return record.method === null
+    ? `${String(record.outcome)} ${String(record.reason)}`
+    : `${String(record.outcome)} ${String(record.method)} ${String(record.url)}: ${String(record.reason)}`;
+}
+
 export default class EnvironmentReporter implements Reporter {
   private readonly run: EnvironmentRun = resolveEnvironmentRun(process.env);
   private readonly guard = claimRunnerGuard(this.run);
@@ -253,17 +267,8 @@ export default class EnvironmentReporter implements Reporter {
     for (const record of records) this.emit({ test: title, ...record });
     for (const problem of problems) this.problems.push(`incomplete log of "${title}": ${problem}`);
     for (const record of records) {
-      if (
-        record.type === 'request' &&
-        (record.outcome === 'blocked' || record.outcome === 'unchecked' || record.outcome === 'unfinished')
-      ) {
-        // A line of the Node guard has no method: its reason names what was opened and where to.
-        this.problems.push(
-          record.method === null
-            ? `${String(record.outcome)} ${String(record.reason)}`
-            : `${String(record.outcome)} ${String(record.method)} ${String(record.url)}: ${String(record.reason)}`,
-        );
-      }
+      const problem = requestProblem(record);
+      if (problem !== null) this.problems.push(problem);
     }
   }
 
@@ -278,7 +283,9 @@ export default class EnvironmentReporter implements Reporter {
 
   /**
    * What a worker's guard refused after its last test (fixtures/environment.ts, refusedAfterTests): each request line
-   * into the log, each refusal a problem of the run.
+   * into the log, each refusal a problem of the run, and each request line with an outcome that fails a test's log
+   * (requestProblem: blocked, unchecked, unfinished) a problem as well, also when the guard named no violation for it
+   * (an allowed request the browser sent without the guard's route, for example on the page of the run's wallet).
    */
   private takeRefusedAfterTests(json: string): void {
     let parsed: { records?: unknown; violations?: unknown };
@@ -291,7 +298,14 @@ export default class EnvironmentReporter implements Reporter {
     const records = Array.isArray(parsed.records) ? (parsed.records as LogRecord[]) : [];
     const violations = Array.isArray(parsed.violations) ? parsed.violations : [];
     for (const record of records) this.emit({ test: null, ...record });
-    for (const violation of violations) this.problems.push(`after the last test: ${redactText(String(violation))}`);
+    const found = new Set<string>();
+    for (const violation of violations) found.add(`after the last test: ${redactText(String(violation))}`);
+    // A refused request is usually both a violation and a line: named once.
+    for (const record of records) {
+      const problem = requestProblem(record);
+      if (problem !== null) found.add(`after the last test: ${problem}`);
+    }
+    this.problems.push(...found);
     if (violations.length === 0 && records.length === 0)
       this.problems.push('requests were refused after the last test');
   }
