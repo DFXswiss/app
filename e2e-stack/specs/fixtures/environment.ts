@@ -19,8 +19,8 @@
  *   guard follows a redirect itself: it checks each hop against the list before it sends it, blocks the request when a
  *   hop is not on it, and gives the browser the final answer, so no redirect reaches the browser; that answer names its
  *   own address in the header of fixtures/guard-final-url.ts, because the browser sees it under the first. Each hop is
- *   logged with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request fixtures
- *   give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
+ *   logged with the times the guard measured (`timing: "guard"`); `fetch` goes through the same client. The request
+ *   fixtures give only the total time (`timing: "total-only"`) and follow no redirect. A time nobody measured is null.
  * - A spec reaches only the listed members of the objects it gets here (SURFACE below): `playwright`, `browser`,
  *   `context`, `page`, `request` and every object of a class named in SURFACE that their listed members return
  *   (pages, frames, locators, responses, `page.request`, ...) are handed out behind a shield; an object of another
