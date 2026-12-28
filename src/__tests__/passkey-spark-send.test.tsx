@@ -762,11 +762,19 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
     expect(actions.cancelSend).not.toHaveBeenCalled();
   });
 
+  const without = (state: PasskeySpark): PasskeySpark => {
+    (state as unknown as { wallet: { cancelSend?: unknown } }).wallet.cancelSend = undefined;
+    return state;
+  };
+
+  it('starts a fixed amount only on Continue with a package that cannot cancel yet', async () => {
+    await show(without(spark()), invoice);
+    expect(actions.sendDestination).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves by Back and declines the confirm step with a package that cannot cancel yet', async () => {
-    const without = (state: PasskeySpark): PasskeySpark => {
-      (state as unknown as { wallet: { cancelSend?: unknown } }).wallet.cancelSend = undefined;
-      return state;
-    };
     const view = await show(without(spark(preparing())), invoice);
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(onBack).toHaveBeenCalledTimes(1);

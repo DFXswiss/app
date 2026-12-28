@@ -3078,7 +3078,7 @@
       "id": "lightning-invoice",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-invoice",
-      "description": "Lightning payment: an invoice with its amount and expiry at once while its payment is prepared by itself; the fee and the total are not known yet"
+      "description": "Lightning payment: an invoice with its amount and expiry, nothing to enter, Continue"
     },
     {
       "id": "lightning-amount-from-code",

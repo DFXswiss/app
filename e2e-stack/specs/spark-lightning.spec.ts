@@ -40,7 +40,10 @@
  *    Open in a Lightning wallet and asks the address domain nothing. The harness registers the address under the DEV
  *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
- *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off.
+ *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
+ * 11. an invoice with an amount is prepared by itself; left before the confirmation, its send is closed unsigned and the
+ *    same invoice, scanned again, is paid. While the app's wallet package cannot cancel (no `cancelSend`,
+ *    DFXswiss/packages#430), the view asks Continue instead, and the case checks that nothing is created before it.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -636,6 +639,53 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expectDesk(page);
     await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
     await expectOwnLightningAddressQr(page);
+  });
+
+  test('11. an invoice with an amount left before the confirmation is closed unsigned, and the same invoice scanned again is paid', async () => {
+    test.setTimeout(600_000);
+    await followDestinationCheck();
+    const page = a.page;
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+    const { invoice, receive } = await invoiceOfR(1_700, 'left and scanned again');
+    await showOnCamera(invoice);
+    await scan(page);
+
+    // The tests image does not hold the app's packages, so the position is read from the first view of the scan.
+    const entry = page.getByTestId('passkey-spark-send-entry');
+    const started = page.getByTestId(/^passkey-spark-send-(payment|confirm)$/);
+    await expect(entry.or(started).first()).toBeVisible({ timeout: 90_000 });
+    const cancels = !(await entry.isVisible());
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${cancels ? 'on' : 'off'}` });
+    if (!cancels) {
+      await expect(entry.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+      await page.waitForTimeout(5_000);
+      expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
+      await backToDesk(page);
+      await leaveReceive(r.page);
+      return;
+    }
+
+    // Left as soon as wallet-api holds the send: it is closed without a signature.
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).length, { timeout: 60_000 })
+      .toBe(1);
+    await backToDesk(page);
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore))[0].status, { timeout: 60_000 })
+      .toBe('refused');
+
+    const again = await payScanned(a, invoice);
+    expect(again.offer.amount).toBe(1_700);
+    expect(again.end.outcome).toBe('published');
+    await expectReceivePaid(receive);
+    await leaveReceive(r.page);
+    await backToDesk(page);
+    const [left, paid, ...more] = await sparkSendsSince(a.accountId, sendsBefore);
+    expect(more).toHaveLength(0);
+    expect(left.signed_at).toBeNull();
+    expect(left.published_at).toBeNull();
+    expect(paid.status).toBe('published');
   });
 });
 

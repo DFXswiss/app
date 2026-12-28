@@ -625,8 +625,10 @@ function SparkSendFlow({
   };
   // A destination whose amount is fixed is prepared by itself, once per scan, as soon as the view shows it: the fee is
   // there earlier, and nothing is signed before the user confirms the prepared amount, fee and total. A lookup asks its
-  // server first, and an amount to enter waits for Continue.
+  // server first, and an amount to enter waits for Continue. So does every payment with a package that cannot cancel:
+  // what starts by itself must end when the view is left.
   const prepares =
+    (wallet as CancellingWallet).cancelSend !== undefined &&
     destination !== undefined &&
     fixed &&
     !sparkLookupKind(destination.kind) &&
@@ -877,8 +879,9 @@ function SparkSendFlow({
     }
     const usedUnit: Unit = fiatOffered ? unit : 'sats';
     const entered = sparkSendEntered({ fixed, unit: usedUnit, amount, currency });
-    // The amount to enter. With a fixed amount only while the Spark wallet holds another answer (nothing can be paid) or
-    // when this scan's payment was started before and is gone: it is not started again by itself.
+    // The amount to enter. With a fixed amount only while the Spark wallet holds another answer (nothing can be paid),
+    // when this scan's payment was started before and is gone (it is not started again by itself), or with a package
+    // that cannot cancel.
     return (
       <div className="grid gap-3" data-testid="passkey-spark-send-entry">
         <Rows rows={factsOf(destination, fixedAmount)} />

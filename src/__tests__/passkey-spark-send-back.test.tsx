@@ -314,6 +314,9 @@ describe('leaving the confirm step of a Lightning payment', () => {
   it('says that the earlier payment is being closed while it is still on its way', async () => {
     const { store } = setup(false, false, { cancels: false });
     await scan(store, 'code A');
+    // Without `cancelSend` nothing starts by itself.
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await settle();
     // The decline of the earlier send has not settled yet in this render: the view waits for it.
     const decline = jest.spyOn(store, 'declineSend').mockImplementation(() => undefined);
     await scan(store, 'code B');

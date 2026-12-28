@@ -4710,9 +4710,11 @@ async function openLightning(
   return view;
 }
 
-// The invoice with its own amount: the view hands the send to the Spark session by itself, without a Continue.
+// The invoice with its own amount, Continue: the send is handed to the Spark session.
 async function startLightning(page: Page, fixture: SparkFixture): Promise<Locator> {
-  return openLightning(page, fixture, LN_FIXED);
+  const view = await openLightning(page, fixture, LN_FIXED);
+  await view.getByRole('button', { name: 'Continue', exact: true }).click();
+  return view;
 }
 
 // The header Back leaves a payment that is still under way, and the next code is entered: wallet-api answers it as a
@@ -4918,15 +4920,11 @@ test.describe('Passkey send destination states', () => {
 });
 
 test.describe('Passkey Lightning payment states', () => {
-  test('shows an invoice with its amount and expiry at once while its payment is prepared, without a Continue', async ({
-    page,
-  }) => {
+  test('shows an invoice with its amount and expiry and asks for nothing', async ({ page }) => {
     const view = await openLightning(page, SPARK_RUNNING, LN_FIXED);
     await expect(view.getByText('21000 sats', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
-    await expect(view.getByText('Not known yet', { exact: true })).toHaveCount(2);
     await expect(view.getByRole('textbox')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-lightning-invoice.png');
   });
 
@@ -4940,8 +4938,8 @@ test.describe('Passkey Lightning payment states', () => {
       `bitcoin:?amount=0.000042&lightning=${LN_INVOICE_OPEN}`,
     );
     await expect(view.getByTestId('passkey-spark-send-amount-from-code')).toBeVisible();
-    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
     await expect(view.getByRole('textbox')).toHaveCount(0);
+    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-lightning-amount-from-code.png');
   });
 
@@ -4956,7 +4954,6 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(view.getByRole('note')).toHaveText(
       'The code names another amount (99000 sats). The amount of the invoice is paid.',
     );
-    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
     await shot(page, 'passkey-lightning-amount-other.png');
   });
 
