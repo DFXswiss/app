@@ -374,7 +374,8 @@ test.describe('Fields and quiet buttons', () => {
     await registerThroughGuidance(page);
     const form = await openSendForm(page);
     const field = form.getByRole('textbox', { name: 'Bitcoin address' });
-    await expect(field).toHaveCSS('background-color', WHITE);
+    // Inside a white card a field has the colour of the ground.
+    await expect(field).toHaveCSS('background-color', GROUND);
     await expect(field).toHaveCSS('border-top-color', CLEAR);
     await expect(field).toHaveCSS('border-radius', '12px');
     expect((await boxOf(field)).height).toBe(52);
@@ -385,7 +386,7 @@ test.describe('Fields and quiet buttons', () => {
     await enterSendAddress(form, SEND_DESTINATION);
 
     const everything = form.getByRole('button', { name: 'Send everything' });
-    await expect(everything).toHaveCSS('background-color', CLEAR);
+    await expect(everything).toHaveCSS('background-color', GROUND);
     await expect(everything).toHaveCSS('box-shadow', 'none');
     await expectText(everything, 14, 600, INK);
     expect((await boxOf(everything)).height).toBeGreaterThanOrEqual(44);

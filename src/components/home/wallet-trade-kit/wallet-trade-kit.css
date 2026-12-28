@@ -546,11 +546,14 @@
   }
 
   /* The same bar drawn behind a stand-in text, which breaks into lines as its value does. */
+  .wtk-placeholder-text .wtk-placeholder-line,
   .wtk-placeholder-text .wtk-iban-group,
   .wtk-placeholder-text .wtk-iban:not(:has(.wtk-iban-group)) {
     background: linear-gradient(var(--glass-divider, #d6dbe2) 0 0) center / 100% 0.7em no-repeat; /* dfxGray-500 */
     color: transparent;
     user-select: none;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 
   .wtk-unit-icon > .wtk-placeholder {

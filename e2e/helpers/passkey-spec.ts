@@ -578,13 +578,10 @@ export async function openPasskeyLoginDirectly(
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since
 // index 0 is used), and no EVM or Spark row.
 export async function expectBitcoinOnlyRows(page: Page): Promise<void> {
-  // The address carries its full value as title; the on-chain chain icon beside the network has a title too.
-  const rows = page.locator('li [title]:not([data-testid="passkey-onchain-icon"])');
+  // The row shows the whole address in groups of four.
+  const rows = page.getByTestId('passkey-asset-address');
   await expect(rows).toHaveCount(1);
-  expect(await rows.first().getAttribute('title')).toMatch(BCRT1_ADDRESS);
-  await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();
-  await expect(page.locator('li [title^="0x"]')).toHaveCount(0);
-  await expect(page.locator('li [title^="spark1"]')).toHaveCount(0);
+  expect((await rows.locator('p').first().innerText()).replace(/\s/g, '')).toMatch(BCRT1_ADDRESS);
 }
 
 export async function registerUnlockedDesk(
@@ -1250,6 +1247,14 @@ async function expectFitsViewport(page: Page, panel: Locator, dfx?: Locator): Pr
 
 // The lens keeps a copy of the label until it lands. A screenshot can otherwise capture both copies.
 export async function waitForGlassRest(page: Page): Promise<void> {
+  // The settings slide up from below.
+  await page.evaluate(() =>
+    Promise.all(
+      Array.from(document.querySelectorAll('[role="dialog"]')).flatMap((sheet) =>
+        sheet.getAnimations().map((animation) => animation.finished.catch(() => undefined)),
+      ),
+    ),
+  );
   await expect(page.locator('[data-glass-lifted], [data-glass-sliding], [data-glass-pressed]')).toHaveCount(0);
 }
 

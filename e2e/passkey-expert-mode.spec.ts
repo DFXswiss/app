@@ -1,8 +1,10 @@
 import type { Page, Route } from '@playwright/test';
 import { expect, imagesLoaded, test } from './visual/fixtures';
 import {
+  SCAN_PAGE,
   chooseDeskAction,
   openCameraFixture,
+  openSendForm,
   openSettings,
   waitForGlassRest,
   walletPage,
@@ -55,7 +57,7 @@ type Size = keyof typeof SIZES;
 // The networks of each mode, as the choice names them. The gate's Bitcoin is the regtest chain of a build that never
 // deploys, named by its chain.
 const GATE_BITCOIN = 'Bitcoin Regtest';
-const MAINNET_CHOICES = [GATE_BITCOIN, 'Spark', 'Lightning'];
+const MAINNET_CHOICES = ['On-Chain', 'Spark', 'Lightning'];
 const TESTNET_CHOICES = ['Bitcoin Testnet (Mutinynet)', 'Waystone'];
 
 // Bitcoin and Spark, as wallet-api's config of the gate enables them; the Lightning address is off on the local host
@@ -93,6 +95,24 @@ async function installSparkSession(page: Page): Promise<void> {
         }),
       payments: () => Promise.resolve({ payments: [] }),
       sends: () => Promise.resolve({ sends: [] }),
+      receive: (request: { method: string }) =>
+        Promise.resolve({
+          id: '5d0c7a52-7a0f-4a0e-9c53-2f1d8e3b6a11',
+          method: request.method,
+          amountSats: null,
+          amountFiat: null,
+          rate: null,
+          description: null,
+          status: 'ready',
+          paymentRequest: `sparkrt1pgss${'9qxpqysgqumsaedlu'.repeat(3)}xk7sz8`,
+          errorCode: null,
+          invoiceExpiresAt: null,
+          paid: null,
+          paidAt: null,
+          paymentId: null,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:01.000Z',
+        }),
     };
   });
 }
@@ -296,18 +316,24 @@ for (const size of Object.keys(SIZES) as Size[]) {
       const receive = walletPage(page, 'Receive');
       await expect(receive.getByRole('heading', { level: 1, name: 'Receive' })).toBeVisible();
       await expect(choices(page).getByRole('button')).toHaveText(MAINNET_CHOICES);
-      await expect(page.getByTestId('passkey-network-hint')).toBeVisible();
+      // The first network opens at once.
+      await expect(choices(page).getByRole('button', { name: 'On-Chain' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByTestId('passkey-network-hint')).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-receive-mainnet.png`);
 
-      await chooseNetwork(page, GATE_BITCOIN);
-      await expect(page.getByTestId('passkey-deposit-network')).toHaveText(GATE_BITCOIN);
+      await chooseNetwork(page, 'On-Chain');
+      await expect(page.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^bcrt1/);
       await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Copy' })).toBeEnabled();
       await shot(page, `passkey-expert-${size}-receive-bitcoin.png`);
-      // Spark is wallet-api's Lightning receive (passkey-spark-receive.tsx): the invoice form, and on its other choice
-      // the Spark address of wallet-api's receive answer. The device derives no Spark address.
+      // Spark shows the Spark address of wallet-api's receive answer (passkey-spark-receive.tsx), without an invoice
+      // form. The device derives no Spark address.
       await chooseNetwork(page, 'Spark');
-      await expect(page.getByTestId('passkey-network-spark').getByTestId('passkey-spark-invoice-form')).toBeVisible();
+      await expect(page.getByTestId('passkey-network-spark').getByTestId('passkey-receive-address')).toHaveAttribute(
+        'aria-label',
+        /^sparkrt1/,
+      );
+      await expect(page.getByTestId('passkey-spark-invoice-form')).toHaveCount(0);
       await expect(page.getByTestId('passkey-deposit-unavailable')).toHaveCount(0);
       await shot(page, `passkey-expert-${size}-receive-spark.png`);
       await chooseNetwork(page, 'Lightning');
@@ -571,8 +597,11 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByTestId('passkey-send-networks')).toHaveAttribute('data-mode', 'mainnet');
       await expect(choices(page)).toHaveCount(0);
       await expect(page.getByTestId('passkey-deposit-network')).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
       await shot(page, `passkey-expert-${size}-send-mainnet.png`);
+      // The form behind the camera takes the address of every kind.
+      const form = await openSendForm(page);
+      await expect(form.getByRole('button', { name: 'Paste', exact: true })).toBeVisible();
+      await expect(choices(page)).toHaveCount(0);
     });
 
     test('Send on Mainnet where wallet-api does not offer Bitcoin Onchain: the note, no field and no choice', async ({
@@ -735,10 +764,13 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByTestId('passkey-receive-qr').locator('svg')).toBeVisible();
       await shot(page, `passkey-expert-${size}-receive-bitcoin-only.png`);
 
+      // Back to the selection behind Receive, then home.
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
+      await expect(page.locator('.passkey-action-choice')).toBeVisible();
       await walletPage(page, 'Receive').getByRole('button', { name: 'Back' }).click();
       await chooseDeskAction(page, 'Send');
       await expect(choices(page)).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeVisible();
+      await expect(walletPage(page, SCAN_PAGE)).toBeVisible();
       await shot(page, `passkey-expert-${size}-send-bitcoin-only.png`);
 
       // A link to Lightning, which wallet-api does not offer here: the page says so and opens no other network.

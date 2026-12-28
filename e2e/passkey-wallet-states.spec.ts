@@ -26,7 +26,6 @@ import {
   type WalletNetworkFixtureId,
 } from './helpers/passkey-wallet';
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
-import { DESK_ACCOUNT_ID } from './helpers/passkey-wallet';
 import {
   TO_REVIEW,
   chooseDeskAction,
@@ -86,6 +85,11 @@ async function enterWalletHome(page: Page): Promise<void> {
 async function expandWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Show wallet' }).first().click();
   await expect(page.getByRole('button', { name: 'Hide wallet' }).first()).toBeVisible();
+}
+
+// The line under the first two assets that shows the others.
+async function showAllAssets(page: Page): Promise<void> {
+  await page.getByRole('region', { name: 'Your assets' }).getByRole('button', { name: 'Show more' }).click();
 }
 
 // With the asset list, an asset row expands to the address of its network.
@@ -256,11 +260,12 @@ test.describe('Passkey wallet home states', () => {
     await shot(page, 'passkey-home-loading.png');
   });
 
-  test('shows the zero balance of an empty wallet', async ({ page }) => {
+  test('welcomes an empty wallet without a payment, without the history and the bottom bar', async ({ page }) => {
     await openWallet(page, { account: { empty: true } });
-    await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
-    await expect(page.getByText('0 BTC', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-welcome')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'History' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Actions' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await shot(page, 'passkey-home-empty-price.png');
   });
 
@@ -333,6 +338,9 @@ test.describe('Passkey wallet home states', () => {
 
   test('lists only the registry assets with their balances and values', async ({ page }) => {
     await openLoadedWallet(page, { portfolio: 'assets' });
+    // Two assets at first, the others behind "Show more".
+    await expect(page.getByTestId('passkey-asset-row')).toHaveCount(2);
+    await showAllAssets(page);
     await expect(page.getByTestId('passkey-asset-row')).toHaveCount(3);
     await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
     await expect(page.getByText('0.0005 BTC', { exact: true })).toBeVisible();
@@ -342,6 +350,8 @@ test.describe('Passkey wallet home states', () => {
   test('lists the EUR and CHF balances of the linked DFX account after the registry assets', async ({ page }) => {
     await openLoadedWallet(page, { portfolio: 'fiat' });
     const rows = page.getByTestId('passkey-asset-row');
+    await expect(rows).toHaveCount(2);
+    await showAllAssets(page);
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(1)).toHaveAttribute('data-source', 'fiat');
     await expect(rows.nth(1)).toContainText('Euro');
@@ -389,10 +399,10 @@ test.describe('Passkey wallet home states', () => {
     await expect(page.getByRole('button', { name: /^Copy address/ })).toHaveCount(0);
 
     await expandAsset(page, 'Bitcoin');
-    // The icon of the asset stands in for the network label over the address and carries it as its name.
-    await expect(row.getByTestId('passkey-asset-address').getByRole('img', { name: 'Bitcoin Regtest' })).toBeVisible();
+    // The row names no kind of address: On-Chain, Spark and Lightning belong to Receive.
+    await expect(row.getByTestId('passkey-asset-address').getByText('Address', { exact: true })).toBeVisible();
     // The expanded row is the state of the shots passkey-home-address-reuse and passkey-home-address-copied.
-    await expect(row.getByRole('button', { name: 'Copy address Bitcoin Regtest' })).toBeVisible();
+    await expect(row.getByRole('button', { name: 'Copy address Bitcoin', exact: true })).toBeVisible();
   });
 
   test('shows the copied-address toast', async ({ page, context }) => {
@@ -436,12 +446,11 @@ test.describe('Passkey wallet home states with the portfolio off', () => {
     await shot(page, 'passkey-home-balance-loading.png');
   });
 
-  test('shows the Bitcoin price chart of an empty wallet', async ({ page }) => {
+  test('welcomes an empty wallet without a payment also without the portfolio', async ({ page }) => {
     await openWallet(page, { account: { empty: true } });
     await enterWalletHome(page);
-    await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
-    await expandWallet(page);
-    await expect(page.getByTestId('passkey-chart')).toHaveAttribute('data-kind', 'price');
+    await expect(page.getByTestId('passkey-welcome')).toBeVisible();
+    await expect(page.getByTestId('passkey-chart')).toHaveCount(0);
     await shot(page, 'passkey-home-balance-price.png');
   });
 
@@ -4360,13 +4369,13 @@ async function openSparkWallet(
   return balance;
 }
 
-// Receive, then the Lightning family: the Spark receive view with its two methods.
+// Receive, then the network Spark, which shows the Spark address of wallet-api's answer.
 async function openSparkReceive(page: Page, fixture: SparkFixture, options: DeskRouteOptions = {}): Promise<Locator> {
   await openSparkWallet(page, fixture, options);
   await chooseDeskAction(page, 'Receive');
-  await region(page, 'Receive').getByRole('button', { name: 'Lightning', exact: true }).click();
-  const receive = page.getByTestId('passkey-spark-receive');
-  await expect(receive).toBeVisible();
+  const receive = region(page, 'Receive');
+  await receive.getByRole('button', { name: 'Spark', exact: true }).click();
+  await expect(receive.getByTestId('passkey-network-spark')).toBeVisible();
   return receive;
 }
 
@@ -4602,25 +4611,22 @@ test.describe('Passkey Spark states', () => {
   });
 
   test('says that the Spark address is being loaded', async ({ page }) => {
-    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'hold' });
-    await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+    await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'hold' });
     await expect(page.getByTestId('passkey-spark-receive-pending')).toHaveText('Loading the Spark address…');
     await shot(page, 'passkey-spark-receive-address-pending.png');
   });
 
   test("shows the Spark address of wallet-api's answer", async ({ page }) => {
     const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'ready' });
-    const spark = receive.getByRole('button', { name: 'Spark address', exact: true });
-    await expect(spark).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(spark.locator('..')).toHaveCSS('background-color', 'rgba(118, 118, 128, 0.12)');
-    await spark.click();
-    await expect(page.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^sparkrt1/);
+    const address = receive.getByTestId('passkey-receive-address');
+    await expect(address).toHaveAttribute('aria-label', /^sparkrt1/);
+    await expect(address).toHaveAttribute('aria-expanded', 'false');
+    await expect(receive.getByRole('button', { name: 'Create invoice', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-spark-receive-address-ready.png');
   });
 
   test('shows a Spark address that could not be loaded', async ({ page }) => {
-    const receive = await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'retryable' });
-    await receive.getByRole('button', { name: 'Spark address', exact: true }).click();
+    await openSparkReceive(page, { ...SPARK_RUNNING, receive: 'retryable' });
     await expect(page.getByTestId('passkey-spark-receive-failed')).toContainText(
       'The Spark address could not be loaded',
     );
@@ -4633,7 +4639,7 @@ test.describe('Passkey Spark states', () => {
       status: 'stopped',
       stopReason: 'identity-in-use',
     });
-    await expect(receive.getByRole('status')).toHaveText(
+    await expect(receive.getByTestId('passkey-spark-receive').getByRole('status')).toHaveText(
       'Lightning of this wallet is open in another account. Close it there first.',
     );
     await expect(receive.getByRole('button', { name: 'Create invoice', exact: true })).toHaveCount(0);
@@ -4656,7 +4662,7 @@ test.describe('Passkey Spark states', () => {
     await expect(receive.getByRole('button', { name: 'Lightning', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-receive-family-spark-desktop.png');
     await receive.getByRole('button', { name: 'Spark', exact: true }).click();
-    await expect(page.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^sparkrt1/);
+    await expect(receive.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^sparkrt1/);
     await expect(page.getByRole('button', { name: 'Lightning invoice', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-spark-receive-spark-only-desktop.png');
   });
@@ -4691,7 +4697,7 @@ test.describe('Passkey Spark states', () => {
     await chooseDeskAction(page, 'Receive');
     await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
     const spark = page.getByTestId('passkey-network-spark');
-    await expect(spark.getByTestId('passkey-spark-receive-request')).toHaveAttribute('aria-label', /^sparkrt1/);
+    await expect(spark.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', /^sparkrt1/);
     await expect(spark.getByRole('button', { name: 'Create invoice', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-network-spark-address-desktop.png');
   });
@@ -4927,8 +4933,7 @@ test.describe('Passkey send destination states', () => {
     const note = page.getByTestId('passkey-send-fallback');
     await expect(note).toHaveAttribute('data-reason', 'expired');
     await expect(note).toHaveText(
-      'On-chain, not Lightning' +
-        'The Lightning invoice of this code has expired.' +
+      'On-chain, not Lightning The Lightning invoice of this code has expired. ' +
         'This payment goes to the Bitcoin address of the code, on-chain. Check the on-chain network fee before you confirm.',
     );
     await expect(page.getByTestId('passkey-send-on-chain')).toHaveCount(0);
@@ -5304,7 +5309,7 @@ test.describe('Passkey scan to pay states', () => {
     await expect(amount).toContainText('Donation to Café Paradeplatz');
     await expect(amount).toContainText('dev.api.dfx.swiss');
     await amount.getByLabel('Amount (sats)').fill('1000');
-    await expect(amount.getByRole('button', { name: TO_REVIEW })).toBeEnabled();
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-scan-amount.png');
   });
 
@@ -5448,7 +5453,7 @@ test.describe('Passkey scan to pay states', () => {
     await expect(amount).toContainText('pay.example.com');
     await expect(amount).toContainText('It accepts 1 to 100000 sats.');
     await amount.getByLabel('Amount (sats)').fill('21000');
-    await expect(amount.getByRole('button', { name: TO_REVIEW })).toBeEnabled();
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-scan-address-amount.png');
   });
 
@@ -5463,7 +5468,7 @@ test.describe('Passkey scan to pay states', () => {
     );
     const amount = view.getByTestId('passkey-spark-device-amount');
     await amount.getByLabel('Amount (sats)').fill('21000');
-    await amount.getByRole('button', { name: TO_REVIEW }).click();
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(view.getByTestId('passkey-spark-merchant')).toHaveText('Tips for Alice');
     await expect(view.getByText('pay.example.com', { exact: true })).toBeVisible();
     await expect(view.getByTestId('passkey-spark-merchant-name')).toHaveCount(0);

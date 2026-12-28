@@ -375,6 +375,8 @@ export function bankDetailsComplete(buy: Buy): boolean {
 const DETAIL_GONE = '…';
 // The shape of the IBANs the DFX banks give out (CH and LI, 21 characters), for the placeholder of the next one.
 const IBAN_SHAPE = '0000 0000 0000 0000 0000 0';
+// The shape of the address of the DFX banks' accounts, as wide as a real one, so it breaks on the same narrow phones.
+const ADDRESS_SHAPE = 'aaaaaaaaaaaatr 0, 0000 aaa, aaaaaaaaatr';
 
 // The held quote while the customer's provider switch asks for another one: which details it had, so the transfer keeps
 // its rows and their labels, but none of the details themselves. The transfer is rendered from this copy, so an old
@@ -1059,8 +1061,8 @@ function BuyTransfer({
         waiting: (
           <>
             <Placeholder width="8ch" />
-            <span className="wtk-list-sub">
-              <Placeholder width="26ch" />
+            <span className="wtk-list-sub wtk-placeholder-text" aria-hidden="true">
+              <span className="wtk-placeholder-line">{ADDRESS_SHAPE}</span>
             </span>
           </>
         ),

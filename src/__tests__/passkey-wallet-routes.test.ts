@@ -8,6 +8,7 @@ import {
   walletKycReturn,
   walletPage,
   WALLET_NEW,
+  WALLET_PAGE_SWITCHES,
   walletParent,
   WALLET_PARENT,
   WALLET_PATHS,
@@ -83,6 +84,11 @@ describe('passkey wallet routes', () => {
     expect(walletTitle('sell', true)).toBe('Sell');
     expect(walletTitle('receive-address', false)).toBe('Receive Bitcoin to my address');
     expect(walletTitle('send-address', false)).toBe('Send Bitcoin to an address');
+  });
+
+  it('has the two selections only with the glass design', () => {
+    expect(WALLET_PAGE_SWITCHES['receive-choice']).toBe('walletGlassDesign');
+    expect(WALLET_PAGE_SWITCHES['send-choice']).toBe('walletGlassDesign');
   });
 
   it('reads the page from the path, with or without a trailing slash', () => {

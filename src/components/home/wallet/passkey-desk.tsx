@@ -2365,7 +2365,7 @@ export default function PasskeyDesk({
   // The failed DFX sign-in of a bank row, on the page of that row.
   const dfxNotice = glass && noteKind === 'dfx' && note !== undefined && fiatTarget === undefined && (
     <div className="mt-4">
-      <DangerNotice title={t('DFX could not be reached')} hint={t(note)} />
+      <DangerNotice title={t('DFX could not be reached')} hint={t('Your wallet is fine. Try again in a moment.')} />
     </div>
   );
   // The selection behind Receive or Send, a page of its own in the glass design.

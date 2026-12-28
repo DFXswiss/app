@@ -11542,7 +11542,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await choose();
         expect(pathname()).toBe(choice);
         const notice = screen.getByText('DFX could not be reached').closest('[role="alert"]');
-        expect(notice).toHaveTextContent('Something went wrong. Your bitcoin is safe. Please try again.');
+        expect(notice).toHaveTextContent('Your wallet is fine. Try again in a moment.');
         expect(mockConnect).toHaveBeenCalledTimes(2);
         await choose();
         await waitFor(() => expect(pathname()).toBe(path));

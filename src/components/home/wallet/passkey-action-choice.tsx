@@ -30,7 +30,7 @@ export default function PasskeyActionChoice({ choices }: { choices: ActionChoice
           type="button"
           disabled={!onChoose}
           data-primary={primary}
-          className="flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-left disabled:text-dfxGray-700"
+          className="passkey-action-row flex min-h-[72px] w-full items-center gap-3 px-4 py-3 text-left disabled:text-dfxGray-700"
           onClick={onChoose}
         >
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[12px] bg-dfxGray-300">

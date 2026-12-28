@@ -2459,8 +2459,14 @@ describe('WalletBuyFlow in the glass design', () => {
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Recipient: Copy' })));
     expect(mockWriteClipboard).toHaveBeenLastCalledWith('DFX AG');
     fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
-    expect(row).toHaveTextContent(/^Recipient$/);
-    expect(row.querySelectorAll('.wtk-placeholder')).toHaveLength(2);
+    for (const gone of ['DFX AG', 'Bahnhofstrasse', '6300', 'Zug', 'Switzerland']) {
+      expect(row).not.toHaveTextContent(gone);
+    }
+    expect(row.querySelectorAll('.wtk-placeholder')).toHaveLength(1);
+    // The address is drawn as bars that break as it does; nobody reads its letters.
+    const line = row.querySelector('.wtk-placeholder-line');
+    expect(line).toBeInTheDocument();
+    expect(line?.closest('[aria-hidden="true"]')).toBeInTheDocument();
     expect(within(row).getByRole('button')).toBeDisabled();
   });
 

@@ -1194,7 +1194,7 @@
     }
   }
 
-  .dfx-wallet-glass main:has([data-testid='passkey-welcome']) .passkey-action-choice > button {
+  .dfx-wallet-glass main:has([data-testid='passkey-welcome']) .passkey-action-row {
     padding-block: 20px;
 
     & .font-medium {
@@ -1219,7 +1219,7 @@
       padding-block: 12px;
     }
 
-    .dfx-wallet-glass main:has([data-testid='passkey-welcome']) .passkey-action-choice > button {
+    .dfx-wallet-glass main:has([data-testid='passkey-welcome']) .passkey-action-row {
       padding-block: 8px;
     }
   }
@@ -1236,7 +1236,7 @@
         grid-column: 1 / -1;
       }
 
-      & > section {
+      & > [aria-labelledby='passkey-welcome-start'] {
         margin-block-start: 0;
       }
     }
@@ -2547,7 +2547,7 @@
   .dfx-wallet-glass .passkey-send-field {
     inline-size: 100%;
     min-inline-size: 0;
-    border: 0;
+    border: 1px solid transparent;
     padding-inline: var(--glass-gutter);
     background: var(--glass-ground);
     color: var(--glass-ink);

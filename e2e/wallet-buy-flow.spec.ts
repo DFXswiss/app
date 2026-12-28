@@ -976,14 +976,16 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await expect(page.getByTestId('wallet-buy-transferred')).toHaveText('Check again');
   });
 
-  // No amount: the rate area says to enter one, the main button stays off.
+  // No amount: the rate area says to enter one, and the main button names the missing amount beside the label.
   test('step 1 without an amount', async ({ page }) => {
     await openForm(page, 'ok');
     await quoted(page);
     await page.getByRole('textbox', { name: 'You spend' }).fill('');
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Enter an amount');
-    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
     await shot(page, 'wallet-buy-idle-390.png');
+    await page.getByTestId('wallet-buy-primary').click();
+    await expect(page.locator('#wallet-buy-amount-note')).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-form')).toBeVisible();
     await fitsEverywhere(page, 'no amount');
   });
 
@@ -1255,18 +1257,8 @@ test.describe('wallet buy page with walletBuyFlow off', () => {
     await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
     await expect(page.locator('.wtk-fit')).toHaveCount(0);
     await expect(page.locator('main.passkey-fit-main')).toHaveCount(0);
-    // The style sheet of wallet-trade-kit is not in the document: `--wtk-gap` is a property only it declares
-    // (wallet-glass.css reads it).
-    const kitStyles = await page.evaluate(() =>
-      Array.from(document.styleSheets).some((sheet) => {
-        try {
-          return Array.from(sheet.cssRules).some((rule) => rule.cssText.includes('--wtk-gap:'));
-        } catch {
-          return false;
-        }
-      }),
-    );
-    expect(kitStyles, 'the style sheet of wallet-trade-kit is loaded with walletBuyFlow off').toBe(false);
+    // The style sheet of wallet-trade-kit is there for the send form; nothing of the app's form carries a class of it.
+    await expect(buy.locator('[class*="wtk-"]')).toHaveCount(0);
     expect(unexpected).toEqual([]);
   });
 });

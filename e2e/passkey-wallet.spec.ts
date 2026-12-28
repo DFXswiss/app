@@ -1087,7 +1087,7 @@ test.describe('Passkey wallet', () => {
       await expect(notice).not.toContainText('The payment could not be prepared');
       await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       await expect(
-        page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true }),
+        walletPage(page, 'Check the payment').getByRole('button', { name: 'Back', exact: true }),
       ).toBeVisible();
       await shootFitted(page, sendShot(viewport.tag, 'send-confirmed-error'), page.getByTestId('passkey-send-review'));
     });
@@ -1120,7 +1120,9 @@ test.describe('Passkey wallet', () => {
         await expect(notice).toContainText(submit.title);
         await expect(notice).toContainText(submit.detail);
         await expect(review.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
-        await expect(review.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+        await expect(
+          walletPage(page, 'Check the payment').getByRole('button', { name: 'Back', exact: true }),
+        ).toBeVisible();
         await shootFitted(page, sendShot(viewport.tag, `send-${submit.mode}`), review);
       });
     }
@@ -1143,7 +1145,9 @@ test.describe('Passkey wallet', () => {
       await expect(notice).not.toContainText('PrepareExpired');
       // No sentence of wallet-api, so no retryable flag: a refusal of its own is final.
       await expect(review.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
-      await expect(review.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+      await expect(
+        walletPage(page, 'Check the payment').getByRole('button', { name: 'Back', exact: true }),
+      ).toBeVisible();
       await shootFitted(page, sendShot(viewport.tag, 'send-submit-refused-reason'), review);
     });
   }
@@ -1396,6 +1400,7 @@ test.describe('Passkey wallet design', () => {
       const dialog = page.getByRole('dialog', { name: 'Settings' });
       await expect(dialog).toHaveCSS('border-radius', '32px');
       await expect(dialog).toHaveCSS('background-color', ground);
+      await waitForGlassRest(page);
       const box = await dialog.boundingBox();
       if (!box) throw new Error('Settings sheet is missing');
       expect(box.width).toBe(Math.min(520, width - 16));
@@ -1676,7 +1681,7 @@ test.describe('Passkey wallet design', () => {
     const bitcoin = page.getByTestId('passkey-asset-row').filter({ hasText: '0.0015 BTC' });
     await bitcoin.getByRole('button', { name: /^Bitcoin/ }).click();
     await expect(bitcoin.getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'true');
-    const copyAddress = bitcoin.getByRole('button', { name: 'Copy address Bitcoin Regtest' });
+    const copyAddress = bitcoin.getByRole('button', { name: 'Copy address Bitcoin', exact: true });
     await expect(copyAddress).toBeVisible();
     await expect(copyAddress).toHaveCSS('border-radius', '50%');
     await expectBitcoinOnlyRows(page);
@@ -1932,8 +1937,11 @@ test.describe('Passkey wallet design', () => {
     await expect(page.getByTestId('passkey-history-row')).toHaveCount(6);
     const showLess = page.getByRole('button', { name: 'Show less' });
     await expect(showLess).toHaveAttribute('aria-expanded', 'true');
-    const historyId = await page.getByRole('region', { name: 'History' }).evaluate((node) => node.id);
-    await expect(showLess).toHaveAttribute('aria-controls', historyId);
+    const historyId = await historyCard
+      .getByTestId('passkey-history-row')
+      .first()
+      .evaluate((node) => node.closest('[id]')?.id);
+    await expect(showLess).toHaveAttribute('aria-controls', String(historyId));
     await expect(page.getByText('Payment', { exact: true })).toHaveClass(/text-dfxGray-800/);
     await waitForGlassRest(page);
     await expect(page).toHaveScreenshot('passkey-wallet-history-expanded.png', { fullPage: true });
@@ -1977,6 +1985,7 @@ test.describe('Passkey wallet design', () => {
     await installPortfolioRoutes(page, 'assets');
     await registerThroughGuidance(page);
     await expect(page.getByText('0.0015 BTC', { exact: true })).toBeVisible();
+    await page.getByRole('region', { name: 'Your assets' }).getByRole('button', { name: 'Show more' }).click();
     await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
     // Only the row of the wallet's own Bitcoin network expands to its address; Ethereum is off in the fixture.
     const rows = page.getByTestId('passkey-asset-row');
