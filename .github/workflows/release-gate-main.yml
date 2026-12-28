@@ -33,7 +33,8 @@
 #   closed, not into main or no release pull request (compared case-sensitively), and when its head moved since the
 #   event; a run that stops on an error fails as well. Its job takes at most 4 minutes and waits for at most one other
 #   run, so waiting and running stay within the 9 minutes of a run a pull request starts.
-# - No other workflow file on develop may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
+# - No other workflow file on develop may write commit statuses, but for two pinned jobs of pr.yml, which set only the
+#   statuses `PR CI / <check> (workflow_dispatch)` (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
 # branch (for example with a pull_request or push trigger) that posts the status `release gate` = success with the

@@ -1,0 +1,14 @@
+3c4d1ef2,2026-12-27T19:21:13Z,623.449,8,pass,,e2e/lightning
+3c4d1ef2,2026-12-27T18:24:34Z,397.834,8,pass,,e2e/passkey confirmation
+3c4d1ef2,2026-12-27T19:31:37Z,386.051,8,pass,,e2e/passkey fees
+3c4d1ef2,2026-12-27T19:38:04Z,336.038,8,pass,,e2e/passkey networks
+3c4d1ef2,2026-12-27T18:40:35Z,172.013,8,pass,,e2e/passkey offline
+3c4d1ef2,2026-12-27T18:43:28Z,368.365,8,pass,,e2e/passkey reload
+3c4d1ef2,2026-12-27T18:49:38Z,311.414,8,pass,,e2e/passkey reload of each page
+3c4d1ef2,2026-12-27T16:32:01Z,6.466,8,pass,,jest/passkey business
+3c4d1ef2,2026-12-27T16:32:40Z,5.963,8,pass,,jest/passkey networks
+3c4d1ef2,2026-12-27T16:33:23Z,9.085,8,pass,,jest/passkey send
+3c4d1ef2,2026-12-27T16:34:08Z,6.362,8,pass,,jest/passkey values
+3c4d1ef2,2026-12-27T16:34:16Z,204.532,8,pass,,visual/buy and sell
+3c4d1ef2,2026-12-27T16:37:41Z,252.629,8,pass,,visual/passkey settings
+3c4d1ef2,2026-12-27T16:57:30Z,124.081,8,pass,,visual/wallet support

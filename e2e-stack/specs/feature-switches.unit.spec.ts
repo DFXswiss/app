@@ -6,9 +6,10 @@
 
 import * as http from 'http';
 import type { AddressInfo } from 'net';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { featureSwitch, runEnvironment } from './fixtures/environment';
 import { runSwitchSet, switchSet, testSwitch, testSwitches } from './fixtures/feature-switches';
-import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
+import { followSwitch, followWalletApiFeature, switchEntryPointsOff } from './fixtures/follow-switch';
 import { checkSwitchSetOfTheBuilds } from './fixtures/switch-set-of-builds';
 
 const SET = process.env.E2E_SWITCH_SET;
@@ -38,6 +39,31 @@ test('an unknown set or switch is an error', () => {
   expect(() => testSwitch('noSuchSwitch')).toThrow('holds no switch noSuchSwitch');
   process.env.E2E_SWITCH_SET = 'dev';
   expect(() => testSwitches()).toThrow("E2E_SWITCH_SET must be test or prd (got 'dev')");
+});
+
+test('the shared cases of the test stack read the switch set of the run', () => {
+  expect(runEnvironment().ci).toBe(true);
+  for (const set of ['test', 'prd']) {
+    process.env.E2E_SWITCH_SET = set;
+    expect(runEnvironment().switchSet).toBe(set);
+    for (const [name, isOn] of Object.entries(switchSet(set))) expect(featureSwitch(name), name).toBe(isOn);
+  }
+  expect(() => featureSwitch('noSuchSwitch')).toThrow('The switch set prd holds no switch noSuchSwitch');
+});
+
+test('the entry points are switched off at runtime only in a build that reads the switch-off', async () => {
+  let scripts = 0;
+  const page = { addInitScript: async () => void scripts++ } as unknown as Page;
+  const runtime = () => test.info().annotations.filter(({ type }) => type === 'runtime-switch-off');
+  process.env.E2E_SWITCH_SET = 'prd';
+  expect(await switchEntryPointsOff(page)).toBe(switchSet('prd').walletEntryPoints);
+  expect(scripts).toBe(0);
+  expect(runtime()).toEqual([]);
+  process.env.E2E_SWITCH_SET = 'test';
+  expect(await switchEntryPointsOff(page)).toBe(false);
+  expect(scripts).toBe(1);
+  expect(runtime().map(({ description }) => description)).toEqual(['walletEntryPoints=off']);
+  expect(recorded()).toHaveLength(2);
 });
 
 test('a case that follows a switch records its position', () => {

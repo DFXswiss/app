@@ -58,6 +58,8 @@ const MINIMAL_PDF_BASE64 =
 const MINIMAL_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+const SUGGESTION_CUSTOMER_MESSAGE = 'Customer message a suggestion answers';
+
 function waitForMessageFile(
   page: Page,
   issueUid: string,
@@ -105,6 +107,32 @@ async function holdNextRequest(page: Page, path: string): Promise<HeldRequest> {
       await page.unroute(pattern);
     },
   };
+}
+
+/**
+ * Whether the harness's DFX API offers suggested replies to the staff session `jwt`: the capability
+ * `canHandleReplySuggestions` of `GET /v2/user`, off while the API does not send it (CONTRIBUTING.md, "No app pull request
+ * waits for the backend"). Records the position on the case (annotation `switch`, `dfx-api:replySuggestions=on|off`).
+ */
+async function offersReplySuggestions(jwt: string): Promise<boolean> {
+  const user = await apiGet<{ capabilities?: { canHandleReplySuggestions?: unknown } }>('user', { jwt, version: 'v2' });
+  const on = user.capabilities?.canHandleReplySuggestions === true;
+  test.info().annotations.push({ type: 'switch', description: `dfx-api:replySuggestions=${on ? 'on' : 'off'}` });
+  return on;
+}
+
+/** Creates a customer's ticket and submits the reply suggestion `text` for it through the API, as the staff session. */
+async function submitReplySuggestion(jwt: string, text: string): Promise<{ issueId: number; messageId: number }> {
+  const customer = await createUser({ tag: 'supdash-suggestion', language: 'EN' });
+  const seeded = await createSupportIssue(customer.jwt, {
+    tag: 'supdash-suggestion-seed',
+    type: 'GenericIssue',
+    name: 'Suggested reply seed',
+    message: SUGGESTION_CUSTOMER_MESSAGE,
+  });
+  const issueId = required(seeded.supportIssueId, 'createSupportIssue must return the ticket ID');
+  const { messageId } = await apiPost<{ messageId: number }>(`support/issue/${issueId}/suggestion`, { text }, { jwt });
+  return { issueId, messageId };
 }
 
 // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
@@ -951,6 +979,73 @@ test.describe('Support dashboard (staff)', () => {
     await expect(chip).toHaveText(fileName);
   });
 
+  test('/support/dashboard/issue/:id shows a suggested reply only while the API offers them', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const on = await offersReplySuggestions(jwt);
+    const text = `E2E suggested reply ${Date.now()}`;
+    const { issueId } = await submitReplySuggestion(jwt, text);
+    let suggestionRequests = 0;
+    page.on('request', (request) => {
+      if (request.url().endsWith(`/support/issue/${issueId}/suggestion`)) suggestionRequests += 1;
+    });
+
+    const userAnswered = page.waitForResponse(
+      (res) => res.request().method() === 'GET' && new URL(res.url()).pathname === '/v2/user' && res.ok(),
+    );
+    await openScreen(page, `/support/dashboard/issue/${issueId}`, jwt);
+    await userAnswered;
+    await expect(page.getByText(SUGGESTION_CUSTOMER_MESSAGE, { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await page.waitForLoadState('networkidle');
+
+    await expect(page.getByText('Suggested reply', { exact: true })).toHaveCount(on ? 1 : 0);
+    await expect(page.getByText(text, { exact: true })).toHaveCount(on ? 1 : 0);
+    expect(suggestionRequests > 0, 'the screen asks for a suggestion only while the API offers the feature').toBe(on);
+  });
+
+  for (const { button, state } of [
+    { button: 'Accept', state: 'Accepted' },
+    { button: 'Discard', state: 'Rejected' },
+  ] as const) {
+    test(`/support/dashboard/issue/:id ${button} decides a suggested reply`, async ({ page }) => {
+      const { jwt, userId } = await loginAs('Support');
+      const on = await offersReplySuggestions(jwt);
+      test.skip(!on, 'the DFX API does not offer suggested replies (capability canHandleReplySuggestions)');
+      const text = `E2E suggested reply ${Date.now()}`;
+      const { issueId, messageId } = await submitReplySuggestion(jwt, text);
+
+      await openScreen(page, `/support/dashboard/issue/${issueId}`, jwt);
+      await expect(page.getByText('Suggested reply', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText(text, { exact: true })).toBeVisible();
+      const composer = page.getByPlaceholder('Type a message... (Enter = neue Zeile, Cmd/Ctrl+Enter = senden)');
+      await expect(composer).toHaveValue('');
+
+      await page.getByRole('button', { name: button, exact: true }).click();
+
+      const decided = await waitForRow<{ handledById: number }>(
+        `SELECT "suggestionHandledById" AS "handledById" FROM support_message WHERE id = $1 AND "suggestionState" = $2`,
+        [messageId, state],
+        15000,
+      );
+      const staff = await queryOne<{ userDataId: number }>(
+        `SELECT "userDataId" AS "userDataId" FROM "user" WHERE id = $1`,
+        [userId],
+      );
+      expect(decided.handledById).toBe(required(staff, 'the staff user must exist').userDataId);
+
+      await expect(page.getByText('Suggested reply', { exact: true })).toHaveCount(0);
+      await expect(composer).toHaveValue(state === 'Accepted' ? text : '');
+
+      // The API offers no decided suggestion again: a new visit shows none.
+      const loaded = page.waitForResponse(
+        (res) => res.request().method() === 'GET' && res.url().endsWith(`/support/issue/${issueId}/suggestion`),
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      expect(((await (await loaded).json()) as { suggestion: unknown }).suggestion).toBeNull();
+      await expect(composer).toBeVisible();
+      await expect(page.getByText('Suggested reply', { exact: true })).toHaveCount(0);
+    });
+  }
+
   test('/support/user/:id loads the customer email for staff', async ({ page }) => {
     const { jwt } = await loginAs('Support');
     const mail = `e2e+supdash-user-${Date.now()}@dfx.swiss`;
@@ -1068,6 +1163,59 @@ test.describe('Support dashboard (staff)', () => {
     await expect(editedText.or(showAgain)).toBeVisible({ timeout: 15000 });
     if (await showAgain.isVisible()) await showAgain.click();
     await expect(editedText).toBeVisible({ timeout: 15000 });
+  });
+
+  // The message of the notes list belongs to the newest action (DFXswiss/app#2554). Note A is deleted after the page
+  // loaded, so loading its text fails for real (404); its request is held back while a newer load of note B succeeds,
+  // and when A's failure answers late it shows no message. A load of A started afterwards does show its failure.
+  test('/notes shows a late text load failure only while no newer action came', async ({ page }) => {
+    const { jwt } = await loginAs('Support');
+    const stamp = Date.now();
+    const subjectA = `E2E order A ${stamp}`;
+    const subjectB = `E2E order B ${stamp}`;
+    const contentB = `E2E order content B ${stamp}`;
+
+    // Starting state: two notes, written through the API as the composer does.
+    await apiPost('support/note', { subject: subjectA, content: `E2E order content A ${stamp}` }, { jwt });
+    await apiPost('support/note', { subject: subjectB, content: contentB }, { jwt });
+    const noteA = await waitForRow<{ id: number }>(
+      `SELECT id FROM support_note WHERE subject = $1 ORDER BY id DESC LIMIT 1`,
+      [subjectA],
+      15000,
+    );
+
+    await openScreen(page, '/notes', jwt);
+    const cardA = page.locator('div.rounded-lg.p-3', { hasText: subjectA });
+    const cardB = page.locator('div.rounded-lg.p-3', { hasText: subjectB });
+    // The list carries no text (DFXswiss/backend#7123 with withText=false of DFXswiss/app#2526): each note offers the button.
+    await expect(cardA.getByRole('button', { name: 'Text anzeigen' })).toBeVisible({ timeout: 15000 });
+    await expect(cardB.getByRole('button', { name: 'Text anzeigen' })).toBeVisible();
+
+    // Note A goes away after the page loaded, as when another staff member deletes it meanwhile.
+    await apiDelete(`support/note/${noteA.id}`, { jwt });
+
+    // A's request reaches the real API only once released; its real answer, a 404, then arrives late.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/support/note/${noteA.id}`, async (route) => {
+      await held;
+      await route.continue();
+    });
+    const lateA = page.waitForResponse((res) => res.url().endsWith(`/support/note/${noteA.id}`));
+    await cardA.getByRole('button', { name: 'Text anzeigen' }).click();
+
+    // The newer action: B's text loads and shows.
+    await cardB.getByRole('button', { name: 'Text anzeigen' }).click();
+    await expect(cardB.getByText(contentB, { exact: true })).toBeVisible({ timeout: 15000 });
+
+    release();
+    expect((await lateA).status()).toBe(404);
+    await expect(page.getByText('Note not found')).toHaveCount(0);
+
+    // A load of A started now is the newest action: its failure shows.
+    await page.unroute(`**/support/note/${noteA.id}`);
+    await cardA.getByRole('button', { name: 'Text anzeigen' }).click();
+    await expect(page.getByText('Note not found')).toBeVisible({ timeout: 15000 });
   });
 
   test('/templates creates a support_issue_template via TemplateComposer', async ({ page }) => {

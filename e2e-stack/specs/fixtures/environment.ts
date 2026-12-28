@@ -56,7 +56,7 @@ import {
   type TestInfo,
 } from '@playwright/test';
 import { isolateFromExternalHosts } from './external-hosts';
-import { switchSet } from './feature-switches';
+import { runSwitchSet, switchSet } from './feature-switches';
 import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 import { recordVisitedRoute } from './routes';
 import {
@@ -105,7 +105,10 @@ function currentEnvironment(): { info: RunEnvironment; run?: EnvironmentRun } {
         ci: true,
         appUrl: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
         apiUrl: CI_API_URL,
-        switchSet: 'test',
+        // Read at each use: a run with E2E_SWITCH_SET=prd follows prd.json (feature-switches.ts).
+        get switchSet() {
+          return runSwitchSet();
+        },
       },
     };
   }
@@ -165,7 +168,10 @@ export function runEnvironment(): RunEnvironment {
   return CURRENT.info;
 }
 
-/** One feature switch of the app this run tests: test.json in the test stack, the environment's own file on dev, stg and prd. */
+/**
+ * One feature switch of the app this run tests: the switch set of the run in the test stack (E2E_SWITCH_SET), the
+ * environment's own file on dev, stg and prd.
+ */
 export function featureSwitch(name: string): boolean {
   const value = switchSet(CURRENT.info.switchSet)[name];
   if (value === undefined) throw new Error(`The switch set ${CURRENT.info.switchSet} holds no switch ${name}`);

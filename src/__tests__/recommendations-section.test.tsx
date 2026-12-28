@@ -1,6 +1,6 @@
 // The invitations and requests of the account page (/account). Invented people, e-mail addresses under example.com and
 // the default code 000-000 only.
-import type { ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 
 process.env.REACT_APP_PUBLIC_URL = 'https://app.example';
 
@@ -130,6 +130,18 @@ describe('RecommendationsSection', () => {
     const bare = screen.getByText('Completed').closest('section') as HTMLElement;
     expect(within(bare).queryAllByRole('button')).toHaveLength(0);
     expect(bare.compareDocumentPosition(invitation)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('shows only the button until the list is there, then its rows', async () => {
+    let answer: (list: Recommendation[]) => void = () => undefined;
+    mockGetRecommendations.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await renderSection();
+    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Create Invitation' })]);
+
+    await act(async () => answer([INVITATION, REQUEST]));
+    expect(screen.getByRole('region', { name: 'Bob Example' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(mockGetRecommendations).toHaveBeenCalledTimes(1);
   });
 
   it('copies the code and the link of an invitation', async () => {

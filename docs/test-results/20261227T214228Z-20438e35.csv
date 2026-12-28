@@ -1,0 +1,15 @@
+20438e35,2026-12-27T21:00:05Z,154.421,8,pass,,e2e/account
+20438e35,2026-12-27T21:02:41Z,148.853,8,pass,,e2e/compliance
+20438e35,2026-12-27T21:05:10Z,294.615,8,pass,,e2e/payment links
+20438e35,2026-12-27T21:10:05Z,113.116,8,pass,,e2e/sign-in with a wallet
+20438e35,2026-12-27T20:40:12Z,1227.115,8,pass,,e2e/stack setup
+20438e35,2026-12-27T21:11:58Z,185.312,8,pass,,e2e/support
+20438e35,2026-12-27T21:16:04Z,402.803,8,pass,,e2e/wallet connections
+20438e35,2026-12-27T21:27:24Z,12.994,8,pass,,handbook image
+20438e35,2026-12-27T18:59:24Z,6.498,4,pass,,jest/components
+20438e35,2026-12-27T18:50:30Z,13.904,4,pass,,jest/payment links
+20438e35,2026-12-27T18:51:26Z,16.647,4,pass,,jest/support
+20438e35,2026-12-27T19:07:57Z,26.208,8,pass,,jest/wallet connections
+20438e35,2026-12-27T21:27:39Z,179.273,8,pass,,visual/payment links
+20438e35,2026-12-27T21:30:38Z,121.779,8,fail,,visual/sign-in
+20438e35,2026-12-27T21:32:41Z,112.087,8,pass,,visual/support

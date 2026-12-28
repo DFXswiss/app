@@ -76,6 +76,42 @@ export async function walletApiGet(
   return { status: response.status, body };
 }
 
+/** The features a wallet-api really runs with: `features` of its GET /v1/wallet/config. */
+export async function walletApiFeatures(env: WalletApiEnv = 'loc'): Promise<Readonly<Record<string, boolean>>> {
+  const { status, body } = await walletApiGet('/v1/wallet/config', env);
+  const features = (body as { features?: unknown } | null)?.features;
+  if (status !== 200 || features === null || typeof features !== 'object') {
+    throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${status}, no features`);
+  }
+  return Object.freeze({ ...(features as Record<string, boolean>) });
+}
+
+/**
+ * Asks wallet-api itself, past front-api and without a session, for a route of a feature and returns its answer.
+ * wallet-api's WalletFeatureGuard refuses a route of a feature that is off with 403 `WalletFeatureDisabled` before the
+ * session and the validation, so the answer proves the position of the feature at that route.
+ */
+export async function walletApiAsk(
+  method: 'GET' | 'POST' | 'PUT',
+  path: string,
+  env: WalletApiEnv = 'loc',
+): Promise<{ status: number; code?: string }> {
+  const response = await fetch(`${SERVICES[env].api}${path}`, {
+    method,
+    headers: method === 'GET' ? undefined : { 'content-type': 'application/json' },
+    body: method === 'GET' ? undefined : '{}',
+  });
+  const text = await response.text();
+  let code: string | undefined;
+  try {
+    const parsed = JSON.parse(text) as { code?: unknown };
+    code = typeof parsed.code === 'string' ? parsed.code : undefined;
+  } catch {
+    code = undefined;
+  }
+  return { status: response.status, code };
+}
+
 /** A POST of a JSON body to wallet-api itself, past front-api, without a session; `path` starts with `/v1/wallet/`. */
 export async function walletApiPost(
   path: string,
