@@ -95,6 +95,7 @@ import {
   requestRecord,
   resolveEnvironmentRun,
   unansweredRecord,
+  uncachedAnswerHeaders,
   uncheckedRecord,
   withLimit,
   type AllowedRequest,
@@ -749,7 +750,9 @@ async function guardContext(
     // The browser gets the final answer under the address it asked for. After at least one redirect - also a chain that
     // returns to the address asked - the answer names its real address in GUARD_FINAL_URL_HEADER, so a test can refuse
     // every redirected answer; a direct answer never carries it, not even when the server sent one itself.
-    const { [GUARD_FINAL_URL_HEADER]: _planted, ...ownHeaders } = passed.headers;
+    // The browser may keep no copy (uncachedAnswerHeaders): a picture shown again would come from its memory cache,
+    // past this route.
+    const { [GUARD_FINAL_URL_HEADER]: _planted, ...ownHeaders } = uncachedAnswerHeaders(passed.headers);
     const answerHeaders = redirects > 0 ? { ...ownHeaders, [GUARD_FINAL_URL_HEADER]: url } : ownHeaders;
     const { outcome, reason } = await fulfilOrAborted(
       route,

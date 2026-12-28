@@ -53,6 +53,7 @@ import {
   specFilesIn,
   SPECS_DIR,
   unansweredRecord,
+  uncachedAnswerHeaders,
   uncheckedRecord,
   withLimit,
   writeNotices,
@@ -1063,6 +1064,30 @@ test.describe('the run and its log', () => {
       "the browser sent it without the guard's route, to an address not in the allowed requests of stand-in " +
         '(e2e-stack/allowed-requests.json)',
     );
+  });
+
+  test('the browser gets every answer uncacheable: the cache headers go, no-store comes, the rest stays', () => {
+    const served = {
+      'content-type': 'image/svg+xml',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      expires: 'Thu, 23 Dec 2027 00:00:00 GMT',
+      etag: '"abc"',
+      'last-modified': 'Wed, 23 Dec 2026 00:00:00 GMT',
+      age: '12',
+      pragma: 'cache',
+      'set-cookie': 'a=b',
+    };
+    expect(uncachedAnswerHeaders(served)).toEqual({
+      'content-type': 'image/svg+xml',
+      'set-cookie': 'a=b',
+      'cache-control': 'no-store',
+    });
+    // An answer without cache headers gets no-store all the same; the input stays as it was.
+    expect(uncachedAnswerHeaders({ 'content-type': 'application/json' })).toEqual({
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+    });
+    expect(served.etag).toBe('"abc"');
   });
 
   test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {

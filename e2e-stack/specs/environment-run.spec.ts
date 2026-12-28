@@ -340,6 +340,25 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     ]);
     expect(result.status, result.stderr).toBe(1);
   });
+
+  test('a picture the browser may keep, shown again on a second page, passes the guard both times', async () => {
+    test.setTimeout(180_000);
+    standIn.hits.length = 0;
+    const result = await runStandIn({ standIn, specs: { 'cached-picture.check.ts': true } });
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    // Both loads reached the stand-in through the guard, each with its own line; none came from the browser's cache.
+    expect(standIn.hits.filter((hit) => hit === 'GET /picture.svg')).toHaveLength(2);
+    const pictures = result.lines.filter(
+      (line) => line.type === 'request' && new URL(String(line.url)).pathname === '/picture.svg',
+    );
+    expect(pictures.map((line) => line.outcome)).toEqual(['finished', 'finished']);
+    expect(result.lines.filter((line) => line.type === 'request' && line.outcome === 'unchecked')).toEqual([]);
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------

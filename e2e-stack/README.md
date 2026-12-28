@@ -935,6 +935,11 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
   keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A
   new context or request context made through a listed member gets the guard too.
+- The guard hands every answer to the browser uncacheable (`uncachedAnswerHeaders`: the server's cache headers
+  removed, `cache-control: no-store` set). Chromium would show a picture it may keep, such as the app's wallet icons,
+  on a later page of the same context from its memory cache, past the guard's route, while Playwright still announces
+  that load as a request: a line `unchecked` that fails the run. With no-store every load goes through the route
+  (`environment-checks/cached-picture.check.ts`).
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
