@@ -48,6 +48,12 @@ alone. In this repository:
   that cannot be judged turns `Lint and Markdown format` red.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
   CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
+- A test of the software and the measurement of the response times are kept apart. No test of a test run, light or
+  heavy, and no shared setup, fixture or helper fails because a request, a page, a statement or other work took longer
+  than a time bound, so no row of `docs/test-results.csv` is red for a time. The 100 ms rule is judged only by the
+  measurement below and its list `docs/response-times.csv`; `e2e-stack/specs/response-times.spec.ts` belongs to that
+  measurement and to no test run. A limit that only ends the wait for something that does not come (the timeout of a
+  test, a step or a poll) judges no speed and stays.
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
 - `node scripts/response-times/measure.js --list` names the due pages, without `--list` it measures them, and with page
   names only those ([how](e2e-stack/README.md#measuring-the-load-time-of-a-page)).
