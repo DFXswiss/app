@@ -684,6 +684,24 @@ describe('HomeScreen', () => {
     expect(mockState.redirectPath).toBeUndefined();
   });
 
+  // A wallet sign-in that loaded /login again: the context restored the section from this tab's store (LOGIN_RETURN_KEY),
+  // the sign-in opens it, and opening it removes it from the store too, so the next page load finds no section.
+  it('opens the verification-call section kept across a page load of /login, and removes it from the store', () => {
+    mockState.isLoggedIn = true;
+    mockState.user = { id: 1 };
+    mockState.session = { address: 'bc1', blockchains: ['Bitcoin'] };
+    rememberLoginReturn('/settings?a=call');
+    expect(sessionStorage.getItem('dfx.login.return')).not.toBeNull();
+    mockState.redirectPath = '/settings?a=call';
+    const { container } = setup('/login');
+
+    signIn(container, 'lw.jpg');
+
+    expect(navigatedTo()).toEqual(['/', '/settings?a=call']);
+    expect(mockState.redirectPath).toBeUndefined();
+    expect(sessionStorage.getItem('dfx.login.return')).toBeNull();
+  });
+
   it('leaves both KYC sessionStorage entries in place after navigating to a redirect', () => {
     const target = '/kyc?address=bc1';
     mockState.isLoggedIn = true;

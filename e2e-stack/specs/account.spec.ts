@@ -41,6 +41,8 @@ import { custodyRoutesMounted, custodyUserId, fundSafe, safeUnavailableReason } 
 import { followSwitch } from './fixtures/follow-switch';
 import { recordRequests } from './fixtures/switch-off';
 import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
+import { installPrfAuthenticator, registerWallet, signOutWallet } from './fixtures/passkey-wallet';
+import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 function codeFromNotificationData(data: string): string {
   let parsed: { texts?: Array<{ params?: { code?: string } }> };
@@ -611,6 +613,173 @@ test.describe('Account area e2e', () => {
         timeout: 15000,
       })
       .toBe('/account');
+  });
+
+  // A wallet sign-in that loads /login again - here a reload of /login before the command-line wallet login; the return
+  // of an external wallet is such a page load too - keeps the section: the guard of /settings stored exactly
+  // /settings?a=call in this tab (LOGIN_RETURN_KEY of src/util/login-return.ts), the page load restores it, and the
+  // sign-in opens it once and removes it from the store, so the next page load of the tab opens it no more.
+  test('/settings?a=call without a session: a wallet sign-in after a reload of /login opens the Verification Call section once', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+
+    // an index of its own beside the 9320 of the case above: a plain customer who signs up here
+    const wallet = testWallet(9321);
+    await page.setViewportSize({ width: 1280, height: 400 });
+    const storedTarget = () =>
+      page.evaluate(() => {
+        const raw = window.sessionStorage.getItem('dfx.login.return');
+        return raw == null ? null : (JSON.parse(raw) as { path?: unknown }).path;
+      });
+
+    await page.goto('/settings?a=call&foreign=1&blockchain=Ethereum');
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { message: 'the guard sends to the sign-in', timeout: 15000 })
+      .toBe('/login');
+    // exactly the section, nothing else of the address bar
+    expect(await storedTarget()).toBe('/settings?a=call');
+
+    await page.reload();
+    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible({ timeout: 20000 });
+    expect(normPath(new URL(page.url()).pathname)).toBe('/login');
+    expect(await storedTarget(), 'the page load keeps the section').toBe('/settings?a=call');
+
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await page.locator('[data-dfx-tile="cli"]').click();
+    const address = page.locator('input[name="address"]');
+    await address.fill(wallet.address);
+    await address.blur();
+    const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
+    await expect(messageNode).toBeVisible({ timeout: 20000 });
+    const message = required(await messageNode.textContent(), 'command-line sign message');
+    const signatureInput = page.locator('input[name="signature"]');
+    await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(message));
+    await signatureInput.blur();
+    // Every address the page commits to after the click: the return must arrive on /settings with a=call.
+    const committed: URL[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) committed.push(new URL(frame.url()));
+    });
+    await page.getByRole('button', { name: 'Login' }).click();
+
+    await expect
+      .poll(
+        () => committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
+        { message: 'the sign-in after the reload returns to /settings?a=call', timeout: 20000 },
+      )
+      .toBe(true);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('a'), {
+        message: 'the screen removes a=call once it has scrolled',
+        timeout: 20000,
+      })
+      .toBeNull();
+    const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
+    await expect(heading).toBeInViewport({ timeout: 15000 });
+    await expect
+      .poll(
+        () =>
+          heading.evaluate((element) => {
+            let total = 0;
+            for (let node = element.parentElement; node; node = node.parentElement) total += node.scrollTop;
+            return total;
+          }),
+        { message: 'the scroll area must have scrolled to the section', timeout: 10000 },
+      )
+      .toBeGreaterThan(0);
+    expect(await storedTarget(), 'opening the section removes it from the store').toBeNull();
+
+    // used once: a later page load of the tab opens the section no more
+    committed.length = 0;
+    await page.goto('/login?blockchain=Ethereum');
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(2000);
+    expect(
+      committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
+      'no later page load returns to the section',
+    ).toBe(false);
+  });
+
+  // The passkey sign-in of /login/passkey (the Passkey tile of /login, switch walletEntryPoints of test.json) returns to
+  // the section the guard of /settings kept and consumes the target when it reads it (passkeyLoginGoesOn of
+  // home.screen.tsx): the screen scrolls to the section, and a later browser Back opens it no more. The customer is a
+  // returning one of the passkey wallet on the loc relying party (fixtures/passkey-wallet.ts): the wallet is created on
+  // /wallet and closed again, and the tab holds no DFX session when it opens the link.
+  test('/settings?a=call without a session: the passkey sign-in of /login/passkey opens the Verification Call section once', async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+
+    await ensurePasskeyPage();
+    await installPrfAuthenticator(page, { promptByItself: true });
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+    await registerWallet(page);
+    await signOutWallet(page);
+    await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
+    await page.setViewportSize({ width: 1280, height: 400 });
+
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/settings?a=call&lang=en`);
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { message: 'the guard sends to the sign-in', timeout: 20000 })
+      .toBe('/login');
+    const tile = page.locator('[data-dfx-tile="login-with-passkey"]');
+    await expect(tile).toBeVisible({ timeout: 20000 });
+
+    // Every address the page commits to after the click: the passkey page, then the return to /settings with a=call.
+    const committed: URL[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) committed.push(new URL(frame.url()));
+    });
+    await tile.click();
+
+    await expect
+      .poll(
+        () => committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
+        { message: 'the passkey sign-in returns to /settings?a=call', timeout: 60000 },
+      )
+      .toBe(true);
+    expect(
+      committed.some((url) => normPath(url.pathname) === '/login/passkey'),
+      'the sign-in ran on /login/passkey',
+    ).toBe(true);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('a'), {
+        message: 'the screen removes a=call once it has scrolled',
+        timeout: 20000,
+      })
+      .toBeNull();
+    const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
+    await expect(heading).toBeInViewport({ timeout: 15000 });
+    await expect
+      .poll(
+        () =>
+          heading.evaluate((element) => {
+            let total = 0;
+            for (let node = element.parentElement; node; node = node.parentElement) total += node.scrollTop;
+            return total;
+          }),
+        { message: 'the scroll area must have scrolled to the section', timeout: 10000 },
+      )
+      .toBeGreaterThan(0);
+    expect(
+      await page.evaluate(() => window.sessionStorage.getItem('dfx.login.return')),
+      'the sign-in consumed the target',
+    ).toBeNull();
+
+    // The browser's Back leaves the section; nothing leads back into it. Back may reach /login with the query the guard
+    // kept (a=call included): only a return to /settings with a=call reopens the section.
+    committed.length = 0;
+    await page.goBack();
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), { message: 'Back leaves the settings page', timeout: 15000 })
+      .not.toBe('/settings');
+    await page.waitForTimeout(3000);
+    expect(
+      committed.some((url) => normPath(url.pathname) === '/settings' && url.searchParams.get('a') === 'call'),
+      'Back opens the Verification Call section no more',
+    ).toBe(false);
+    expect(normPath(new URL(page.url()).pathname)).not.toBe('/settings');
   });
 
   // /settings without a session: shared/account-signed-out.spec.ts.

@@ -3958,6 +3958,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   that address instead of following a verification-call mail of the API, reads the sign-in link from the
   `notification` row and opens it in the same page. A green run does not prove that the API's verification-call
   mails carry `/settings?a=call`, that a mail reaches a mailbox, nor how a mail client opens the link.
+- **The verification-call reload case stands a reload of `/login` in for the return of an external wallet.** The case
+  in `e2e-stack/specs/account.spec.ts` that reloads `/login` before the command-line wallet login proves that a page
+  load of the tab keeps `/settings?a=call` (the `dfx.login.return` entry of `sessionStorage`) and that the sign-in
+  removes it. A green run does not prove how a real wallet app returns to the browser, nor that it returns to the same
+  tab; a return in another tab starts without the entry, as every new tab does.
+- **The verification-call passkey case signs in with the virtual authenticator on the loc relying party.** The case in
+  `e2e-stack/specs/account.spec.ts` for `/login/passkey` opens the app on `PASSKEY_PAGE_ORIGIN` with a PRF passkey of
+  Chromium's virtual authenticator (`e2e-stack/specs/fixtures/passkey-wallet.ts`). A green run does not prove the
+  passkey dialogs of a real device or browser.
 - **The payment-link result redirect full-stack case answers the redirect itself and names the status in the
   URL.** The case in `e2e-stack/specs/payment-links.spec.ts` opens `/pl/result` with `status=Completed` and
   `PARTNER_RETURN_URI` as `redirect-uri`, without a payment; the harness answers the partner host

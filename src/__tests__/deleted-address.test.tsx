@@ -304,6 +304,25 @@ describe('deleted session address', () => {
     await waitFor(() => expect(stale.router.state.location.pathname).toBe('/buy'));
   });
 
+  // The verification-call section of the mails (LOGIN_RETURN_ANCHORS) opens once, as after every other sign-in (start()
+  // of home.screen.tsx): the activation consumes its target, so no later reader of it (Back of /connect, a mail change)
+  // opens the section again.
+  it.each(['/login', '/connect'])(
+    'opens the verification-call section after an activation on %s and consumes its target',
+    async (pathname) => {
+      mockUser = userWithActiveAddress(UserStatus.DELETED);
+      mockRedirectPath = '/settings?a=call';
+
+      const { router } = renderGate(pathname);
+      await userEvent.click(screen.getByRole('button', { name: 'Activate address' }));
+
+      await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
+      expect(router.state.location.search).toBe('?a=call');
+      expect(mockSetRedirectPath).toHaveBeenCalledWith(undefined);
+      expect(mockRedirectPath).toBeUndefined();
+    },
+  );
+
   it('keeps the redirect after an activation on /login navigates to it', async () => {
     mockUser = userWithActiveAddress(UserStatus.DELETED);
     mockRedirectPath = '/settings';
