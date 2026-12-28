@@ -58,6 +58,22 @@ async function closeSheet(page: Page, sheet: Locator): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
 }
 
+/**
+ * Clicks the choice at place `at` of the word check by its place in the page. Every choice is a recovery word, and an
+ * action on a locator that resolves to one element writes that element with its text into Playwright's log of the
+ * step, which a failure carries into the run's log; this click resolves no element in the test's process, and its only
+ * failure is the fixed text below.
+ */
+async function choose(options: Locator, at: number): Promise<void> {
+  const clicked = await options.evaluateAll((buttons, place) => {
+    const button = buttons.at(place);
+    if (!(button instanceof HTMLButtonElement) || button.disabled) return false;
+    button.click();
+    return true;
+  }, at);
+  if (!clicked) throw new Error('A choice of the word check could not be clicked (no enabled button at its place).');
+}
+
 test.describe('DFX Web Wallet: security and export', () => {
   test(
     'the recovery phrase shows its 12 words after every warning is confirmed',
@@ -120,8 +136,9 @@ test.describe('DFX Web Wallet: security and export', () => {
       await sheet.getByRole('button', { name: 'Show recovery phrase' }).click();
       // The check runs in the page alone (passkey-words-sheet.tsx: pickRecoveryChallenge, recoveryWordOptions and
       // checkRecoveryWord of @dfx.swiss/wallet; "nothing is stored or sent"). The words are read into memory only to
-      // answer: no assertion, message, annotation or locator names a word (each choice is clicked by its place), and the
-      // sheet is closed in every case, so no later step shows them.
+      // answer: no assertion, message, annotation or locator names a word, no action resolves a choice in the test's
+      // process (choose clicks it by its place in the page), and the sheet is closed in every case, so no later step
+      // shows them.
       try {
         const items = sheet.getByTestId('passkey-recovery-words').getByRole('listitem');
         await expect(items).toHaveCount(12, { timeout: 30_000 });
@@ -142,20 +159,20 @@ test.describe('DFX Web Wallet: security and export', () => {
           const question = (await asked.locator('legend').innerText()).trim();
           const legend = question.match(/(\d+)/);
           expect(legend, 'the check names the position it asks').not.toBeNull();
-          const right = words[Number(legend?.[1]) - 1];
+          const right = words.at(Number(legend?.at(1)) - 1);
           const options = asked.getByRole('button');
           const texts = (await options.allInnerTexts()).map((text) => text.trim());
-          const rightAt = texts.indexOf(right);
+          const rightAt = right === undefined ? -1 : texts.indexOf(right);
           expect(rightAt, 'the word at the asked position is one of the choices').toBeGreaterThanOrEqual(0);
           if (first) {
             // One wrong answer first: the check says so and asks the same position again.
             const wrongAt = texts.findIndex((text) => text !== right);
             expect(wrongAt, 'the choices hold a wrong word').toBeGreaterThanOrEqual(0);
-            await options.nth(wrongAt).click();
+            await choose(options, wrongAt);
             await expect(feedback).toHaveText('That is not right. Look at your paper again.');
             first = false;
           }
-          await options.nth(rightAt).click();
+          await choose(options, rightAt);
           // The next position (another question) or the end, before the next round reads the question.
           await expect(passed.or(asked.locator('legend').filter({ hasNotText: question })).first()).toBeVisible();
         }

@@ -134,7 +134,8 @@ test.describe('DFX Web Wallet: the session', () => {
         others.filter(({ status, code }) => !(status === 401 && code === 'SessionInvalid')),
         `a POST /v1/wallet/logout answered other than 2xx or a repeat's 401 SessionInvalid (answers: ${named})`,
       ).toEqual([]);
-      if (seen.length > 1) {
+      // The defect shows only as a repeat refused after a logout that ended the session (both checked above).
+      if (others.some(({ status, code }) => status === 401 && code === 'SessionInvalid')) {
         test.info().annotations.push({
           type: 'app defect',
           description:

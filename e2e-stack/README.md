@@ -1010,7 +1010,11 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
 - **Screenshots** (security, low). A failed test keeps its screenshot (`screenshot: 'only-on-failure'`), also of the
   wallet page. If `wallet-security.spec.ts` fails while the 12 recovery words show, they are in that screenshot. They
   belong to the run's throwaway wallet on dev, which holds nothing and is used by no one after the run; the screenshots
-  stay on the checker VM (14 days) and are not published. The spec hides the words right after its assertion.
+  stay on the checker VM (14 days) and are not published. The spec hides the words right after its assertion. The
+  same holds for the word check ("Check my words"): its screenshot may show the words and their choices, while the run
+  log (`environment-results/<environment>/`, test, step and error lines) carries none. Its test names no word in an
+  assertion, message, annotation or locator, and clicks each choice by its place in the page (`evaluateAll`), so no
+  failed action writes a choice with its text into Playwright's log of the step, which `redactText` would not hide.
 - **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
   `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
   the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute
