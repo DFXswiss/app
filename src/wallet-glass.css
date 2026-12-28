@@ -2527,6 +2527,11 @@
       min-inline-size: 0;
       overflow-wrap: anywhere;
     }
+
+    /* The available amount takes a second line here; its place is kept while it is not there, so the cards stay. */
+    @media (max-width: 374px) {
+      min-block-size: 60px;
+    }
   }
 
   .dfx-wallet-glass .passkey-send-small {

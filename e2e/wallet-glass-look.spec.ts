@@ -556,3 +556,40 @@ test.describe('the sliding selection', () => {
     expect(await euro.evaluate((element) => getComputedStyle(element, '::after').animationDuration)).toBe('0.09s');
   });
 });
+
+test('the amount card of Send has the same place and size with and without a balance', async ({ browser, baseURL }) => {
+  const sizes = [
+    { width: 320, height: 568 },
+    { width: 360, height: 640 },
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ];
+  // A context for each wallet: a second tab would open the wallet of the first.
+  const places = async (account: object): Promise<string[]> => {
+    const context = await browser.newContext({ baseURL, serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const tab = await context.newPage();
+    await openDesk(tab, 'unlocked', true, { prepare: true, fiat: true, ...account });
+    await registerThroughGuidance(tab);
+    await expect(tab.getByRole('button', { name: 'Settings' })).toBeVisible();
+    await tab.evaluate(() => {
+      window.history.pushState({}, '', '/wallet/send/address');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(tab.getByTestId('passkey-send-amount')).toBeVisible();
+    await expect(
+      tab.getByRole('button', { name: 'account' in account ? 'Receive or buy' : 'Send everything' }),
+    ).toBeVisible();
+    const found: string[] = [];
+    for (const size of sizes) {
+      await tab.setViewportSize(size);
+      await layoutAtRest(tab);
+      const box = await tab.getByTestId('passkey-send-amount').boundingBox();
+      found.push([size.width, box?.x, box?.y, box?.width, box?.height].map((it) => Math.round(it ?? -1)).join(' '));
+    }
+    await context.close();
+    return found;
+  };
+  const filled = await places({});
+  const empty = await places({ account: { empty: true } });
+  expect(empty).toEqual(filled);
+});
