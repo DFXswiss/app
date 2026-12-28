@@ -34,6 +34,8 @@ import {
   testWallet,
   waitForRow,
 } from './fixtures';
+import { followSwitch } from './fixtures/follow-switch';
+import { recordRequests } from './fixtures/switch-off';
 import { cleanupCreatedData, createBankAccount, createUser, e2eMail, syntheticSwissIban } from './fixtures/factories';
 
 function codeFromNotificationData(data: string): string {
@@ -342,10 +344,22 @@ test.describe('Account area e2e', () => {
       (await apiGet<{ optionalMails: boolean }>('mailPreference', { jwt: user.jwt })).optionalMails;
     expect(await stored(), 'a new account receives optional e-mails').toBe(true);
 
+    // Switch optionalMails off: /settings renders no Emails section and asks /v1/mailPreference nothing; the choice
+    // the account has stays as it was.
+    const optionalMailsOn = followSwitch('optionalMails');
+    const preferenceRequests = recordRequests(page, ['/v1/mailPreference']);
     await openScreen(page, '/settings', user.jwt);
     const checkbox = page.getByRole('checkbox', {
       name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
     });
+    if (!optionalMailsOn) {
+      await expect(page.getByText('Language', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      await page.waitForLoadState('networkidle');
+      await expect(checkbox).toHaveCount(0);
+      expect(preferenceRequests, 'requests to /v1/mailPreference').toEqual([]);
+      expect(await stored()).toBe(true);
+      return;
+    }
     await expect(checkbox).toBeChecked({ timeout: 15000 });
     await expect(checkbox).toHaveAccessibleDescription(
       'Emails about your transactions and payouts, KYC and compliance, login and security, and legally required notices are always sent.',
@@ -366,7 +380,7 @@ test.describe('Account area e2e', () => {
   });
 
   // Links to /settings?a=call (KYC phone-call step) land on the Verification Call section: the screen scrolls there
-  // once the user, the bank accounts and the Emails section have loaded, and then removes a=call from the URL. A new
+  // once the user, the bank accounts and the Emails section (switch optionalMails) have loaded, then drops a=call. A new
   // account has no phoneCallStatus, so the section is shown. The viewport is short enough that the heading starts
   // below the fold; the last assertion proves it, so without the scroll the heading is never in view.
   test('/settings?a=call scrolls to the Verification Call section after every section has loaded', async ({ page }) => {
@@ -375,15 +389,19 @@ test.describe('Account area e2e', () => {
     const user = await createUser({ tag: 'settings-anchor-call', language: 'EN' });
     await createBankAccount(user.jwt, { label: 'E2E anchor bank' });
     await page.setViewportSize({ width: 1280, height: 400 });
+    const optionalMailsOn = followSwitch('optionalMails');
 
     await openScreen(page, '/settings', user.jwt);
     await page.goto('/settings?a=call');
 
-    await expect(
-      page.getByRole('checkbox', {
-        name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
-      }),
-    ).toBeVisible({ timeout: 15000 });
+    // Without the switch there is no Emails section to wait for, and the screen scrolls all the same.
+    if (optionalMailsOn) {
+      await expect(
+        page.getByRole('checkbox', {
+          name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
+        }),
+      ).toBeVisible({ timeout: 15000 });
+    }
     await expect
       .poll(() => new URL(page.url()).searchParams.get('a'), {
         message: 'the screen removes a=call once it has scrolled',

@@ -194,8 +194,9 @@ these scripts. Without that variable only a development run and Jest use `loc.js
 start, also those against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles
 the npm package `@dfx.swiss/services-react`.
 
-The end-to-end, visual and full-stack suites never build with the file of an environment. They build with the test
-switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
+The end-to-end and visual suites never build with the file of an environment, and the full-stack suite does so only when
+a run is started with the switch set `prd` ([The switch set of a run](#the-switch-set-of-a-run)). By default all of them
+build with the test switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
 is on in it, so these suites test every feature, and a case that needs a feature off switches it off itself (for
 example the handbook overrides of the portfolio and of `realunitCustomerExport` below). The Playwright configurations
 (`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
@@ -4718,6 +4719,8 @@ The cases read the position of a switch from the set of the run (`e2e-stack/spec
 from a copy. While a switch is off, some of them still fail or skip instead of proving what the switch then defines, so a
 red case with `prd` is no proof of a defect of the app. A new or changed case follows its switch with `followSwitch`, or
 `followWalletApiFeature` for a feature of wallet-api (`e2e-stack/specs/fixtures/follow-switch.ts`), and never skips.
+What a case proves while its switch is off, for example that a route shows what the app shows for an unknown path, is in
+`e2e-stack/specs/fixtures/switch-off.ts`.
 Start a run with `prd` for the files in question:
 
 ```

@@ -358,10 +358,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   `GET` and `PUT /v1/realunit/admin/transfer-cost-limit` only with its product switch `realUnit` and says so in
   `canManageRealUnitTransferCostLimits` of `GET /v2/user`; an API without the field offers none.
   `e2e-stack/specs/realunit.spec.ts` reads the field from the API and records it in the annotation `switch`:
-  `/realunit/treasury: the panel of the transfer cost limits follows whether the API offers them` runs either way,
-  `/realunit/treasury: saved transfer cost limits are still there after a reload` only while the limits are offered and
-  is skipped with its reason otherwise. A green run in which it was skipped does not prove that the panel
-  loads or saves the two limits against the real API.
+  `/realunit/treasury: the panel of the transfer cost limits follows whether the API offers them` runs either way.
+  `/realunit/treasury: saved transfer cost limits are still there after a reload` saves only while the limits are
+  offered; otherwise it records `api:canManageRealUnitTransferCostLimits=off` and ends there. A green run that recorded
+  this does not prove that the panel loads or saves the two limits against the real API.
 - **The RealUnit payment confirmation and the RealUnit compliance screening have no full-stack case.** The e2e API runs
   `ENVIRONMENT=loc`, where the product switch `realUnit` is off and the service switches `realUnitStaffDashboard` and
   `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979), so DFXswiss/backend mounts its RealUnit staff
@@ -2626,7 +2626,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   not proven by them.
 - **The hardware wallet full-stack cases replace Trezor Suite and have no device.**
   `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real DFX Web Wallet in the
-  same harness. It plants nothing and answers no request to the API or wallet-api. Its Trezor cases replace Trezor
+  same harness. It follows the app's `hardwareWallets` and wallet-api's `walletManagement`; while `hardwareWallets` is
+  off it proves that Settings has no entry and the route shows what the app shows for an unknown path, and ends. It
+  plants nothing and answers no request to the API or wallet-api. Its Trezor cases replace Trezor
   Suite with the stand-in of `e2e-stack/specs/fixtures/trezor-suite.ts` (see "The Trezor full-stack cases replace
   Trezor Suite"), which also answers `getPublicKey` with the public node of the test seed (`m/84'/1'/0'` as a `tpub`
   for the coin `regtest`, `m/0'` for the master fingerprint, no `rootFingerprint`). A green run proves the page of an
@@ -3616,9 +3618,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   states show no buttons. It does not prove production auth, that the API answers a real merge link that way, or
   where "My account" leads; the full-stack merge cases in `e2e-stack/specs/auth.spec.ts` and
   `e2e-stack/specs/sell-swap.spec.ts` cover that. The case with a login key writes the `key_pair` row of the added
-  account in SQL, because through the product a key opens an account of its own only, and is skipped while the DFX API
-  does not have the key pair login; it proves the line in the preview, the merge and that the key then opens the
-  remaining account.
+  account in SQL, because through the product a key opens an account of its own only. While the DFX API does not have
+  the key pair login it records the position `api:keyPairLogin=off` from `GET /v1/auth/invite/config`
+  (`keyPairLoginOffered()`) and ends there; otherwise it proves the line in the preview, the merge and that the key
+  then opens the remaining account.
 - **The compliance account-merge visual answers the API itself.** `e2e/compliance-account-merge.spec.ts`
   passes a synthetic unsigned JWT (`alg: none`, role Admin, expiry one hour ahead) as `session` and fulfils
   `GET /v1/support/322301` and `GET /v1/support/322302` with synthetic dossiers, `GET /v1/support/issue/clerk`,
@@ -3684,8 +3687,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/wallet-login.spec.ts` supplies EIP-6963 providers for MetaMask and Rabby and injects a Phantom
   provider for Solana. The timeout cases advance the browser clock by 121 seconds past a 120-second deadline.
   The API clock stays unchanged. A passing run does not prove how real extensions keep pending requests open,
-  how long a real wait lasts or when the API expires a request.
-  `e2e-stack/specs/wallet-login-metrics.spec.ts` also injects its wallet and cannot verify a real extension.
+  how long a real wait lasts or when the API expires a request. While `walletLoginResilience` is off, the cases prove
+  the earlier screens instead and end.
+  `e2e-stack/specs/wallet-login-metrics.spec.ts` also injects its wallet and cannot verify a real extension. While
+  `walletLoginResilience` or `walletLoginMetrics` is off, it proves that the login sends no record.
 - **The WalletConnect full-stack cases replace the relay, the wallet app and the chain node.**
   `e2e-stack/specs/fixtures/wallet-connect.ts` answers every WebSocket the page opens to
   `wss://relay.walletconnect.org` with `page.routeWebSocket`, a relay in the test process that keeps the

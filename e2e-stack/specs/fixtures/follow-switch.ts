@@ -3,8 +3,8 @@
  * environment import that file, and they may take `test` only from environment.ts (test-environments.ts).
  */
 
-import { test } from '@playwright/test';
-import { testSwitch } from './feature-switches';
+import { test, type Page } from '@playwright/test';
+import { runSwitchSet, testSwitch } from './feature-switches';
 
 /** Records the position of a switch on the running case, as the annotation `switch` with `<name>=on|off`. */
 function record(name: string, isOn: boolean): boolean {
@@ -29,4 +29,47 @@ export function followWalletApiFeature(features: Readonly<Record<string, unknown
   const value = features[name];
   if (typeof value !== 'boolean') throw new Error(`wallet-api names no feature ${name} in GET /v1/wallet/config`);
   return record(`wallet-api:${name}`, value);
+}
+
+/**
+ * Switches `walletEntryPoints` off for every later load of `page`, where the build can do that: the runtime switch-off
+ * `window.__dfxWalletEntryPointsOff` is read only by a development build and a build of the test switch set
+ * (src/hooks/feature-flag.hook.ts). The position of the set is recorded either way (followSwitch), the switch-off beside
+ * it as the annotation `runtime-switch-off`. Returns the position the pages of the case then run in.
+ */
+export async function switchEntryPointsOff(page: Page): Promise<boolean> {
+  if (!followSwitch('walletEntryPoints')) return false;
+  if (runSwitchSet() !== 'test') return true;
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+  });
+  test.info().annotations.push({ type: 'runtime-switch-off', description: 'walletEntryPoints=off' });
+  return false;
+}
+
+/**
+ * The switches of the invitation flow, which live in the DFX API (its service switches for invitation links and pending
+ * invites) and which the app follows from GET /v1/auth/invite/config (src/util/invite-switches.ts); the app has no
+ * switch of its own for them. Read from the API the harness runs (E2E_API_URL), never from a copy, and both recorded
+ * on the running case in every position (`api:invitation=on|off`, `api:pendingInvite=on|off`), so the switch report
+ * lists the cases of each. `pending` is true only together with `invitation`, as the app reads it; `pendingInvite` is
+ * the DFX API's own position of that switch, which its invite routes follow also while `invitation` is off.
+ */
+export async function followInviteSwitches(): Promise<{
+  invitation: boolean;
+  pending: boolean;
+  pendingInvite: boolean;
+}> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v1/auth/invite/config`);
+  if (response.status !== 200) throw new Error(`GET /v1/auth/invite/config of the DFX API: HTTP ${response.status}`);
+  const body = (await response.json()) as Record<string, unknown>;
+  const read = (name: 'invitation' | 'pendingInvite'): boolean => {
+    const value = body[name];
+    if (typeof value !== 'boolean') throw new Error(`GET /v1/auth/invite/config names no switch ${name}`);
+    return record(`api:${name}`, value);
+  };
+  const invitation = read('invitation');
+  const pendingInvite = read('pendingInvite');
+  return { invitation, pending: invitation && pendingInvite, pendingInvite };
 }
