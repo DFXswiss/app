@@ -6,8 +6,13 @@
  * test-environments.ts: keccak-256 and secp256k1 are written out here with BigInt and the HMAC of Node's `crypto`. It
  * reads and writes nothing, reaches no network and keeps no state; `evm-signer.unit.spec.ts` proves it against ethers.
  * It is no wallet for real funds: the arithmetic is not constant time.
+ *
+ * signIssuedChallenge signs for a spec only the company challenge the API of the run issued, for the signer's account,
+ * in a 200 that came without a redirect, and refuses every other request before any signature exists. Besides crypto
+ * it imports only the header name of guard-final-url.ts.
  */
 import { createHmac, randomBytes } from 'crypto';
+import { GUARD_FINAL_URL_HEADER } from './guard-final-url';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // keccak-256 (the padding of Ethereum, 0x01, not that of SHA-3)
@@ -251,6 +256,101 @@ export function evmSigner(privateKey: string): EvmSigner {
       return signDigest(secret, keccak256(concat(prefix, bytes)));
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The company challenge
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** The path of the company challenge of the DFX API (AuthController.getChallenge of DFXswiss/backend). */
+export const CHALLENGE_PATH = '/v1/auth/challenge';
+
+/**
+ * The challenge the API issued: the API the run tests, the address the page asked, the address and status of the
+ * answer that carried the challenge, and its text.
+ */
+export interface IssuedChallenge {
+  /** The API of the run (runEnvironment().apiUrl). */
+  apiUrl: string;
+  /** The address the page asked for the challenge (the first request, before any redirect). */
+  challengeUrl: string;
+  /** The address that actually answered: challengeUrl itself, unless the request was redirected. */
+  finalUrl: string;
+  /** The HTTP status of the answer the challenge was read from. */
+  status: number;
+  /** The `challenge` of that answer. */
+  challenge: string;
+}
+
+/** The part of a Playwright request that issuedChallengeOf reads. */
+export interface ChallengeRequest {
+  url(): string;
+  redirectedFrom(): ChallengeRequest | null;
+}
+
+/** The part of a Playwright response that issuedChallengeOf reads. */
+export interface ChallengeAnswer {
+  url(): string;
+  status(): number;
+  headers(): Record<string, string>;
+  request(): ChallengeRequest;
+}
+
+/**
+ * The IssuedChallenge of the answer the page received: challengeUrl is the address of the first request of its
+ * redirect chain, finalUrl the address that answered. The guard of a real environment follows redirects itself and
+ * hands the browser the final answer under the first address, naming the final one in GUARD_FINAL_URL_HEADER; without
+ * the guard the browser's own redirect chain names it.
+ */
+export function issuedChallengeOf(apiUrl: string, answer: ChallengeAnswer, challenge: string): IssuedChallenge {
+  let first = answer.request();
+  for (let before = first.redirectedFrom(); before !== null; before = before.redirectedFrom()) first = before;
+  return {
+    apiUrl,
+    challengeUrl: first.url(),
+    finalUrl: answer.headers()[GUARD_FINAL_URL_HEADER] ?? answer.url(),
+    status: answer.status(),
+    challenge,
+  };
+}
+
+/** What the page asks the wallet to sign: the message and the account of its personal_sign request. */
+export interface SignRequest {
+  message: string;
+  address: string;
+}
+
+/** Why the request may not be signed, or undefined when it asks for exactly the challenge the API issued. */
+export function challengeMismatch(
+  signerAddress: string,
+  issued: IssuedChallenge,
+  request: SignRequest,
+): string | undefined {
+  if (issued.status !== 200) return `the challenge answered ${issued.status}, not 200`;
+  if (issued.finalUrl !== issued.challengeUrl)
+    return `the challenge was answered through a redirect to ${issued.finalUrl}, not by ${issued.challengeUrl}`;
+  const from = new URL(issued.challengeUrl);
+  const api = new URL(issued.apiUrl).origin;
+  if (from.origin !== api) return `the challenge came from ${from.origin}, not from the API ${api}`;
+  if (from.pathname !== CHALLENGE_PATH) return `the challenge came from ${from.pathname}, not from ${CHALLENGE_PATH}`;
+  const challenged = from.searchParams.get('address');
+  if (challenged !== signerAddress) return `the challenge was issued for ${challenged}, not for ${signerAddress}`;
+  if (request.address.toLowerCase() !== signerAddress.toLowerCase())
+    return `the page asks for the account ${request.address}, not for ${signerAddress}`;
+  if (!Buffer.from(messageBytes(request.message)).equals(Buffer.from(issued.challenge, 'utf8')))
+    return 'the page asks to sign another message than the challenge the API issued';
+  return undefined;
+}
+
+/**
+ * The signature of the challenge the API issued, given only when the page asks for exactly that challenge, from the
+ * API the run tests, for the signer's account. Every other request gets no signature: the key signs nothing the page
+ * chose.
+ */
+export function signIssuedChallenge(signer: EvmSigner, issued: IssuedChallenge, request: SignRequest): string {
+  const mismatch = challengeMismatch(signer.address, issued, request);
+  if (mismatch !== undefined) throw new Error(`No signature: ${mismatch}`);
+  return signer.signMessage(request.message);
 }
 
 /** A fresh private key from 32 random bytes, folded into [1, N) (the bias is below 2^-127). */
