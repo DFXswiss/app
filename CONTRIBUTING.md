@@ -635,8 +635,9 @@ build with the switch off has it.
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
   and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
-  also needs `walletManagement`) run with the test switch set `test.json` (see
-  [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
+  also needs `walletManagement`) depend on this switch: the first two follow it in the switch set of the run (while it is
+  off they prove that the settings show no "Imported wallets" row and nothing reaches the imported-seed routes), the last
+  runs with the test switch set `test.json` (see [Feature configuration](#feature-configuration)). Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
 - The pre-computed portfolio of the passkey desk has no switch in this app, because it depends on wallet-api
@@ -867,8 +868,8 @@ build with the switch off has it.
   account through the SDK. When it is off, `/wallet/support` and its two pages answer 404 like an unknown path
   (`featureRoute` in `src/App.tsx`), the settings show no entry (with `walletSettingsGroups` on, the FAQ row as before),
   and no request of the support goes out; `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-settings-sheet.test.tsx`
-  and `src/__tests__/passkey-desk.test.tsx` test both positions, and `e2e-stack/specs/wallet-support.spec.ts` runs the
-  pages with it on, as the test switch set has it. The runtime override `window.__dfxWalletSupportOff` (above) takes
+  and `src/__tests__/passkey-desk.test.tsx` test both positions, and `e2e-stack/specs/wallet-support.spec.ts` follows
+  it in the switch set of the run: the pages while it is on, no entry, no page and no request while it is off. The runtime override `window.__dfxWalletSupportOff` (above) takes
   only its settings entry away.
 - `walletPullToRefresh` (reload of the DFX Web Wallet home in the installed app, which has no browser bar and no reload
   of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
@@ -992,7 +993,8 @@ build with the switch off has it.
   place API for `shopType=SPAR` and shows the address and the description of a shop in its popup, and the address in
   the name of its pin. When it is off, the map asks for `shopName=SPAR` and shows neither. The place API belongs to
   OpenCryptoPay, not to the DFX API or wallet-api, so the switch is in this app.
-  `src/__tests__/spar-place-map.test.tsx` tests both positions.
+  `src/__tests__/spar-place-map.test.tsx` tests both positions, and the SPAR case of
+  `e2e-stack/specs/payment-links.spec.ts` follows it in the switch set of the run.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
