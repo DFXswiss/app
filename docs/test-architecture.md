@@ -2117,9 +2117,12 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
   paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
-  Case 11 leaves a payment with a fixed amount before the confirmation and pays the same invoice after a second scan;
-  wallet-api closed the first send unsigned. While the installed wallet package has no `cancelSend`
-  (DFXswiss/packages#430) it proves only that such a scan creates nothing before Continue, and records the position.
+  Case 11 proves that a payment with a fixed amount starts by itself, that wallet-api closes it unsigned when it is left
+  while preparing or at the offer, and that the same invoice, scanned again right after Back from the offer, is paid by
+  a send of its own. A new scan while the left payment is still being prepared is not here
+  (`src/__tests__/passkey-spark-send-back.test.tsx`). The case is skipped while the pinned wallet package has no
+  `cancelSend` (DFXswiss/packages#430, the constant `CANCEL_SEND` of the spec); case 12 then proves that such a scan
+  creates nothing before Continue. With the wrong value of the constant one of the two fails.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
 - **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a DFX Web Wallet, the

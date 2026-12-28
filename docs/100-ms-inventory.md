@@ -190,6 +190,17 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | Page `/partner-dashboard` with the statistics after a company sign-in            | -                                      | no stack sends the signal `canViewPaymentSummary`, and only the full-stack harness at production volume delivers it, a heavy run the owner holds | a run of `full-stack-e2e.yml` on `develop` of the app and of an API that sends the signal, at a volume like production's, that records this time, started by a person once the owner releases the heavy runs | DFXswiss/app#2477 |
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                      | DFXswiss/app#2477 |
 
+- **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
+  payment, `POST /v1/wallet/spark/send`.** With a wallet package that has `cancelSend` (DFXswiss/packages#430) the view
+  sends the call by itself for a code with a fixed amount, after `POST /v1/wallet/destination` answered: the call pays
+  only the destination that answer checked, so the two cannot run side by side. Receiver and amount show with the first
+  answer; only the fee and the total wait for the preparation. Reason: the view needs a signed-in passkey wallet, a
+  scanned code and wallet-api's Spark service, which the stack of `scripts/response-times/measure.js` does not have; at
+  a volume like production's only the full-stack harness delivers the figure, a heavy run the owner holds. Run that
+  delivers the figure: a run of `full-stack-e2e.yml` on `develop` at a volume like production's that records these
+  times, once the owner releases the heavy runs; cases 11 and 12 of `e2e-stack/specs/spark-lightning.spec.ts` open the
+  view. Entered by DFXswiss/app#2609.
+
 ## Open calls
 
 Calls the app makes that cannot answer within 100 ms by their nature. This list grants nothing: only the owner decides

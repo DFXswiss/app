@@ -41,9 +41,11 @@
  *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
- * 11. an invoice with an amount is prepared by itself; left before the confirmation, its send is closed unsigned and the
- *    same invoice, scanned again, is paid. While the app's wallet package cannot cancel (no `cancelSend`,
- *    DFXswiss/packages#430), the view asks Continue instead, and the case checks that nothing is created before it.
+ * 11. an invoice with an amount is prepared by itself; left before the confirmation, its send is closed unsigned, and the
+ *    same invoice, scanned again right after Back, is paid; skipped while the app's pinned wallet package cannot cancel
+ *    (`CANCEL_SEND` below);
+ * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
+ *    once the pinned package can cancel.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -102,6 +104,11 @@ test.use({ launchOptions: { args: sparkBrowserArgs() } });
 // The DEV build is a mainnet build, whose destination check refuses the harness's regtest addresses: a valid
 // mainnet address, which nothing here pays.
 const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+
+// Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#430); 2.0.0-beta.15 has not. The
+// version bump that brings it sets this to true. It is never read from the screen: with the wrong value case 11 or 12
+// fails.
+const CANCEL_SEND = false;
 
 const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
 const CONFIRM = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm$/;
@@ -643,30 +650,18 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
   test('11. an invoice with an amount left before the confirmation is closed unsigned, and the same invoice scanned again is paid', async () => {
     test.setTimeout(600_000);
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(!CANCEL_SEND, 'the pinned @dfx.swiss/react has no cancelSend: case 12 checks this position');
     await followDestinationCheck();
     const page = a.page;
     if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
     const sendsBefore = (await sparkSends(a.accountId)).length;
     const { invoice, receive } = await invoiceOfR(1_700, 'left and scanned again');
+
+    // The scan starts the preparation without Continue. Left as soon as wallet-api holds the send: closed unsigned.
     await showOnCamera(invoice);
     await scan(page);
-
-    // The tests image does not hold the app's packages, so the position is read from the first view of the scan.
-    const entry = page.getByTestId('passkey-spark-send-entry');
-    const started = page.getByTestId(/^passkey-spark-send-(payment|confirm)$/);
-    await expect(entry.or(started).first()).toBeVisible({ timeout: 90_000 });
-    const cancels = !(await entry.isVisible());
-    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${cancels ? 'on' : 'off'}` });
-    if (!cancels) {
-      await expect(entry.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
-      await page.waitForTimeout(5_000);
-      expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
-      await backToDesk(page);
-      await leaveReceive(r.page);
-      return;
-    }
-
-    // Left as soon as wallet-api holds the send: it is closed without a signature.
+    await expect(page.getByTestId(/^passkey-spark-send-(payment|confirm)$/).first()).toBeVisible({ timeout: 90_000 });
     await expect
       .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).length, { timeout: 60_000 })
       .toBe(1);
@@ -675,17 +670,47 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore))[0].status, { timeout: 60_000 })
       .toBe('refused');
 
+    // Left at the offer and scanned again right after Back, with no wait for the close: a second send of its own is
+    // paid. A send that is still being prepared would be taken over by the new scan instead, and so would one that was
+    // never closed, so the offer has to be there before Back.
+    await showOnCamera(invoice);
+    await scan(page);
+    expect((await readSparkOffer(page)).amount).toBe(1_700);
+    await backToDesk(page);
     const again = await payScanned(a, invoice);
     expect(again.offer.amount).toBe(1_700);
     expect(again.end.outcome).toBe('published');
     await expectReceivePaid(receive);
     await leaveReceive(r.page);
     await backToDesk(page);
-    const [left, paid, ...more] = await sparkSendsSince(a.accountId, sendsBefore);
-    expect(more).toHaveLength(0);
-    expect(left.signed_at).toBeNull();
-    expect(left.published_at).toBeNull();
-    expect(paid.status).toBe('published');
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status), {
+        timeout: 60_000,
+      })
+      .toEqual(['refused', 'refused', 'published']);
+    const left = (await sparkSendsSince(a.accountId, sendsBefore)).slice(0, 2);
+    expect(left.map((send) => [send.signed_at, send.published_at])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
+  });
+
+  test('12. without cancelSend in the pinned package an invoice with an amount waits for Continue, and nothing is created before it', async () => {
+    test.setTimeout(600_000);
+    test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
+    test.skip(CANCEL_SEND, 'the pinned @dfx.swiss/react has cancelSend: case 11 checks this position');
+    await followDestinationCheck();
+    const page = a.page;
+    const sendsBefore = (await sparkSends(a.accountId)).length;
+    const { invoice } = await invoiceOfR(1_700, 'waits for Continue');
+    await showOnCamera(invoice);
+    await scan(page);
+    const entry = page.getByTestId('passkey-spark-send-entry');
+    await expect(entry.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled({ timeout: 90_000 });
+    await page.waitForTimeout(5_000);
+    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(0);
+    await backToDesk(page);
+    await leaveReceive(r.page);
   });
 });
 
