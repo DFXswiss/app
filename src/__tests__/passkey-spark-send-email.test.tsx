@@ -30,7 +30,8 @@ jest.mock('@dfx.swiss/react', () => {
         () =>
           new actual.SparkWalletStore({
             session,
-            checkDestination: async (request: { input: string }) => mockAnswers[request.input],
+            // A new answer object for each check, as wallet-api's client gives it.
+            checkDestination: async (request: { input: string }) => ({ ...mockAnswers[request.input] }),
             refreshMs: 0,
           }),
         [session],
@@ -196,7 +197,7 @@ async function settle(): Promise<void> {
   });
 }
 
-// The scope of the open session with the case's session, the scan of code A and Continue: the confirm step.
+// The scope of the open session with the case's session, the scan of code A, whose payment is prepared by itself: the confirm step.
 async function confirmStep(open: OpenPasskey, ending: Ending): Promise<HTMLElement> {
   window.__dfxHandbookSpark = gatedSession(ending) as unknown as NonNullable<Window['__dfxHandbookSpark']>;
   const view = render(
@@ -208,8 +209,6 @@ async function confirmStep(open: OpenPasskey, ending: Ending): Promise<HTMLEleme
   await act(async () => {
     await (mockStore.current as SparkWalletStore).checkDestination('code A');
   });
-  await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   await settle();
   return view.container;
 }

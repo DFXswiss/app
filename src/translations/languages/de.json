@@ -1818,6 +1818,7 @@
     "Check again": "Erneut prüfen",
     "Show the payment that is on its way": "Zahlung anzeigen, die unterwegs ist",
     "Preparing the payment…": "Zahlung wird vorbereitet…",
+    "Not known yet": "Noch nicht bekannt",
     "The fee changed. Nothing was sent. Check the new offer.": "Die Gebühr hat sich geändert. Es wurde nichts gesendet. Prüfe das neue Angebot.",
     "This amount is too large to send in one payment. Enter a smaller amount.": "Dieser Betrag ist zu gross für eine einzelne Zahlung. Gib einen kleineren Betrag ein.",
     "The signature of your device for this payment was too large to be stored. Nothing was sent. Please try again.": "Die Signatur deines Geräts für diese Zahlung war zu gross, um gespeichert zu werden. Es wurde nichts gesendet. Bitte versuche es noch einmal.",

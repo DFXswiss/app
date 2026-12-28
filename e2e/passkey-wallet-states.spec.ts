@@ -4710,11 +4710,22 @@ async function openLightning(
   return view;
 }
 
-// The invoice with its own amount, Continue: the send is handed to the Spark session.
+// The invoice with its own amount: the view hands the send to the Spark session by itself, without a Continue.
 async function startLightning(page: Page, fixture: SparkFixture): Promise<Locator> {
-  const view = await openLightning(page, fixture, LN_FIXED);
-  await view.getByRole('button', { name: 'Continue', exact: true }).click();
-  return view;
+  return openLightning(page, fixture, LN_FIXED);
+}
+
+// The header Back leaves a payment that is still under way, and the next code is entered: wallet-api answers it as a
+// Spark address. Its view pays nothing while the earlier payment is not over.
+async function enterNextCode(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  await page.route('**/v1/wallet/destination', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LN_ADDRESS) }),
+  );
+  await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Enter address' });
+  await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(String(LN_ADDRESS.normalized));
+  await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
 }
 
 test.describe('Passkey send destination states', () => {
@@ -4907,11 +4918,15 @@ test.describe('Passkey send destination states', () => {
 });
 
 test.describe('Passkey Lightning payment states', () => {
-  test('shows an invoice with its amount and expiry and asks for nothing', async ({ page }) => {
+  test('shows an invoice with its amount and expiry at once while its payment is prepared, without a Continue', async ({
+    page,
+  }) => {
     const view = await openLightning(page, SPARK_RUNNING, LN_FIXED);
     await expect(view.getByText('21000 sats', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    await expect(view.getByText('Not known yet', { exact: true })).toHaveCount(2);
     await expect(view.getByRole('textbox')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-lightning-invoice.png');
   });
 
@@ -4925,8 +4940,8 @@ test.describe('Passkey Lightning payment states', () => {
       `bitcoin:?amount=0.000042&lightning=${LN_INVOICE_OPEN}`,
     );
     await expect(view.getByTestId('passkey-spark-send-amount-from-code')).toBeVisible();
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
     await expect(view.getByRole('textbox')).toHaveCount(0);
-    await expect(view.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
     await shot(page, 'passkey-lightning-amount-from-code.png');
   });
 
@@ -4941,6 +4956,7 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(view.getByRole('note')).toHaveText(
       'The code names another amount (99000 sats). The amount of the invoice is paid.',
     );
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
     await shot(page, 'passkey-lightning-amount-other.png');
   });
 
@@ -4963,9 +4979,14 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-address.png');
   });
 
-  test('says that the payment is being prepared', async ({ page }) => {
-    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
+  test('prepares a payment with an entered amount on Continue, and shows the amount as entered', async ({ page }) => {
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: 'hold' }, LN_OPEN, { prices: true });
+    await view.getByRole('button', { name: 'CHF', exact: true }).click();
+    await view.getByLabel('Amount (CHF)').fill('10.50');
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveCount(0);
+    await view.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    await expect(view.getByText('10.50 CHF', { exact: true })).toBeVisible();
     await shot(page, 'passkey-lightning-preparing.png');
   });
 
@@ -5020,27 +5041,6 @@ test.describe('Passkey Lightning payment states', () => {
       'Exchanging sats with the service provider…',
     );
     await shot(page, 'passkey-lightning-swapping.png');
-  });
-
-  // The header Back leaves a payment that is still under way, and the next code is entered: wallet-api answers it as
-  // a Spark address. Its view pays nothing while the earlier payment is not over.
-  async function enterNextCode(page: Page): Promise<void> {
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await page.route('**/v1/wallet/destination', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(LN_ADDRESS) }),
-    );
-    await region(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Enter address' });
-    await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(String(LN_ADDRESS.normalized));
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  }
-
-  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
-    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
-    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
-    await enterNextCode(page);
-    await expect(page.getByTestId('passkey-spark-send-earlier')).toHaveText('The earlier payment is being closed.');
-    await shot(page, 'passkey-lightning-earlier.png');
   });
 
   test('says that the earlier payment the user confirmed is on its way', async ({ page }) => {
@@ -5515,6 +5515,16 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await expect(list.getByRole('button', { name: 'Scan the code again', exact: true })).toHaveCount(1);
     await expect(list).toContainText('this device does not hold the code it was started with');
     await shot(page, 'passkey-lightning-open-list.png');
+  });
+
+  // A payment taken up from the list is not cancelled when its view is left: the view of the next code waits for it.
+  test('says that the earlier payment is being closed while it was not confirmed', async ({ page }) => {
+    const list = await openList(page, { ...SPARK_RUNNING, send: 'hold', openSends: [openSend()] });
+    await list.getByRole('button', { name: 'Continue this payment', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+    await enterNextCode(page);
+    await expect(page.getByTestId('passkey-spark-send-earlier')).toHaveText('The earlier payment is being closed.');
+    await shot(page, 'passkey-lightning-earlier.png');
   });
 
   // Security review A1: wallet-api lists a payment this device signed before as unsigned again; the package lists it

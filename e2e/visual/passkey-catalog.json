@@ -3078,7 +3078,7 @@
       "id": "lightning-invoice",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-invoice",
-      "description": "Lightning payment: an invoice with its amount and expiry, nothing to enter, Continue"
+      "description": "Lightning payment: an invoice with its amount and expiry at once while its payment is prepared by itself; the fee and the total are not known yet"
     },
     {
       "id": "lightning-amount-from-code",
@@ -3120,7 +3120,7 @@
       "id": "lightning-preparing",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing",
-      "description": "Preparing the payment…"
+      "description": "Preparing the payment… after Continue: the receiver and the amount as entered in the display currency; the fee and the total are not known yet"
     },
     {
       "id": "lightning-confirm",
@@ -3144,7 +3144,7 @@
       "id": "lightning-earlier",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier",
-      "description": "The view of the next code while the earlier payment, not confirmed yet, is still being prepared: The earlier payment is being closed."
+      "description": "The view of the next code while an earlier payment taken up from the unfinished ones, not confirmed yet, is still being prepared: The earlier payment is being closed."
     },
     {
       "id": "lightning-earlier-on-way",

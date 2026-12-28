@@ -549,6 +549,7 @@ const sendDestinationKeys = [
   'Check again',
   'Show the payment that is on its way',
   'Preparing the payment…',
+  'Not known yet',
   // A send of an earlier code: one that is closed, and one the user confirmed that is followed to its end.
   'The earlier payment is being closed.',
   'The earlier payment is on its way.',

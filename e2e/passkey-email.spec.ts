@@ -379,7 +379,7 @@ async function openLightningConfirm(page: Page, restart: boolean): Promise<void>
   const dialog = page.getByRole('dialog', { name: 'Enter address' });
   await dialog.getByRole('textbox', { name: 'Address or invoice' }).fill(LN_INVOICE);
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByTestId('passkey-spark-send-entry').getByRole('button', { name: 'Continue', exact: true }).click();
+  // The invoice names its amount, so its payment is prepared by itself.
   await expect(page.getByTestId('passkey-spark-send-confirm')).toBeVisible({ timeout: 60000 });
 }
 
