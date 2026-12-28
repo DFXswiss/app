@@ -150,9 +150,11 @@ import {
   type SendResult,
   type SendReview,
 } from './passkey-transfer';
+import { knownBitcoinTx } from './passkey-tx-detail';
+import type { KnownTransaction } from './passkey-tx-pending';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { businessPending, type BusinessEntry } from './passkey-business';
+import { businessPending, knownEntry, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import {
   fiatAfterLinkSnapshot,
@@ -252,8 +254,11 @@ export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => 
 // frames them like its own screen, the content on top and Try again pinned as the main button at the bottom. It answers
 // undefined for a page it does not frame; the wallet then shows the states as they are.
 // `testId` names the framed state as a whole.
+// `waiting`: the page only waits (its text for a screen reader). The frame then shows the page's own form with
+// placeholders for the values instead of `content`, which stays for a page whose frame could not be loaded.
 export interface WalletTradeFrame {
   content: JSX.Element;
+  waiting?: string;
   action?: { label: string; disabled: boolean; onClick: () => void };
   testId?: string;
 }
@@ -472,6 +477,8 @@ export interface PasskeyDeskProps {
   // Requests the code of the KYC flow (connect-wrapper.tsx). The desk calls it as soon as the KYC page is shown, beside
   // the page's DFX sign-in, so the code is not requested only after the sign-in (docs/100-ms-rule.md).
   kycCode?: () => void;
+  // A history row opens the page of `id`: what the row shows of it (none where the page may show other figures).
+  onOpenTransaction?: (id: string, known?: KnownTransaction) => void;
   onCancel: () => void;
   onHome?: () => void;
   onRevoked: () => void;
@@ -574,6 +581,7 @@ export default function PasskeyDesk({
   supportCode,
   kyc,
   kycCode,
+  onOpenTransaction,
 }: PasskeyDeskProps): JSX.Element {
   const { translate, locale, language } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -2201,7 +2209,7 @@ export default function PasskeyDesk({
           <p className="text-base leading-[1.5] text-dfxGray-800">{t(DFX_CONNECTING)}</p>
         </div>
       );
-      return framed({ content: pending, testId: 'passkey-trade-pending-fit' }) ?? pending;
+      return framed({ content: pending, waiting: t(DFX_CONNECTING), testId: 'passkey-trade-pending-fit' }) ?? pending;
     }
     const notice = (
       <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
@@ -2378,8 +2386,15 @@ export default function PasskeyDesk({
     if (current === 'referral' || current === 'kyc') return dfxPage(current);
     if (isSupportPage(current)) return dfxPage(current);
     if (isTradePage(current)) {
+      // While the mode or the config is read, a framed page shows its form with placeholders, as during its sign-in below.
+      const tradeWaiting = () =>
+        tradeFrame?.(current, {
+          content: modeLoadingView,
+          waiting: t(MODE_LOADING),
+          testId: 'passkey-trade-pending-fit',
+        }) ?? modeLoadingView;
       // Bank trades are available only on the effective Mainnet, after resolving the account preference.
-      if (mode === undefined) return modeLoadingView;
+      if (mode === undefined) return tradeWaiting();
       if (mode === 'testnet') {
         return (
           <p role="status" data-testid="passkey-trade-testnet" className="px-4 pt-4 text-base text-dfxGray-800">
@@ -2394,24 +2409,23 @@ export default function PasskeyDesk({
       // keeps its page (as offline): it was started on an offered chain, and its result or its resubmission must stay
       // reachable. Once a config answer says that Bitcoin Onchain is not offered, the page says so, held payment or not.
       if (families === undefined && !tradeBusy && !tradeOutcomeShown) {
+        if (!configFailedNow) return tradeWaiting();
         // A failed config read of the fitted bank purchase stands in its frame like its failed sign-in (tradeFrame, see
         // WalletTradeFrameSlot): the same notice box and text class as "DFX could not be reached" on top, without a
         // padding of its own, and Try again as the main button at the bottom.
-        const framedFailure = configFailedNow
-          ? tradeFrame?.(current, {
-              content: (
-                <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
-                  <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
-                    {t('This wallet could not be loaded. Please try again.')}
-                  </p>
-                </div>
-              ),
-              action: { label: t('Try again'), disabled: busy || refreshing, onClick: refreshHome },
-              testId: 'passkey-config-failed',
-            })
-          : undefined;
+        const framedFailure = tradeFrame?.(current, {
+          content: (
+            <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]">
+              <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
+                {t('This wallet could not be loaded. Please try again.')}
+              </p>
+            </div>
+          ),
+          action: { label: t('Try again'), disabled: busy || refreshing, onClick: refreshHome },
+          testId: 'passkey-config-failed',
+        });
         if (framedFailure) configFailureFramed = true;
-        return framedFailure ?? waitingView;
+        return framedFailure ?? configFailedView;
       }
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
@@ -2662,6 +2676,8 @@ export default function PasskeyDesk({
   };
   // A row of the history that is such a payment (its own row, a row of the Bitcoin history, or a pending entry of the
   // merged history) opens that payment's Bitcoin page; every other row opens its own page.
+  const translateHome = (key: string, values?: Record<string, string | number>) =>
+    translate('screens/home', key, values);
   const openHistoryRow = (id: string, entry?: BusinessEntry) => {
     const payment =
       entry === undefined || businessPending(entry.state)
@@ -2683,6 +2699,14 @@ export default function PasskeyDesk({
         : undefined;
     const handed = payment ?? pending;
     const page = handed ? txPageId(handed, opaqueIds) : undefined;
+    // The page shows what this row knows of the entry until its own answer is in.
+    const target = page ?? id;
+    onOpenTransaction?.(
+      target,
+      entry && !page
+        ? knownEntry(entry, translateHome, locale)
+        : account && knownBitcoinTx(account, target, opaqueIds, translateHome, locale),
+    );
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
   };

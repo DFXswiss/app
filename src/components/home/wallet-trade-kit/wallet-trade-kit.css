@@ -534,6 +534,35 @@
     color: #d6dbe2; /* dfxGray-500 */
   }
 
+  /* A value that still loads (Placeholder of trade-parts.tsx): lower than the capitals of its line, so the line keeps the
+     height it has with the value. It does not move. */
+  .wtk-placeholder {
+    display: inline-block;
+    max-width: 100%;
+    height: 0.7em;
+    border-radius: 0.35em;
+    background: var(--glass-divider, #d6dbe2); /* dfxGray-500 */
+    vertical-align: baseline;
+  }
+
+  /* The same bar drawn behind a stand-in text, which breaks into lines as its value does. */
+  .wtk-placeholder-text .wtk-iban-group,
+  .wtk-placeholder-text .wtk-iban:not(:has(.wtk-iban-group)) {
+    background: linear-gradient(var(--glass-divider, #d6dbe2) 0 0) center / 100% 0.7em no-repeat; /* dfxGray-500 */
+    color: transparent;
+    user-select: none;
+  }
+
+  .wtk-unit-icon > .wtk-placeholder {
+    border-radius: 50%;
+  }
+
+  /* Nothing can be copied while the bank details change. */
+  .wtk-list[aria-busy='true'] .wtk-copy {
+    opacity: 0.4;
+    cursor: default;
+  }
+
   .wtk-unit {
     display: inline-flex;
     flex: none;
@@ -1084,6 +1113,12 @@
 
   .wtk-qr-square img {
     object-fit: contain;
+  }
+
+  /* The place of the QR code while the bank details change. */
+  .wtk-qr-placeholder {
+    border-radius: 12px;
+    background: var(--glass-divider, #eaecf0); /* dfxGray-400 */
   }
 
   /* The confirmation. */

@@ -97,6 +97,7 @@ import {
   type TxPair,
   type TxRecipient,
 } from './passkey-tx-breakdown';
+import PasskeyTxPending, { type KnownTransaction } from './passkey-tx-pending';
 import { createWalletClient } from './wallet-client';
 
 // The outbox states of a version that is still on its way.
@@ -382,6 +383,35 @@ function viewOfAnswer(answer: SpeedUpAccount, id: string, opaque: boolean): View
   return { status: 'missing', capped: answer.historyComplete === false };
 }
 
+// What the page of `id` shows at once when its history row opened it, from the answer that row came from, exactly as the
+// loaded page shows it. None where the page may name figures of another transaction than the row: a payment with a
+// faster version, a cancelling replacement, or an id that answer does not hold.
+export function knownBitcoinTx(
+  answer: SpeedUpAccount,
+  id: string,
+  opaque: boolean,
+  t: Translate,
+  locale: string,
+): KnownTransaction | undefined {
+  const view = viewOfAnswer(answer, id, opaque);
+  if (view.status !== 'found') return undefined;
+  const { row, payment, payments, history, sending } = view;
+  if (payment && (isCancellationRow(payment) || shownCancellation(payment, payments, history, row).hasFaster)) {
+    return undefined;
+  }
+  const { title, status, waiting } = entryStatus(row, payment, sending);
+  const sale = pageSale(row, payment);
+  return {
+    title: t(title),
+    amount: formatSignedBtc(row.netAmount),
+    proceeds: sale && saleProceedsText(sale),
+    tone: waiting ? 'pending' : row.direction === 'incoming' ? 'in' : undefined,
+    status: status ? t(status) : txStatus(row, t),
+    statusTone: waiting ? 'pending' : undefined,
+    date: txDate(row, t, locale),
+  };
+}
+
 // Speed up (wallet-api's bitcoinSpeedUp) with the gates of Cancel payment: no version in a block and wallet-api's answer
 // that it is possible now (`speedUp.possible`): for a payment of the account by a replacement (also a child of this
 // wallet, which wallet-api sends and speeds up like any payment), for any other transaction that pays the wallet
@@ -410,10 +440,13 @@ function speedUpOfferOf(view: View): BitcoinSpeedUpTarget | undefined {
 // wallet home, and the txid is never looked up.
 export default function PasskeyTxDetail({
   id,
+  known,
   onBack,
   onUnknown,
 }: {
   id: string;
+  // What the history row that opened the page showed of the entry: shown until the answer is in; none for a link.
+  known?: KnownTransaction;
   onBack: () => void;
   onUnknown: () => void;
 }): JSX.Element {
@@ -779,7 +812,11 @@ export default function PasskeyTxDetail({
   const network = open?.bitcoinNetwork ?? 'mainnet';
   const button =
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-  const title = shown ? t(shown.title) : view.status === 'missing' ? t(TX_NOT_FOUND) : t('Transaction');
+  const title = shown
+    ? t(shown.title)
+    : view.status === 'missing'
+      ? t(TX_NOT_FOUND)
+      : (view.status === 'loading' && known?.title) || t('Transaction');
 
   const name = (
     <h1
@@ -825,11 +862,7 @@ export default function PasskeyTxDetail({
         {glass && name}
       </div>
       {!glass && name}
-      {view.status === 'loading' && (
-        <p role="status" className="py-5 text-dfxGray-700">
-          {t('Loading transaction…')}
-        </p>
-      )}
+      {view.status === 'loading' && <PasskeyTxPending known={known} dateLabel={t('Date')} t={t} />}
       {view.status === 'error' && (
         <div className="py-5 text-dfxRed-150">
           <p role="alert">{t(TX_LOAD_ERROR)}</p>
@@ -1147,6 +1180,13 @@ export function txStatus(row: PasskeyBitcoinHistoryRow, t: Translate): string {
   return t('Confirmed ({{count}} confirmations)', { count: row.confirmations });
 }
 
+// When the transaction was in a block.
+function txDate(row: PasskeyBitcoinHistoryRow, t: Translate, locale: string): string {
+  return typeof row.time === 'number'
+    ? new Date(row.time * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
+    : t('Not yet in a block');
+}
+
 function TxFacts({
   row,
   status,
@@ -1186,13 +1226,7 @@ function TxFacts({
       value: status ? t(status) : txStatus(row, t),
       pending: waiting,
     },
-    {
-      label: t('Date'),
-      value:
-        typeof row.time === 'number'
-          ? new Date(row.time * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
-          : t('Not yet in a block'),
-    },
+    { label: t('Date'), value: txDate(row, t, locale) },
   ];
   if (amounts) {
     // A sent payment: what reached the recipient, the network fee and the total that left the wallet, each on its own. A

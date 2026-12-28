@@ -1895,6 +1895,44 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1', { state: { payment: true } });
   });
 
+  // The page a row opens shows at once what the row knows (passkey-tx-pending.tsx); the values never go through the
+  // navigation.
+  it('hands the page of a row what the row knows of it: a merged entry, and a Bitcoin payment', async () => {
+    const onOpenTransaction = jest.fn();
+    open();
+    const plain = await renderDesk({ onOpenTransaction });
+    mockNavigate.mockClear();
+    fireEvent.click(screen.getAllByRole('button', { name: /Received Bitcoin/ })[0]);
+    expect(onOpenTransaction).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ title: 'Received Bitcoin', tone: 'in', amount: expect.stringMatching(/^\+.* BTC$/) }),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${onOpenTransaction.mock.calls[0][0]}`);
+    plain.unmount();
+
+    withBusinessHistory(
+      jest.fn().mockResolvedValue({
+        entries: [
+          {
+            id: 'h7',
+            kind: 'buy',
+            state: 'completed',
+            time: '2026-12-01T10:30:00.000Z',
+            legs: [{ assetId: 'bitcoin:BTC', amount: '0.1', direction: 'in' }],
+            dfxReference: 'DFX-7',
+          },
+        ],
+        nextCursor: null,
+      }),
+    );
+    await renderDesk({ onOpenTransaction });
+    fireEvent.click(await screen.findByRole('button', { name: /Bought/ }));
+    expect(onOpenTransaction).toHaveBeenLastCalledWith(
+      'h7',
+      expect.objectContaining({ title: 'Bought', status: 'Completed', dfxStatus: true, date: expect.any(String) }),
+    );
+  });
+
   // The passkey gate follows wallet-api's transactionPasskeyConfirmation of the config the desk loads anyway, so a
   // payment from the desk asks wallet-api for no config of its own (passkey-transaction-gate.ts).
   it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
@@ -5068,6 +5106,7 @@ describe('PasskeyDesk', () => {
       // Waiting: the status inside the frame.
       expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
         content: expect.anything(),
+        waiting: 'Connecting to your DFX account…',
         testId: 'passkey-trade-pending-fit',
       });
       const framed = () => within(page('Buy')).getByTestId('trade-frame');
@@ -11037,6 +11076,33 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.getByTestId(shown)).toBeInTheDocument();
       expect(mockTradeCalls).not.toHaveBeenCalled();
       expect(mockConnect).not.toHaveBeenCalled();
+    });
+
+    // Before the mode or the config is known a framed page shows its form with placeholders, as during its sign-in; a
+    // page the slot does not frame keeps the loading view.
+    it.each(['mode', 'config'])('shows the form of a trade page while the %s is read', async (missing) => {
+      const tradeFrame = jest.fn<ReturnType<WalletTradeFrameSlot>, Parameters<WalletTradeFrameSlot>>((kind, frame) =>
+        kind === 'buy' ? <div data-testid="trade-frame">{frame.waiting}</div> : undefined,
+      );
+      offer(...DEV);
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      if (missing === 'mode') mockGetWalletSettings.mockReturnValue(new Promise(() => undefined));
+      else mockGetConfig.mockReturnValue(new Promise(() => undefined));
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({ tradeFrame }, '/wallet/buy');
+      await act(async () => undefined);
+      expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
+        content: expect.anything(),
+        waiting: expect.stringMatching(/\S/),
+        testId: 'passkey-trade-pending-fit',
+      });
+      expect(screen.getByTestId('trade-frame')).toHaveTextContent(/\S/);
+      expect(screen.queryByTestId('passkey-mode-loading')).not.toBeInTheDocument();
+      expect(mockConnect).not.toHaveBeenCalled();
+
+      await browse('/wallet/sell');
+      expect(screen.queryByTestId('trade-frame')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
     });
 
     // The fitted bank purchase (walletBuyFlow) never scrolls: a failed config read stands in its frame like its sign-in

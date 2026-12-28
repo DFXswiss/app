@@ -379,6 +379,10 @@ Beispiel statt **Unconfirmed** oder **Pending**; sonst steht die Zahlung als eig
 kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen
 oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen
 Zeile im Verlauf. Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
+Aus dem Verlauf geöffnet zeigt eine Transaktionsseite Titel, Betrag, Status und Datum der Zeile sofort; der Rest steht
+bis zur Antwort als Platzhalter, und die Antwort ersetzt auch die schon gezeigten Werte. Über einen Link geöffnet
+zeigt sie bis dahin nur Platzhalter, ebenso bei einer beschleunigten Zahlung und einer Stornierung, deren Seite andere
+Beträge nennen kann als die Zeile. Die App reicht die Werte nur im Arbeitsspeicher weiter.
 Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen diese Zahlungen trotzdem als Zeilen über
 **Loading transactions…** bzw. **Could not load transactions.**
 
@@ -1719,7 +1723,14 @@ Fenstergrösse und Ausrichtung; Kopfzeile und Hauptknopf bleiben sichtbar, die S
 
 Das Formular erscheint nur, solange die DFX-Sitzung die eigene der Wallet ist (angemeldet über die DFX Web Wallet mit
 ihrer DFX-Anmeldeadresse). Wird die Seite direkt geöffnet (Neuladen, Lesezeichen, Verlauf), meldet sie sich nach dem
-Entsperren selbst bei DFX an und bleibt auf derselben Adresse; bis dahin steht dort **Connecting to your DFX account…**.
+Entsperren selbst bei DFX an und bleibt auf derselben Adresse. Bis dahin steht das Formular schon an seinem Platz: die
+Überschriften stehen, jeder Wert (Betrag, Kurs, Guthaben, Auszahlungskonto) ist ein ruhiger Platzhalter gleicher Höhe,
+der Hauptknopf ist gesperrt, und ein Screenreader hört **Connecting to your DFX account…** bzw. **Loading offer**.
+Eingeben lässt sich der Betrag erst mit der DFX-Sitzung, weil er zum Angebot gehört. Beim Eintreffen der Werte
+verschiebt sich nichts. Fordert der Kunde auf Schritt 2 eine andere IBAN an, bleiben Betrag, Ansicht und
+Beschriftungen stehen; IBAN, Empfänger, Zahlungsreferenz und QR-Code der alten sind sofort aus der Seite entfernt, und
+bis die neuen da sind, lässt sich nichts kopieren und nichts bestätigen (**Updating the bank details…** für
+Screenreader). Hat die neue IBAN andere Zeilen (etwa keine Zahlungsreferenz), ändern sich die Zeilen erst dann.
 Schlägt die Anmeldung fehl, zeigt die Seite **DFX could not be reached** mit **Your wallet is fine. Try again in a
 moment.** und **Try again**. Konnte die Wallet ihre Konfiguration nicht laden, steht im selben Rahmen **This wallet
 could not be loaded. Please try again.** mit **Try again** als Hauptknopf. Solange eine bestätigte Zahlung der Wallet läuft, meldet sich die Seite nicht an und

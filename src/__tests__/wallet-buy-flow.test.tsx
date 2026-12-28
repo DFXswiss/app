@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 const mockQuote = jest.fn();
 const mockWriteClipboard = jest.fn();
@@ -103,7 +103,9 @@ jest.mock('../components/home/wallet-buy/wallet-buy-quote.hook', () => ({
 import WalletBuyFlow, {
   COPIED_MS,
   recipientLines,
+  TradeSignInFrame,
   WALLET_KYC_TEXTS,
+  withoutBankDetails,
 } from '../components/home/wallet-buy/wallet-buy-flow';
 
 const CHF = { name: 'CHF' };
@@ -266,7 +268,15 @@ describe('WalletBuyFlow', () => {
   it('loads the catalog, says when it could not and tries again, and says when the chain sells nothing', () => {
     const failed = quote({ catalog: 'failed' });
     const { update } = show(quote({ catalog: 'loading' }));
-    expect(screen.getByTestId('wallet-buy-loading')).toBeInTheDocument();
+    // The form stands in its place already, every value a placeholder and the main button busy.
+    const frame = screen.getByTestId('wallet-buy-loading');
+    expect(within(frame).getByRole('status')).toHaveTextContent('Loading offer');
+    for (const text of ['You spend', 'You get about', 'Exchange rate']) expect(frame).toHaveTextContent(text);
+    expect(frame.querySelectorAll('.wtk-placeholder').length).toBeGreaterThan(4);
+    const busy = within(frame).getByRole('button', { name: 'Continue to transfer' });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByTestId('spinner')).not.toBeInTheDocument();
 
     update(failed);
     expect(screen.getByTestId('wallet-buy-catalog-failed')).toHaveTextContent(
@@ -347,11 +357,32 @@ describe('WalletBuyFlow', () => {
   it('holds the button while the offer loads or is not final yet', () => {
     const { update } = show(quote({ state: { kind: 'loading' } }));
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
-    expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent('0');
+    // No amount is claimed while it loads: a placeholder, not a "0".
+    const received = screen.getByTestId('wallet-buy-received');
+    expect(received).toHaveTextContent(/^$/);
+    expect(received.querySelector('.wtk-placeholder')).toBeInTheDocument();
     expect(primary()).toBeDisabled();
+    expect(primary()).toHaveAttribute('aria-busy', 'true');
 
     update(quote({ state: { kind: 'quote', buy: buy(), final: false, key: 'k' } }));
     expect(primary()).toBeDisabled();
+    expect(received).toHaveTextContent('0.00114047');
+    expect(received.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+    expect(primary()).not.toHaveAttribute('aria-busy');
+  });
+
+  it('gives the page its frame: the form while a sign-in state waits, the notice with Try again when it failed', () => {
+    const onClick = jest.fn();
+    const { rerender } = render(<TradeSignInFrame waiting="Connecting" content={<p>note</p>} testId="pending" />);
+    const frame = screen.getByTestId('pending');
+    expect(within(frame).getByRole('status')).toHaveTextContent('Connecting');
+    expect(within(frame).getByRole('button', { name: 'Continue to transfer' })).toBeDisabled();
+    expect(screen.queryByText('note')).not.toBeInTheDocument();
+
+    rerender(<TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />);
+    expect(screen.getByText('note')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 
   it('shows the minimum and the maximum in the card', () => {
@@ -466,7 +497,7 @@ describe('WalletBuyFlow', () => {
   });
 
   // Every refusal or answer without an amount of its own leaves "You get about" empty (nothing announced); the "0" stays
-  // only while there is no amount yet and while the offer loads.
+  // only while there is no amount yet; while the offer loads, a placeholder takes its place.
   it.each([
     ['an error', { kind: 'error', message: 'Asset not found', unreachable: false }],
     [
@@ -485,7 +516,6 @@ describe('WalletBuyFlow', () => {
   it.each([
     ['no amount yet', { kind: 'idle' }],
     ['an amount it does not take', { kind: 'invalid' }],
-    ['a loading offer', { kind: 'loading' }],
   ])('keeps the 0 for %s', (_, state) => {
     show(quote({ state }));
     expect(screen.getByTestId('wallet-buy-received')).toHaveTextContent(/^0$/);
@@ -1380,16 +1410,115 @@ describe('WalletBuyFlow', () => {
     expect(value.switchProvider).toHaveBeenCalledWith('Yapeal');
 
     // The switch asks for a new quote: the old details are gone and nothing can be confirmed.
-    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
-    expect(screen.queryByTestId('wallet-buy-details')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-updating')).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('wallet-buy-updating')).toHaveTextContent('Updating the bank details…');
+    expect(screen.getByTestId('wallet-buy-iban')).not.toHaveTextContent('LI00');
     expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
     update(quote({ state: { kind: 'loading' } }));
     update(quote({ state: { kind: 'quote', buy: yapeal(), final: false, key: 'y' } }));
     expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
 
     update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
+    expect(screen.queryByTestId('wallet-buy-updating')).not.toBeInTheDocument();
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
     expect(screen.getByTestId('wallet-buy-transferred')).toBeEnabled();
+  });
+
+  // Nobody may pay to the account that is being replaced: while the new bank details load, no part of the old ones is
+  // anywhere in the document (text, attribute, QR code), and nothing can be copied or confirmed. The page stays: its
+  // amount, its view and its labels.
+  it('keeps the page and drops every old bank detail from the document while the new ones load', () => {
+    const old = buy({
+      ...((personalFrick().state as { buy: Record<string, unknown> }).buy as Record<string, unknown>),
+      name: 'Old Recipient',
+      street: 'Old Street',
+      number: '77',
+      zip: '9999',
+      city: 'Old City',
+      country: 'Old Country',
+      collectionAccount: { iban: 'LI5555555555555555555', bic: 'OLDCOLL1', bank: 'Bank Frick' },
+      collectionPaymentRequest: 'OLD-COLLECTION-QR',
+    });
+    // The spaces an IBAN shows with do not hide it from the check.
+    const details = [
+      old.iban,
+      old.bic,
+      old.remittanceInfo,
+      ...['Old Recipient', 'Old Street', '77', '9999', 'Old City', 'Old Country', 'LI555', 'OLDCOLL1'],
+      ...['OLD-COLLECTION-QR', 'Bank Frick', 'BCD'],
+    ].map((text) => String(text).replace(/\s/g, ''));
+    const present = () => {
+      const html = document.body.innerHTML.replace(/\s|<[^>]*wtk-iban-group[^>]*>|<\/span>/g, '');
+      return details.filter((text) => html.includes(text));
+    };
+    const held = {
+      state: { kind: 'quote', buy: old, final: true, key: 'f' },
+      showBank: true,
+      providerSwitchTarget: 'Yapeal',
+    };
+    const { update } = show(quote(held));
+    fireEvent.click(primary());
+    // The check sees them while they show.
+    expect(present()).toEqual(expect.arrayContaining(['LI0000000000000000000', '8A6F-2C1D-94B7', 'OldRecipient']));
+    const labels = () => Array.from(document.querySelectorAll('dt')).map((term) => term.textContent);
+    const before = labels();
+    const summary = screen.getByTestId('wallet-buy-summary');
+
+    // To the collection account of the same quote, then to the other provider.
+    fireEvent.click(screen.getByRole('button', { name: 'Show collection IBAN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(screen.getByTestId('wallet-buy-updating')).toBeInTheDocument();
+    expect(present()).toEqual([]);
+
+    // The same page: heading amount, view, labels and the amount row stand, every other value is a placeholder.
+    expect(screen.getByTestId('wallet-buy-summary')).toBe(summary);
+    expect(summary).toHaveTextContent('100.00 EUR');
+    expect(labels()).toEqual(before);
+    expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('100.00');
+    expect(screen.getByTestId('wallet-buy-view')).toBeInTheDocument();
+    const rows = Array.from(document.querySelectorAll('.wtk-list-row'));
+    expect(rows.filter((row) => row.querySelector('dd .wtk-placeholder'))).toHaveLength(rows.length - 1);
+    const copies = document.querySelectorAll<HTMLButtonElement>('.wtk-copy');
+    expect(copies).toHaveLength(rows.length);
+    copies.forEach((button) => expect(button).toBeDisabled());
+    fireEvent.click(copies[1]);
+    expect(mockWriteClipboard).not.toHaveBeenCalled();
+    expect(screen.getByTestId('wallet-buy-transferred')).toBeDisabled();
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('wallet-buy-details')).not.toHaveAttribute('data-quote-id');
+
+    // The QR view: no code, no payment text.
+    fireEvent.click(screen.getByRole('button', { name: 'QR Code' }));
+    expect(screen.queryByTestId('qr-code')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallet-buy-qr')).not.toHaveAttribute('data-qr-value');
+    expect(present()).toEqual([]);
+
+    // The new details, in the view the customer is on.
+    update(quote({ state: { kind: 'quote', buy: yapeal(), final: true, key: 'y' } }));
+    expect(screen.getByTestId('wallet-buy-qr')).toHaveAttribute('data-qr-value', QR_BILL_SVG);
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
+    expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4800');
+    expect(document.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+  });
+
+  it('leads back to the amount with the error and Try again when the new bank details do not come', () => {
+    const { update } = show(quote({ ...personalFrick(), providerSwitchTarget: 'Yapeal' }));
+    fireEvent.click(primary());
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    const failed = quote({ state: { kind: 'error', unreachable: true, message: 'down' } });
+    update(failed);
+    expect(screen.getByTestId('wallet-buy-error')).toHaveTextContent('DFX could not be reached');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(failed.retry).toHaveBeenCalled();
+  });
+
+  it('keeps which bank details a quote had, never the details', () => {
+    const held = buy({ bank: ' ', collectionAccount: { iban: 'LI5555555555555555555' } });
+    const gone = withoutBankDetails(held as never) as unknown as Record<string, unknown>;
+    expect(gone).toMatchObject({ id: 4711, iban: '…', bic: '…', name: '…', remittanceInfo: '…', paymentRequest: '…' });
+    expect(gone.bank).toBeUndefined();
+    expect(gone.collectionAccount).toBeUndefined();
   });
 
   // The quote of the provider switch replaces the held amount with its own requested amount, not with the rounded amount

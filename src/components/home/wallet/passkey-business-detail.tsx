@@ -36,6 +36,7 @@ import { useLiveVersion } from './passkey-live';
 import { fiatKey, isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS, SALE_PROCEEDS_ABOUT } from './passkey-sale';
 import { getOpenPasskey } from './passkey-session';
+import PasskeyTxPending, { type KnownTransaction } from './passkey-tx-pending';
 import { createWalletClient } from './wallet-client';
 
 export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
@@ -82,10 +83,13 @@ const TONES: Record<NonNullable<Fact['tone']>, string> = {
 // payment, also when the history resolves its opaque id. No id is parsed or stored.
 export default function PasskeyBusinessDetail({
   id,
+  known,
   onBack,
   fallback,
 }: {
   id: string;
+  // What the history row that opened the page showed of the entry: shown until the answer is in; none for a link.
+  known?: KnownTransaction;
   onBack: () => void;
   fallback: JSX.Element;
 }): JSX.Element {
@@ -177,7 +181,7 @@ export default function PasskeyBusinessDetail({
   const title =
     view.status === 'found'
       ? t(view.entry.state === 'unassigned' ? 'Unassigned bank deposit' : BUSINESS_TITLES[view.entry.kind])
-      : t('Transaction');
+      : (view.status === 'loading' && known?.title) || t('Transaction');
 
   const name = (
     <h1
@@ -223,11 +227,7 @@ export default function PasskeyBusinessDetail({
         {glass && name}
       </div>
       {!glass && name}
-      {view.status === 'loading' && (
-        <p role="status" className="py-5 text-dfxGray-700">
-          {t('Loading transaction…')}
-        </p>
-      )}
+      {view.status === 'loading' && <PasskeyTxPending known={known} dateLabel={t('Created')} t={t} />}
       {view.status === 'error' && (
         <div className="py-5 text-dfxRed-150">
           <p role="alert">{t(ENTRY_LOAD_ERROR)}</p>

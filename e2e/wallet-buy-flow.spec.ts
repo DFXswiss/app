@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './visual/fixtures';
+import { layoutOf } from './helpers/trade-fit';
 import { CHF_WITHOUT_PERSONAL_IBAN, openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
 
 /**
@@ -436,9 +437,12 @@ async function openForm(page: Page, scenario: BuyScenario, kycLevel?: number): P
 }
 
 async function quoted(page: Page): Promise<void> {
-  await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 30_000 });
+  await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED, { timeout: 30_000 });
   await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled();
 }
+
+// An amount of the offer: neither the "0" of no amount nor the empty placeholder of one that loads.
+const RECEIVED = /[1-9]/;
 
 async function openTransfer(page: Page, remittance = true): Promise<void> {
   await quoted(page);
@@ -461,10 +465,10 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   test('step 1 with an offer while the choice of the provider is open', async ({ page }) => {
     await page.clock.install();
     await openForm(page, 'provider-pending');
-    await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 5_000 });
+    await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED, { timeout: 5_000 });
     await page.clock.pauseAt((await page.evaluate(() => Date.now())) + PAUSE_LEAD_MS);
     const open = async (): Promise<void> => {
-      await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+      await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED);
       await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
       await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
       await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
@@ -562,9 +566,37 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await holdLoosest(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await openWalletBuy(page, 'signin-wait', { form: false });
-    await expect(page.getByTestId('passkey-trade-pending')).toBeVisible({ timeout: 30_000 });
+    // The form with placeholders, what it waits for as its status, the main button busy.
+    const pending = page.getByTestId('passkey-trade-pending-fit');
+    await expect(pending).toBeVisible({ timeout: 30_000 });
+    await expect(pending.getByRole('status')).toHaveText('Connecting to your DFX account…');
+    await expect(pending.getByRole('button', { name: 'Continue to transfer' })).toBeDisabled();
     await shot(page, 'wallet-buy-signin-pending-390.png');
     await fitsEverywhere(page, 'DFX sign-in waiting');
+  });
+
+  // The form stands in its final place from the first moment: nothing moves when the DFX session, the catalogue and
+  // the offer arrive, on any size.
+  test('step 1 keeps its place from the DFX sign-in to the offer', async ({ page }) => {
+    let signIn: () => void = () => undefined;
+    let quote: () => void = () => undefined;
+    const hold = {
+      signIn: new Promise<void>((resolve) => (signIn = resolve)),
+      quote: new Promise<void>((resolve) => (quote = resolve)),
+    };
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'ok', { form: false, hold });
+    await expect(page.getByTestId('passkey-trade-pending-fit')).toBeVisible({ timeout: 30_000 });
+    const waiting = await layoutOf(page, SIZES);
+    expect(waiting['390x844'].length).toBeGreaterThan(8);
+    signIn();
+    await expect(page.getByTestId('wallet-buy-form')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+    expect(await layoutOf(page, SIZES)).toEqual(waiting);
+    quote();
+    await quoted(page);
+    expect(await layoutOf(page, SIZES)).toEqual(waiting);
   });
 
   test('the DFX sign-in of the page when it fails', async ({ page }) => {
@@ -607,7 +639,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
     await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
     // The standard estimate with its rate and fees.
-    await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+    await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED);
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
     await shot(page, 'wallet-buy-kyc-390.png');
     await fitsEverywhere(page, 'kyc');
@@ -869,9 +901,23 @@ test.describe('wallet buy flow: waiting and refused states', () => {
     await openTransfer(page, false);
     // Right after it shows, without a change of size, the screen comes to rest.
     await expectRest(page, 'transfer with personal IBAN on first show', 'Show legacy Yapeal IBAN');
+    const before = await layoutOf(page, SIZES);
+    const iban = (await page.getByTestId('wallet-buy-iban').locator('dd').innerText()).trim();
+    const bic = (await page.getByTestId('wallet-buy-bic').locator('dd').innerText()).trim();
+    const recipient = (await page.getByTestId('wallet-buy-recipient').locator('dd').innerText()).trim();
     await page.getByRole('button', { name: 'Show legacy Yapeal IBAN' }).click();
     await expect(page.getByTestId('wallet-buy-updating')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-transferred')).toBeDisabled();
+    // The amount and every label stay in their places; no old bank detail is in the document, nothing can be copied.
+    await expect(page.getByTestId('wallet-buy-amount')).toContainText('100.00');
+    expect(await page.evaluate(() => document.body.textContent)).toMatch(/IBAN/);
+    const text = (await page.evaluate(() => document.documentElement.outerHTML)).replace(/<[^>]*>|\s/g, '');
+    for (const gone of [iban, bic, recipient]) {
+      expect(gone.length).toBeGreaterThan(3);
+      expect(text).not.toContain(gone.replace(/\s/g, ''));
+    }
+    for (const copy of await page.locator('.wtk-copy').all()) await expect(copy).toBeDisabled();
+    expect(await layoutOf(page, SIZES)).toEqual(before);
     await shot(page, 'wallet-buy-updating-390.png');
     await fitsEverywhere(page, 'updating the bank details');
     // The checks ran on the waiting state, before the quote deadline ended it (the next case drives the deadline).
@@ -1282,7 +1328,7 @@ for (const effect of ['on', 'off'] as const) {
     test('when the identity must be verified first', async ({ page }) => {
       await openForm(page, 'kyc', 10);
       await expect(page.getByTestId('wallet-buy-kyc')).toContainText('Verify identity', { timeout: 30_000 });
-      await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+      await expect(page.getByTestId('wallet-buy-received')).toHaveText(RECEIVED);
       await shots(page, 'kyc');
     });
 

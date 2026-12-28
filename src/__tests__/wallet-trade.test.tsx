@@ -437,7 +437,12 @@ describe('WalletTrade', () => {
     const onBusy = jest.fn();
     const onHolding = jest.fn();
     render(<WalletTrade kind="buy" blockchain="Bitcoin" onDone={onDone} onBusy={onBusy} onHolding={onHolding} />);
+    // Until its code is there: no spinner in the form's place, only the status for a screen reader.
+    expect(screen.getByRole('status')).toHaveTextContent('Loading offer');
+    expect(screen.getByRole('status')).toHaveClass('sr-only');
+    expect(screen.queryByTestId('trade-loading')).not.toBeInTheDocument();
     expect(await screen.findByTestId('wallet-buy-flow')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-trade-code-pending')).not.toBeInTheDocument();
     expect(mockFlowProps).toHaveBeenLastCalledWith({ blockchain: 'Bitcoin', onDone, onBusy, onHolding });
     expect(mockBuyProps).not.toHaveBeenCalled();
   });

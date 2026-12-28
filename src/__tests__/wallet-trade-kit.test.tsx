@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -1018,6 +1018,18 @@ describe('RateDisclosure', () => {
     expect(screen.getByTestId('wallet-trade-fees')).toHaveTextContent('Fees come with the offer.');
     fireEvent.click(toggle);
     expect(screen.queryByTestId('wallet-trade-fees')).not.toBeInTheDocument();
+  });
+
+  it('shows a placeholder for the rate while it loads and says so to a screen reader', () => {
+    const { rerender } = render(<RateDisclosure texts={texts} pending={pending} loading />);
+    const rate = screen.getByTestId('wallet-trade-rate');
+    expect(rate.querySelector('.wtk-placeholder')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(rate).getByText('Loading offer')).toHaveClass('sr-only');
+    // A rate that is known shows, whatever still loads.
+    const known = { rate: '1 BTC = 2 CHF', rows: [], disclaimer: '', disclaimerShort: '' };
+    rerender(<RateDisclosure texts={texts} pending={pending} loading quote={known} />);
+    expect(rate).toHaveTextContent('1 BTC = 2 CHF');
+    expect(rate.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
   });
 
   it('shows the rate, and the fee lines with their total, hint and both disclaimers only in the details', () => {

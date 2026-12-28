@@ -9,6 +9,7 @@ import type {
 } from '@dfx.swiss/core';
 import { bitcoinExplorerTxUrl, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { SALE_STATES } from './passkey-sale';
+import type { KnownTransaction } from './passkey-tx-pending';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
@@ -551,6 +552,23 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     pendingLabel: businessStateText(entry),
     statusLabel: businessFailed(entry.state) ? BUSINESS_STATES[entry.state] : undefined,
     ...(ONCHAIN_KINDS.has(entry.kind) && { onchain: true }),
+  };
+}
+
+// What the page of an entry shows at once when its history row opened it, exactly as that page shows it once loaded
+// (passkey-business-detail.tsx): title, amount, status and date of the entry itself.
+export function knownEntry(entry: BusinessEntry, t: Translate, locale: string): KnownTransaction {
+  const { title, amount, date } = businessRow(entry, t, locale);
+  const pending = businessPending(entry.state);
+  return {
+    title,
+    amount,
+    tone: pending ? 'pending' : undefined,
+    status: t(businessStateText(entry)),
+    statusTone: pending ? 'pending' : businessFailed(entry.state) ? 'failed' : undefined,
+    date: date || undefined,
+    // An entry with a DFX reference is a transaction of DFX, whose state the page names below its status.
+    dfxStatus: Boolean(entry.dfxReference),
   };
 }
 

@@ -285,6 +285,11 @@ export function AmountCard({
   );
 }
 
+// The place of a value the server has not answered yet: a quiet bar in the line of the value, which keeps its height.
+export function Placeholder({ width }: { width: string }): JSX.Element {
+  return <span className="wtk-placeholder" aria-hidden="true" style={{ width }} />;
+}
+
 // The arrow between the two amount cards.
 export function CardArrow(): JSX.Element {
   return (

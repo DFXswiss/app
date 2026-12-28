@@ -78,6 +78,8 @@ export interface WalletSellQuote {
   setAmount: (typed: string) => void;
   // What the wallet can spend of the asset; undefined while unknown (the wallet gives no answer).
   balance?: number;
+  // The wallet was asked for the balance and has not answered yet: the page keeps the line of the balance free.
+  balanceLoading: boolean;
   overBalance: boolean;
   currencies: Fiat[];
   currency?: Fiat;
@@ -144,6 +146,7 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false): Wall
   const [currencyName, setCurrencyName] = useState<string>();
   const [accountId, setAccountId] = useState<number>();
   const [balances, setBalances] = useState<AssetBalance[]>();
+  const [balanceLoading, setBalanceLoading] = useState(true);
   const [state, setState] = useState<WalletSellQuoteState>({ kind: 'idle' });
   const [retryToken, setRetryToken] = useState(0);
 
@@ -163,7 +166,9 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false): Wall
     if (!asset) return;
     let current = true;
     void getBalances([asset], undefined).then((answer) => {
-      if (current) setBalances(answer);
+      if (!current) return;
+      setBalances(answer);
+      setBalanceLoading(false);
     });
     return () => {
       current = false;
@@ -254,6 +259,7 @@ export function useWalletSellQuote(blockchain: Blockchain, paused = false): Wall
     amount,
     setAmount: (next) => setTyped(amountInput(amount, next)),
     balance,
+    balanceLoading,
     overBalance,
     currencies,
     currency,

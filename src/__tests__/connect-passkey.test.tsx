@@ -33,9 +33,19 @@ jest.mock('react-router-dom', () => ({
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
   __esModule: true,
-  default: function MockTxDetail({ id, onBack, onUnknown }: { id: string; onBack: () => void; onUnknown: () => void }) {
+  default: function MockTxDetail({
+    id,
+    known,
+    onBack,
+    onUnknown,
+  }: {
+    id: string;
+    known?: { title: string };
+    onBack: () => void;
+    onUnknown: () => void;
+  }) {
     return (
-      <div data-testid="tx-detail">
+      <div data-testid="tx-detail" data-known={known?.title}>
         {id}
         <button type="button" onClick={onBack}>
           tx-back
@@ -61,13 +71,13 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 jest.mock('../components/home/wallet/passkey-business-detail', () => ({
   __esModule: true,
-  default: (props: { id: string; onBack: () => void; fallback: JSX.Element }) => {
+  default: (props: { id: string; known?: { title: string }; onBack: () => void; fallback: JSX.Element }) => {
     if (mockRealBusinessDetail) {
       const Real = jest.requireActual('../components/home/wallet/passkey-business-detail').default;
       return <Real {...props} />;
     }
     return (
-      <div data-testid="business-detail" data-id={props.id}>
+      <div data-testid="business-detail" data-id={props.id} data-known={props.known?.title}>
         <button type="button" onClick={props.onBack}>
           business-back
         </button>
@@ -630,6 +640,60 @@ describe('ConnectPasskey', () => {
       expect(await screen.findByTestId('tx-detail')).toHaveTextContent('abc');
       expect(mockNavigate).not.toHaveBeenCalled();
       expect(mockState).toEqual({ cancel: true });
+    });
+  });
+
+  // What the history row shows of a transaction goes to its page in memory only (passkey-tx-pending.tsx).
+  describe('what the history row knows of a transaction', () => {
+    const known = { title: 'Received', amount: '+0.1 BTC', status: 'Completed' };
+
+    afterEach(() => {
+      mockPathname = '/login';
+    });
+
+    // The route of the page: ConnectPasskey stays mounted across the /wallet routes.
+    async function go(id?: string, open = getOpenPasskey() as OpenPasskey): Promise<void> {
+      mockParams = id ? { txid: id } : {};
+      mockPathname = id ? `/wallet/tx/${id}` : '/wallet';
+      act(() => setOpenPasskey({ ...open }));
+      await act(async () => undefined);
+    }
+
+    async function openRow(id: string): Promise<void> {
+      act(() => mockDeskProps.mock.calls[mockDeskProps.mock.calls.length - 1][0].onOpenTransaction(id, known));
+      await go(id);
+    }
+
+    it('goes to both pages of the row, and is gone once the page is left', async () => {
+      mockPathname = '/wallet';
+      setOpenPasskey(session());
+      renderPasskey();
+      await act(async () => undefined);
+      await openRow('abc');
+      expect(screen.getByTestId('business-detail')).toHaveAttribute('data-known', 'Received');
+      expect(screen.getByTestId('tx-detail')).toHaveAttribute('data-known', 'Received');
+      // Nothing of it is in the browser history.
+      expect(JSON.stringify(mockNavigate.mock.calls)).not.toContain('0.1 BTC');
+
+      await go();
+      await go('abc');
+      expect(screen.getByTestId('tx-detail')).not.toHaveAttribute('data-known');
+    });
+
+    it('goes to no page of another transaction or another session, and a link has none', async () => {
+      mockPathname = '/wallet';
+      setOpenPasskey(session());
+      renderPasskey();
+      await act(async () => undefined);
+      act(() => mockDeskProps.mock.calls[mockDeskProps.mock.calls.length - 1][0].onOpenTransaction('abc', known));
+      await go('other');
+      expect(screen.getByTestId('tx-detail')).not.toHaveAttribute('data-known');
+
+      await go();
+      await openRow('abc');
+      expect(screen.getByTestId('tx-detail')).toHaveAttribute('data-known', 'Received');
+      await go('abc', { ...session(), token: 'another-token' });
+      expect(screen.getByTestId('tx-detail')).not.toHaveAttribute('data-known');
     });
   });
 

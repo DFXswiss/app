@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mockQuote = jest.fn();
 const mockPayment = jest.fn();
@@ -119,6 +119,7 @@ import WalletSellFlow, {
   saleQuoteErrorAction,
   sameIban,
   textWidth,
+  TradeSignInFrame,
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
 
@@ -300,7 +301,17 @@ describe('the IBAN of the payout row', () => {
 describe('WalletSellFlow', () => {
   it('waits for the assets and the lists, says when the chain sells nothing and when a list failed', () => {
     const { rerender, onBusy } = show(quote({ assetsLoaded: false }));
-    expect(screen.getByTestId('wallet-sell-loading')).toBeInTheDocument();
+    // The form stands in its place already, every value a placeholder and the main button busy.
+    const frame = screen.getByTestId('wallet-sell-loading');
+    expect(within(frame).getByRole('status')).toHaveTextContent('Loading offer');
+    for (const text of ['You sell', 'You get about', 'Payout to', 'Exchange rate']) {
+      expect(frame).toHaveTextContent(text);
+    }
+    expect(frame.querySelector('.wsf-amount-line .wtk-placeholder')).toBeInTheDocument();
+    expect(frame.querySelector('.wsf-account-iban .wtk-placeholder')).toBeInTheDocument();
+    const busy = within(frame).getByRole('button', { name: 'Continue to review' });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute('aria-busy', 'true');
     expect(mockPayment).toHaveBeenLastCalledWith(expect.objectContaining({ wallet: true, onBusy }));
 
     mockQuote.mockReturnValue(quote({ asset: undefined }));
@@ -352,6 +363,30 @@ describe('WalletSellFlow', () => {
     expect(value.setCurrency).toHaveBeenCalledWith('EUR');
   });
 
+  it('keeps the line of the balance free until the wallet answered', () => {
+    const { rerender } = show(quote({ balance: undefined, balanceLoading: true }));
+    expect(screen.getByTestId('wallet-sell-balance-loading').querySelector('.wtk-placeholder')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-sell-limit')).not.toBeInTheDocument();
+    mockQuote.mockReturnValue(quote());
+    rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
+    expect(screen.getByTestId('wallet-sell-limit')).toHaveTextContent('Available 0.0123 BTC');
+    expect(screen.queryByTestId('wallet-sell-balance-loading')).not.toBeInTheDocument();
+  });
+
+  it('gives the page its frame: the form while a sign-in state waits, the notice with Try again when it failed', () => {
+    const onClick = jest.fn();
+    const { rerender } = render(<TradeSignInFrame waiting="Connecting" content={<p>note</p>} testId="pending" />);
+    const frame = screen.getByTestId('pending');
+    expect(within(frame).getByRole('status')).toHaveTextContent('Connecting');
+    expect(within(frame).getByRole('button', { name: 'Continue to review' })).toBeDisabled();
+    expect(screen.queryByText('note')).not.toBeInTheDocument();
+
+    rerender(<TradeSignInFrame content={<p>note</p>} action={{ label: 'Try again', disabled: false, onClick }} />);
+    expect(screen.getByText('note')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it('opens no review for the offer of an amount typed before', () => {
     show(quote({ amount: '0.002' }));
     expect(primary()).toBeDisabled();
@@ -369,13 +404,20 @@ describe('WalletSellFlow', () => {
   it('keeps the button off while the offer loads and while it is not final', () => {
     const { rerender } = show(quote({ state: { kind: 'loading' } }));
     expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
-    expect(screen.getByTestId('wallet-sell-received')).toHaveTextContent('0');
+    // No amount is claimed while it loads: a placeholder, not a "0".
+    const received = screen.getByTestId('wallet-sell-received');
+    expect(received).toHaveTextContent(/^$/);
+    expect(received.querySelector('.wtk-placeholder')).toBeInTheDocument();
     expect(primary()).toBeDisabled();
+    expect(primary()).toHaveAttribute('aria-busy', 'true');
     fireEvent.click(primary());
 
     mockQuote.mockReturnValue(quote({ state: { kind: 'quote', sell: sale(), final: false } }));
     rerender(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={jest.fn()} onBusy={jest.fn()} />);
     expect(primary()).toBeDisabled();
+    expect(primary()).not.toHaveAttribute('aria-busy');
+    expect(received).toHaveTextContent('84.95');
+    expect(received.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
     expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
   });
 

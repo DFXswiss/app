@@ -264,6 +264,12 @@ export function buyQuote(amount: number, currency: QuoteCurrency, overrides: Rec
 // with, and the notice names EUR, the API's list.
 export const CHF_WITHOUT_PERSONAL_IBAN = [{ ...CHF, personalIbanAvailable: false }, EUR];
 
+// Holds an answer of the DFX API back until its promise ends, so one page passes through its waiting states in turn.
+export interface TradeHold {
+  signIn?: Promise<void>;
+  quote?: Promise<void>;
+}
+
 /**
  * Answers the DFX API of the wallet's bank purchase. Registered after the wallet's own routes, so it answers first;
  * the wallet's own calls go on to them (`fallback`). Every other DFX API call is recorded and answered 404.
@@ -271,7 +277,7 @@ export const CHF_WITHOUT_PERSONAL_IBAN = [{ ...CHF, personalIbanAvailable: false
 export async function installBuyRoutes(
   page: Page,
   scenario: BuyScenario,
-  { kycLevel = 50, fiat = [CHF, EUR] }: { kycLevel?: number; fiat?: unknown[] } = {},
+  { kycLevel = 50, fiat = [CHF, EUR], hold }: { kycLevel?: number; fiat?: unknown[]; hold?: TradeHold } = {},
 ): Promise<string[]> {
   const unexpected: string[] = [];
   let address = '';
@@ -288,6 +294,7 @@ export async function installBuyRoutes(
       if (scenario === 'signin-failed') {
         return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       }
+      await hold?.signIn;
       address = url.searchParams.get('address') ?? '';
       return fulfillJson(route, { message: `${LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
     }
@@ -338,6 +345,7 @@ export async function installBuyRoutes(
         return fulfillJson(route, { statusCode: 400, code: 'KycRequired', message: 'KycRequired' }, 400);
       }
       if (scenario === 'loading') return; // never answered: the offer keeps loading
+      await hold?.quote;
       if (scenario === 'dfx') return fulfillJson(route, { statusCode: 503, message: 'Service Unavailable' }, 503);
       if (scenario === 'expired') return fulfillJson(route, { statusCode: 401, message: 'Unauthorized' }, 401);
       // The limits of the quote (10 to 50 000): an amount outside them is refused with its limit.
@@ -486,7 +494,7 @@ async function failConfigAfterRegistration(page: Page): Promise<void> {
 export async function openWalletBuy(
   page: Page,
   scenario: BuyScenario,
-  options: { kycLevel?: number; form?: boolean; search?: string; fiat?: unknown[] } = {},
+  options: { kycLevel?: number; form?: boolean; search?: string; fiat?: unknown[]; hold?: TradeHold } = {},
 ): Promise<string[]> {
   // The app loads its currencies at the start: the buy offers CHF and EUR (`fiat`: the same two with other flags).
   await openDesk(page, 'unlocked', true, {}, options.fiat ?? [CHF, EUR]);

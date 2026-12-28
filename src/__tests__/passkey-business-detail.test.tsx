@@ -31,6 +31,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { type JSX, useEffect } from 'react';
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  knownEntry,
   RECEIPT_ERRORS,
   type BusinessDetail,
   type BusinessHistoryClient,
@@ -603,12 +604,60 @@ describe('PasskeyBusinessDetail', () => {
     await show();
     expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
+    // Opened by a link: the page names nothing it does not know, every value is a placeholder.
+    const pending = screen.getByTestId('passkey-tx-pending');
+    expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent(/^$/);
+    expect(Array.from(pending.querySelectorAll('dt')).map((term) => term.textContent)).toEqual([
+      'Status',
+      'Created',
+      '',
+      '',
+    ]);
+    pending.querySelectorAll('dd').forEach((value) => {
+      expect(value).toHaveTextContent(/^$/);
+      expect(within(value).getByTestId('passkey-tx-placeholder')).toBeInTheDocument();
+    });
 
     await act(async () => first.reject(new Error('down')));
     expect(screen.getByRole('alert')).toHaveTextContent(ENTRY_LOAD_ERROR);
+    expect(screen.queryByTestId('passkey-tx-placeholder')).not.toBeInTheDocument();
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+  });
+
+  it('shows what the history row knew at once, and lets the loaded entry replace it', async () => {
+    const later = deferred<BusinessDetail>();
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockReturnValue(later.promise) }));
+    // The row was read while the swap still ran.
+    const row = knownEntry({ ...swap, state: 'processing' }, (key) => key, 'en-US');
+    render(<PasskeyBusinessDetail id="h1" known={row} onBack={onBack} fallback={<p>Bitcoin transaction</p>} />);
+    await act(async () => undefined);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+    expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent('−1 BTC / +22 ETH');
+    expect(fact('Status')).toHaveTextContent('Processing');
+    expect(fact('Status')).toHaveClass('text-[#8A5A00]');
+    expect(fact('Created')).toHaveTextContent(shown(CREATED));
+    // DFX's own state is not on the row: a placeholder.
+    expect(within(fact('DFX status')).getByTestId('passkey-tx-placeholder')).toBeInTheDocument();
+
+    await act(async () => later.resolve(swap));
+    expect(fact('Status')).toHaveTextContent('Completed');
+    expect(screen.queryByText('Processing')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-tx-placeholder')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+  });
+
+  it('shows no value of the history row next to a failed load, and Try again', async () => {
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockRejectedValue(new Error('down')) }));
+    const row = knownEntry(swap, (key) => key, 'en-US');
+    render(<PasskeyBusinessDetail id="h1" known={row} onBack={onBack} fallback={<p>Bitcoin transaction</p>} />);
+    await act(async () => undefined);
+    expect(screen.getByRole('alert')).toHaveTextContent(ENTRY_LOAD_ERROR);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
+    expect(screen.queryByTestId('passkey-tx-pending-amount')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('hands an id the history does not hold (a Bitcoin txid of a payment wallet-api sends) to the Bitcoin transaction page', async () => {

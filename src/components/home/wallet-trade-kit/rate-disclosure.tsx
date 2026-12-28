@@ -1,5 +1,6 @@
 import { useId, useState, type JSX } from 'react';
 import { ChevronDownIcon } from './trade-icons';
+import { Placeholder } from './trade-parts';
 
 // The texts of the exchange rate area, already translated.
 export interface RateDisclosureTexts {
@@ -25,11 +26,14 @@ export function RateDisclosure({
   texts,
   quote,
   pending,
+  loading = false,
   testId,
 }: {
   texts: RateDisclosureTexts;
   quote?: RateDisclosureQuote;
   pending: { title: string; details: string };
+  // The offer is on its way: a placeholder stands for the rate, and `pending.title` says so to a screen reader.
+  loading?: boolean;
   testId?: string;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -47,7 +51,8 @@ export function RateDisclosure({
         <span className="wtk-rate-text">
           <span className="wtk-rate-key">{texts.key}</span>
           <span className="wtk-rate-value" data-testid="wallet-trade-rate">
-            {quote ? quote.rate : pending.title}
+            {quote ? quote.rate : loading ? <span className="sr-only">{pending.title}</span> : pending.title}
+            {!quote && loading ? <Placeholder width="11ch" /> : null}
           </span>
         </span>
         <span className="wtk-rate-control">

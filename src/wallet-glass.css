@@ -2073,6 +2073,11 @@
     font-size: 16px;
     font-weight: 600;
     line-height: 1.35;
+
+    /* The rate stays on one line beside "Details" on the narrowest phones, as its placeholder does. */
+    @media (max-width: 359px) {
+      font-size: 14px;
+    }
   }
 
   .dfx-wallet-glass .wtk-rate-control {

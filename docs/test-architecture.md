@@ -3484,7 +3484,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   check, because the app locks the wallet and shows its login card instead of the buy; the two deadline cases (the quote
   without an answer, the switched provider without an answer) check their notice and button only, without a screenshot;
   the deadline of the estimate has no visual case at all: after it the verification notice stays without a price and
-  never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. A green run proves
+  never says DFX could not be reached, which `src/__tests__/wallet-buy-quote.hook.test.tsx` checks. One case holds the
+  DFX sign-in and the quote back in turn and compares where every part of step 1 stands on the ten sizes: the form with
+  placeholders, the form while the offer loads and the form with the offer stand in the same places (`layoutOf` of
+  `e2e/helpers/trade-fit.ts`; the same case for the sale in `e2e/wallet-sell-flow.spec.ts`). While the switched provider
+  answers, the transfer keeps its places too, and no IBAN, BIC or recipient of the old quote is in the document; that no
+  other old detail and no QR code is, `src/__tests__/wallet-buy-flow.test.tsx` checks. A green run proves
   that each of these states fits the ten sizes of `SIZES`
   without scrolling (320×568 to 1440×900), with one exception: step 2 with the unknown
   result of an earlier attempt next to the message of a paused buy may scroll its content area on 320×568, 667×375 and

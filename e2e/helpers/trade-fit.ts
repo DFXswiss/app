@@ -103,6 +103,37 @@ export async function settle(page: Page): Promise<void> {
   );
 }
 
+// The parts of a trade page whose place a waiting state must keep: their left, top and bottom edge. Their right edge
+// follows what stands beside them in the row (the switch of the IBAN, which waits with the bank details).
+const LAYOUT_PARTS = [
+  ...['.wtk-card', '.wtk-card-label', '.wtk-amount-row', '.wtk-seg', '.wtk-arrow', '.wtk-ratebox'],
+  ...['.wsf-amount-line', '.wsf-account', '.wtk-summary', '.wtk-list-row', '.wtk-list-row dt', '.wtk-qr-square'],
+  ...['.wtk-notice', '.wtk-primary'],
+];
+
+// Where every part of the page stands on each size, in whole pixels: compared between a waiting state and the state
+// that follows, it says whether anything moved when the values arrived (no layout shift).
+export async function layoutOf(page: Page, sizes: Size[]): Promise<Record<string, string[]>> {
+  const boxes: Record<string, string[]> = {};
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await settle(page);
+    boxes[`${size.width}x${size.height}`] = await page.evaluate(
+      (parts) =>
+        parts.flatMap((part) =>
+          Array.from(document.querySelectorAll(`.wtk-fit ${part}`)).map((element) => {
+            const { left, top, bottom } = element.getBoundingClientRect();
+            return `${part} ${[left, top, bottom].map(Math.round).join(',')}`;
+          }),
+        ),
+      LAYOUT_PARTS,
+    );
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page);
+  return boxes;
+}
+
 // Where even the compact step does not fit (any size, measured), the content area may scroll instead of cutting
 // anything off. Checks that the document itself does not scroll, that only the content area does (and only on the
 // compact step), that the title bar and the primary action stay whole in sight and uncovered, at the top of the content

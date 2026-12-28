@@ -1,5 +1,4 @@
 import { BankAccount, Blockchain, Sell, TransactionError, TransactionType, Utils } from '@dfx.swiss/react';
-import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { SELL_ADDRESS_CHECK_WARNING, useSellAddressCheck } from '../../../hooks/sell-address-check.hook';
@@ -20,18 +19,28 @@ import { getOpenPasskey } from '../wallet/passkey-session';
 import { loadPasskeyPaymentStatus } from '../wallet/passkey-spendable';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import { cryptoAmount, fiatAmount } from '../wallet-buy/wallet-buy-texts';
+import type { WalletTradeFrame } from '../wallet/passkey-desk';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
+import { SegmentFrame, TradeFormFrame } from '../wallet-trade-kit/form-frame';
 import { RateDisclosure } from '../wallet-trade-kit/rate-disclosure';
+import { TradeSignInFrame as SignInFrame } from '../wallet-trade-kit/sign-in-frame';
 import { CheckIcon } from '../wallet-trade-kit/trade-icons';
-import { AmountCard, CardArrow, Segment, TradeNotice, TradeUnit } from '../wallet-trade-kit/trade-parts';
+import { AmountCard, CardArrow, Placeholder, Segment, TradeNotice, TradeUnit } from '../wallet-trade-kit/trade-parts';
 import { useMenuDismiss, useMenuPlacement } from './wallet-sell-menu.hook';
 import { useWalletSellQuote, type WalletSellQuote } from './wallet-sell-quote.hook';
 import { quotableAmount, sellRate, sellRateQuote, shortIban } from './wallet-sell-texts';
 import './wallet-sell.css';
 
 // The frame of the page's sign-in states comes with the flow's code, as the purchase's: one request for both
-// (walletTradeFrame and walletSellFlowCode of wallet-trade.tsx), and none while the flow is off.
-export { TradeSignInFrame } from '../wallet-trade-kit/sign-in-frame';
+// (walletTradeFrame and walletSellFlowCode of wallet-trade.tsx), and none while the flow is off. A state that only waits
+// (`waiting`) shows the form with placeholders.
+export function TradeSignInFrame(frame: WalletTradeFrame): JSX.Element {
+  return frame.waiting === undefined ? (
+    <SignInFrame {...frame} />
+  ) : (
+    <SellFormFrame status={frame.waiting} testId={frame.testId} />
+  );
+}
 
 // Up to this many currencies the sale offers them as a segment under the proceeds; more open as a menu at the unit.
 const SEGMENT_CURRENCIES = 3;
@@ -194,10 +203,44 @@ export default function WalletSellFlow({ blockchain, onDone, onBusy }: WalletSel
 }
 
 function Loading(): JSX.Element {
+  const { translate } = useSettingsContext();
+  return <SellFormFrame status={translate('screens/buy', 'Loading offer')} testId="wallet-sell-loading" />;
+}
+
+// Step 1 before its values are there: the lines of the balance and the payout account are kept free as well.
+function SellFormFrame({ status, testId }: { status: string; testId?: string }): JSX.Element {
+  const { translate } = useSettingsContext();
   return (
-    <div className="wtk-loading" data-testid="wallet-sell-loading">
-      <StyledLoadingSpinner size={SpinnerSize.LG} />
-    </div>
+    <TradeFormFrame
+      status={status}
+      testId={testId}
+      spend={{
+        label: translate('screens/sell', 'You sell'),
+        labelId: 'wallet-sell-spend',
+        below: (
+          <p className="wsf-hint-line wsf-amount-line">
+            <Placeholder width="16ch" />
+          </p>
+        ),
+      }}
+      receive={{
+        label: translate('screens/buy', 'You get about'),
+        labelId: 'wallet-sell-receive',
+        below: <SegmentFrame />,
+      }}
+      after={
+        <div className="wsf-account wsf-account-frame">
+          <BankIcon />
+          <span className="wsf-account-text">
+            <span className="wsf-account-key">{translate('screens/sell', 'Payout to')}</span>
+            <span className="wsf-account-iban">
+              <Placeholder width="20ch" />
+            </span>
+          </span>
+        </div>
+      }
+      primary={translate('screens/sell', 'Continue to review')}
+    />
   );
 }
 
@@ -257,6 +300,7 @@ function SellForm({
 
   const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
   const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
+  const loading = state.kind === 'loading';
   // Only the final offer of exactly the amount the field shows now, in the currency chosen now, is reviewed: an offer
   // of an amount typed or a currency chosen before never opens the review. Neither does one without a chosen currency,
   // nor one whose payout account (the offer's beneficiary IBAN, where the API names it) is not the account chosen now:
@@ -346,6 +390,7 @@ function SellForm({
       <RateDisclosure
         texts={{ key: translate('screens/payment', 'Exchange rate'), details: translate('screens/payment', 'Details') }}
         quote={order ? sellRateQuote(order, translate) : undefined}
+        loading={loading}
         pending={{
           title: pendingTitle,
           details: translate('screens/payment', 'Fees are shown as soon as an offer is available.'),
@@ -424,6 +469,10 @@ function SellForm({
                 >
                   {amountLine.text}
                 </p>
+              ) : quote.balanceLoading ? (
+                <p className="wsf-hint-line wsf-amount-line" data-testid="wallet-sell-balance-loading">
+                  <Placeholder width="16ch" />
+                </p>
               ) : null}
             </AmountCard>
             <CardArrow />
@@ -435,7 +484,7 @@ function SellForm({
                   aria-live="polite"
                   data-testid="wallet-sell-received"
                 >
-                  {received === undefined ? '0' : fiatAmount(received)}
+                  {received !== undefined ? fiatAmount(received) : loading ? <Placeholder width="6ch" /> : '0'}
                 </output>
                 {/* No unit while DFX names no payout currency (no sellable one): the proceeds stay empty. */}
                 {currency ? (
@@ -490,6 +539,7 @@ function SellForm({
             type="button"
             className="wtk-primary"
             disabled={primary.disabled}
+            aria-busy={loading || undefined}
             onClick={primary.onClick}
             data-testid="wallet-sell-primary"
           >

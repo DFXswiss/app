@@ -19,6 +19,10 @@
     cursor: pointer;
   }
 
+  .wsf-account-frame {
+    cursor: default;
+  }
+
   .wtk-fit[data-density='3'] .wsf-account {
     padding: 6px 12px;
   }

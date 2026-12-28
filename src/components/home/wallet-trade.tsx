@@ -197,6 +197,18 @@ function TradeCodeFailure({ retry }: { retry: () => void }): JSX.Element {
   );
 }
 
+// Until the flow's code is there, the page shows nothing in the form's place, as walletTradeFrame does for its frame:
+// the form (or its frame with placeholders) then appears in its final place, and nothing moves. A screen reader hears
+// that the offer loads. The code is requested as soon as the page opens (WalletBuyPreload).
+function TradeCodePending(): JSX.Element {
+  const { translate } = useSettingsContext();
+  return (
+    <p role="status" className="sr-only" data-testid="wallet-trade-code-pending">
+      {translate('screens/buy', 'Loading offer')}
+    </p>
+  );
+}
+
 // Reads the lazy components when it renders, so the page after a failed load gets their replacements.
 function WalletFlowSlot({
   sale,
@@ -240,7 +252,7 @@ export function WalletTrade({
   if (sale ? walletSellFlowOn() : walletBuyFlowOn()) {
     return (
       <TradeCodeBoundary failure={(retry) => <TradeCodeFailure retry={retry} />}>
-        <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
+        <Suspense fallback={<TradeCodePending />}>
           <WalletFlowSlot
             sale={sale}
             blockchain={wallet.blockchain}

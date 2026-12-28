@@ -603,7 +603,9 @@ test.describe('Passkey trade page states', () => {
     await page.route('**/v1/auth/signMessage*', () => undefined);
     await navigateInApp(page, '/wallet/buy');
     const buy = region(page, 'Buy');
-    await expect(buy.getByTestId('passkey-trade-pending')).toBeVisible();
+    // The form with placeholders in its final place.
+    await expect(buy.getByTestId('passkey-trade-pending-fit')).toBeVisible();
+    await expect(buy.getByRole('status')).toHaveText('Connecting to your DFX account…');
     await expect(buy.getByRole('button', { name: 'Back' })).toBeDisabled();
     await shot(page, 'passkey-trade-buy-connecting.png');
   });
@@ -1237,6 +1239,41 @@ test.describe('Passkey transaction page', () => {
     release();
     await expect(page.getByText('Could not load the transaction.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-tx-error.png');
+  });
+
+  // Opened from its history row the page shows at once what the row knows; the values it shares with the loaded page
+  // stay where they are when the answer comes.
+  test('shows what the history row knows while the transaction loads', async ({ page }) => {
+    await openLoadedWallet(page);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await overrideAccount(page, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page
+      .getByRole('button', { name: /Received Bitcoin/ })
+      .first()
+      .click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible();
+    await expect(page.getByText('Loading transaction…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-tx-known.png');
+    const places = () =>
+      page.evaluate(() =>
+        [
+          document.querySelector('h1'),
+          ...Array.from(document.querySelectorAll('dl > div'))
+            .slice(0, 2)
+            .flatMap((row) => [row.querySelector('dt'), row.querySelector('dd')]),
+        ].map((element) => {
+          const box = (element as Element).getBoundingClientRect();
+          return `${element?.textContent} ${Math.round(box.top)}-${Math.round(box.bottom)}`;
+        }),
+      );
+    const known = await places();
+    release();
+    await expect(page.getByTestId('passkey-tx-pending')).toHaveCount(0);
+    expect(await places()).toEqual(known);
   });
 
   test('shows a transaction that is not in this wallet', async ({ page }) => {

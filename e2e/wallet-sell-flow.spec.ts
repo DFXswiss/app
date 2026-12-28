@@ -2,6 +2,7 @@ import { expect, test, type Page } from './visual/fixtures';
 import {
   counterChecks,
   fitsEverywhere,
+  layoutOf,
   reachableWhenScrolling,
   settle,
   type TradeFitOptions,
@@ -80,7 +81,8 @@ async function openForm(
 }
 
 async function quoted(page: Page): Promise<void> {
-  await expect(page.getByTestId('wallet-sell-received')).not.toHaveText('0', { timeout: 30_000 });
+  // An amount of the offer: neither the "0" of no amount nor the empty placeholder of one that loads.
+  await expect(page.getByTestId('wallet-sell-received')).toHaveText(/[1-9]/, { timeout: 30_000 });
   await expect(page.getByTestId('wallet-sell-primary')).toBeEnabled();
 }
 
@@ -251,6 +253,33 @@ test.describe('wallet sell flow: every step fits the screen without scrolling', 
     await fits(page, 'loading');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await fits(page, 'loading with details');
+  });
+
+  // The form stands in its final place from the first moment: nothing moves when the DFX session, the lists, the
+  // balance and the offer arrive, on any size.
+  test('step 1 keeps its place from the DFX sign-in to the offer', async ({ page }) => {
+    let signIn: () => void = () => undefined;
+    let quote: () => void = () => undefined;
+    const hold = {
+      signIn: new Promise<void>((resolve) => (signIn = resolve)),
+      quote: new Promise<void>((resolve) => (quote = resolve)),
+    };
+    await counterChecks(page, FIT);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletSell(page, 'ok', { hold });
+    const pending = page.getByTestId('passkey-trade-pending-fit');
+    await expect(pending.getByRole('status')).toHaveText('Connecting to your DFX account…');
+    await expect(pending.getByRole('button', { name: 'Continue to review' })).toBeDisabled();
+    await shot(page, 'wallet-sell-signin-pending-390.png');
+    const waiting = await layoutOf(page, FIT.sizes);
+    expect(waiting['390x844'].length).toBeGreaterThan(8);
+    signIn();
+    await expect(page.getByTestId('wallet-sell-form')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+    expect(await layoutOf(page, FIT.sizes)).toEqual(waiting);
+    quote();
+    await quoted(page);
+    expect(await layoutOf(page, FIT.sizes)).toEqual(waiting);
   });
 
   test('step 1 below the minimum and above the balance', async ({ page }) => {

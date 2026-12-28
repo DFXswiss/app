@@ -1650,7 +1650,13 @@
       "id": "tx-loading",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-loading",
-      "description": "Transaction loading"
+      "description": "Transaction loading after a link: placeholders for every value"
+    },
+    {
+      "id": "tx-known",
+      "source": "src/components/home/wallet/passkey-tx-pending.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-known",
+      "description": "Transaction loading after its history row was opened: title, amount, status and date at once, placeholders for the rest"
     },
     {
       "id": "tx-error",
@@ -1818,7 +1824,7 @@
       "id": "business-detail-loading",
       "source": "src/components/home/wallet/passkey-business-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-loading",
-      "description": "History entry loading"
+      "description": "History entry loading after a link: placeholders for every value"
     },
     {
       "id": "business-detail-error",
@@ -2952,7 +2958,7 @@
       "id": "trade-buy-connecting",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-trade-buy-connecting",
-      "description": "/wallet/buy while the wallet signs in to DFX: Connecting to your DFX account…, Back held"
+      "description": "/wallet/buy while the wallet signs in to DFX: the form in its place with placeholders, the main button busy, Back held"
     },
     {
       "id": "replace-session",
@@ -4392,7 +4398,7 @@
       "id": "wallet-buy-loading-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-loading-390",
-      "description": "Step 1 while the offer loads: Loading offer, the main button off"
+      "description": "Step 1 while the offer loads: placeholders for the received amount and the rate, the main button busy"
     },
     {
       "id": "wallet-buy-min-390",
@@ -4560,7 +4566,7 @@
       "id": "wallet-buy-signin-pending-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-signin-pending-390",
-      "description": "/wallet/buy while its DFX sign-in waits, in the fitted screen of the buy"
+      "description": "/wallet/buy while its DFX sign-in waits: the form in its final place, every value a placeholder, the main button busy"
     },
     {
       "id": "wallet-buy-signin-failed-390",
@@ -4614,7 +4620,7 @@
       "id": "wallet-buy-updating-390",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "wallet-buy-flow.spec.ts-wallet-buy-updating-390",
-      "description": "Step 2 while the provider switch of the customer asks for the new quote: no details, nothing to confirm"
+      "description": "Step 2 while the provider switch of the customer asks for the new quote: amount and labels stay, placeholders instead of the old details, nothing to copy or confirm"
     },
     {
       "id": "wallet-buy-unknown-390",

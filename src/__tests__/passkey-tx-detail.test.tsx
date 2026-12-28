@@ -38,6 +38,7 @@ import {
   transactionConfirmationOn,
 } from '../components/home/wallet/passkey-transaction-gate';
 import PasskeyTxDetail, {
+  knownBitcoinTx,
   outgoingRow,
   TX_LOAD_ERROR,
   TX_NOT_FOUND,
@@ -190,6 +191,94 @@ describe('PasskeyTxDetail', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
     expect(mockGetConfig).not.toHaveBeenCalled();
+    // Opened by a link: every value is a placeholder.
+    expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent(/^$/);
+    for (const label of ['Status', 'Date']) expect(fact(label)).toHaveTextContent(/^$/);
+    expect(screen.getAllByTestId('passkey-tx-placeholder').length).toBeGreaterThan(4);
+  });
+
+  // What the history row hands to this page (knownBitcoinTx), as this page shows it once loaded.
+  describe('opened from its history row', () => {
+    const known = (id: string, history: unknown[], payments: Record<string, unknown> = {}, opaque = false) =>
+      knownBitcoinTx(
+        { balance: {}, addresses: [], history, historyComplete: true, ...payments } as never,
+        id,
+        opaque,
+        (key, values) => key.replace(/{{(\w+)}}/g, (_match, name: string) => String(values?.[name])),
+        'en-US',
+      );
+
+    it('shows title, amount, status and date at once, and lets the loaded answer replace them', async () => {
+      const account = deferred<unknown>();
+      mockGetAccount.mockImplementation(() => account.promise);
+      open();
+      // The row was read while the payment waited for its block.
+      const row = known('in1', [{ ...incoming, confirmed: false, confirmations: 0, time: null }]);
+      render(<PasskeyTxDetail id="in1" known={row} onBack={onBack} onUnknown={onUnknown} />);
+      await act(async () => undefined);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+      expect(screen.getByTestId('passkey-tx-pending-amount')).toHaveTextContent('+0.0001 BTC');
+      expect(fact('Status')).toHaveTextContent('Unconfirmed');
+      expect(fact('Date')).toHaveTextContent('Not yet in a block');
+
+      await act(async () => account.resolve(await answer([incoming])('Bitcoin', { receiveAddresses: [] })));
+      expect(fact('Status')).toHaveTextContent('Confirmed (3 confirmations)');
+      expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-tx-placeholder')).not.toBeInTheDocument();
+    });
+
+    it('shows no value of the row next to a failed load, and Try again', async () => {
+      mockGetAccount.mockRejectedValue(new Error('down'));
+      open();
+      render(<PasskeyTxDetail id="in1" known={known('in1', [incoming])} onBack={onBack} onUnknown={onUnknown} />);
+      await act(async () => undefined);
+      expect(screen.getByRole('alert')).toHaveTextContent(TX_LOAD_ERROR);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
+      expect(screen.queryByTestId('passkey-tx-pending-amount')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    });
+
+    it('names a row in the words and colours of its loaded page', () => {
+      const date = new Date(TIME * 1000).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+      expect(known('in1', [incoming])).toEqual({
+        title: 'Received Bitcoin',
+        amount: '+0.0001 BTC',
+        proceeds: undefined,
+        tone: 'in',
+        status: 'Confirmed (3 confirmations)',
+        statusTone: undefined,
+        date,
+      });
+      expect(known('h-self', [{ ...toSelf, historyId: 'h-self' }], {}, true)).toMatchObject({ tone: undefined, date });
+      // A payment wallet-api still sends: its outbox row, with wallet-api's status.
+      expect(known('q1', [], { outgoing: [payment('q1', 'queued')] })).toMatchObject({
+        title: 'Being sent',
+        status: 'Being sent',
+        tone: 'pending',
+        statusTone: 'pending',
+      });
+    });
+
+    it('keeps the line of the proceeds of a sale', async () => {
+      const sale = { amount: '100.00', currency: 'CHF' };
+      const row = known('s1', [{ ...outgoing, txid: 's1', sale }]);
+      expect(row).toMatchObject({ title: 'Sale of Bitcoin', proceeds: '≈ +100.00 CHF' });
+      mockGetAccount.mockImplementation(() => new Promise(() => undefined));
+      open();
+      render(<PasskeyTxDetail id="s1" known={row} onBack={onBack} onUnknown={onUnknown} />);
+      await act(async () => undefined);
+      expect(screen.getByText('≈ +100.00 CHF')).toBeInTheDocument();
+    });
+
+    // The loaded page may show the figures of another transaction there: nothing is shown before it is known.
+    it('knows nothing of an id its answer does not hold, a payment with a faster version, or a cancellation', () => {
+      expect(known('other', [incoming])).toBeUndefined();
+      const faster = { ...payment('v2', 'broadcast'), replacesTxid: 'p1', replacementKind: 'speedUp' };
+      expect(known('p1', [], { outgoing: [faster, payment('p1', 'broadcast')] })).toBeUndefined();
+      const cancelling = { ...payment('x1', 'broadcast'), replacesTxid: 'p1' };
+      expect(known('x1', [], { outgoing: [cancelling, payment('p1', 'broadcast')] })).toBeUndefined();
+    });
   });
 
   // A cancellation from this page passes the passkey gate, which follows wallet-api's transactionPasskeyConfirmation of
