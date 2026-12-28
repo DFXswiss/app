@@ -22,7 +22,7 @@ import {
 import { apiGet, apiPut } from './fixtures/api-client';
 import { startEmbedder } from './fixtures/embedder';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import {
   expectQuoteFeeDisclosure,
   matchesQuoteRequest,
@@ -916,7 +916,7 @@ test.describe('Buy flow', () => {
   test('/buy: a quote refused until verification still shows amount, rate and fees of the standard quote', async ({
     page,
   }) => {
-    test.skip(!testSwitch('buyPriceEstimate'), 'buyPriceEstimate is off in the test switch set');
+    expect(followSwitch('buyPriceEstimate'), 'buyPriceEstimate is on in every switch set').toBe(true);
     test.setTimeout(90000);
     const user = await createUser({
       tag: 'buy-estimate-kyc30',
@@ -1261,7 +1261,7 @@ test.describe('Buy flow', () => {
         message: 'logged-out /buy/info must go through the root (useAddressGuard default /)',
         timeout: 15000,
       })
-      .toBe(testSwitch('rootLoginRedirect') ? '/login' : '/');
+      .toBe(followSwitch('rootLoginRedirect') ? '/login' : '/');
   });
 
   test('/buy/info: missing required params shows exact error string', async ({ page }) => {

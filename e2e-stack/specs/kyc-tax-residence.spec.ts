@@ -43,14 +43,16 @@
  * /wallet/buy and /wallet/sell (a wallet the case registers with a virtual passkey, as passkey-wallet.spec.ts does; they
  * follow the app switch walletTradePages, and /wallet/buy also walletBuyFlow: the wallet's own purchase names the missing
  * tax residence without a way into the step), and in the order forms of the Safe (deposit, withdrawal, swap). Four of
- * these cases need more than the harness supplies, ask the API first and are skipped with the reason it gave:
+ * these cases need more than the harness supplies and ask the API first; without what they need they record the reason
+ * it gave (annotation `backend route unavailable`), prove that the customer has no TaxResidence step and end
+ * (expectNoStepWhileUnavailable):
  * - /swap needs the swap routes mounted (feature flag `swap`) and the process Swap on (`!Swap` in
- *   DISABLED_PROCESSES): the case asks PUT /v1/swap/paymentInfos and is skipped on the unmounted-route answer (404)
+ *   DISABLED_PROCESSES): the case asks PUT /v1/swap/paymentInfos and ends on the unmounted-route answer (404)
  *   or the paused one (503 TRANSACTIONS_PAUSED), fixtures/paused.ts.
  * - The Safe cases need the custody routes mounted (feature flag `custody`) and a custody token the API accepts
  *   (feature flag `custodyWalletLogin` and `!CustodyWalletLogin`): each case asks GET /v1/custody/account, lets a
  *   probe account create its custody user (POST /v1/custody, as the Safe does) and sends that user's token to
- *   POST /v1/custody/order, the route of the order forms; it is skipped when the routes answer 404 or the token is
+ *   POST /v1/custody/order, the route of the order forms; it ends when the routes answer 404 or the token is
  *   refused (401). The swap of the Safe needs the process Swap as well and asks as the /swap case does.
  * The flags are the API's (DFXswiss/backend, src/config/feature-flags.ts and src/config/environments/), and a flag
  * that is off keeps its processes off whatever DISABLED_PROCESSES says (src/config/config.ts, disabledProcesses). A
@@ -103,7 +105,7 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
-import { pickSaleFlow, SALE_FLOW_TITLES, SALE_FLOWS, type SaleFlow } from './fixtures/wallet-sell';
+import { pickSaleFlow, SALE_FLOW_TITLES, saleFlows, type SaleFlow } from './fixtures/wallet-sell';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -546,6 +548,19 @@ async function swapUnavailableReason(jwt: string): Promise<string | undefined> {
         'flag `swap` is off (DFXswiss/backend, src/config/environments/), which also keeps the process Swap off'
     : `the API has paused swaps (PUT /v1/swap/paymentInfos answers 503 TRANSACTIONS_PAUSED): the process Swap is ` +
         'off (`!Swap` is missing in DISABLED_PROCESSES of the api service, e2e-stack/compose.yml)';
+}
+
+/**
+ * The end of a case whose order route the API does not offer (swapUnavailableReason, safeUnavailableReason read that
+ * from its answers): records the reason on the case (annotation `backend route unavailable`) and proves that the customer
+ * has no TaxResidence step. The case does not skip: a skipped case proves nothing.
+ */
+async function expectNoStepWhileUnavailable(userDataId: number, reason: string): Promise<void> {
+  test.info().annotations.push({ type: 'backend route unavailable', description: reason });
+  const steps = await queryRows(`SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence'`, [
+    userDataId,
+  ]);
+  expect(steps, 'no TaxResidence step without an order').toEqual([]);
 }
 
 test.describe('KYC step TaxResidence', () => {
@@ -1553,8 +1568,8 @@ test.describe('KYC step TaxResidence', () => {
     // Every page that asks a quote shows the refusal the same way: the real API answers its quote with
     // TaxResidenceRequired, the page shows the hint, and "Declare tax residence" starts the step. A sale needs a bank
     // account of the customer before the page asks its quote. The swap page has a quote only from an API that serves
-    // swaps (`needsSwap`): its case asks the API first and is skipped with the reason otherwise, so it never passes on
-    // an unavailable route (what /swap shows then is a case of sell-swap.spec.ts).
+    // swaps (`needsSwap`): its case asks the API first and otherwise records the reason and proves that no step was
+    // started (expectNoStepWhileUnavailable; what /swap shows then is a case of sell-swap.spec.ts).
     const GATED_PAGES = [
       {
         name: 'buy',
@@ -1609,7 +1624,7 @@ test.describe('KYC step TaxResidence', () => {
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
         if (gated.needsSwap) {
           const unavailable = await swapUnavailableReason(user.jwt);
-          test.skip(unavailable !== undefined, unavailable);
+          if (unavailable !== undefined) return expectNoStepWhileUnavailable(user.userDataId, unavailable);
         }
         if (gated.bankAccount) await createBankAccount(user.jwt, { iban: TEST_IBAN });
         const before = await queryOne<{ n: string }>(
@@ -1755,7 +1770,7 @@ test.describe('KYC step TaxResidence', () => {
       return { address, userDataId: user.userDataId, device };
     }
 
-    // Follows the switch walletBuyFlow of the test switch set. On: the wallet's own purchase has no way into the main app,
+    // Follows the switch walletBuyFlow of the run. On: the wallet's own purchase has no way into the main app,
     // it names the missing tax residence in a notice without a button and keeps its main button off. Off: the page holds
     // the app's buy form, whose hint opens the KYC step.
     test('/wallet/buy without the self-certification names the missing tax residence, and only the app form opens the step', async ({
@@ -1791,10 +1806,11 @@ test.describe('KYC step TaxResidence', () => {
       await expectHintOpensStep(page, wallet.userDataId);
     });
 
-    // Both positions of the switch walletSellFlow. The hint with its way into the KYC step is the app's sell form's
-    // ('form', the page as a build with the switch off has it). The wallet's own sale ('own') has no way into the main
-    // app: it names the missing tax residence in a notice without a button and keeps its button off.
-    for (const flow of SALE_FLOWS) {
+    // The positions of the switch walletSellFlow the switch set of the run gives (saleFlows). The hint with its way
+    // into the KYC step is the app's sell form's ('form', the page as a build with the switch off has it). The wallet's
+    // own sale ('own') has no way into the main app: it names the missing tax residence in a notice without a button
+    // and keeps its button off.
+    for (const flow of saleFlows()) {
       test(`/wallet/sell without the self-certification ${flow === 'own' ? 'names the missing tax residence without a way into the app' : 'shows the hint, and Declare tax residence opens the step'}${SALE_FLOW_TITLES[flow]}`, async ({
         page,
       }) => {
@@ -1863,8 +1879,8 @@ test.describe('KYC step TaxResidence', () => {
     // a token (feature flag `custodyWalletLogin` with the process CustodyWalletLogin; the API refuses every token of
     // that role otherwise, DFXswiss/backend, src/shared/auth/jwt.strategy.ts). The withdrawal also needs the process
     // Sell, which the harness has on, and the swap the process Swap (CustodyOrderService.checkSellSwapAvailable). Each
-    // case asks the API first (safeUnavailableReason) and is skipped with the reason it gave (account.spec.ts checks
-    // what /safe shows without the routes). The Safe creates its custody user itself when the page opens. A withdrawal
+    // case asks the API first (safeUnavailableReason) and without them records the reason it gave and ends
+    // (account.spec.ts checks what /safe shows without the routes). The Safe creates its custody user itself when the page opens. A withdrawal
     // and a swap need funds of that user, and no customer route of the harness completes a custody deposit (it runs no
     // bank import and no custody job), so the funded Safe is a starting state written by SQL (fundSafe).
 
@@ -1919,7 +1935,7 @@ test.describe('KYC step TaxResidence', () => {
         const unavailable =
           (await safeUnavailableReason(user.jwt, 'tax-residence-gate-safe-probe')) ??
           (order.name === 'swap' ? await swapUnavailableReason(user.jwt) : undefined);
-        test.skip(unavailable !== undefined, unavailable);
+        if (unavailable !== undefined) return expectNoStepWhileUnavailable(user.userDataId, unavailable);
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
         await createBankAccount(user.jwt, { iban: TEST_IBAN });
 

@@ -46,7 +46,7 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -443,11 +443,13 @@ test.describe('Compliance area (cases)', () => {
 
   // -------------------------------------------------------------------------
   // /compliance/user/:id/kyc — a row Compliance rejected goes back to manual review ("Erneut prüfen", switch
-  // complianceBankDataReReview of the test switch set)
+  // complianceBankDataReReview)
   // -------------------------------------------------------------------------
 
   test('/compliance/user/:id/kyc sends a rejected bank data row back to manual review via UI', async ({ page }) => {
-    test.skip(!testSwitch('complianceBankDataReReview'), 'the test switch set has complianceBankDataReReview off');
+    expect(followSwitch('complianceBankDataReReview'), 'complianceBankDataReReview is on in every switch set').toBe(
+      true,
+    );
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
 
