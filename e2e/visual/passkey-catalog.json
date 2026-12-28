@@ -3120,7 +3120,13 @@
       "id": "lightning-preparing",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing",
-      "description": "Preparing the payment…"
+      "description": "The steady payment screen while it is prepared: receiver and amount of the invoice, fee, total and offer time as grey bars, Preparing the payment… with a spinner in the place of the confirm button"
+    },
+    {
+      "id": "lightning-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing-long",
+      "description": "The same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "lightning-confirm",
@@ -3240,7 +3246,13 @@
       "id": "lightning-sending",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending",
-      "description": "Sending… while the device signs and the payment is followed"
+      "description": "The confirmed payment keeps its place while the device signs and the payment is followed: Sending… with a spinner in the place of the confirm button"
+    },
+    {
+      "id": "lightning-sending-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {
       "id": "lightning-paid",
@@ -3300,7 +3312,13 @@
       "id": "scan-looking",
       "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking",
-      "description": "Scan to pay: a payment link while wallet-api's lookup asks the merchant's server for the invoice"
+      "description": "Scan to pay: a payment link while wallet-api's lookup asks the merchant's server for the invoice, on the screen of the merchant confirmation with receiver and figures as grey bars and the link as read"
+    },
+    {
+      "id": "scan-looking-long",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking-long",
+      "description": "Scan to pay: the same after about ten seconds: This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "scan-slow",
@@ -3372,7 +3390,7 @@
       "id": "scan-paying",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paying",
-      "description": "Scan to pay: the confirmed payment on its way, with the receiver the user confirmed and the fiat amount of the bound invoice text"
+      "description": "Scan to pay: the confirmed payment on its way on the screen of its confirmation, with the receiver the user confirmed, the confirmed figures, the fiat amount of the bound invoice text and Paying … in the place of the confirm button"
     },
     {
       "id": "scan-paid",

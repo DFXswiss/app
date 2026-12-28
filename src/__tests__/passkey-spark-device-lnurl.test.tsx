@@ -23,7 +23,12 @@ jest.mock('../contexts/settings.context', () => ({
 
 import type { SparkWalletLnurlInvoice } from '@dfx.swiss/core';
 import type { SparkLnurlPayRequest } from '@dfx.swiss/wallet';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_LONG_MS,
+  SPARK_WAIT_NOTHING_SENT,
+} from '../components/home/wallet/passkey-spark-payment';
 import PasskeySparkDeviceLnurl, {
   SPARK_DEVICE_ADDRESS,
   SPARK_DEVICE_FETCHING_HINT,
@@ -133,6 +138,36 @@ describe('PasskeySparkDeviceLnurl', () => {
     expect(screen.getByTestId('passkey-spark-device-fetching')).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe(SPARK_LOOKUP_LOOKING);
     expect(screen.getByText(SPARK_DEVICE_FETCHING_HINT)).toBeTruthy();
+  });
+
+  it('fetches on the screen of the merchant confirmation: the address as read, the rest not known yet', () => {
+    jest.useFakeTimers();
+    try {
+      render(
+        <PasskeySparkDeviceLnurl
+          input={SCANNED}
+          receiver={SCANNED}
+          lnurl={device({ payRequest: jest.fn(() => new Promise<SparkLnurlPayRequest>(() => undefined)) })}
+          onInvoice={jest.fn()}
+          onBack={jest.fn()}
+        />,
+      );
+      const fetching = screen.getByTestId('passkey-spark-device-fetching');
+      expect(within(fetching).getByTestId('passkey-spark-merchant-unknown')).toBeTruthy();
+      expect(Array.from(fetching.querySelectorAll('dt')).map((term) => term.textContent)).toEqual([
+        'Amount (sats)',
+        'Network fee',
+        'Total',
+        'To',
+      ]);
+      expect(within(fetching).getByText(SCANNED, { selector: 'dd' })).toBeTruthy();
+      act(() => {
+        jest.advanceTimersByTime(SPARK_WAIT_LONG_MS);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(`${SPARK_WAIT_LONG} ${SPARK_WAIT_NOTHING_SENT}`);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('asks the invoice only for whole sats within the range, and hands exactly it on', async () => {

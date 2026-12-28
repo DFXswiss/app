@@ -128,9 +128,17 @@ import PasskeySparkSend, {
   SPARK_LOOKUP_RENEW,
   SPARK_LOOKUP_RENEW_CODES,
   sparkSendOfShown,
+  PASSKEY_PROMPT,
   PASSKEY_REQUIRED_HINT,
   PASSKEY_RESTART,
+  SPARK_SEND_EARLIER_HINT,
+  SPARK_SEND_EARLIER_ON_WAY_HINT,
 } from '../components/home/wallet/passkey-spark-send';
+import {
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_LONG_MS,
+  SPARK_WAIT_NOTHING_SENT,
+} from '../components/home/wallet/passkey-spark-payment';
 import {
   PASSKEY_ERROR_LNURL_MISMATCH,
   PASSKEY_ERROR_SEND_SIGNED,
@@ -1797,6 +1805,53 @@ describe('PasskeySparkSend: scan to pay', () => {
     expect(screen.queryByTestId('passkey-spark-merchant-paid')).not.toBeInTheDocument();
   });
 
+  it('prepares the send of a lookup on the screen of the merchant confirmation, with what is not known yet as such', async () => {
+    await show(
+      withLookups(spark({ stage: 'preparing', request: { lookupId: 'lookup-1', scanned: 'scanned text' } } as Sending)),
+      payLink,
+    );
+    expect(screen.getByTestId('passkey-spark-send-payment')).toBeInTheDocument();
+    // The receiver the invoice names is not checked yet: a grey bar, never wallet-api's name.
+    expect(screen.getByTestId('passkey-spark-merchant-unknown')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-spark-merchant')).not.toBeInTheDocument();
+    expect(row('To')).toHaveTextContent(String(payLink.normalized));
+    for (const label of ['Amount (sats)', 'Network fee', 'Total']) {
+      expect(row(label).querySelector('dd')?.textContent).not.toMatch(/\d/);
+    }
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-preparing'));
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('keeps the merchant confirmation in place while the passkey is asked, the swap runs and the payment is sent', async () => {
+    const sending = { ...lookupConfirming(), passkeyRequired: true } as Sending;
+    const request = (sending as { request: object }).request;
+    const view = await show(withLookups(spark(sending)), payLink);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(actions.confirmSend).toHaveBeenCalledTimes(1);
+
+    for (const [stage, testId, text] of [
+      ['verifying', 'passkey-spark-send-verifying', PASSKEY_PROMPT],
+      ['swapping', 'passkey-spark-send-swapping', SPARK_SWAPPING],
+      ['signing', 'passkey-spark-send-sending', 'Paying Shop AG - CHF 10.00…'],
+    ]) {
+      rerender(view, withLookups(spark({ stage, request, clientRequestId: ID } as Sending)), payLink);
+      expect(screen.getByTestId('passkey-spark-merchant-paying')).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-spark-merchant')).toHaveTextContent('Shop AG - CHF 10.00');
+      expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
+      expect(row('Amount (sats)')).toHaveTextContent('21000 sats');
+      expect(row('Network fee')).toHaveTextContent('12 sats');
+      expect(row('Total')).toHaveTextContent('21012 sats');
+      expect(screen.getByTestId('passkey-spark-send-fee-binding')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toBe(screen.getByTestId(testId));
+      expect(screen.getByTestId(testId)).toHaveTextContent(text);
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    }
+
+    rerender(view, withLookups(spark({ ...done('published'), request } as Sending)), payLink);
+    expect(screen.getByTestId('passkey-spark-merchant-paid')).toHaveTextContent('Paid to Shop AG - CHF 10.00');
+    expect(row('Total')).toHaveTextContent('21012 sats');
+  });
+
   it.each(['SparkInvoiceExpired', 'spark-lnurl-mismatch'])(
     'gets a new invoice of the same target after a send of a lookup ended with %s',
     async (code) => {
@@ -2251,5 +2306,205 @@ describe('PasskeySparkSend: a send of an earlier code on its way', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(actions.resetSend).toHaveBeenCalledTimes(1);
     expect(actions.retrySend).not.toHaveBeenCalled();
+  });
+});
+
+// One steady screen from the first known fact to the end: the payment keeps its place, a fact not known yet is a grey
+// bar of the same height, and the progress stands where the confirm button sits.
+describe('PasskeySparkSend: the steady screen of a payment', () => {
+  const OTHER = `lnbcrt5u1p${'z'.repeat(120)}`;
+  // The terms of the confirm step of an invoice with an amount, in their order.
+  const CONFIRM_TERMS = ['To', 'Amount', 'Network fee', 'Total', 'Expires', 'Offer valid until'];
+
+  function terms(): (string | null)[] {
+    return Array.from(document.querySelectorAll('dt')).map((term) => term.textContent);
+  }
+
+  function later(ms: number): void {
+    act(() => {
+      jest.advanceTimersByTime(ms);
+    });
+  }
+
+  function unknown(label: string): void {
+    expect(within(row(label)).getByTestId('passkey-spark-unknown')).toBeInTheDocument();
+    expect(row(label).querySelector('dd')?.textContent).not.toMatch(/\d/);
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('shows the receiver and the amount of the invoice while it prepares, the rest of the confirm step as grey bars', async () => {
+    await show(spark({ stage: 'preparing', request: { destination: INVOICE } } as Sending), invoice);
+
+    expect(terms()).toEqual(CONFIRM_TERMS);
+    expect(row('To')).toHaveTextContent(INVOICE);
+    expect(row('Amount')).toHaveTextContent('21000 sats');
+    expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:00:00.000Z'));
+    unknown('Network fee');
+    unknown('Total');
+    unknown('Offer valid until');
+    expect(screen.getByTestId('passkey-spark-payment-total')).not.toHaveTextContent(/\d/);
+    // The progress in the place of the button, announced; the button comes with the prepared payment.
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-preparing'));
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('names an entered amount as not known yet while it prepares: the app converts nothing', async () => {
+    await show(
+      spark({
+        stage: 'checking',
+        request: { destination: INVOICE, amountFiat: { amount: '10.50', currency: 'chf' } },
+      } as Sending),
+      openInvoice,
+    );
+    expect(terms()).toEqual([
+      'To',
+      'Amount',
+      'Network fee',
+      'Total',
+      'Amount you entered',
+      'Price of 1 BTC',
+      'Offer valid until',
+    ]);
+    unknown('Amount');
+    unknown('Amount you entered');
+    unknown('Price of 1 BTC');
+  });
+
+  it('says after about ten seconds of preparing that it takes longer than usual and that nothing has been sent', async () => {
+    await show(spark({ stage: 'preparing', request: { destination: INVOICE } } as Sending), invoice);
+    later(SPARK_WAIT_LONG_MS - 1);
+    expect(screen.getByRole('status').textContent).toBe('Preparing the payment…');
+    later(1);
+    expect(screen.getByRole('status')).toHaveTextContent(`${SPARK_WAIT_LONG} ${SPARK_WAIT_NOTHING_SENT}`);
+  });
+
+  it('never says that nothing has been sent while a confirmed payment is prepared again', async () => {
+    markSparkSendConfirmed({ clientRequestId: ID });
+    await show(
+      spark({ stage: 'preparing', request: { destination: INVOICE }, clientRequestId: ID } as Sending),
+      invoice,
+    );
+    later(SPARK_WAIT_LONG_MS);
+    expect(screen.getByTestId('passkey-spark-progress-long')).toHaveTextContent(SPARK_WAIT_LONG);
+    expect(screen.getByRole('status').textContent).not.toContain(SPARK_WAIT_NOTHING_SENT);
+  });
+
+  it('keeps the confirmed payment in place through the passkey, the signature and the final status', async () => {
+    const sending = confirming();
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice);
+    expect(terms()).toEqual(CONFIRM_TERMS);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    // The yes runs the package's confirmSend in the click itself.
+    const order: string[] = [];
+    actions.confirmSend.mockImplementation(() => order.push('confirmSend'));
+    document.addEventListener('click', () => order.push('handler returned'), { once: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    expect(order).toEqual(['confirmSend', 'handler returned']);
+    actions.confirmSend.mockReset();
+
+    for (const [stage, testId, text] of [
+      ['verifying', 'passkey-spark-send-verifying', PASSKEY_PROMPT],
+      ['swapping', 'passkey-spark-send-swapping', SPARK_SWAPPING],
+      ['signing', 'passkey-spark-send-sending', 'Sending…'],
+      ['following', 'passkey-spark-send-sending', 'Sending…'],
+    ]) {
+      rerender(view, spark({ stage, request, clientRequestId: ID } as Sending), invoice);
+      expect(terms()).toEqual(CONFIRM_TERMS);
+      expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
+      expect(row('To')).toHaveTextContent(INVOICE);
+      expect(row('Amount')).toHaveTextContent('21000 sats');
+      expect(row('Network fee')).toHaveTextContent('12 sats');
+      expect(row('Total')).toHaveTextContent('21012 sats');
+      expect(screen.getByTestId('passkey-spark-send-fee-binding')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toBe(screen.getByTestId(testId));
+      expect(screen.getByTestId(testId).textContent).toBe(text);
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    }
+    // After the yes the progress never says that nothing has been sent, also when it takes long.
+    later(SPARK_WAIT_LONG_MS);
+    expect(screen.getByTestId('passkey-spark-progress-long')).toHaveTextContent(SPARK_WAIT_LONG);
+    expect(screen.getByRole('status').textContent).not.toContain(SPARK_WAIT_NOTHING_SENT);
+
+    rerender(view, spark(done('published')), invoice);
+    expect(screen.getByRole('status')).toHaveTextContent('Payment sent');
+    expect(terms()).toEqual(['To', 'Amount', 'Network fee', 'Total']);
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
+    expect(screen.queryByTestId('passkey-spark-unknown')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-spark-progress')).not.toBeInTheDocument();
+  });
+
+  it('shows the confirmed total at the end only while wallet-api stored the confirmed amount and fee', async () => {
+    const view = await show(spark(confirming()), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, spark(done('published', { feeSat: 15 })), invoice);
+    expect(row('Network fee')).toHaveTextContent('15 sats');
+    expect(screen.queryByText('Total', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-spark-payment-total')).not.toBeInTheDocument();
+  });
+
+  it('says "Payment sent" only for published: an unpaid end keeps the payment with the reason in its place', async () => {
+    const view = await show(spark(confirming()), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, spark(done('failed')), invoice);
+    expect(screen.getByRole('alert')).toHaveTextContent('The payment failed. Nothing was sent.');
+    expect(screen.queryByText('Payment sent')).not.toBeInTheDocument();
+    expect(row('Total')).toHaveTextContent('21012 sats');
+  });
+
+  it('shows the figures of a payment it did not confirm itself as not known yet, and none at the end', async () => {
+    const view = await show(spark({ stage: 'following', sendId: 'send-1' } as Sending), invoice);
+    expect(terms()).toEqual(['To', 'Amount', 'Network fee', 'Total']);
+    unknown('To');
+    unknown('Total');
+    rerender(view, spark(followed('published')), invoice);
+    expect(terms()).toEqual(['Amount', 'Network fee']);
+    expect(screen.queryByTestId('passkey-spark-payment-total')).not.toBeInTheDocument();
+  });
+
+  it('waits for an earlier payment that was not confirmed in a card, and says that nothing has been sent', async () => {
+    await show(spark({ stage: 'preparing', request: { destination: OTHER } } as Sending), invoice);
+    const card = screen.getByTestId('passkey-spark-send-earlier-wait');
+    expect(within(card).getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-earlier'));
+    expect(card).toHaveTextContent(SPARK_SEND_EARLIER_HINT);
+    later(SPARK_WAIT_LONG_MS);
+    expect(screen.getByRole('status')).toHaveTextContent(`${SPARK_WAIT_LONG} ${SPARK_WAIT_NOTHING_SENT}`);
+  });
+
+  it('waits for an earlier payment the user confirmed in a card, and never says that nothing has been sent', async () => {
+    await show(spark({ stage: 'signing', request: { destination: OTHER } } as Sending), invoice);
+    const card = screen.getByTestId('passkey-spark-send-earlier-wait');
+    expect(within(card).getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-earlier-on-way'));
+    expect(card).toHaveTextContent(SPARK_SEND_EARLIER_ON_WAY_HINT);
+    later(SPARK_WAIT_LONG_MS);
+    expect(screen.getByTestId('passkey-spark-progress-long')).toHaveTextContent(SPARK_WAIT_LONG);
+    expect(screen.getByRole('status').textContent).not.toContain(SPARK_WAIT_NOTHING_SENT);
+  });
+
+  it('shows the payment that is started again after wallet-api asked for the passkey, without saying nothing was sent', async () => {
+    await show(
+      spark({
+        stage: 'failed',
+        request: { destination: INVOICE },
+        clientRequestId: ID,
+        code: 'transaction-confirmation-restart',
+      } as Sending),
+      invoice,
+    );
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-restart'));
+    expect(row('To')).toHaveTextContent(INVOICE);
+    unknown('Network fee');
+    later(SPARK_WAIT_LONG_MS);
+    expect(screen.getByTestId('passkey-spark-progress-long')).toHaveTextContent(SPARK_WAIT_LONG);
+    expect(screen.getByTestId('passkey-spark-progress-long')).not.toHaveTextContent(SPARK_WAIT_NOTHING_SENT);
   });
 });

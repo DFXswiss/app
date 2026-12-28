@@ -1,6 +1,14 @@
 import type { SparkWalletLnurlShown, SparkWalletPreparedSend } from '@dfx.swiss/core';
 import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import {
+  SparkPaymentHeadline,
+  SparkPaymentRows,
+  SparkPaymentTitle,
+  SparkProgress,
+  type SparkFact,
+  type SparkProgressProps,
+} from './passkey-spark-payment';
 import { PRIMARY, QUIET } from './passkey-spark-receive';
 import { DangerNotice } from './passkey-transfer';
 
@@ -47,19 +55,73 @@ export function sparkFiatText(fiat: { asset: string; amount: number }, locale: s
   }
 }
 
-function Rows({ rows }: { rows: [string, string][] }): JSX.Element {
+// The figures of a scan to pay in sats: the prepared send's, or those wallet-api stored with the send.
+export interface SparkMerchantFigures {
+  amountSat?: number | null;
+  feeSat?: number | null;
+  totalSat?: number | null;
+}
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+// The rows of a scan to pay in the order of security review A2: the sats, the fee and the total, then the fiat amount
+// the bound invoice text names, then the scanned server. A figure that is no number is the grey bar of a fact not known
+// yet while the payment is under way (`pending`), and no row once it has ended.
+function merchantRows(
+  t: Translate,
+  locale: string,
+  shown: SparkWalletLnurlShown | undefined,
+  figures: SparkMerchantFigures,
+  pending: boolean,
+): [string, SparkFact][] {
+  const rows: [string, SparkFact][] = [];
+  const figure = (label: string, value: number | null | undefined): void => {
+    if (typeof value === 'number') rows.push([label, `${value} ${t('sats')}`]);
+    else if (pending) rows.push([label, null]);
+  };
+  figure(t('Amount (sats)'), figures.amountSat);
+  figure(t('Network fee'), figures.feeSat);
+  figure(t('Total'), figures.totalSat);
+  if (shown?.fiat) rows.push([t(SPARK_MERCHANT_FIAT), sparkFiatText(shown.fiat, locale)]);
+  if (shown?.host) rows.push([t(SPARK_MERCHANT_SERVER), shown.host]);
+  return rows;
+}
+
+// The total as the headline: the figure, the bar while it is not known yet, or none once the payment has ended.
+function merchantHeadline(t: Translate, totalSat: number | null | undefined, pending: boolean): SparkFact | undefined {
+  if (typeof totalSat === 'number') return `${totalSat} ${t('sats')}`;
+  return pending ? null : undefined;
+}
+
+// The steady screen of a scan to pay before the device has checked an invoice: while the payment request is looked
+// up, while the device fetches the invoice itself and while the payment of that invoice is prepared. The receiver and
+// the figures are not known yet; the progress stands where the confirm button will be.
+export function SparkMerchantPending({
+  progress,
+  receiver,
+  testId,
+  actions,
+}: {
+  progress: SparkProgressProps;
+  // The receiver as the device read it from the scanned text (the Lightning address or the link), if known.
+  receiver?: string;
+  testId: string;
+  actions?: ReactNode;
+}): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t: Translate = (key, values) => translate('screens/home', key, values);
+  const rows = merchantRows(t, locale, undefined, {}, true);
+  if (receiver) rows.push([t('To'), receiver]);
   return (
-    <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-      {rows.map(([label, value]) => (
-        <div
-          key={label}
-          className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 border-t border-dfxGray-400 px-4 py-2 first:border-t-0"
-        >
-          <dt className="text-base text-dfxBlue-400">{label}</dt>
-          <dd className="min-w-0 break-words text-right text-base font-semibold text-dfxBlue-800">{value}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className="grid gap-3" data-testid={testId}>
+      <div className="grid gap-1 pt-2 text-center">
+        <SparkPaymentTitle text={null} />
+        <SparkPaymentHeadline text={null} />
+      </div>
+      <SparkPaymentRows rows={rows} />
+      <SparkProgress {...progress} />
+      {actions}
+    </div>
   );
 }
 
@@ -103,31 +165,17 @@ export function PasskeySparkMerchantConfirm({
   const left = sparkSecondsLeft(shown.expiresAt, now);
   const expired = left === 0;
 
-  const rows: [string, string][] = [];
-  if (complete) {
-    rows.push(
-      [t('Amount (sats)'), `${prepared.amountSat} ${t('sats')}`],
-      [t('Network fee'), `${prepared.feeSat} ${t('sats')}`],
-      [t('Total'), `${prepared.totalSat} ${t('sats')}`],
-    );
-  }
-  if (shown.fiat) rows.push([t(SPARK_MERCHANT_FIAT), sparkFiatText(shown.fiat, locale)]);
-  if (shown.host) rows.push([t(SPARK_MERCHANT_SERVER), shown.host]);
+  // Without all three figures none is shown as if it were the payment (and nothing can be confirmed).
+  const rows = merchantRows(t, locale, shown, complete ? prepared : {}, false);
 
   return (
     <div className="grid gap-3" data-testid="passkey-spark-merchant-confirm">
       {notices}
       <div className="grid gap-1 pt-2 text-center">
-        <h2 className="text-[24px] font-bold leading-[1.2] text-dfxBlue-800" data-testid="passkey-spark-merchant">
-          {shown.description}
-        </h2>
-        {complete ? (
-          <p className="text-[32px] font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-            {prepared.totalSat} {t('sats')}
-          </p>
-        ) : null}
+        <SparkPaymentTitle text={shown.description} />
+        <SparkPaymentHeadline text={complete ? `${prepared.totalSat} ${t('sats')}` : undefined} />
       </div>
-      <Rows rows={rows} />
+      <SparkPaymentRows rows={rows} />
       {expired ? (
         <DangerNotice title={t(SPARK_MERCHANT_EXPIRED)} testId="passkey-spark-merchant-expired" />
       ) : (
@@ -164,32 +212,50 @@ export function PasskeySparkMerchantConfirm({
   );
 }
 
-// What the paying and the paid state say about the receiver: the bound description the user confirmed.
+// The confirmed scan to pay on its way and paid, on the screen of its confirmation: the bound description the user
+// confirmed, the figures and the server. On its way the figures are those of the confirmed prepared send (the device
+// signs exactly them) and the progress stands where the confirm button was, by default "Paying <receiver>…"; paid, the
+// figures are those wallet-api stored with the send, and the place of the button says to whom it was paid.
 export function SparkMerchantStatus({
   shown,
   paid,
   amountSat,
   feeSat,
+  totalSat,
+  details,
+  progress,
 }: {
   shown: SparkWalletLnurlShown;
   paid: boolean;
-  amountSat?: number | null;
-  feeSat?: number | null;
-}): JSX.Element {
+  // What the confirm step said of the payment besides its figures (the leaf swap, the binding fee), kept in place.
+  details?: ReactNode;
+  progress?: Omit<SparkProgressProps, 'nothingSent'>;
+} & SparkMerchantFigures): JSX.Element {
   const { translate, locale } = useSettingsContext();
-  const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
-  const rows: [string, string][] = [];
-  if (typeof amountSat === 'number') rows.push([t('Amount (sats)'), `${amountSat} ${t('sats')}`]);
-  if (typeof feeSat === 'number') rows.push([t('Network fee'), `${feeSat} ${t('sats')}`]);
-  if (shown.fiat) rows.push([t(SPARK_MERCHANT_FIAT), sparkFiatText(shown.fiat, locale)]);
+  const t: Translate = (key, values) => translate('screens/home', key, values);
+  const pending = !paid;
+  const rows = merchantRows(t, locale, shown, { amountSat, feeSat, totalSat }, pending);
   return (
     <div className="grid gap-3" data-testid={paid ? 'passkey-spark-merchant-paid' : 'passkey-spark-merchant-paying'}>
-      <h2 className="pt-4 text-center text-base font-semibold text-dfxBlue-800">
-        <span role="status">
-          {t(paid ? SPARK_MERCHANT_PAID : SPARK_MERCHANT_PAYING, { merchant: shown.description })}
-        </span>
-      </h2>
-      {rows.length > 0 ? <Rows rows={rows} /> : null}
+      <div className="grid gap-1 pt-2 text-center">
+        <SparkPaymentTitle text={shown.description} />
+        <SparkPaymentHeadline text={merchantHeadline(t, totalSat, pending)} />
+      </div>
+      {rows.length > 0 ? <SparkPaymentRows rows={rows} /> : null}
+      {details}
+      {paid ? (
+        <p className="flex min-h-[52px] items-center justify-center text-center text-base font-semibold text-dfxBlue-800">
+          <span role="status">{t(SPARK_MERCHANT_PAID, { merchant: shown.description })}</span>
+        </p>
+      ) : (
+        // After the yes: the progress never says that nothing was sent.
+        <SparkProgress
+          text={progress?.text ?? SPARK_MERCHANT_PAYING}
+          values={progress?.values ?? { merchant: shown.description }}
+          testId={progress?.testId ?? 'passkey-spark-merchant-progress'}
+          nothingSent={false}
+        />
+      )}
     </div>
   );
 }

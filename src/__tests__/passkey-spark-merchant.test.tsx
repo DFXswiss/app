@@ -15,11 +15,18 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import type { SparkWalletLnurlShown, SparkWalletPreparedSend } from '@dfx.swiss/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  SPARK_NOT_KNOWN,
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_LONG_MS,
+  SPARK_WAIT_NOTHING_SENT,
+} from '../components/home/wallet/passkey-spark-payment';
 import {
   PasskeySparkMerchantConfirm,
   SPARK_MERCHANT_BOUND,
   SPARK_MERCHANT_EXPIRED,
+  SparkMerchantPending,
   SparkMerchantStatus,
   sparkCountdown,
   SPARK_MERCHANT_FIAT,
@@ -220,31 +227,107 @@ describe('PasskeySparkMerchantConfirm', () => {
   });
 });
 
+// The terms of the rows, in order.
+function terms(): (string | null)[] {
+  return Array.from(document.querySelectorAll('dt')).map((term) => term.textContent);
+}
+
 describe('SparkMerchantStatus', () => {
-  it('says to whom the payment is on its way, with the fiat amount of the invoice text', () => {
+  it('says to whom the payment is on its way, with the figures not known yet as grey bars in their place', () => {
     render(<SparkMerchantStatus shown={shown} paid={false} />);
     expect(screen.getByTestId('passkey-spark-merchant-paying')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Paying Café Paradeplatz - CHF 15.00…');
+    expect(screen.getByTestId('passkey-spark-merchant')).toHaveTextContent('Café Paradeplatz - CHF 15.00');
     expect(row(SPARK_MERCHANT_FIAT)).toHaveTextContent(/CHF\s15\.00/);
-    expect(screen.queryByText('Network fee', { selector: 'dt' })).not.toBeInTheDocument();
+    // The rows of the confirmation keep their place; a figure not known is no figure.
+    expect(terms()).toEqual(['Amount (sats)', 'Network fee', 'Total', SPARK_MERCHANT_FIAT, 'Server']);
+    for (const label of ['Amount (sats)', 'Network fee', 'Total']) {
+      expect(within(row(label)).getByTestId('passkey-spark-unknown')).toHaveTextContent(SPARK_NOT_KNOWN);
+      expect(row(label).querySelector('dd')?.textContent).not.toMatch(/\d/);
+    }
+    expect(screen.getByTestId('passkey-spark-payment-total')).not.toHaveTextContent(/\d/);
+    // After the yes the progress never says that nothing was sent, also when it takes long.
+    act(() => {
+      jest.advanceTimersByTime(SPARK_WAIT_LONG_MS);
+    });
+    expect(screen.getByTestId('passkey-spark-progress-long')).toHaveTextContent(SPARK_WAIT_LONG);
+    expect(screen.queryByText(new RegExp(SPARK_WAIT_NOTHING_SENT))).not.toBeInTheDocument();
   });
 
-  it('says to whom it was paid, with what wallet-api stored', () => {
-    render(<SparkMerchantStatus shown={shown} paid amountSat={21000} feeSat={12} />);
+  it('keeps the confirmed figures in place on the way, with the details and the progress of the stage', () => {
+    render(
+      <SparkMerchantStatus
+        shown={shown}
+        paid={false}
+        amountSat={21000}
+        feeSat={12}
+        totalSat={21012}
+        details={<p>binding fee</p>}
+        progress={{ text: 'Confirm with your passkey…', testId: 'stage' }}
+      />,
+    );
+    expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
+    expect(row('Amount (sats)')).toHaveTextContent('21000 sats');
+    expect(row('Network fee')).toHaveTextContent('12 sats');
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    expect(screen.getByText('binding fee')).toBeInTheDocument();
+    expect(screen.getByTestId('stage')).toHaveTextContent('Confirm with your passkey…');
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('stage'));
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('says to whom it was paid, with what wallet-api stored and the confirmed total', () => {
+    render(<SparkMerchantStatus shown={shown} paid amountSat={21000} feeSat={12} totalSat={21012} />);
     expect(screen.getByTestId('passkey-spark-merchant-paid')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Paid to Café Paradeplatz - CHF 15.00');
     expect(row('Amount (sats)')).toHaveTextContent('21000 sats');
     expect(row('Network fee')).toHaveTextContent('12 sats');
-    expect(Array.from(document.querySelectorAll('dt')).map((term) => term.textContent)).toEqual([
-      'Amount (sats)',
-      'Network fee',
-      SPARK_MERCHANT_FIAT,
-    ]);
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
+    expect(terms()).toEqual(['Amount (sats)', 'Network fee', 'Total', SPARK_MERCHANT_FIAT, 'Server']);
+    expect(screen.queryByTestId('passkey-spark-progress')).not.toBeInTheDocument();
+  });
+
+  it('shows no grey bar once it was paid: what is not known stays away', () => {
+    render(<SparkMerchantStatus shown={shown} paid amountSat={21000} feeSat={12} />);
+    expect(terms()).toEqual(['Amount (sats)', 'Network fee', SPARK_MERCHANT_FIAT, 'Server']);
+    expect(screen.queryByTestId('passkey-spark-unknown')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-spark-payment-total')).not.toBeInTheDocument();
   });
 
   it('shows no rows when nothing is named', () => {
-    render(<SparkMerchantStatus shown={{ ...shown, fiat: null }} paid amountSat={null} feeSat={null} />);
+    render(<SparkMerchantStatus shown={{ ...shown, fiat: null, host: '' }} paid amountSat={null} feeSat={null} />);
     expect(screen.queryByRole('definition')).not.toBeInTheDocument();
     expect(document.querySelector('dl')).toBeNull();
+  });
+});
+
+describe('SparkMerchantPending', () => {
+  it('shows the screen of the confirmation before the invoice is checked: receiver and figures as grey bars', () => {
+    render(
+      <SparkMerchantPending
+        testId="pending"
+        receiver="alice@pay.example.com"
+        progress={{ text: 'Looking up the payment request…', testId: 'progress', nothingSent: true }}
+        actions={<button type="button">Back</button>}
+      />,
+    );
+    expect(screen.getByTestId('pending')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-merchant-unknown')).toHaveTextContent(SPARK_NOT_KNOWN);
+    expect(screen.queryByTestId('passkey-spark-merchant')).not.toBeInTheDocument();
+    expect(terms()).toEqual(['Amount (sats)', 'Network fee', 'Total', 'To']);
+    expect(row('To')).toHaveTextContent('alice@pay.example.com');
+    expect(screen.getByRole('status')).toHaveTextContent('Looking up the payment request…');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+    // Before the confirmation nothing was sent, and after about ten seconds the progress says so.
+    act(() => {
+      jest.advanceTimersByTime(SPARK_WAIT_LONG_MS);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(`${SPARK_WAIT_LONG} ${SPARK_WAIT_NOTHING_SENT}`);
+  });
+
+  it('names no receiver the device did not read', () => {
+    render(<SparkMerchantPending testId="pending" progress={{ text: 'x', testId: 'progress', nothingSent: true }} />);
+    expect(terms()).toEqual(['Amount (sats)', 'Network fee', 'Total']);
   });
 });

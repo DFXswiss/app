@@ -2,6 +2,7 @@ import type { WalletLnurlCreateLookupRequest, WalletLnurlLookup } from '@dfx.swi
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { parseSats } from './passkey-bitcoin';
+import { SparkMerchantPending } from './passkey-spark-merchant';
 import { FIELD, LABEL, PRIMARY, QUIET } from './passkey-spark-receive';
 import { DangerNotice, paymentErrorText } from './passkey-transfer';
 
@@ -88,6 +89,8 @@ type View =
 interface SparkLookupProps {
   // The text that was scanned, pasted or typed, as wallet-api's destination check took it.
   input: string;
+  // The receiver as the device read it from that text (the link or the Lightning address), shown while it is looked up.
+  receiver?: string;
   // A new lookup of the target of an earlier one instead (POST …/:id/renew, the invoice ran out before the
   // signature): wallet-api compares the new amount with the one seen before (`amountChanged`).
   renew?: string;
@@ -99,6 +102,7 @@ interface SparkLookupProps {
 
 export default function PasskeySparkLookup({
   input,
+  receiver,
   renew,
   lookups,
   onInvoice,
@@ -167,14 +171,20 @@ export default function PasskeySparkLookup({
   );
 
   if (view.step === 'looking' || view.step === 'found') {
+    // The screen of the merchant confirmation it leads to, with what is not known yet as such; nothing is paid before
+    // the confirmation.
     return (
-      <div className="grid gap-3" data-testid="passkey-spark-lookup-looking">
-        <p role="status" className="pt-6 text-center text-dfxBlue-800">
-          {t(SPARK_LOOKUP_LOOKING)}
-        </p>
-        <p className="text-center text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_LOOKUP_LOOKING_HINT)}</p>
-        {back}
-      </div>
+      <SparkMerchantPending
+        testId="passkey-spark-lookup-looking"
+        receiver={receiver}
+        progress={{ text: SPARK_LOOKUP_LOOKING, testId: 'passkey-spark-lookup-progress', nothingSent: true }}
+        actions={
+          <>
+            <p className="text-center text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_LOOKUP_LOOKING_HINT)}</p>
+            {back}
+          </>
+        }
+      />
     );
   }
 

@@ -23,7 +23,12 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import type { WalletLnurlLookup } from '@dfx.swiss/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  SPARK_WAIT_LONG,
+  SPARK_WAIT_LONG_MS,
+  SPARK_WAIT_NOTHING_SENT,
+} from '../components/home/wallet/passkey-spark-payment';
 import PasskeySparkLookup, {
   SPARK_LOOKUP_AMOUNT_HINT,
   SPARK_LOOKUP_FAILED,
@@ -168,6 +173,40 @@ describe('PasskeySparkLookup', () => {
     expect(lookups.getLnurlLookup).not.toHaveBeenCalled();
     // While the send starts, the progress stays.
     expect(screen.getByRole('status')).toHaveTextContent(SPARK_LOOKUP_LOOKING);
+  });
+
+  it('looks up on the screen of the merchant confirmation: the receiver as read, the rest not known yet', () => {
+    jest.useFakeTimers();
+    try {
+      const lookups = api({ createLnurlLookup: jest.fn(() => new Promise<WalletLnurlLookup>(() => undefined)) });
+      render(
+        <PasskeySparkLookup
+          input={SCANNED}
+          receiver="https://api.dfx.swiss/v1/lnurlp/pl_1"
+          lookups={lookups}
+          onInvoice={onInvoice}
+          onBack={onBack}
+        />,
+      );
+      const looking = screen.getByTestId('passkey-spark-lookup-looking');
+      expect(within(looking).getByTestId('passkey-spark-merchant-unknown')).toBeInTheDocument();
+      const terms = Array.from(looking.querySelectorAll('dt')).map((term) => term.textContent);
+      expect(terms).toEqual(['Amount (sats)', 'Network fee', 'Total', 'To']);
+      // The headline total and the three figures are grey bars, besides the receiver of the invoice.
+      expect(looking.querySelectorAll('dd [data-testid="passkey-spark-unknown"]')).toHaveLength(3);
+      expect(within(looking).getByTestId('passkey-spark-payment-total')).not.toHaveTextContent(/\d/);
+      expect(within(looking).getByText('https://api.dfx.swiss/v1/lnurlp/pl_1')).toBeInTheDocument();
+      expect(screen.getByRole('status').textContent).toBe(SPARK_LOOKUP_LOOKING);
+      // Nothing is paid before the confirmation: after about ten seconds the progress says so.
+      act(() => {
+        jest.advanceTimersByTime(SPARK_WAIT_LONG_MS);
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(`${SPARK_WAIT_LONG} ${SPARK_WAIT_NOTHING_SENT}`);
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('reads a pending lookup again, waiting on wallet-api, until it is resolved', async () => {
