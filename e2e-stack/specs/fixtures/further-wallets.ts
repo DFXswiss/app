@@ -1,6 +1,13 @@
 import { expect, type Page, type Request } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
-import { installPrfAuthenticator, registerPasswordWallet, registerWallet } from './passkey-wallet';
+import { followSwitch } from './follow-switch';
+import {
+  expectNoSettingsEntry,
+  installPrfAuthenticator,
+  registerPasswordWallet,
+  registerWallet,
+} from './passkey-wallet';
+import { expectWalletApiSideOff } from './switch-off';
 import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
 /**
@@ -80,6 +87,16 @@ export function recordRequests(page: Page): string[] {
   return sent;
 }
 
+/** The recorded requests whose path is `path` or lies below it. */
+export function requestsTo(sent: readonly string[], path: string): string[] {
+  return sent
+    .map((request) => request.split('\n', 1)[0])
+    .filter((line) => {
+      const { pathname } = new URL(line.slice(line.indexOf(' ') + 1));
+      return pathname === path || pathname.startsWith(`${path}/`);
+    });
+}
+
 /** Settings › Manage wallets: the list of the account's wallets. */
 export async function openWallets(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -103,13 +120,18 @@ export function walletRow(page: Page, name: string) {
  * A new passkey wallet on the isolated loc build, every request of the page recorded: with the PRF authenticator, or with
  * `password` a password wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on this device). `origin`
  * is the page's origin, for example for the clipboard permissions.
+ *
+ * `on` is the position of the app switch walletManagement in the switch set of the run (src/config/features/), recorded
+ * on the case. While it is off this proves the further wallets unreachable before it returns: no group of Settings has
+ * an entry for them, the page has asked wallet-api for no wallet since it was opened, and wallet-api refuses the wallet
+ * list where its own feature is off. A case goes on with the further wallets only while `on` is true.
  */
 export async function newWallet(
   page: Page,
   name: string,
   password?: string,
   keepUnlocked = false,
-): Promise<{ walletAccountId: string; sent: string[]; origin: string }> {
+): Promise<{ walletAccountId: string; sent: string[]; origin: string; on: boolean }> {
   await allowHostedNames(page);
   // Without a password a passkey with PRF; with one a passkey without PRF, which registers a password account.
   const device = await installPrfAuthenticator(page, { prf: password === undefined });
@@ -124,7 +146,14 @@ export async function newWallet(
     () => walletAccountOfCredential(credentialId, FURTHER_WALLETS_ENV),
     (row) => row !== undefined,
   );
-  return { walletAccountId: account!.wallet_account_id, sent, origin };
+  const on = followSwitch('walletManagement');
+  if (!on) {
+    await expectNoSettingsEntry(page, [/^Manage wallets/]);
+    await expect(page.getByRole('dialog', { name: 'Wallets' })).toHaveCount(0);
+    expect(requestsTo(sent, '/v1/wallet/wallets'), 'requests to the wallets routes').toEqual([]);
+    await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
+  }
+  return { walletAccountId: account!.wallet_account_id, sent, origin, on };
 }
 
 /**
