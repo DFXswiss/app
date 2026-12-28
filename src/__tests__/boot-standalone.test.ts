@@ -192,7 +192,7 @@ describe('startStandaloneApp', () => {
 
   it('takes the theme out of the URL before the launch URL is remembered', () => {
     openUrl('?dark=1&lang=en');
-    mockReplaceState.mockImplementation((_state, _title, url) => openUrl(String(url).replace(/^\/buy/, '')));
+    mockReplaceState.mockImplementation((_state, _title, url) => openUrl(new URL(String(url)).search));
 
     startStandaloneApp();
 

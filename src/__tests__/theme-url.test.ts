@@ -41,6 +41,10 @@ describe('consumeThemeUrl', () => {
     },
   );
 
+  it('keeps a path that starts with two slashes on this host', () => {
+    expect(consume(`${window.location.origin}//foo?dark=1&lang=en`)).toEqual({ url: '//foo?lang=en', stored: 'true' });
+  });
+
   it('leaves the value that names no theme next to one that does', () => {
     expect(consume('/buy?dark=1&theme=blue')).toEqual({ url: '/buy?theme=blue', stored: 'true' });
   });

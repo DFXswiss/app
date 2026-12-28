@@ -25,7 +25,7 @@ function themeChoice(name: string, value: string): boolean | undefined {
  * there the address belongs to the partner's page.
  */
 export function consumeThemeUrl(): void {
-  const { pathname, search, hash } = window.location;
+  const { origin, pathname, search, hash } = window.location;
   const params = new URLSearchParams(search);
   const choices = ['dark', 'theme'].map((name) => themeChoice(name, params.get(name) ?? ''));
   const dark = choices.find((choice) => choice !== undefined);
@@ -41,5 +41,6 @@ export function consumeThemeUrl(): void {
       return themeChoice(name, value) === undefined;
     })
     .join('&');
-  window.history.replaceState(window.history.state, '', `${pathname}${rest && `?${rest}`}${hash}`);
+  // With the origin: a path such as `//foo` alone would be read as another host, which the browser refuses.
+  window.history.replaceState(window.history.state, '', `${origin}${pathname}${rest && `?${rest}`}${hash}`);
 }
