@@ -9,7 +9,7 @@ import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
  * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
  * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Every spec that imports this file runs on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against
+ * Every spec that imports this file runs on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on http://localhost:3005 against
  * wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's `loc` environment keeps
  * `walletManagement` off and has no way to switch it on. The isolated loc build calls its local API http://localhost:3015 (front-api-locdev, a forwarder in the tests container, ensureLocalBuildPage);
  * every spec of this file launches its browser with `FURTHER_WALLETS_BROWSER_ARGS`, which also resolves the hosted names

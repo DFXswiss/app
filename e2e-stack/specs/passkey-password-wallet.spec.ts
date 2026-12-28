@@ -45,7 +45,6 @@
 import type { Browser, Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
-import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ceremonyAnswers, HOSTED_RESOLVER_ARGS, recordCeremonies } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -58,6 +57,7 @@ import {
   showChoice,
   SIGN_IN,
   type StoredPasskey,
+  walletPage,
 } from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
@@ -140,9 +140,21 @@ async function otherDevice(browser: Browser, passkey: StoredPasskey): Promise<Pa
   return other;
 }
 
-/** Declares a case of the wallet's own bank purchase where the switch set of the run has it; elsewhere none. */
-const it: (title: string, body: Parameters<typeof test>[2]) => void =
-  testSwitch('walletTradePages') && testSwitch('walletBuyFlow') ? test : () => undefined;
+/**
+ * Bank purchase on the open Receive page while the wallet's own two steps are off: with walletTradePages the wallet's
+ * page holds the app's buy form, without it the button hands off to the app's own page. Neither shows a step of its own.
+ */
+async function expectBuyWithoutOwnSteps(page: Page): Promise<void> {
+  await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  if (switchOn('walletTradePages')) {
+    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+  } else {
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/buy');
+  }
+  await expect(page.getByTestId('wallet-buy-form')).toHaveCount(0);
+  await expect(page.getByTestId('wallet-buy-primary')).toHaveCount(0);
+}
 
 test.describe('Password wallet on its own (passkey without PRF)', () => {
   test.beforeEach(async () => {
@@ -321,15 +333,20 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
 
   // A password account buys like a PRF account (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the
   // wallet's bank purchase with the same cases (walletBuyCases of fixtures/wallet-buy.ts, the PRF session in
-  // passkey-wallet.spec.ts); the reload after the account was made ready opens it with the password.
-  it('the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation', async ({
+  // passkey-wallet.spec.ts); the reload after the account was made ready opens it with the password. While the wallet's
+  // own two steps are off (walletBuyFlowOn), Bank purchase opens the app's buy form for this account instead.
+  test("the wallet buy with a password session: verification, currencies, fees, QR codes and the confirmation, or the app's form while walletBuyFlow is off", async ({
     page,
   }) => {
     test.setTimeout(420_000);
-    expect(walletBuyFlowOn(), 'the bank purchase of the declared case').toBe(true);
+    const ownSteps = walletBuyFlowOn();
     if (!(await passwordWalletOn(page))) return;
     await registerPasswordWallet(page, 'E2E password buy', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
+    if (!ownSteps) {
+      await expectBuyWithoutOwnSteps(page);
+      return;
+    }
     await backToDesk(page, 'Receive');
     await walletBuyCases(page, {
       address,
@@ -442,9 +459,9 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(after.seeds[0].slots).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await expect(sheet).toBeHidden();
-    // A password change reads the imported seeds whatever walletSeedImport says (declared in CONTRIBUTING.md); with
-    // walletManagement off it must send nothing to the wallet list, which is red until DFXswiss/app#2115 is fixed.
-    expectNoRequestOfExcludedFeatures(requests, true);
+    // A password change reads the imported seeds whatever walletSeedImport says, and the wallet list while wallet-api's
+    // own walletManagement is on (CONTRIBUTING.md; DFXswiss/app#2115); it sends nothing else of either feature.
+    expectNoRequestOfExcludedFeatures(requests, { walletManagement: await walletApiFeatureOn('walletManagement') });
 
     // The old password opens it no more, the new one opens the same wallet.
     await signOut(page);

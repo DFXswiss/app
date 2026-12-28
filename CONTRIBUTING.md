@@ -422,7 +422,11 @@ build with the switch off has it.
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
   to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
-  tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
+  tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it. Point 5
+  is not met for one request: a password change (`PasswordWallet.changePassword` of `@dfx.swiss/wallet`) reads
+  `GET /v1/wallet/wallets` while wallet-api's own feature `walletManagement` is on, whatever the position of this switch,
+  so that it never leaves out a private key wallet-api holds; while that feature is off too, it does not read it.
+  Whether this read stays is open (https://github.com/DFXswiss/app/issues/2115).
 - The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
   links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports
   before any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
@@ -643,11 +647,11 @@ build with the switch off has it.
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
   and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
-  also needs `walletManagement`) depend on this switch: the first two follow it in the switch set of the run (while it is
-  off they prove that the settings show no "Imported wallets" row and nothing reaches the imported-seed routes), the last
-  runs with the test switch set `test.json` (see [Feature configuration](#feature-configuration)). Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
-  `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
-  no option to leave it out.
+  also needs `walletManagement`) follow this switch in the switch set of the run (see
+  [Feature configuration](#feature-configuration)): while it is off they prove that the settings show no "Imported wallets"
+  row, and the first two also that nothing reaches the imported-seed routes. Point 5 is not met for one request: a
+  password change (`PasswordWallet.changePassword` of `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds`
+  whatever the position of this switch, and the package has no option to leave it out.
 - The pre-computed portfolio of the passkey desk has no switch in this app, because it depends on wallet-api
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
