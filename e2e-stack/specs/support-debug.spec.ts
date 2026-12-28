@@ -73,8 +73,10 @@ async function expectNoDebugQuery(page: Page): Promise<void> {
   await gotoWithSession(page, '/', jwt);
   await expectUnknownPage(page, process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test', PATH, '/e2e-no-such-page');
   await expect(page.getByRole('button', { name: 'Run' })).toHaveCount(0);
-  await openScreen(page, '/sitemap', jwt);
-  await expect(page.getByRole('link').first()).toBeVisible({ timeout: 15000 });
+  // Only an Admin may open the sitemap; the entry beside the debug query shows that its support group has rendered.
+  const { jwt: adminJwt } = await loginAs('Admin');
+  await openScreen(page, '/sitemap', adminJwt);
+  await expect(page.locator('a[href$="/templates"]')).toBeVisible({ timeout: 15000 });
   await expect(page.locator(`a[href$="${PATH}"]`)).toHaveCount(0);
   expect(queries, 'queries sent to POST /v1/support/debug').toEqual([]);
 }
