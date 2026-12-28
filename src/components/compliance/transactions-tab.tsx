@@ -178,9 +178,13 @@ export function TransactionsTable({
   }
 
   // On the return from another tab the kept details may be old. The expanded row shows them until its reload answers,
-  // and a load that still runs, such as the reload after an action, is not doubled; any other row loads again when opened.
+  // and a load that still runs, such as the reload after an action, is not doubled. Any other row loads again when opened:
+  // its details and the answers of its running loads are dropped.
   useEffect(() => {
     setTxDetailCache((prev) => new Map(Array.from(prev).filter(([uid]) => uid === expandedTxUid)));
+    Array.from(newestLoadsRef.current.keys())
+      .filter((uid) => uid !== expandedTxUid)
+      .forEach((uid) => newestLoadsRef.current.delete(uid));
     if (expandedTxUid && txDetailCache.has(expandedTxUid) && !newestLoadsRef.current.has(expandedTxUid)) {
       void loadTxDetail(expandedTxUid, 'Failed to refresh transaction details');
     }

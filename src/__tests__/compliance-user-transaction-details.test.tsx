@@ -264,6 +264,29 @@ it('a closed transaction loads its details again after a tab switch', async () =
   expect(screen.getByText('details: Returned')).toBeInTheDocument();
 });
 
+it.each([
+  { name: 'answer', settle: (load: ReturnType<typeof deferred<Transaction>>) => load.resolve(detail('CheckPending')) },
+  {
+    name: 'failure',
+    settle: (load: ReturnType<typeof deferred<Transaction>>) => load.reject(new Error('Old load failed')),
+  },
+])('a closed transaction does not take over the late $name of a load from before a tab switch', async ({ settle }) => {
+  const older = deferred<Transaction>();
+  mockGetTransactionByUid.mockReturnValueOnce(older.promise).mockResolvedValueOnce(detail('Returned'));
+  await renderScreen();
+  await click(screen.getByText(UID));
+  await click(screen.getByText(UID));
+
+  await openUsersTab();
+  await openTransactionsTab();
+  await act(async () => settle(older));
+  await click(screen.getByText(UID));
+
+  expect(screen.getByText('details: Returned')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Chargeback' })).not.toBeInTheDocument();
+  expect(mockGetTransactionByUid).toHaveBeenCalledTimes(2);
+});
+
 describe('the details of a transaction after an account switch', () => {
   it('are loaded again when the account is opened again', async () => {
     mockGetTransactionByUid.mockResolvedValueOnce(detail('Processing')).mockResolvedValueOnce(detail('Stopped'));
