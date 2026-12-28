@@ -17,8 +17,16 @@
  *
  * The first line of the output is the verdict in one sentence made of counts only (the release gate posts it as its
  * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the runs or an entry cannot be
- * read).
+ * read, a wrong call, or a crash, which Node.js would end with 1).
  */
+
+// Before the other scripts load, so that a crash of theirs is no verdict either.
+if (require.main === module) {
+  process.on('uncaughtException', (error) => {
+    console.error(error);
+    process.exitCode = 2;
+  });
+}
 
 const fs = require('node:fs');
 const path = require('node:path');

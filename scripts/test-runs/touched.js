@@ -18,7 +18,17 @@
  * An ignored row (list.js) is named and holds nothing back.
  * Imports do not count, so code in no topic (configuration, shared helpers, dependencies) touches nothing: it is named
  * as a hint and never red.
+ *
+ * Exit code: 0 nothing due, 1 a run is due, 2 not judged (a wrong call, or a crash, which Node.js would end with 1).
  */
+
+// Before the other scripts load, so that a crash of theirs is no red row either.
+if (require.main === module) {
+  process.on('uncaughtException', (error) => {
+    console.error(error);
+    process.exitCode = 2;
+  });
+}
 
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
