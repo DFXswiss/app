@@ -64,7 +64,8 @@ event with its own budget. A check count can change as jobs start and cannot mea
 
 ## Jest and full PR checks
 
-A pull request into `develop` gets the light checks of PR CI after its Review 1, when the Hub dispatches them. Their
+A pull request into `develop` gets the light checks of PR CI when the Hub dispatches them: after its Review 1, or without
+one for the exceptions of the [CI start rule](../CONTRIBUTING.md#ci-start-rule). Their
 job `Build and test` runs the type check and Jest in its scope, with the whole suite where the scope asks for it, and
 builds nothing. Two jobs of a few seconds set the commit statuses of the two light jobs.
 
@@ -121,7 +122,9 @@ automatic budget.
   that workflow created at or after its Review 1 record, so such a run is no blocker. When a head that meets the
   conditions of [The gate](../CONTRIBUTING.md#the-gate) has no run of the listed workflow created since its Review 1
   record, or the platform reports the guard configuration as unreadable, report it as a blocker of that head's light
-  checks. A missing run adds no runner time.
+  checks. A pull request of a measuring run and one no task leads need no Review 1 record
+  ([CI start rule](../CONTRIBUTING.md#ci-start-rule)); there look for the Hub's run on the head itself. A missing run adds
+  no runner time.
 - PR CI runs on pushes to `develop` and `main` and on a dispatch; it has no `pull_request` trigger. A push to `develop`
   or `staging` also starts its deploy workflow ([DEV CI/CD](../.github/workflows/dev.yml), [STG CI/CD](../.github/workflows/stg.yml))
   and Auto Release PR, and the release PR it moves runs
