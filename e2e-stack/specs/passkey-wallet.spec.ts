@@ -137,7 +137,7 @@ import {
   pickSaleFlow,
   reviewSale,
   SALE_FLOW_TITLES,
-  saleFlows,
+  SALE_FLOWS,
   sellFlowOff,
   WALLET_SELL_FLOW_OFF,
   walletSellFlowOn,
@@ -3192,7 +3192,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // Both positions of the switch walletSellFlow run: with the switch off, /wallet/sell frames the app's sell form
   // (SALE_FLOWS: 'own' is skipped while the test switch set has it off, 'form' switches it off at
   // runtime with sellFlowOff).
-  for (const flow of saleFlows()) tradeTilesCase(flow);
+  for (const flow of SALE_FLOWS) tradeTilesCase(flow);
 
   function tradeTilesCase(flow: SaleFlow): void {
     it(`the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address${SALE_FLOW_TITLES[flow]}`, async ({
@@ -3420,7 +3420,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // password wallet on both sides of that build (passwordWalletOn with the loc wallet-api) and the app switch
   // walletTradePages: while that one is off, the tile hands off to the app's earlier /buy (expectBuyOpen) and the case
   // ends there.
-  for (const flow of saleFlows()) passwordTradeTilesCase(flow);
+  for (const flow of SALE_FLOWS) passwordTradeTilesCase(flow);
 
   function passwordTradeTilesCase(flow: SaleFlow): void {
     it(`for a password wallet the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address${SALE_FLOW_TITLES[flow]}`, async ({
@@ -3608,7 +3608,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
   // With the wallet's own sale (walletSellFlowOn) the account row and its menu offer the IBANs; while it is off, the app's
   // sell form and its dialog do.
-  for (const flow of saleFlows()) ibanOverSessionCase(flow);
+  for (const flow of SALE_FLOWS) ibanOverSessionCase(flow);
 
   function ibanOverSessionCase(flow: SaleFlow): void {
     it(`/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before${SALE_FLOW_TITLES[flow]}`, async ({
@@ -3781,7 +3781,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   // Both positions of the switch walletSellFlow: the wallet's own sale as the test switch set has it (skipped while the
   // set has it off), and the app's sell form in the page with the runtime switch-off (sellFlowOff), as a build with the
   // switch off has it.
-  for (const flow of saleFlows()) {
+  for (const flow of SALE_FLOWS) {
     it(`a sell on /wallet/sell is paid by the wallet itself to the quoted deposit address${SALE_FLOW_TITLES[flow]}`, async ({
       page,
     }) => {
