@@ -447,10 +447,13 @@ type PaymentInfosTracker = ReturnType<typeof trackPaymentInfosResponses>;
 /**
  * True when the swap screen's payment-information request got the unmounted-route (404) or the paused (503) answer;
  * the helper has then asserted what the screen shows for it, and the test has nothing else to prove.
- * False when the API answered anything else: the test goes on with its usual assertions.
+ * False when the API answered anything else: the test goes on with its usual assertions. Records on the case whether the
+ * API offers swap (annotation `switch`, `api:swap=on|off`).
  */
 async function swapQuoteUnavailable(page: Page, paymentInfos: PaymentInfosTracker): Promise<boolean> {
-  return (await expectUnavailableQuoteOnScreen(page, () => paymentInfos.last)) !== undefined;
+  const unavailable = (await expectUnavailableQuoteOnScreen(page, () => paymentInfos.last)) !== undefined;
+  test.info().annotations.push({ type: 'switch', description: `api:swap=${unavailable ? 'off' : 'on'}` });
+  return unavailable;
 }
 
 /** An unavailable swap must not leave a deposit route behind for the user. */
