@@ -7,14 +7,16 @@
  * passkey has PRF and for a password wallet (a passkey without PRF), which confirms with its passkey alone and is never
  * asked for its password while it is open.
  *
- * The confirmed cases run on the isolated loc build of the app (compose.yml frontend-locdev, test.json) on http://localhost:3005 against
- * the harness's wallet-api of that build (`wallet-api-dev` behind front-api-dev, compose.yml, "The hosted relying
- * parties") and skip, with the reason, unless they find its `transactionPasskeyConfirmation` (and `bitcoinCancel`,
- * `passwordWallet` where they use them) on. The case of the feature off runs the STG build against the harness's
- * wallet-api of that build (`wallet-api-stg`) and skips unless it finds the feature off there: the app then changes
- * nothing (no begin, no ceremony, no confirmation). Every case reads the switches of its wallet-api
- * (GET /v1/wallet/config) and follows the state it finds, so a one-line switch change in wallet-api never needs a change
- * here.
+ * The confirmed cases run on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on
+ * http://localhost:3005 against the wallet-api of DEV's profile (`wallet-api-locdev`) and skip,
+ * with the reason, unless they find its `transactionPasskeyConfirmation` (and `bitcoinCancel` where they use it) on
+ * (needDevFeatures). A password account follows the password wallet on both sides (passwordWalletOn of
+ * fixtures/password-wallet.ts), a cancellation the app switch `walletBitcoinCancel` (cancelOn of
+ * fixtures/passkey-send-flow.ts) and the amount the unit of `walletBtcAmount`. The last case runs the same build on STG's profile (frontend-locstg, `wallet-api-locstg`) and
+ * follows the position of the feature it finds there: off, the app changes nothing (no begin, no ceremony, no
+ * confirmation); on, the payment is confirmed once. Every position is read from GET /v1/wallet/config and recorded on
+ * the case, so a one-line switch change in wallet-api never needs a change here. A sale follows the app switches `walletTradePages` and `walletSellFlow`
+ * (fixtures/wallet-sell.ts): the wallet's own sale, or the app's sell form.
  *
  * A ceremony is cancelled with the virtual authenticator's user verification off (the browser refuses it, as a person who
  * closes the passkey prompt), and it fails on wallet-api's side with the authenticator's answer that clears the
@@ -35,8 +37,9 @@
  * where they land: wallet-api's outbox (`btc_outgoing_transaction`), its prepared payments (`bitcoin_prepared_payment`),
  * its challenges (`passkey_challenge`) and the chain.
  *
- * The two positions: on is every case on the isolated loc build; off is the case on the STG build, where the app sends what it sent before this feature (a
- * signed submit without `confirmation`, no begin, no ceremony). A submit without a confirmation against wallet-api on is
+ * The two positions: on is every case on DEV's profile; off is the last case, on STG's profile while its wallet-api has
+ * the feature off, where the app sends what it sent before this feature (a signed submit without `confirmation`, no
+ * begin, no ceremony). A submit without a confirmation against wallet-api on is
  * refused and nothing is queued (the case "refuses a submit without a confirmation" sends exactly that body). The state
  * the app could not load yet or cannot load (it confirms nothing then) is covered by the unit tests
  * (src/__tests__/wallet-client.test.ts, src/__tests__/passkey-transaction-gate.test.ts). Not covered here: a speed-up,
@@ -55,6 +58,9 @@ import {
   openWalletAt,
   type BuildPage,
 } from './fixtures/hosted-wallet';
+import { runSwitchSet } from './fixtures/feature-switches';
+import { followWalletApiFeature } from './fixtures/follow-switch';
+import { recordRequests } from './fixtures/switch-off';
 import {
   chooseDeskAction,
   backToDesk,
@@ -68,6 +74,8 @@ import {
   walletPage,
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
+import { amountInSats, cancelOn, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
 import { reviewSale, walletSellFlowOn } from './fixtures/wallet-sell';
@@ -79,7 +87,8 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
-  walletApiGet,
+  walletApiConfig,
+  walletApiFeatures,
   walletDb,
   whileSubmitUnreachable,
 } from './fixtures/wallet-api';
@@ -183,8 +192,7 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: BuildPage
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
   const { page } = wallet;
   const amount = await openSendAmount(page, destination, wallet.env);
-  await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-  await amount.getByLabel('Amount (sats)').fill('15000');
+  await (await amountInSats(amount)).fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
@@ -298,8 +306,8 @@ async function openSale(page: Page, wallet: Wallet): Promise<string> {
 
 /**
  * The sell page up to the person's one action that pays the sale. With the wallet's own sale (walletSellFlowOn of
- * fixtures/wallet-sell.ts: the switches walletTradePages and walletSellFlow of the test switch set, recorded on the
- * case) that is the review of the exact quote; while it is off, the app's sell form with its payment text.
+ * fixtures/wallet-sell.ts: the switches walletTradePages and walletSellFlow of the switch set of the run, recorded on
+ * the case) that is the review of the exact quote; while it is off, the app's sell form with its payment text.
  */
 async function saleReady(page: Page): Promise<void> {
   if (walletSellFlowOn()) await reviewSale(page);
@@ -373,7 +381,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(360_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm send ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
@@ -400,7 +408,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(420_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm refused ${kind}`);
       const destination = await receiverAddress();
 
@@ -440,7 +448,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(480_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm forged ${kind}`);
       const destination = await receiverAddress();
 
@@ -491,7 +499,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
     test(`${kind}: a submit with the confirmation of another account is refused`, async ({ page, browser }) => {
       test.setTimeout(600_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm account ${kind}`);
       const destination = await receiverAddress();
       const otherConfirmation = await confirmationOfAnotherAccount(browser, destination);
@@ -507,7 +515,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(420_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm retry ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
@@ -576,9 +584,11 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(480_000);
-      await needDevFeatures(kind, 'bitcoinCancel');
+      if (!(await needDevFeatures(page, kind, 'bitcoinCancel'))) return;
+      const outgoingRequests = recordRequests(page, OUTGOING_ROUTES);
       const wallet = await fundedWallet(page, kind, `E2E confirm cancel ${kind}`);
       const payment = await sentPayment(wallet);
+      if (!(await cancelOn(page, outgoingRequests))) return;
       const confirmations = countPaymentConfirmations(page);
 
       // Failed on wallet-api's side: no replacement, released, and the cancel page says so in its own words.
@@ -613,9 +623,11 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
     test(`${kind}: a cancelled confirmation of a cancellation sends no replacement`, async ({ page }) => {
       test.setTimeout(480_000);
-      await needDevFeatures(kind, 'bitcoinCancel');
+      if (!(await needDevFeatures(page, kind, 'bitcoinCancel'))) return;
+      const outgoingRequests = recordRequests(page, OUTGOING_ROUTES);
       const wallet = await fundedWallet(page, kind, `E2E confirm cancel cancelled ${kind}`);
       const payment = await sentPayment(wallet);
+      if (!(await cancelOn(page, outgoingRequests))) return;
 
       // The person does not confirm: no replacement, the prepared one is released. The last ceremony of the case
       // (CANCELLED_LAST).
@@ -635,7 +647,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(600_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm sell ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const deposit = await openSale(page, wallet);
@@ -672,7 +684,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
     test(`${kind}: a cancelled confirmation of a sale to DFX sends nothing`, async ({ page }) => {
       test.setTimeout(600_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm sell cancelled ${kind}`);
       await openSale(page, wallet);
 
@@ -690,21 +702,21 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
     });
   }
 
-  for (const kind of KINDS) {
-    test(`${kind}: with wallet-api’s feature off, nothing changes: no begin, no ceremony, no confirmation`, async ({
+  // Only a build of the test switch set can pay here: wallet-api of STG's profile offers one network, BitcoinRegtest,
+  // which a build of another set refuses on Receive and Send as a hosted build does (CONTRIBUTING.md, "The switch set of
+  // a run"). The cases above run in both sets, because DEV's profile offers further networks.
+  for (const kind of runSwitchSet() === 'test' ? KINDS : []) {
+    test(`${kind}: on STG’s profile a payment follows wallet-api’s feature: off, nothing changes, no begin, no ceremony, no confirmation`, async ({
       page,
     }) => {
       test.setTimeout(420_000);
-      // Runs against the harness's wallet-api of the STG build and skips unless it finds the feature off there.
-      const stg = await walletApiGetStg();
+      const { features } = (await walletApiConfig('locstg')) as { features: Record<string, boolean> };
+      const confirmationOn = followWalletApiFeature(features, 'transactionPasskeyConfirmation');
       test.skip(
-        stg.features?.transactionPasskeyConfirmation === true,
-        'the wallet-api of the STG build has transactionPasskeyConfirmation on: the position off has no wallet-api here',
+        kind === 'password' && !followWalletApiFeature(features, 'passwordWallet'),
+        'the wallet-api of STG’s profile has passwordWallet off',
       );
-      test.skip(
-        kind === 'password' && stg.features?.passwordWallet !== true,
-        'the wallet-api of the STG build has passwordWallet off',
-      );
+      if (kind === 'password' && !(await passwordWalletOn(page))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'locstg');
       const begins: number[] = [];
       page.on('request', (request) => {
@@ -713,8 +725,17 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
 
-      // The authenticator would refuse a ceremony now: the payment goes out all the same, because none runs.
       await reviewPayment(wallet, destination);
+      if (confirmationOn) {
+        const confirmed = await changeNextSubmit(page, (body) => body);
+        await confirmButton(page).click();
+        await expectSent(page);
+        expect(confirmations()).toBe(1);
+        expect(confirmed.sent()).toMatchObject({ confirmation: { challengeId: expect.any(String) } });
+        await expectNoPasswordPrompt(page);
+        return;
+      }
+      // The authenticator would refuse a ceremony now: the payment goes out all the same, because none runs.
       await wallet.device.setUserVerified(false);
       const submitted = await changeNextSubmit(page, (body) => body);
       await confirmButton(page).click();
@@ -728,33 +749,17 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
   }
 });
 
-/** The feature switches of the harness's wallet-api of the isolated loc build (GET /v1/wallet/config), read once per worker. */
-let devFeaturesRead: Promise<Record<string, boolean>> | undefined;
-
 /**
- * Skips the running case, with the reason, unless the harness's wallet-api of the isolated loc build has
- * `transactionPasskeyConfirmation`, the switches the case names and, for a password wallet, `passwordWallet` on: the
- * case follows the state it finds.
+ * Whether the running case goes on, asked first on its fresh page. It skips the case, with the reason, unless the
+ * harness's wallet-api of the isolated loc build has `transactionPasskeyConfirmation` and the features the case names on:
+ * the case follows the state it finds and records it. For a password wallet it follows the password wallet on both sides;
+ * while one is off it proves that a passkey without PRF holds no wallet and answers false, and the case ends there.
  */
-async function needDevFeatures(kind: Kind, ...more: string[]): Promise<void> {
-  devFeaturesRead ??= walletApiGet('/v1/wallet/config', ENV).then(
-    (answer) => (answer.body as { features?: Record<string, boolean> }).features ?? {},
-  );
-  const features = await devFeaturesRead;
-  const needed = ['transactionPasskeyConfirmation', ...more, ...(kind === 'password' ? ['passwordWallet'] : [])];
-  const off = needed.filter((name) => features[name] !== true);
+async function needDevFeatures(page: Page, kind: Kind, ...more: string[]): Promise<boolean> {
+  const features = await walletApiFeatures(ENV);
+  const off = ['transactionPasskeyConfirmation', ...more].filter((name) => !followWalletApiFeature(features, name));
   test.skip(off.length > 0, `the wallet-api of the isolated loc build has ${off.join(', ')} off`);
-}
-
-/**
- * GET /v1/wallet/config of the harness's wallet-api of the STG build (`wallet-api-stg`, E2E_WALLET_API_STG_URL of
- * compose.tests.yml), which the STG build reads through its front-api.
- */
-async function walletApiGetStg(): Promise<{ features?: Record<string, boolean> }> {
-  const response = await fetch(
-    `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
-  );
-  return (await response.json()) as { features?: Record<string, boolean> };
+  return kind === 'prf' || passwordWalletOn(page);
 }
 
 /**

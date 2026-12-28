@@ -1340,7 +1340,8 @@ How the tests cover both states:
   The evidence for an app pull request is a run that overrides only `app`; a run that also names a backend pull request
   (`backend`, `wallet_api`, `front_api`) may be made in addition and is no evidence for the merge.
 - A full-stack case reads the position from the harness's backend and checks the app in the position it finds: for
-  wallet-api with `walletApiFeature` of `e2e-stack/specs/fixtures/wallet-api.ts`, as `passkey-cancel.spec.ts` (one
+  wallet-api with `walletApiFeatures` of `e2e-stack/specs/fixtures/wallet-api.ts` and `followWalletApiFeature` of
+  `e2e-stack/specs/fixtures/follow-switch.ts`, as `passkey-cancel.spec.ts` (one
   passkey confirmation when `transactionPasskeyConfirmation` is on, none when it is off) and
   `passkey-speed-up-switch.spec.ts` (its on case checks the off position when the harness answers off) do. A case that
   can run only in the available position is skipped with its reason and records the position (`test.skip` with the
