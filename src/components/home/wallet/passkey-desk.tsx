@@ -2603,6 +2603,7 @@ export default function PasskeyDesk({
         sellBusy={dfxPending}
         network={network}
         availableSats={account ? String(spendableSats(account)) : undefined}
+        onReceive={account?.balance.total === 0 ? () => openPage('receive-choice') : undefined}
         dfxUnreachable={noteKind === 'dfx'}
         fiat={sendFiat}
         // The destination check runs only while wallet-api's config reports it (features.destinationCheck); off,

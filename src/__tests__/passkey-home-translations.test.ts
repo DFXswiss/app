@@ -157,6 +157,7 @@ const addedHomeKeys = [
   'Enter an amount',
   'Enter an address',
   "You don't have that much available",
+  'You have no balance yet',
   'Add addresses and keys',
   'Switch between Mainnet and Testnet',
   'You are on the normal network',

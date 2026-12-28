@@ -8739,6 +8739,27 @@ describe('PasskeyDesk with the portfolio', () => {
     });
   });
 
+  it.each([
+    ['0', true],
+    ['1500000', false],
+  ])('greets only a wallet whose portfolio holds nothing (balance %s)', async (balance, greets) => {
+    mockGetAccount.mockImplementation(async (_blockchain: string, body: { addresses?: string[] }) => ({
+      ...(await account(0)(body)),
+      balance: { confirmed: 0, unconfirmed: 0, total: 0 },
+      history: [],
+    }));
+    mockGetPortfolio.mockImplementation(async (currency: string) => {
+      const answer = portfolioAnswer(currency);
+      return { ...answer, assets: [{ ...answer.assets[0], balance }] };
+    });
+    open(ring());
+    await renderDesk({}, '/wallet', true);
+    await waitFor(() => expect(mockGetPortfolio).toHaveBeenCalled());
+    await act(async () => undefined);
+    expect(screen.queryByTestId('passkey-welcome') !== null).toBe(greets);
+    expect(screen.queryByRole('navigation', { name: 'Actions' }) === null).toBe(greets);
+  });
+
   it('asks nothing of the portfolio without an open session', async () => {
     await renderDesk();
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
@@ -11436,6 +11457,24 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await openHome(empty(), false);
         expect(welcome()).toBeNull();
         expect(dock()).toBeInTheDocument();
+      });
+
+      it.each([
+        ['nothing', empty(), true],
+        ['only an incoming payment', empty({ balance: { confirmed: 0, unconfirmed: 7, total: 7 } }), false],
+        ['a balance that could not be read', () => Promise.reject(new Error('refused')), false],
+      ])('offers to receive on the send form with %s', async (_, answer, offered) => {
+        offer('Bitcoin');
+        mockGetWalletSettings.mockResolvedValue(MAINNET);
+        mockGetAccount.mockImplementation(answer);
+        open(ring(), { bitcoinNetwork: 'mainnet' });
+        await renderDesk({}, '/wallet/send/address', true);
+        await act(async () => undefined);
+        const { onReceive } = mockSendPanel.mock.calls.at(-1)?.[0] as { onReceive?: () => void };
+        expect(onReceive !== undefined).toBe(offered);
+        if (!onReceive) return;
+        await act(async () => onReceive());
+        expect(pathname()).toBe('/wallet/receive/choice');
       });
 
       it('changes to the normal home when the first payment arrives', async () => {

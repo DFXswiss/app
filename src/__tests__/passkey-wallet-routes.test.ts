@@ -241,6 +241,8 @@ describe('passkey wallet routes', () => {
     expect(walletKycReturn('?return=buy')).toBe('buy');
     expect(walletKycReturn('?return=sell&session=x')).toBe('sell');
     expect(walletKycReturn('?return=send-address')).toBe('send-address');
+    // without the feature configuration every switch counts as on
+    expect(walletKycReturn('?return=ultra')).toBe('ultra');
     expect(walletKycReturn('')).toBe('home');
     expect(walletKycReturn('?return=kyc')).toBe('home');
     expect(walletKycReturn('?return=/kyc')).toBe('home');

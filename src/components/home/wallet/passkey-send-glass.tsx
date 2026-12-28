@@ -14,6 +14,7 @@ export const CLIPBOARD_REFUSED = 'Press and hold the field and choose Paste';
 export const AMOUNT_MISSING = 'Enter an amount';
 export const ADDRESS_MISSING = 'Enter an address';
 export const OVER_BALANCE = "You don't have that much available";
+export const NO_BALANCE = 'You have no balance yet';
 
 const SMALL_BUTTON =
   'passkey-send-small flex min-h-[44px] min-w-0 items-center justify-center gap-2 rounded-[12px] text-sm font-semibold';
@@ -52,6 +53,8 @@ export interface SendAmountField {
   available?: string;
   max: boolean;
   onMax: () => void;
+  // Only while the wallet holds nothing: leads to Receive, in the place of "Send everything".
+  onReceive?: () => void;
 }
 
 export interface SendAddressField {
@@ -125,7 +128,9 @@ export function PasskeySendForm({
 
   const open = address.recognised === '';
   const amountNote =
-    amount.error ?? (amount.missing && (checked || amount.value.trim() !== '') ? t(AMOUNT_MISSING) : undefined);
+    (amount.onReceive && t(NO_BALANCE)) ??
+    amount.error ??
+    (amount.missing && (checked || amount.value.trim() !== '') ? t(AMOUNT_MISSING) : undefined);
   const addressNote =
     (clipboard && t(clipboard)) ??
     (entry !== '' && entry === asked && !address.checking ? address.error : undefined) ??
@@ -133,7 +138,7 @@ export function PasskeySendForm({
 
   function next(): void {
     setChecked(true);
-    if (amount.missing || amount.error !== undefined) amountRef.current?.focus();
+    if (amount.missing || amount.error !== undefined || amount.onReceive) amountRef.current?.focus();
     else if (open) {
       // A typed text that was not taken over yet; the answer decides whether the button leads on.
       enter(entry);
@@ -182,17 +187,29 @@ export function PasskeySendForm({
           <div className="passkey-send-balance">
             <div>
               {amount.counter}
-              {amount.available !== undefined ? <p data-testid="passkey-send-available">{amount.available}</p> : null}
+              {amount.available !== undefined && !amount.onReceive ? (
+                <p data-testid="passkey-send-available">{amount.available}</p>
+              ) : null}
             </div>
-            <button
-              type="button"
-              className={`${SMALL_BUTTON} px-3`}
-              aria-pressed={amount.max}
-              disabled={busy}
-              onClick={amount.onMax}
-            >
-              {t('Send everything')}
-            </button>
+            {amount.onReceive ? (
+              <button
+                type="button"
+                className="min-h-[44px] flex-none text-sm font-semibold text-dfxBlue-800 underline"
+                onClick={amount.onReceive}
+              >
+                {t('Receive or buy')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`${SMALL_BUTTON} px-3`}
+                aria-pressed={amount.max}
+                disabled={busy}
+                onClick={amount.onMax}
+              >
+                {t('Send everything')}
+              </button>
+            )}
           </div>
         </AmountCard>
       }

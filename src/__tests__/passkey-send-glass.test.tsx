@@ -134,6 +134,28 @@ describe('the form', () => {
     expect(address()).toHaveFocus();
   });
 
+  it('names a wallet without a balance and leads to Receive in the place of Send everything', async () => {
+    const onReceive = jest.fn();
+    const { send, again } = await open({ availableSats: '0', onReceive });
+    expect(amountNote()).toHaveTextContent('You have no balance yet');
+    expect(screen.queryByTestId('passkey-send-available')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send everything' })).toBeNull();
+    await enter(ADDR);
+    await type(amount(), '0.0005');
+    expect(amountNote()).toHaveTextContent('You have no balance yet');
+    await press('Continue to review');
+    expect(send).not.toHaveBeenCalled();
+    expect(amount()).toHaveFocus();
+    await press('Receive or buy');
+    expect(onReceive).toHaveBeenCalledTimes(1);
+
+    // An amount arrives.
+    await again({ availableSats: '150000', onReceive: undefined });
+    expect(amountNote()).toBeEmptyDOMElement();
+    expect(screen.getByTestId('passkey-send-available')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send everything' })).toBeEnabled();
+  });
+
   it('explains an amount that cannot be sent', async () => {
     const { send } = await open({ fiat: chf() });
     await enter(ADDR);

@@ -2074,11 +2074,14 @@ export function PasskeySendPanel({
   lightningOpen,
   form = false,
   onFit,
+  onReceive,
 }: {
   // Glass design: the page opens on the form with the amount and the address, not on the camera.
   form?: boolean;
   // Glass design: told whether the shown step fills the screen (the frame of Buy and Sell).
   onFit?: (fit: boolean) => void;
+  // Glass design, only while the wallet holds nothing: leads to Receive.
+  onReceive?: () => void;
   // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
   // Bitcoin destination unchanged and no request is made, as before.
   checkDestination?: (input: string) => Promise<WalletDestination>;
@@ -2377,11 +2380,11 @@ export function PasskeySendPanel({
   );
   // Glass design: Send everything shows the balance in the field, in the unit the amount is typed in.
   const maxText =
-    availableSats === undefined || !/^\d+$/.test(availableSats)
-      ? ''
+    (availableSats === undefined || !/^\d+$/.test(availableSats)
+      ? undefined
       : fiatUnit
-        ? (satsToFiat(availableSats, priceOf(fiatUnit), separator, 'down') ?? '')
-        : amountText(availableSats, unit, separator);
+        ? satsToFiat(availableSats, priceOf(fiatUnit), separator, 'down')
+        : amountText(availableSats, unit, separator)) ?? '';
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
   // not current (wallet-api's `stale`) the mark the portfolio chart shows for such prices (DFXswiss/app#2106).
@@ -2857,6 +2860,7 @@ export function PasskeySendPanel({
     const result = done.result;
     const review = done.review;
     const doneFiat = fiatOf(review);
+    const headingId = sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined;
     if (glass) {
       const copyOf = (value: string, label: string, done: string) => ({
         label: t(label),
@@ -2866,7 +2870,7 @@ export function PasskeySendPanel({
       return (
         <SendDoneScreen
           headingRef={doneHeadingRef}
-          headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
+          headingId={headingId}
           amount={shownAmount(review.amount)}
           counter={
             doneFiat
@@ -2900,7 +2904,7 @@ export function PasskeySendPanel({
       <SendDoneFrame
         scrollRef={scrollRef}
         headingRef={doneHeadingRef}
-        headingId={sendPageStep?.barHidden ? 'passkey-wallet-page-title' : undefined}
+        headingId={headingId}
         title={t('Payment sent')}
         amount={shownAmount(review.amount)}
         extra={
@@ -3420,6 +3424,7 @@ export function PasskeySendPanel({
                   : t('Available {{amount}} sats', { amount: availableSats }),
           max: sendMax,
           onMax: () => setSendMax(true),
+          onReceive,
         }}
         address={{
           recognised: destination,
