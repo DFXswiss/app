@@ -98,8 +98,8 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them while its switch
   `walletManagement` is on; while it is off it refuses them with 403 `WalletFeatureDisabled` and the page says that the
   accounts could not be loaded.
-- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs
-  wallet-api#95.
+- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs the
+  prepare of a device account (`docs/own-key-wallets.md`, API-4 and API-6).
 - wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
   account key the account holds as one with the same descriptor, so a device registered before connects again and its
   address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the DFX Web Wallet,
@@ -112,9 +112,9 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   open wallet there and, while the harness's wallet-api has `walletManagement` off, sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
   (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
   (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
-  handshake. Its cases for a registered device account and paying from it are pending (`test.fixme`) until
-  `walletManagement` is on in the wallet-api the harness runs; Ledger and BitBox02 also need a device emulator in the
-  harness.
+  handshake. Its case for a registered device account is pending (`test.fixme`) until `walletManagement` is on in the
+  wallet-api the harness runs, and its case for paying from it until wallet-api prepares the coins of an `xpub`
+  wallet; Ledger and BitBox02 also need a device emulator in the harness.
 
 ## Required API work
 
