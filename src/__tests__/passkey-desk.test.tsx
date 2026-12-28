@@ -363,6 +363,8 @@ const onRevoked = jest.fn();
 // passkey-settings-sheet.test.tsx covers the sheet in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
+  // The glass design is on, as on dev; the cases "without the glass" switch it off.
+  FeatureFlags.walletGlassDesign = true;
   FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletSettingsGroups = false;
   mockForgetSparkPayments.mockClear();
@@ -4137,6 +4139,20 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('passkey-chart-skeleton')).toBeInTheDocument();
 
     await drawn();
+    expect(screen.getByTestId('passkey-chart')).toBeInTheDocument();
+  });
+
+  it('draws the balance of another period with the press, as before, without the glass', async () => {
+    FeatureFlags.walletGlassDesign = false;
+    open();
+    await renderDesk();
+    await click('Show wallet');
+    const drawn = slowPart('balance');
+    await click('1M');
+    expect(screen.getByText('The page is gone')).toBeInTheDocument();
+
+    await drawn();
+    expect(screen.queryByText('The page is gone')).not.toBeInTheDocument();
     expect(screen.getByTestId('passkey-chart')).toBeInTheDocument();
   });
 
@@ -9088,6 +9104,33 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(totalButton()).not.toHaveTextContent('€');
 
     await drawn();
+    expect(totalButton()).toHaveTextContent(/1,050.*\.00.*€/);
+  });
+
+  it('draws the history of another period with the press, as before, without the glass', async () => {
+    FeatureFlags.walletGlassDesign = false;
+    open();
+    await renderDesk();
+    const drawn = slowPart('history');
+    await click('1M', screen.getByRole('group', { name: 'Period' }));
+    expect(screen.getByText('The page is gone')).toBeInTheDocument();
+
+    await drawn();
+    expect(screen.queryByText('The page is gone')).not.toBeInTheDocument();
+    expect(chart()).toHaveAccessibleName(/^Total balance over 1M: /);
+  });
+
+  it('draws the assets in another currency with the press, as before, without the glass', async () => {
+    FeatureFlags.walletGlassDesign = false;
+    open();
+    await renderDesk();
+    await click('Settings');
+    const drawn = slowPart('assets');
+    await click('EUR', screen.getByRole('dialog', { name: 'Settings' }));
+    expect(screen.getByText('The page is gone')).toBeInTheDocument();
+
+    await drawn();
+    expect(screen.queryByText('The page is gone')).not.toBeInTheDocument();
     expect(totalButton()).toHaveTextContent(/1,050.*\.00.*€/);
   });
 

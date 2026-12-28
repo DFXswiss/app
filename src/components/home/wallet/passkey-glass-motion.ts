@@ -390,10 +390,11 @@ function lensAt(group: HTMLElement, initial: Element, flat: boolean) {
       raise.aim([Number(!flat)], press);
     },
     // The choice changed: from the painted place and speed to the new option. A finger that drags keeps the lens.
-    choose(choice: Element, held: boolean, dragged: boolean) {
+    // `drawn`: the lens was copied after the change (no press before it, as with the keyboard), so its texts are right.
+    choose(choice: Element, held: boolean, dragged: boolean, drawn: boolean) {
       const from = content?.choiceLabels.get(destination)?.style;
       const to = content?.choiceLabels.get(choice)?.style;
-      if (from && to && from !== to) {
+      if (from && to && from !== to && !drawn) {
         [from.fontWeight, to.fontWeight] = [to.fontWeight, from.fontWeight];
         [from.color, to.color] = [to.color, from.color];
       }
@@ -407,6 +408,11 @@ function lensAt(group: HTMLElement, initial: Element, flat: boolean) {
     drag(origin: number[], dx: number, dy: number, over: Element) {
       if (tiles) destination = over;
       box.aim([origin[0] + dx, origin[1] + (tiles ? dy : 0), origin[2], origin[3]], travel);
+    },
+    // A row of tiles has no selected option: the lens belongs over the pressed tile, also while it still lands on another.
+    press(tile: Element) {
+      destination = tile;
+      box.aim(boxOf(tile), travel);
     },
     origin: () => boxOf(destination),
     release(dragged: boolean, cancelled: boolean) {
@@ -606,6 +612,7 @@ export function useGlassMotion(mode: 'lens' | 'slide' | null): void {
       const selected = choicesIn(group).find((choice) => choice.matches(glassMotionSelectors.selected)) ?? control;
       const lens = lensOf(group, selected);
       lens.lift();
+      if (control.matches(tileButtons)) lens.press(control);
       control.setAttribute('data-glass-pressed', '');
       const { pointerId: id, clientX: x, clientY: y } = event;
       grip = { id, x, y, control, lens, origin: lens.origin(), dragged: false };
@@ -757,7 +764,8 @@ export function useGlassMotion(mode: 'lens' | 'slide' | null): void {
         const from = previous.get(group) ?? control;
         if (from.getBoundingClientRect().width <= 0) continue;
         const held = grip?.lens.group === group;
-        lensOf(group, from).choose(control, held, held && Boolean(grip?.dragged));
+        const drawn = !lenses.has(group);
+        lensOf(group, from).choose(control, held, held && Boolean(grip?.dragged), drawn);
         schedule();
       }
     });

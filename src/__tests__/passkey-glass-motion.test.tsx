@@ -626,6 +626,39 @@ it.each([
   expect(row).not.toHaveAttribute('data-glass-lifted');
 });
 
+it('sends the lens of a tile that was just released to the next tile that is pressed', () => {
+  render(<Controls enabled />);
+  render(
+    <div className="passkey-receive-tiles" data-testid="tiles">
+      <button className="passkey-receive-tile">First tile</button>
+      <button className="passkey-receive-tile">Second tile</button>
+    </div>,
+  );
+  const row = screen.getByTestId('tiles');
+  const first = screen.getByRole('button', { name: 'First tile' });
+  const second = screen.getByRole('button', { name: 'Second tile' });
+  size(row, 400, 72);
+  size(first, 60, 72, 60);
+  size(second, 60, 72, 240);
+
+  point(first, 'pointerdown', { clientX: 90 });
+  step(120);
+  point(first, 'pointerup', { clientX: 90 });
+  step(100);
+  expect(row).toHaveAttribute('data-glass-lifted');
+  point(second, 'pointerdown', { clientX: 270 });
+  step(1500);
+  expect(painted(row).center).toBeCloseTo(270, 6);
+  // A drag starts at the pressed tile as well.
+  point(second, 'pointermove', { clientX: 280 });
+  step(1500);
+  expect(painted(row).center).toBeCloseTo(280, 6);
+  point(second, 'pointerup', { clientX: 270 });
+  step(80);
+  step(1500);
+  expect(row).not.toHaveAttribute('data-glass-lifted');
+});
+
 it('refreshes the lifted Receive label and artwork after the native copy action', async () => {
   function ReceiveTiles(): JSX.Element {
     const [copied, setCopied] = useState(false);
@@ -1510,39 +1543,56 @@ it('lifts no lens over an option without a size', () => {
   expect(frames.size).toBe(0);
 });
 
-it('carries the flag and the weight of the selected option of a trade segment to the new one', async () => {
-  function Currency({ euro }: { euro: boolean }): JSX.Element {
-    useGlassMotion('lens');
-    return (
-      <div className="wtk-seg" data-testid="currency">
-        {['CHF', 'EUR'].map((name) => {
-          const on = (name === 'EUR') === euro;
-          return (
-            <button
-              key={name}
-              aria-pressed={on}
-              style={{ display: 'flex', gap: '6px', fontWeight: on ? 600 : 500, color: on ? 'rgb(7, 36, 64)' : 'gray' }}
-            >
-              <svg aria-hidden="true" data-flag={name} />
-              {name}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-  const view = render(<Currency euro={false} />);
+function Currency({ euro }: { euro: boolean }): JSX.Element {
+  useGlassMotion('lens');
+  return (
+    <div className="wtk-seg" data-testid="currency">
+      {['CHF', 'EUR'].map((name) => {
+        const on = (name === 'EUR') === euro;
+        return (
+          <button
+            key={name}
+            aria-pressed={on}
+            style={{ display: 'flex', gap: '6px', fontWeight: on ? 600 : 500, color: on ? 'rgb(7, 36, 64)' : 'gray' }}
+          >
+            <svg aria-hidden="true" data-flag={name} />
+            {name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function measureCurrency(): { eur: HTMLElement; lensLabels: () => HTMLElement[] } {
   const group = screen.getByTestId('currency');
-  const chf = screen.getByRole('button', { name: 'CHF' });
   const eur = screen.getByRole('button', { name: 'EUR' });
   size(group, 172, 36);
-  size(chf, 84, 32);
+  size(screen.getByRole('button', { name: 'CHF' }), 84, 32);
   size(eur, 84, 32, 88);
+  const texts = '[data-glass-lens-layer="labels"] > [data-glass-lens-layer="label"]';
+  return { eur, lensLabels: () => Array.from(group.querySelectorAll<HTMLElement>(texts)) };
+}
+
+it('shows the new option as the selected one in a lens that a key lifts', async () => {
+  const view = render(<Currency euro={false} />);
+  const { lensLabels } = measureCurrency();
+  // No press before the change, as with the keyboard: the lens is copied from the buttons as they are after it.
+  await act(async () => view.rerender(<Currency euro />));
+  expect(lensLabels().map((label) => label.style.fontWeight)).toEqual(['500', '600']);
+  expect(lensLabels().map((label) => label.style.color)).toEqual(['gray', 'rgb(7, 36, 64)']);
+  // The way back starts while that lens still travels: now its texts are the ones before the change.
+  await act(async () => view.rerender(<Currency euro={false} />));
+  expect(lensLabels().map((label) => label.style.fontWeight)).toEqual(['600', '500']);
+  expect(lensLabels().map((label) => label.style.color)).toEqual(['rgb(7, 36, 64)', 'gray']);
+});
+
+it('carries the flag and the weight of the selected option of a trade segment to the new one', async () => {
+  const view = render(<Currency euro={false} />);
+  const { eur, lensLabels } = measureCurrency();
   point(eur, 'pointerdown');
   expect(eur).toHaveAttribute('data-glass-pressed');
-  const labels = Array.from(
-    group.querySelectorAll<HTMLElement>('[data-glass-lens-layer="labels"] > [data-glass-lens-layer="label"]'),
-  );
+  const labels = lensLabels();
   expect(labels.map((label) => label.textContent)).toEqual(['CHF', 'EUR']);
   expect(labels[1].querySelector('svg')).toHaveAttribute('data-flag', 'EUR');
   expect(labels[1]).toHaveStyle({ display: 'flex', gap: '6px' });

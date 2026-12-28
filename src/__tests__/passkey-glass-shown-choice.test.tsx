@@ -17,6 +17,7 @@ import { useShownChoice } from '../components/home/wallet/passkey-glass/shown-ch
 import PasskeyPortfolioChart from '../components/home/wallet/passkey-portfolio-chart';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
+import { FeatureFlags } from '../config/feature-flags';
 
 const none = jest.fn();
 
@@ -123,6 +124,37 @@ describe('A choice whose value lives above its buttons', () => {
       expect(screen.getByTestId('page')).toHaveTextContent(to);
     },
   );
+
+  it('renders the page with the choice, as before, without the glass design', async () => {
+    const glass = FeatureFlags.walletGlassDesign;
+    FeatureFlags.walletGlassDesign = false;
+    try {
+      const drawing = new Promise<void>(none);
+      const Page = ({ value }: { value: string }): JSX.Element => {
+        if (value === '1M') use(drawing);
+        return <p data-testid="page">{value}</p>;
+      };
+      const Wallet = (): JSX.Element => {
+        const [value, setValue] = useState('1W');
+        return (
+          <>
+            <Buttons value={value} onChange={setValue} />
+            <Suspense fallback={<p>Drawn with the choice</p>}>
+              <Page value={value} />
+            </Suspense>
+          </>
+        );
+      };
+      render(<Wallet />);
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: '1M' }));
+      });
+      expect([pressed('1W'), pressed('1M')]).toEqual(['false', 'true']);
+      expect(screen.getByText('Drawn with the choice')).toBeInTheDocument();
+    } finally {
+      FeatureFlags.walletGlassDesign = glass;
+    }
+  });
 
   it('returns to the kept option when the page does not take the new one', async () => {
     const onChange = jest.fn();

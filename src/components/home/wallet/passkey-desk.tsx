@@ -9,16 +9,7 @@ import { useWalletApi } from '@dfx.swiss/react';
 import type { WalletAssetRegistry, WalletPortfolio, WalletPortfolioHistory } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner, StyledVerticalStack } from '@dfx.swiss/react-components';
 import { checkPasskeyPlatform, passkeyDiagnostic, type KeyRing, type PlatformReport } from '@dfx.swiss/wallet';
-import {
-  startTransition,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type RefObject,
-  type JSX,
-} from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
@@ -76,6 +67,7 @@ import PasskeyFiatBalances, {
   type ShownFiatBalances,
 } from './passkey-fiat-balances';
 import { GlassDesignContext } from './passkey-glass/context';
+import { renderBehind } from './passkey-glass/shown-choice';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
@@ -1454,7 +1446,7 @@ export default function PasskeyDesk({
   // the current one and its session is still open. While the portfolio is on, it is read only for the account's own
   // wallet row, and only while wallet-api has the registry off (403), because only then that row shows.
   // The whole wallet renders again for each of these answers and those of the portfolio below: they render in the
-  // background (startTransition), so the selection that was just tapped keeps its frames.
+  // background (renderBehind), so the selection that was just tapped keeps its frames.
   const balanceChartRead = !portfolioOn || registry?.disabled === true;
   useEffect(() => {
     if (!chartSource || !balanceChartRead) return;
@@ -1468,15 +1460,15 @@ export default function PasskeyDesk({
     }
     const key = chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
     const keep = (shown: ChartState | undefined) => renewed && shown?.key === key && shown.data !== undefined;
-    startTransition(() => setChart((shown) => (keep(shown) ? shown : { key, data: readChartCache(key) })));
+    renderBehind(() => setChart((shown) => (keep(shown) ? shown : { key, data: readChartCache(key) })));
     let current = true;
     loadWalletChart(walletApiRef.current, chartSource.blockchain, chartSource.addresses, currentSymbol, period)
       .then((data) => {
         if (cachedSource.current === chartSource && isLive(chartSource.session)) writeChartCache(key, data);
-        if (current) startTransition(() => setChart({ key, data }));
+        if (current) renderBehind(() => setChart({ key, data }));
       })
       .catch(() => {
-        if (current) startTransition(() => setChart((shown) => (keep(shown) ? shown : { key, failed: true })));
+        if (current) renderBehind(() => setChart((shown) => (keep(shown) ? shown : { key, failed: true })));
       });
     return () => {
       current = false;
@@ -1513,14 +1505,14 @@ export default function PasskeyDesk({
     if (!portfolioOn || token === undefined) return;
     const key = currentSymbol;
     const cached = readPortfolioCache(key);
-    startTransition(() => setPortfolio({ key, data: cached }));
+    renderBehind(() => setPortfolio({ key, data: cached }));
     return followPortfolio(
       loadPortfolio(walletApiRef.current, key),
       token,
-      (data) => startTransition(() => setPortfolio({ key, data })),
+      (data) => renderBehind(() => setPortfolio({ key, data })),
       (error) => {
         portfolioFailed(error);
-        startTransition(() => setPortfolio({ key, data: cached, failed: true }));
+        renderBehind(() => setPortfolio({ key, data: cached, failed: true }));
       },
       (data) => writePortfolioCache(key, data),
     );
@@ -1530,14 +1522,14 @@ export default function PasskeyDesk({
     if (!portfolioOn || token === undefined) return;
     const key = historyKey(currentSymbol, period);
     const cached = readHistoryCache(key);
-    startTransition(() => setPortfolioHistory({ key, data: cached }));
+    renderBehind(() => setPortfolioHistory({ key, data: cached }));
     return followPortfolio(
       loadPortfolioHistory(walletApiRef.current, currentSymbol, period),
       token,
-      (data) => startTransition(() => setPortfolioHistory({ key, data })),
+      (data) => renderBehind(() => setPortfolioHistory({ key, data })),
       (error) => {
         portfolioFailed(error);
-        startTransition(() => setPortfolioHistory({ key, data: cached, failed: true }));
+        renderBehind(() => setPortfolioHistory({ key, data: cached, failed: true }));
       },
       (data) => writeHistoryCache(key, data),
     );

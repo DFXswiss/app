@@ -2265,6 +2265,20 @@
         outline-offset: -1px;
       }
 
+      /* A field shows its own border here; its outline stays the focus ring. */
+      &
+        :is(input, textarea, select):not(
+          [type='checkbox'],
+          [type='radio'],
+          [aria-invalid='true'],
+          .border-dfxRedBlue-400
+        ),
+      &
+        .dfx-wallet-content
+        :is(.passkey-amount-field, .passkey-amount-input):not([aria-invalid='true'], :has([aria-invalid='true'])) {
+        border-color: currentColor;
+      }
+
       & :is([data-glass='card-control'], [data-glass='back'], [data-glass='close']) {
         outline: 1px solid currentColor;
         outline-offset: -1px;

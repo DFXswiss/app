@@ -384,6 +384,26 @@ test.describe('Fields and quiet buttons', () => {
     await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toHaveCSS('font-weight', '600');
   });
 
+  test('fields have an edge where more contrast is asked for', async ({ page }) => {
+    await page.emulateMedia({ contrast: 'more' });
+    await openCameraFixture(page);
+    await openDesk(page, 'unlocked', true, { prepare: true });
+    await registerThroughGuidance(page);
+    await chooseDeskAction(page, 'Send');
+    await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    const field = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+    await expect(field).toHaveCSS('border-top-width', '1px');
+    await expect(field).toHaveCSS('border-top-color', INK);
+    await field.fill('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+    await expect(field).toHaveCSS('border-top-color', 'rgb(174, 68, 95)');
+    await field.fill(SEND_DESTINATION);
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    const amount = page.getByTestId('passkey-send-amount').getByLabel('Amount (BTC)');
+    await expect(amount).toHaveCSS('border-top-width', '1px');
+    await expect(amount).toHaveCSS('border-top-color', INK);
+  });
+
   test('the texts and secondary buttons of a sheet look like those of a page', async ({ page }) => {
     await WALLET_WALKS['the wallets'](page, async (step) => {
       if (step !== 'wallet') return;
