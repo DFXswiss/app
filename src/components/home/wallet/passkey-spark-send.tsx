@@ -1257,7 +1257,8 @@ function SparkSendFlow({
     // An entered amount as the user entered it: wallet-api converts an amount in fiat.
     const { amountSats, amountFiat } = sending.request ?? {};
     const entered: [string, string][] = [];
-    if (amountFiat) entered.push([t('Amount you entered'), `${amountFiat.amount} ${amountFiat.currency.toUpperCase()}`]);
+    if (amountFiat)
+      entered.push([t('Amount you entered'), `${amountFiat.amount} ${amountFiat.currency.toUpperCase()}`]);
     else if (amountSats !== undefined) entered.push([t('Amount'), `${amountSats} ${t('sats')}`]);
     return preparing(destination, fixed ? fixedAmount : entered);
   }

@@ -740,12 +740,15 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
     ['is signed', () => ({ stage: 'signing', request: { destination: INVOICE } }) as Sending, 0],
     ['belongs to another code', () => preparing({ destination: 'lnbcrt1other' }), 0],
     ['names no request', () => ({ stage: 'checking' }) as Sending, 0],
-  ])('when the view goes away otherwise while the payment %s, cancels it only before the yes', async (_name, sending, times) => {
-    const view = await show(spark(sending()), invoice);
-    view.unmount();
-    await act(async () => undefined);
-    expect(actions.cancelSend).toHaveBeenCalledTimes(times);
-  });
+  ])(
+    'when the view goes away otherwise while the payment %s, cancels it only before the yes',
+    async (_name, sending, times) => {
+      const view = await show(spark(sending()), invoice);
+      view.unmount();
+      await act(async () => undefined);
+      expect(actions.cancelSend).toHaveBeenCalledTimes(times);
+    },
+  );
 
   it('cancels neither a confirmed payment nor one taken up from the unfinished ones, and nothing without Lightning', async () => {
     const confirmed = await show(spark(confirming()), invoice);
