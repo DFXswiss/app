@@ -239,19 +239,6 @@ export async function startStandIn(): Promise<StandIn> {
         response.writeHead(302, { location: `/redirect-n/${left - 1}` });
         response.end();
       }
-    } else if (/^\/picture-page\/\d$/.test(url.pathname)) {
-      // Two pages that show the same picture (cached-picture.check.ts).
-      response.writeHead(200, { 'content-type': 'text/html' });
-      response.end(`<!doctype html><html><body><img id="picture" src="/picture.svg" alt="picture"></body></html>`);
-    } else if (url.pathname === '/picture.svg') {
-      // A picture the browser may keep for a year, as the app's wallet icons on dev.
-      response.writeHead(200, {
-        'content-type': 'image/svg+xml',
-        'cache-control': 'public, max-age=31536000, immutable',
-        etag: '"stand-in-picture"',
-        'last-modified': 'Wed, 23 Dec 2026 00:00:00 GMT',
-      });
-      response.end('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
     } else if (url.pathname === '/redirect-in') {
       response.writeHead(302, { location: '/v1/read' });
       response.end();
@@ -309,8 +296,6 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/v1/trickle', why: 'a read whose answer never completes' },
     { method: 'GET', host, path: '/v1/reset', why: 'a read whose first connection is reset' },
     { method: 'GET', host, path: '/redirect-n/*', why: 'a chain of n redirects' },
-    { method: 'GET', host, path: '/picture-page/*', why: 'two pages that show the same picture' },
-    { method: 'GET', host, path: '/picture.svg', why: 'a picture the browser may keep for a year' },
     {
       method: 'GET',
       host,

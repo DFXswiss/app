@@ -1089,26 +1089,6 @@ export function uncheckedRecord(
   };
 }
 
-/** The headers by which the browser keeps an answer for later use, or asks whether a kept one is still valid. */
-const CACHE_HEADERS = ['cache-control', 'expires', 'etag', 'last-modified', 'age', 'pragma'];
-
-/**
- * The headers of an answer the guard hands to the browser (route.fulfill), made uncacheable: without the server's
- * cache headers and with `cache-control: no-store`. Chromium serves an answer it may keep, such as a picture with a long
- * max-age, from its memory cache the next time a page of the same context shows it, and that load never reaches the
- * guard's route (Playwright announces it as a request all the same, so it would be logged `unchecked`). With no-store
- * every later load goes through the route again, is checked against the list and gets its own line. Only the browser's
- * copy changes; the guard sent the request as the browser made it.
- */
-export function uncachedAnswerHeaders(headers: Record<string, string>): Record<string, string> {
-  const answer: Record<string, string> = {};
-  for (const [name, value] of Object.entries(headers)) {
-    if (!CACHE_HEADERS.includes(name.toLowerCase())) answer[name] = value;
-  }
-  answer['cache-control'] = 'no-store';
-  return answer;
-}
-
 /**
  * Checks the log of one test as fixtures/environment.ts writes it: a `guard` line first, a `complete` line last that
  * counts the lines between, and every request line with all its keys. Returns what is wrong (empty when complete).

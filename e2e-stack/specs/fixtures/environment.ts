@@ -80,6 +80,7 @@ import {
   RouteWatch,
   RUN_WALLET_MARKER,
   runStartedAt,
+  untilRouted,
   walletSlotOpen,
   type RunWalletMarker,
 } from './run-wallet';
@@ -95,7 +96,6 @@ import {
   requestRecord,
   resolveEnvironmentRun,
   unansweredRecord,
-  uncachedAnswerHeaders,
   uncheckedRecord,
   withLimit,
   type AllowedRequest,
@@ -642,6 +642,8 @@ function hopRecord(
  * that closed, which counts every request the route has not seen. Each request is listed once.
  */
 const guardedContexts = new WeakMap<BrowserContext, (final: boolean) => Request[]>();
+/** The RouteWatch of each guarded context, for the wait at the end of its test (untilRouted). */
+const routeWatches = new WeakMap<BrowserContext, RouteWatch<Request>>();
 let contextsOfThisTest: BrowserContext[] = [];
 
 /** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
@@ -664,6 +666,7 @@ async function guardContext(
   if (guardedContexts.has(context)) return;
   const routeWatch = new RouteWatch<Request>();
   guardedContexts.set(context, (final) => routeWatch.take(final));
+  routeWatches.set(context, routeWatch);
   contextsOfThisTest.push(context);
 
   const handle = async (route: Route, logNow: () => TestLog): Promise<void> => {
@@ -750,9 +753,7 @@ async function guardContext(
     // The browser gets the final answer under the address it asked for. After at least one redirect - also a chain that
     // returns to the address asked - the answer names its real address in GUARD_FINAL_URL_HEADER, so a test can refuse
     // every redirected answer; a direct answer never carries it, not even when the server sent one itself.
-    // The browser may keep no copy (uncachedAnswerHeaders): a picture shown again would come from its memory cache,
-    // past this route.
-    const { [GUARD_FINAL_URL_HEADER]: _planted, ...ownHeaders } = uncachedAnswerHeaders(passed.headers);
+    const { [GUARD_FINAL_URL_HEADER]: _planted, ...ownHeaders } = passed.headers;
     const answerHeaders = redirects > 0 ? { ...ownHeaders, [GUARD_FINAL_URL_HEADER]: url } : ownHeaders;
     const { outcome, reason } = await fulfilOrAborted(
       route,
@@ -2068,6 +2069,10 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
     if (run && environmentLog) await guardContext(context, run, () => environmentLog);
     await use(run ? shield(context, run) : context);
+    // Before Playwright closes the context: a request the browser announced as the test ended reaches the route now,
+    // instead of being counted unchecked (untilRouted).
+    const watch = routeWatches.get(context);
+    if (run && watch) await untilRouted(watch);
   },
 
   page: async ({ page, environmentLog }, use, testInfo) => {

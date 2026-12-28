@@ -63,6 +63,7 @@ import {
   refusedCreationCall,
   RUN_STARTED_AT_ENV,
   runStartedAt,
+  untilRouted,
   WALLET_SLOT_MS,
   walletSlotOpen,
   type RunWalletMarker,
@@ -341,24 +342,6 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(result.status, result.stderr).toBe(1);
   });
 
-  test('a picture the browser may keep, shown again on a second page, passes the guard both times', async () => {
-    test.setTimeout(180_000);
-    standIn.hits.length = 0;
-    const result = await runStandIn({ standIn, specs: { 'cached-picture.check.ts': true } });
-    expect(
-      result.lines.find((line) => line.type === 'test'),
-      result.stderr,
-    ).toMatchObject({ result: 'passed' });
-    // Both loads reached the stand-in through the guard, each with its own line; none came from the browser's cache.
-    expect(standIn.hits.filter((hit) => hit === 'GET /picture.svg')).toHaveLength(2);
-    const pictures = result.lines.filter(
-      (line) => line.type === 'request' && new URL(String(line.url)).pathname === '/picture.svg',
-    );
-    expect(pictures.map((line) => line.outcome)).toEqual(['finished', 'finished']);
-    expect(result.lines.filter((line) => line.type === 'request' && line.outcome === 'unchecked')).toEqual([]);
-    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
-    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
-  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -595,6 +578,34 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
     const announced = { name: 'announced' };
     once.seen(announced);
     expect(once.take(true)).toEqual([announced]);
+  });
+
+  test('the end of a test waits until announced requests reached the route, at most its limit', async () => {
+    // As the key pair test on dev: the test ends on /connect while the page announces the pictures of its tiles; the
+    // route's handler takes them a moment later. The wait ends as soon as none is waiting, and nothing is counted.
+    const watch = new RouteWatch<{ name: string }>();
+    const pictures = [{ name: 'metamask.svg' }, { name: 'rabby.svg' }];
+    for (const picture of pictures) watch.seen(picture);
+    expect(watch.waiting()).toEqual(pictures);
+    setTimeout(() => pictures.forEach((picture) => watch.routed(picture)), 100);
+    const started = Date.now();
+    await untilRouted(watch, 2_000, 10);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(watch.waiting()).toEqual([]);
+    expect(watch.take(true)).toEqual([]);
+    // A request that ended without the route is no longer waiting: it is counted, at once, by take.
+    const served = { name: 'ended without the route' };
+    watch.seen(served);
+    watch.ended(served);
+    expect(watch.waiting()).toEqual([]);
+    expect(watch.take(true)).toEqual([served]);
+    // One that never reaches the route ends the wait at the limit and stays counted: the wait hides nothing.
+    const stuck = { name: 'never routed' };
+    watch.seen(stuck);
+    const before = Date.now();
+    await untilRouted(watch, 150, 10);
+    expect(Date.now() - before).toBeGreaterThanOrEqual(140);
+    expect(watch.take(true)).toEqual([stuck]);
   });
 });
 
