@@ -13,6 +13,7 @@ import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { checkSwitchSetOfTheBuilds } from './fixtures/switch-set-of-builds';
+import { ensurePasskeyPage } from './passkey-virtual-authenticator';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
 
@@ -334,6 +335,15 @@ const APP_BUILDS: Readonly<Record<string, string>> = {
 setup('every app image built with the switch set of the run', async () => {
   setup.skip(!!process.env.E2E_MEASURE_PAGES, 'scripts/page-stack.sh serves one build, always the set test');
   await checkSwitchSetOfTheBuilds(APP_BUILDS, runSwitchSet());
+});
+
+/**
+ * The stack's app at http://localhost:3001, the passkey relying party of the stack's wallet-api. The ci-only passkey
+ * specs start this forwarder themselves (openWallet of fixtures/passkey-wallet.ts); a shared spec with a passkey
+ * (shared/wallet-sell.spec.ts) may start no process, so it is up before any spec runs. It connects on a request only.
+ */
+setup('the app at the address of the passkey relying party', async () => {
+  await ensurePasskeyPage();
 });
 
 setup('seed deposit addresses for e2e stack', async () => {
