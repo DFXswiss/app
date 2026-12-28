@@ -651,10 +651,10 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
   if (!testSwitch('walletReload')) return;
 
   // With the switch off the reopened tab opens the kept wallet as before; the case follows the switch set of the run.
-  test('a reload keeps the open wallet; a closed and reopened tab asks for the e-mail login with the password', async ({
-    page,
-    context,
-  }) => {
+  const reopenedTab = testSwitch('walletPasskeyOnOpen')
+    ? 'asks for the e-mail login with the password'
+    : 'opens the kept wallet (switch walletPasskeyOnOpen off)';
+  test(`a reload keeps the open wallet; a closed and reopened tab ${reopenedTab}`, async ({ page, context }) => {
     test.setTimeout(300_000);
     const passkeyOnOpen = followSwitch('walletPasskeyOnOpen');
     const { origin, accountId, address } = await openNewEmailWallet(page);
@@ -719,7 +719,10 @@ test.describe(`Passkey on every opening, ${PASSWORD_NOT_KEPT.name}`, () => {
     await setWalletApiReachable(true, ENV);
   });
 
-  test('a reopened tab asks for the passkey first, then its password step follows', async ({ page, context }) => {
+  const reopenedTab = testSwitch('walletPasskeyOnOpen')
+    ? 'asks for the passkey first, then its password step follows'
+    : 'opens its password step without the passkey (switch walletPasskeyOnOpen off)';
+  test(`a reopened tab ${reopenedTab}`, async ({ page, context }) => {
     test.setTimeout(240_000);
     const kind = PASSWORD_NOT_KEPT;
     const passkeyOnOpen = followSwitch('walletPasskeyOnOpen');
