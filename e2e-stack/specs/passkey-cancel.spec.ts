@@ -8,8 +8,9 @@
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, the switch set of the run) on
  * http://localhost:3005 against wallet-api of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), the one wallet-api of the harness with
  * `bitcoinCancel` on. A run needs a wallet-api with the route `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`
- * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks that `bitcoinCancel` is on before any
- * screen.
+ * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks before any
+ * screen that this route follows `bitcoinCancel`; every other case ends with the proof that nothing offers Cancel
+ * payment while the app switch or that feature is off (cancelOn of fixtures/passkey-send-flow.ts).
  *
  * The transaction links follow the app switches of the switch set of the run (fixtures/follow-switch.ts,
  * src/config/features/) and wallet-api's config; the cases assert no position of the links of their own. While the app's
@@ -49,10 +50,12 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { amountInSats, cancelOn, expectWalletFeatureDisabled, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
 import { recordRequests } from './fixtures/switch-off';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   countPaymentConfirmations,
+  REGTEST,
   setWalletApiReachable,
   waitFor,
   waitForAccountSynced,
@@ -156,8 +159,16 @@ const outbox = (accountId: string) =>
     ENV,
   );
 
-/** A funded wallet on the isolated loc build that sent 15 000 sats, unconfirmed: its account and the payment's txid. */
-async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{ accountId: string; txid: string }> {
+/**
+ * A funded wallet on the isolated loc build that sent 15 000 sats, unconfirmed: its account and the payment's txid.
+ * Undefined while the app switch walletBitcoinCancel or wallet-api's bitcoinCancel is off: cancelOn then proves that
+ * the payment's page offers no Cancel payment, and the case ends there.
+ */
+async function walletWithUnconfirmedPayment(
+  page: Page,
+  name: string,
+): Promise<{ accountId: string; txid: string } | undefined> {
+  const outgoingRequests = recordRequests(page, OUTGOING_ROUTES);
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page);
   await openWalletAt(page, await ensureLocalBuildPage(ENV));
@@ -177,9 +188,8 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
   await waitForAccountSynced(accountId, 90_000, ENV);
 
   const amount = await openSendAmount(page, await receiverAddress(), ENV);
-  // Every switch set has walletBtcAmount on, so the amount step opens in BTC; this case pays in sats.
-  await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-  await amount.getByLabel('Amount (sats)').fill('15000');
+  // With walletBtcAmount the amount step opens in BTC; this case pays in sats.
+  await (await amountInSats(amount)).fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   // Opening Send asks wallet-api about the receive addresses after the one the funding used; until the sync service
@@ -206,6 +216,7 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
   expect(await mempoolTxids()).toContain(sent.txid);
   await done.getByRole('button', { name: 'Done' }).click();
   await expectDesk(page);
+  if (!(await cancelOn(page, outgoingRequests))) return undefined;
   return { accountId, txid: sent.txid };
 }
 
@@ -214,15 +225,30 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     await setWalletApiReachable(true, ENV);
   });
 
-  test('wallet-api in DEV has bitcoinCancel on', async () => {
-    expect(followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel')).toBe(true);
+  test('wallet-api in DEV offers its cancel route exactly while its bitcoinCancel is on', async () => {
+    const route = `/v1/wallet/bitcoin/${REGTEST}/outgoing/${'0'.repeat(64)}/cancel`;
+    if (!followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel')) {
+      await expectWalletFeatureDisabled('POST', route);
+      return;
+    }
+    // wallet-api checks its feature before the session, so without a session the route asks for one only while it is on.
+    const url = process.env.E2E_WALLET_API_LOCDEV_URL ?? 'http://wallet-api-locdev:3000';
+    const answer = await fetch(`${url}${route}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(answer.status).toBe(401);
+    expect(((await answer.json()) as { code?: string }).code).toBe('SessionRequired');
   });
 
   test('an unconfirmed payment is cancelled on its transaction page: replaced in the mempool, then gone for good', async ({
     page,
   }) => {
     test.setTimeout(360_000);
-    const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel wallet');
+    const wallet = await walletWithUnconfirmedPayment(page, 'E2E cancel wallet');
+    if (!wallet) return;
+    const { accountId, txid } = wallet;
     const opaque = await opaqueLinks();
 
     // wallet-api says the payment can be cancelled: its transaction page, opened from its history row, offers it.
@@ -292,7 +318,9 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
   }) => {
     test.setTimeout(360_000);
     const historyRequests = recordRequests(page, ['/v1/wallet/history', '/v1/wallet/dfx-link']);
-    const { txid } = await walletWithUnconfirmedPayment(page, 'E2E outgoing tap wallet');
+    const wallet = await walletWithUnconfirmedPayment(page, 'E2E outgoing tap wallet');
+    if (!wallet) return;
+    const { txid } = wallet;
     const opaque = await opaqueLinks();
 
     // Switch walletBusinessHistory off: the desk shows the Bitcoin history alone and asks for no merged one. The payment's
@@ -357,7 +385,9 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(360_000);
-    const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel retry wallet');
+    const wallet = await walletWithUnconfirmedPayment(page, 'E2E cancel retry wallet');
+    if (!wallet) return;
+    const { accountId, txid } = wallet;
     const review = await openCancelReview(page);
 
     // The cancellation is prepared and, while wallet-api has transactionPasskeyConfirmation on, confirmed with the
@@ -401,7 +431,9 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(360_000);
-    const { accountId } = await walletWithUnconfirmedPayment(page, 'E2E confirm while open wallet');
+    const wallet = await walletWithUnconfirmedPayment(page, 'E2E confirm while open wallet');
+    if (!wallet) return;
+    const { accountId } = wallet;
     const payment = paymentRow(page, 'Sent, waiting for confirmation');
     await reloadUntilShown(page, payment);
 
@@ -434,7 +466,9 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(360_000);
-    const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E keep wallet');
+    const wallet = await walletWithUnconfirmedPayment(page, 'E2E keep wallet');
+    if (!wallet) return;
+    const { accountId, txid } = wallet;
     const review = await openCancelReview(page);
     await review.getByRole('button', { name: 'Keep payment' }).click();
     await expect(review).toHaveCount(0);

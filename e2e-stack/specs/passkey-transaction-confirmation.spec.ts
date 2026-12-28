@@ -9,8 +9,10 @@
  *
  * The confirmed cases run on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on
  * http://localhost:3005 against the wallet-api of DEV's profile (`wallet-api-locdev`) and skip,
- * with the reason, unless they find its `transactionPasskeyConfirmation` (and `bitcoinCancel`, `passwordWallet` where
- * they use them) on (needDevFeatures). The last case runs the same build on STG's profile (frontend-locstg, `wallet-api-locstg`) and
+ * with the reason, unless they find its `transactionPasskeyConfirmation` (and `bitcoinCancel` where they use it) on
+ * (needDevFeatures). A password account follows the password wallet on both sides (passwordWalletOn of
+ * fixtures/password-wallet.ts), a cancellation the app switch `walletBitcoinCancel` (cancelOn of
+ * fixtures/passkey-send-flow.ts) and the amount the unit of `walletBtcAmount`. The last case runs the same build on STG's profile (frontend-locstg, `wallet-api-locstg`) and
  * follows the position of the feature it finds there: off, the app changes nothing (no begin, no ceremony, no
  * confirmation); on, the payment is confirmed once. Every position is read from GET /v1/wallet/config and recorded on
  * the case, so a one-line switch change in wallet-api never needs a change here. A sale follows the app switches `walletTradePages` and `walletSellFlow`
@@ -58,6 +60,7 @@ import {
 } from './fixtures/hosted-wallet';
 import { runSwitchSet } from './fixtures/feature-switches';
 import { followWalletApiFeature } from './fixtures/follow-switch';
+import { recordRequests } from './fixtures/switch-off';
 import {
   chooseDeskAction,
   backToDesk,
@@ -71,6 +74,8 @@ import {
   walletPage,
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
+import { amountInSats, cancelOn, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
 import { reviewSale, walletSellFlowOn } from './fixtures/wallet-sell';
@@ -187,8 +192,7 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: BuildPage
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
   const { page } = wallet;
   const amount = await openSendAmount(page, destination, wallet.env);
-  await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-  await amount.getByLabel('Amount (sats)').fill('15000');
+  await (await amountInSats(amount)).fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
@@ -377,7 +381,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(360_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm send ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
@@ -404,7 +408,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(420_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm refused ${kind}`);
       const destination = await receiverAddress();
 
@@ -444,7 +448,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(480_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm forged ${kind}`);
       const destination = await receiverAddress();
 
@@ -495,7 +499,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
     test(`${kind}: a submit with the confirmation of another account is refused`, async ({ page, browser }) => {
       test.setTimeout(600_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm account ${kind}`);
       const destination = await receiverAddress();
       const otherConfirmation = await confirmationOfAnotherAccount(browser, destination);
@@ -511,7 +515,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(420_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm retry ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
@@ -580,9 +584,11 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(480_000);
-      await needDevFeatures(kind, 'bitcoinCancel');
+      if (!(await needDevFeatures(page, kind, 'bitcoinCancel'))) return;
+      const outgoingRequests = recordRequests(page, OUTGOING_ROUTES);
       const wallet = await fundedWallet(page, kind, `E2E confirm cancel ${kind}`);
       const payment = await sentPayment(wallet);
+      if (!(await cancelOn(page, outgoingRequests))) return;
       const confirmations = countPaymentConfirmations(page);
 
       // Failed on wallet-api's side: no replacement, released, and the cancel page says so in its own words.
@@ -617,9 +623,11 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
     test(`${kind}: a cancelled confirmation of a cancellation sends no replacement`, async ({ page }) => {
       test.setTimeout(480_000);
-      await needDevFeatures(kind, 'bitcoinCancel');
+      if (!(await needDevFeatures(page, kind, 'bitcoinCancel'))) return;
+      const outgoingRequests = recordRequests(page, OUTGOING_ROUTES);
       const wallet = await fundedWallet(page, kind, `E2E confirm cancel cancelled ${kind}`);
       const payment = await sentPayment(wallet);
+      if (!(await cancelOn(page, outgoingRequests))) return;
 
       // The person does not confirm: no replacement, the prepared one is released. The last ceremony of the case
       // (CANCELLED_LAST).
@@ -639,7 +647,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(600_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm sell ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const deposit = await openSale(page, wallet);
@@ -676,7 +684,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
     test(`${kind}: a cancelled confirmation of a sale to DFX sends nothing`, async ({ page }) => {
       test.setTimeout(600_000);
-      await needDevFeatures(kind);
+      if (!(await needDevFeatures(page, kind))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm sell cancelled ${kind}`);
       await openSale(page, wallet);
 
@@ -708,6 +716,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         kind === 'password' && !followWalletApiFeature(features, 'passwordWallet'),
         'the wallet-api of STG’s profile has passwordWallet off',
       );
+      if (kind === 'password' && !(await passwordWalletOn(page))) return;
       const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'locstg');
       const begins: number[] = [];
       page.on('request', (request) => {
@@ -741,15 +750,16 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 });
 
 /**
- * Skips the running case, with the reason, unless the harness's wallet-api of the isolated loc build has
- * `transactionPasskeyConfirmation`, the switches the case names and, for a password wallet, `passwordWallet` on: the
- * case follows the state it finds and records it.
+ * Whether the running case goes on, asked first on its fresh page. It skips the case, with the reason, unless the
+ * harness's wallet-api of the isolated loc build has `transactionPasskeyConfirmation` and the features the case names on:
+ * the case follows the state it finds and records it. For a password wallet it follows the password wallet on both sides;
+ * while one is off it proves that a passkey without PRF holds no wallet and answers false, and the case ends there.
  */
-async function needDevFeatures(kind: Kind, ...more: string[]): Promise<void> {
+async function needDevFeatures(page: Page, kind: Kind, ...more: string[]): Promise<boolean> {
   const features = await walletApiFeatures(ENV);
-  const needed = ['transactionPasskeyConfirmation', ...more, ...(kind === 'password' ? ['passwordWallet'] : [])];
-  const off = needed.filter((name) => !followWalletApiFeature(features, name));
+  const off = ['transactionPasskeyConfirmation', ...more].filter((name) => !followWalletApiFeature(features, name));
   test.skip(off.length > 0, `the wallet-api of the isolated loc build has ${off.join(', ')} off`);
+  return kind === 'prf' || passwordWalletOn(page);
 }
 
 /**

@@ -2150,8 +2150,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   the address, nor the page on a PRD build (the harness serves no PRD build; the domain `dfx.swiss` of PRD is covered by
   `src/__tests__/lightning-address-link.test.ts` and `payment-link-lightning-address.context.test.tsx` only).
 - **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
-  wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
-  unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the
+  wallet-api.** The cases run against the harness's wallet-api of DEV's profile and skip, with the reason, unless they
+  find `transactionPasskeyConfirmation` on; the last case runs on STG's profile, in a build of the test switch set only,
+  and follows the position of the feature it finds there. What they replace or plant: the
   authenticator's answers (`setUserVerified(false)`, `WebAuthn.setUserVerified`: the browser refuses the ceremony, as
   when a person closes the prompt; `setBadUserVerification(true)`, `WebAuthn.setResponseOverrideBits` with `isBadUV`:
   the assertion comes without the user-verified flag, which wallet-api refuses); the page's own signed submit,
@@ -2557,10 +2558,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/specs/passkey-cancel.spec.ts` follows the same switches: its pages open under the payment's opaque id
   while opaque links are on, else under its txid; while `walletBusinessHistory` is on, a tap on the merged history row
   of an unconfirmed payment (which names wallet-api's status of the payment) opens the Bitcoin page («Sent Bitcoin»),
-  also again after that page was left, under the same id with opaque links (the case is skipped while the switch is
-  off). A green run does not prove the history the build does not show under opaque links, a row without a
-  `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than the one the
-  test switch set `test.json` holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
+  also again after that page was left, under the same id with opaque links (while the switch is off, a tap on the row
+  of the Bitcoin history does). A green run does not prove the history the build does not show under opaque links, a
+  row without a `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than
+  the one the switch set of the run holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
   `passkey-wallet-history` cover those from wallet-api's documented answers; they are limits of the harness.
   While wallet-api's `opaqueHistoryIds` is off, as in its `loc` environment, the loc cases of `passkey-wallet.spec.ts`
   open transactions under their txid, whatever the app's switch.
