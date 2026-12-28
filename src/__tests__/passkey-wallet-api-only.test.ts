@@ -182,6 +182,11 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'hooks/clipboard.hook': new Set(['useClipboard']),
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
+  // The screen, the cards and the check mark the send shares with Buy and Sell: they only show what they are given, no
+  // request and no DFX API data.
+  'components/home/wallet-trade-kit/fit-screen': new Set(['FitScreen']),
+  'components/home/wallet-trade-kit/trade-icons': new Set(['CheckIcon']),
+  'components/home/wallet-trade-kit/trade-parts': new Set(['AmountCard', 'CardArrow', 'FixedUnit', 'Segment']),
   'config/api': new Set(['Api']),
   // The QR value of the wallet's Lightning address on Receive (Lnurl.addressToPaymentLink): pure bech32 encoding of
   // `https://<domain>/.well-known/lnurlp/<name>` into the app's own `/pl?lightning=` link; no request, no storage.

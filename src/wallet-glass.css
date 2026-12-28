@@ -2355,6 +2355,174 @@
     border-radius: 20px;
   }
 
+  /* A focused amount shows a blue line below the number and its unit, a refused one its text: neither has a frame, so the
+     card keeps its height. Forced colours draw no shadow and keep the browser's ring. */
+  .dfx-wallet-glass .dfx-wallet-content input.wtk-amount[aria-invalid='true'] {
+    border: 0;
+  }
+
+  @media (forced-colors: none) {
+    .dfx-wallet-glass .dfx-wallet-content input.wtk-amount:focus {
+      outline: none;
+      caret-color: var(--wallet-accent, #1e6ef7);
+    }
+
+    .dfx-wallet-glass .wtk-amount-row:has(> input.wtk-amount:focus) {
+      box-shadow: inset 0 -2px var(--wallet-accent, #1e6ef7);
+    }
+  }
+
+  /* What stands right of a card's label. The line keeps its height, so the card does not grow with a short note. */
+  .dfx-wallet-glass .wtk-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 12px;
+    min-block-size: 20px;
+
+    & > .wtk-danger-line {
+      font-weight: 500;
+      line-height: 20px;
+    }
+  }
+
+  /* Send: the cards of Buy and Sell. The space above them is fixed, not a share of what is left: the amount stays in its
+     place when an address is recognised or a note comes. */
+  .dfx-wallet-glass [data-testid='passkey-send-form'] .wtk-space-top {
+    flex: 0 1 20dvh;
+  }
+
+  .dfx-wallet-glass .wtk-fit[data-testid='passkey-send-review'] .wtk-space-top {
+    flex: 0 1 16dvh;
+  }
+
+  .dfx-wallet-glass .passkey-send-balance {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--glass-secondary);
+    font-size: 14px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+
+    & > div {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-send-small {
+    flex: none;
+    border-radius: var(--glass-pill);
+    background: var(--glass-ground);
+    color: var(--glass-ink);
+
+    &:disabled {
+      color: var(--glass-secondary);
+    }
+
+    &:enabled:active {
+      background: var(--glass-track);
+    }
+  }
+
+  .dfx-wallet-glass .passkey-send-field {
+    inline-size: 100%;
+    min-inline-size: 0;
+    border: 0;
+    padding-inline: var(--glass-gutter);
+    background: var(--glass-ground);
+    color: var(--glass-ink);
+    font-size: 16px;
+  }
+
+  .dfx-wallet-glass .passkey-send-recognised {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 44px;
+
+    & > [role='img'] {
+      color: #1e8449;
+    }
+
+    & > .wtk-mono {
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    & > button {
+      min-block-size: 44px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-send-address {
+    overflow-wrap: break-word;
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .dfx-wallet-glass .passkey-send-facts {
+    flex: none;
+    border-radius: var(--glass-group-radius);
+    padding-inline: var(--glass-gutter);
+    background: var(--glass-surface);
+    container-type: inline-size;
+    font-size: 14px;
+
+    & > div {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-block-size: clamp(32px, 6.2dvh, 52px);
+    }
+
+    & > div + div {
+      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+    }
+
+    & dt {
+      color: var(--glass-label);
+      font-weight: 600;
+    }
+
+    & dd {
+      display: flex;
+      align-items: center;
+      min-inline-size: 0;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    & .wtk-mono {
+      font-weight: 400;
+
+      @container (width < 270px) {
+        font-size: 13px;
+      }
+    }
+
+    &[data-total] > :last-child > * {
+      color: var(--glass-ink);
+      font-size: 16px;
+      font-weight: 700;
+    }
+  }
+
+  @media (max-height: 500px) and (min-aspect-ratio: 4/3) and (min-width: 480px) {
+    .dfx-wallet-glass [data-testid='passkey-send-form'] .wtk-arrow {
+      display: none;
+    }
+  }
+
   /* Glass effect "Off" is the same design with opaque surfaces: the edges and soft shadows of "On", without blur,
      refraction and moving light. Outlines belong to more contrast and forced colours alone (below). */
   .dfx-wallet-glass.dfx-wallet-opaque {
@@ -2416,7 +2584,8 @@
           .wtk-qr-square,
           .wtk-notice,
           .wtk-menu,
-          .wsf-account
+          .wsf-account,
+          .passkey-send-facts
         ) {
         outline: 1px solid currentColor;
         outline-offset: -1px;

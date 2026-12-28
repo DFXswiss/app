@@ -11295,6 +11295,24 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(pathname()).toBe('/wallet');
     });
 
+    it('opens Send on the form in the frame of Buy and Sell, and Scan on the camera without the bar', async () => {
+      offer('Bitcoin');
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      const panel = () =>
+        mockSendPanel.mock.calls.at(-1)?.[0] as unknown as { form: boolean; onFit: (fit: boolean) => void };
+      const view = await renderDesk({}, '/wallet/send/address', true);
+      expect(panel().form).toBe(true);
+      await act(async () => panel().onFit(true));
+      expect(screen.getByTestId('send-panel').closest('main')).toHaveClass('passkey-fit-main');
+      await act(async () => panel().onFit(false));
+      expect(screen.getByTestId('send-panel').closest('main')).not.toHaveClass('passkey-fit-main');
+      view.unmount();
+      await renderDesk({}, '/wallet/send', true);
+      expect(panel().form).toBe(false);
+      expect(screen.queryByRole('navigation', { name: 'Actions' })).toBeNull();
+    });
+
     it('waits with the selection until the networks are known and offers no bank trade on Testnet', async () => {
       let answer: (config: unknown) => void = () => undefined;
       offer('Bitcoin', 'Waystone');

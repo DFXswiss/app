@@ -1718,6 +1718,8 @@ export default function PasskeyDesk({
   // purchase that holds a transfer (tradeHolding: its bank details are open, the customer may have paid already) keeps
   // its page too, so the transfer stays in sight and can be copied, and back online the same quote is confirmed.
   // Without a synced state the desk shows as before.
+  // A step of the glass send that fills the screen like Buy and Sell (PasskeySendPanel reports it).
+  const [sendFit, setSendFit] = useState(false);
   const sendPage = page === 'send' || page === 'send-address';
   const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
   const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
@@ -2587,6 +2589,8 @@ export default function PasskeyDesk({
       : undefined;
     return (
       <PasskeySendPanel
+        form={page === 'send-address'}
+        onFit={setSendFit}
         scrollRef={scrollRef}
         loadFees={() => walletApiRef.current.getBitcoinFees(bitcoinBlockchain(network))}
         send={handbookSend ?? sendPayment}
@@ -2708,7 +2712,7 @@ export default function PasskeyDesk({
             ? 'passkey-receive-main'
             : supportStage
               ? 'passkey-support-main'
-              : tradeFit
+              : tradeFit || sendFit
                 ? 'passkey-fit-main'
                 : 'mx-auto w-full max-w-[560px] pb-10'
         }${pageFont}`}
@@ -2718,7 +2722,7 @@ export default function PasskeyDesk({
           title={t(WALLET_TITLES[current])}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
-          fit={receiveStage || supportStage || tradeFit}
+          fit={receiveStage || supportStage || tradeFit || sendFit}
           ringBack={tradeFit}
           onBack={() => leavePage(current)}
           onBusy={supportStage ? setTradeBusy : undefined}
