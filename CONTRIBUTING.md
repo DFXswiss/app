@@ -1,8 +1,8 @@
 # Contributing
 
 This repository works by the [A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md), which is defined
-only there. This file holds the facts of this repository: its commands, checks, workflows, lists, product rules and its
-deviations from the method.
+only there and is binding here. This file holds the facts of this repository: its commands, checks, workflows, lists,
+product rules and its deviations from the method.
 
 ## Deviating from these guidelines
 
