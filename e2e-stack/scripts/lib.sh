@@ -82,15 +82,21 @@ APP_BUILDS_AT_ONCE_MAX=2
 # What to count for one build, in MiB. Measured as the peak of one build (test run tr-ec9a92533b5d, a VM of 4 cores and
 # 8 GiB with swap, where Node.js was only told the number of cores): 8978 for 4 cores, 11744 for 8, 12781 for 16, so from
 # 9 cores on it is counted as constant. For 4 cores the count is lower than the measured peak, because the CI runner
-# (4 cores, 16 GB) already built two at once before this count existed. Two fit there from 14600 MiB on: 16 GB are
-# 15259 MiB, and Docker names a little less, so the runner builds two at once whatever exactly it reports.
+# (4 cores, 16 GB) already built two at once before this count existed: a machine of that size builds two from 14600 MiB
+# on.
 APP_BUILD_MEMORY_BASE=2900
 APP_BUILD_MEMORY_PER_CORE=1100
 APP_BUILD_CORES_MAX=9
 
 # Prints how many app builds run at once: one where two do not fit, or where Docker does not name its cores and memory.
+# On GitHub Actions (GITHUB_ACTIONS is always true there) Docker is not asked: that two fit on the runner of
+# full-stack-e2e.yml is known from its runs, and what its Docker reports is not.
 app_builds_at_once() {
   local cores bytes needed count
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    echo "$APP_BUILDS_AT_ONCE_MAX"
+    return
+  fi
   read -r cores bytes <<< "$(docker info --format '{{.NCPU}} {{.MemTotal}}' 2>/dev/null || true)"
   if ! [[ "$cores" =~ ^[1-9][0-9]*$ && "$bytes" =~ ^[1-9][0-9]*$ ]]; then
     echo 1
