@@ -43,16 +43,14 @@
  * /wallet/buy and /wallet/sell (a wallet the case registers with a virtual passkey, as passkey-wallet.spec.ts does; they
  * follow the app switch walletTradePages, and /wallet/buy also walletBuyFlow: the wallet's own purchase names the missing
  * tax residence without a way into the step), and in the order forms of the Safe (deposit, withdrawal, swap). Four of
- * these cases need more than the harness supplies and ask the API first; without what they need they record the reason
- * it gave (annotation `backend route unavailable`), prove that the customer has no TaxResidence step and end
- * (expectNoStepWhileUnavailable):
+ * these cases need more than the harness supplies, ask the API first and are skipped with the reason it gave:
  * - /swap needs the swap routes mounted (feature flag `swap`) and the process Swap on (`!Swap` in
- *   DISABLED_PROCESSES): the case asks PUT /v1/swap/paymentInfos and ends on the unmounted-route answer (404)
+ *   DISABLED_PROCESSES): the case asks PUT /v1/swap/paymentInfos and is skipped on the unmounted-route answer (404)
  *   or the paused one (503 TRANSACTIONS_PAUSED), fixtures/paused.ts.
  * - The Safe cases need the custody routes mounted (feature flag `custody`) and a custody token the API accepts
  *   (feature flag `custodyWalletLogin` and `!CustodyWalletLogin`): each case asks GET /v1/custody/account, lets a
  *   probe account create its custody user (POST /v1/custody, as the Safe does) and sends that user's token to
- *   POST /v1/custody/order, the route of the order forms; it ends when the routes answer 404 or the token is
+ *   POST /v1/custody/order, the route of the order forms; it is skipped when the routes answer 404 or the token is
  *   refused (401). The swap of the Safe needs the process Swap as well and asks as the /swap case does.
  * The flags are the API's (DFXswiss/backend, src/config/feature-flags.ts and src/config/environments/), and a flag
  * that is off keeps its processes off whatever DISABLED_PROCESSES says (src/config/config.ts, disabledProcesses). A
@@ -549,19 +547,6 @@ async function swapUnavailableReason(jwt: string): Promise<string | undefined> {
         'flag `swap` is off (DFXswiss/backend, src/config/environments/), which also keeps the process Swap off'
     : `the API has paused swaps (PUT /v1/swap/paymentInfos answers 503 TRANSACTIONS_PAUSED): the process Swap is ` +
         'off (`!Swap` is missing in DISABLED_PROCESSES of the api service, e2e-stack/compose.yml)';
-}
-
-/**
- * The end of a case whose order route the API does not offer (swapUnavailableReason, safeUnavailableReason read that
- * from its answers): records the reason on the case (annotation `backend route unavailable`) and proves that the customer
- * has no TaxResidence step. The case does not skip: a skipped case proves nothing.
- */
-async function expectNoStepWhileUnavailable(userDataId: number, reason: string): Promise<void> {
-  test.info().annotations.push({ type: 'backend route unavailable', description: reason });
-  const steps = await queryRows(`SELECT id FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence'`, [
-    userDataId,
-  ]);
-  expect(steps, 'no TaxResidence step without an order').toEqual([]);
 }
 
 test.describe('KYC step TaxResidence', () => {
@@ -1569,8 +1554,8 @@ test.describe('KYC step TaxResidence', () => {
     // Every page that asks a quote shows the refusal the same way: the real API answers its quote with
     // TaxResidenceRequired, the page shows the hint, and "Declare tax residence" starts the step. A sale needs a bank
     // account of the customer before the page asks its quote. The swap page has a quote only from an API that serves
-    // swaps (`needsSwap`): its case asks the API first and otherwise records the reason and proves that no step was
-    // started (expectNoStepWhileUnavailable; what /swap shows then is a case of sell-swap.spec.ts).
+    // swaps (`needsSwap`): its case asks the API first and is skipped with the reason otherwise, so it never passes on
+    // an unavailable route (what /swap shows then is a case of sell-swap.spec.ts).
     const GATED_PAGES = [
       {
         name: 'buy',
@@ -1625,7 +1610,7 @@ test.describe('KYC step TaxResidence', () => {
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
         if (gated.needsSwap) {
           const unavailable = await swapUnavailableReason(user.jwt);
-          if (unavailable !== undefined) return expectNoStepWhileUnavailable(user.userDataId, unavailable);
+          test.skip(unavailable !== undefined, unavailable);
         }
         if (gated.bankAccount) await createBankAccount(user.jwt, { iban: TEST_IBAN });
         const before = await queryOne<{ n: string }>(
@@ -1882,8 +1867,8 @@ test.describe('KYC step TaxResidence', () => {
     // a token (feature flag `custodyWalletLogin` with the process CustodyWalletLogin; the API refuses every token of
     // that role otherwise, DFXswiss/backend, src/shared/auth/jwt.strategy.ts). The withdrawal also needs the process
     // Sell, which the harness has on, and the swap the process Swap (CustodyOrderService.checkSellSwapAvailable). Each
-    // case asks the API first (safeUnavailableReason) and without them records the reason it gave and ends
-    // (account.spec.ts checks what /safe shows without the routes). The Safe creates its custody user itself when the page opens. A withdrawal
+    // case asks the API first (safeUnavailableReason) and is skipped with the reason it gave (account.spec.ts checks
+    // what /safe shows without the routes). The Safe creates its custody user itself when the page opens. A withdrawal
     // and a swap need funds of that user, and no customer route of the harness completes a custody deposit (it runs no
     // bank import and no custody job), so the funded Safe is a starting state written by SQL (fundSafe).
 
@@ -1938,7 +1923,7 @@ test.describe('KYC step TaxResidence', () => {
         const unavailable =
           (await safeUnavailableReason(user.jwt, 'tax-residence-gate-safe-probe')) ??
           (order.name === 'swap' ? await swapUnavailableReason(user.jwt) : undefined);
-        if (unavailable !== undefined) return expectNoStepWhileUnavailable(user.userDataId, unavailable);
+        test.skip(unavailable !== undefined, unavailable);
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
         await createBankAccount(user.jwt, { iban: TEST_IBAN });
 

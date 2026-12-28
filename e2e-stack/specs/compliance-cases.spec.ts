@@ -463,7 +463,15 @@ test.describe('Compliance area (cases)', () => {
       ['E2E Tester', ba.bankAccountId],
     );
 
+    const supportResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === `/v1/support/${customer.userDataId}`,
+    );
     await openScreen(page, `/compliance/user/${customer.userDataId}/kyc`, jwt);
+    // The page loads the rejected row in both positions of the switch; the switch decides only what it shows of it.
+    const loaded = (await (await supportResponse).json()) as { bankDatas: { id: number; status?: string }[] };
+    expect(loaded.bankDatas.find((row) => row.id === ba.bankAccountId)?.status).toBe('Failed');
     await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
     const bankTab = page.getByRole('button', { name: /BankData Review/ });
     await expect(bankTab).toBeVisible({ timeout: 15000 });
