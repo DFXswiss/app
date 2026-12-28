@@ -42,11 +42,10 @@ test.describe('PDF text reader', () => {
     expect(pdfText(pdfWith(content, true))).toBe('Date:\n2026-12-16');
   });
 
-  test('a malformed TJ array of many dots or digit-and-dot runs ends at once and reads nothing', () => {
+  // No test judges a time (CONTRIBUTING.md, "Heavy tests and response times"): the case checks the result only.
+  test('a malformed TJ array of many dots or digit-and-dot runs ends and reads nothing', () => {
     for (const malformed of [`[${'.'.repeat(50_000)}`, `[${'1.'.repeat(25_000)}`, `[(a)${' 1.1'.repeat(10_000)}.`]) {
-      const started = performance.now();
       expect(streamTexts(malformed)).toEqual([]);
-      expect(performance.now() - started, `the time for ${malformed.slice(0, 12)}…`).toBeLessThan(1_000);
     }
   });
 });
