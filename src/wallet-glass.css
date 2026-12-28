@@ -2192,7 +2192,7 @@
     margin-block: calc(var(--wtk-gap) * -1 - 10px);
     border: 0;
     border-radius: 50%;
-    background: var(--glass-surface);
+    background: var(--glass-ground);
     box-shadow: 0 0 0 var(--notch) var(--glass-ground);
   }
 
@@ -2266,7 +2266,60 @@
       padding-inline: var(--glass-title-gap);
       border: 0;
       border-radius: var(--glass-icon-radius);
-      background: var(--glass-tint);
+      background: var(--glass-ground);
+    }
+  }
+
+  .dfx-wallet-glass .wtk-list-sub {
+    display: block;
+    color: var(--glass-label);
+    font-weight: 400;
+  }
+
+  .dfx-wallet-glass .wtk-summary-sub {
+    color: var(--glass-ink);
+    font-size: 16px;
+    font-weight: 400;
+  }
+
+  .dfx-wallet-glass .wtk-fit[data-density='0'] .wtk-summary {
+    padding-block-start: 1dvh;
+    font-size: clamp(20px, 4.3dvh, 36px);
+    line-height: 1.2;
+  }
+
+  /* The transfer and the review of a sale start right below the title, on both views of the transfer alike. */
+  .dfx-wallet-glass :is([data-testid='wallet-buy-transfer'], [data-testid='wallet-sell-review']) .wtk-space-top {
+    display: none;
+  }
+
+  .dfx-wallet-glass :is(.wtk-list-row .wtk-mono, .wsf-account-iban) {
+    font-weight: 400;
+  }
+
+  .dfx-wallet-glass .wtk-unit {
+    gap: 4px;
+  }
+
+  .dfx-wallet-glass .wtk-done {
+    gap: clamp(6px, 1.1dvh, 10px);
+  }
+
+  /* The details of the fees name the rate's condition in one short sentence. */
+  .dfx-wallet-glass .wtk-long {
+    display: none;
+  }
+
+  .dfx-wallet-glass .wtk-short {
+    display: block;
+  }
+
+  /* One line above the total, over both columns. */
+  .dfx-wallet-glass .wtk-fees {
+    column-gap: 0;
+
+    & dd {
+      padding-inline-start: 12px;
     }
   }
 
@@ -2312,8 +2365,37 @@
   }
 
   .dfx-wallet-glass .wtk-status {
-    border-radius: var(--glass-pill);
-    background: var(--glass-surface);
+    background: var(--glass-track);
+    font-size: 12px;
+  }
+
+  .dfx-wallet-glass .wtk-done-text {
+    color: var(--glass-ink);
+    font-size: 16px;
+  }
+
+  .dfx-wallet-glass .wtk-done-title {
+    font-size: 20px;
+  }
+
+  /* The content of Buy and Sell sits just above the middle. */
+  .dfx-wallet-glass .wtk-space-top {
+    flex-grow: 47;
+  }
+
+  .dfx-wallet-glass .wtk-space-bottom {
+    flex-grow: 53;
+  }
+
+  /* Upright the QR code stands right below the tabs, as wide as the page or two fifths of its height, and gives way. */
+  @media (min-height: 501px), (max-aspect-ratio: 4/3), (max-width: 479.98px) {
+    .dfx-wallet-glass .wtk-fit[data-qr]:not([data-scroll]) .wtk-qr {
+      flex: 0 1 min(100vw - 32px, 41dvh);
+    }
+
+    .dfx-wallet-glass .wtk-fit[data-qr] .wtk-space-bottom {
+      flex: 1 1 0;
+    }
   }
 
   .dfx-wallet-glass .wtk-qr {
@@ -2338,10 +2420,6 @@
   /* The two densest steps give the height back, so the form with its open fee details fits 320 x 568. */
   .dfx-wallet-glass .wtk-fit:not([data-density='3'], [data-density='4']) .wsf-account {
     min-block-size: 60px;
-  }
-
-  .dfx-wallet-glass .wsf-account-iban {
-    font-weight: 600;
   }
 
   .dfx-wallet-glass .wtk-menu {
@@ -2372,18 +2450,17 @@
     }
   }
 
-  /* What stands right of a card's label. The line keeps its height, so the card does not grow with a short note. */
+  /* What stands right of a card's label. A note in the label's line leaves the card's height as it is without one. */
   .dfx-wallet-glass .wtk-card-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
     gap: 0 12px;
-    min-block-size: 20px;
 
     & > .wtk-danger-line {
       font-weight: 500;
-      line-height: 20px;
+      line-height: 1.2;
     }
   }
 

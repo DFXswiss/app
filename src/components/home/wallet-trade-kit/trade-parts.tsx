@@ -301,6 +301,15 @@ export function AmountCard({
   );
 }
 
+// The `note` of a card: why its value cannot be taken, or what to do.
+export function CardNote({ id, text }: { id: string; text?: string }): JSX.Element {
+  return (
+    <span id={id} role="alert" className="wtk-danger-line" data-testid={id}>
+      {text}
+    </span>
+  );
+}
+
 // The place of a value the server has not answered yet: a quiet bar in the line of the value, which keeps its height.
 export function Placeholder({ width }: { width: string }): JSX.Element {
   return <span className="wtk-placeholder" aria-hidden="true" style={{ width }} />;

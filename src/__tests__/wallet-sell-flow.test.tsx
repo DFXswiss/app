@@ -122,6 +122,7 @@ import WalletSellFlow, {
   TradeSignInFrame,
   WALLET_SALE_KYC_TEXTS,
 } from '../components/home/wallet-sell/wallet-sell-flow';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -201,12 +202,22 @@ function payment(overrides: Record<string, unknown> = {}) {
   };
 }
 
+// The glass design (switch walletGlassDesign) around the flow.
+let glass = false;
+
 function show(value: Record<string, unknown>, pay: Record<string, unknown> = payment()) {
   mockQuote.mockReturnValue(value);
   mockPayment.mockReturnValue(pay);
   const onDone = jest.fn();
   const onBusy = jest.fn();
-  const view = render(<WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />);
+  const flow = <WalletSellFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} />;
+  const view = render(
+    glass ? (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{flow}</GlassDesignContext.Provider>
+    ) : (
+      flow
+    ),
+  );
   return { ...view, onDone, onBusy, pay };
 }
 
@@ -878,6 +889,62 @@ describe('WalletSellFlow', () => {
     show(quote());
     fireEvent.click(primary());
     expect(screen.getByTestId('wallet-sell-review')).toBeInTheDocument();
+  });
+});
+
+describe('WalletSellFlow in the glass design', () => {
+  beforeEach(() => (glass = true));
+  afterEach(() => (glass = false));
+  const note = () => screen.getByTestId('wallet-sell-amount-note');
+  const field = () => screen.getByRole('textbox', { name: 'You sell' });
+
+  it('names a missing amount only after the button, which leads to the field', () => {
+    show(quote({ amount: '', state: { kind: 'idle' } }));
+    expect(note()).toBeEmptyDOMElement();
+    expect(field()).not.toHaveAttribute('aria-invalid');
+    fireEvent.click(primary());
+    expect(note()).toHaveTextContent('Enter an amount');
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveAttribute('aria-describedby', note().id);
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['0', { state: { kind: 'idle' } }, 'Enter an amount'],
+    ['5', { state: { kind: 'idle' }, overBalance: true }, "You don't have that much available"],
+    [
+      '0.00001',
+      { state: { kind: 'amount', sell: sale(), error: 'AmountTooLow', limit: 0.0001 } },
+      'At least 0.0001 BTC',
+    ],
+    ['11', { state: { kind: 'amount', sell: sale(), error: 'AmountTooHigh', limit: 10 } }, 'At most 10 BTC'],
+  ])('explains the amount %s beside the label and keeps the balance', (amount, more, text) => {
+    show(quote({ amount, ...more }));
+    expect(note()).toHaveTextContent(text);
+    expect(screen.getByTestId('wallet-sell-limit')).toHaveTextContent('Available 0.0123 BTC');
+    fireEvent.click(primary());
+    expect(field()).toHaveFocus();
+    expect(screen.queryByTestId('wallet-sell-review')).not.toBeInTheDocument();
+  });
+
+  it('keeps the button off where the account or the currency is missing too', () => {
+    const none = show(quote({ amount: '', state: { kind: 'idle' }, account: undefined }));
+    expect(primary()).toBeDisabled();
+    none.unmount();
+    show(quote({ amount: '', state: { kind: 'idle' }, currency: undefined }));
+    expect(primary()).toBeDisabled();
+  });
+
+  it('opens the review for an amount without fault and ends with Done', () => {
+    const form = show(quote());
+    expect(note()).toBeEmptyDOMElement();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-sell-review')).toBeInTheDocument();
+    form.unmount();
+    const { onDone } = show(quote(), payment({ isTxDone: true, confirmedPaymentInfo: sale() }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
 

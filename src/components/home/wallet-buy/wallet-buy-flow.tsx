@@ -8,7 +8,7 @@ import {
   useUserContext,
   Utils,
 } from '@dfx.swiss/react';
-import { Fragment, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { getOfferableCollectionAccount, personalIbanMismatchSentence } from '../../../util/personal-iban';
 import { isProvisionalApproval } from '../../../util/provisional-approval';
@@ -16,6 +16,7 @@ import { applyIbanSwitchTarget, ibanSwitchLabelKey, nextIbanSwitchTarget } from 
 import { QrBasic } from '../../payment/qr-code';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
 import { COPY_FAILED, writeClipboard } from '../wallet/passkey-copy';
+import { GlassDesignContext } from '../wallet/passkey-glass/context';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import type { WalletTradeFrame } from '../wallet/passkey-desk';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
@@ -26,6 +27,7 @@ import { CheckIcon, CopyIcon, SwapIcon } from '../wallet-trade-kit/trade-icons';
 import {
   AmountCard,
   CardArrow,
+  CardNote,
   Placeholder,
   Segment,
   TradeNotice,
@@ -413,6 +415,16 @@ export function recipientLines(
   return lines.map((line) => ({ ...line, value: (line.value ?? '').trim() })).filter((line) => line.value !== '');
 }
 
+// The recipient's address on one line: "street number, postal code city, country"; a part without a value is left out.
+export function recipientAddress(buy: Pick<Buy, 'street' | 'number' | 'zip' | 'city' | 'country'>): string {
+  const words = (...parts: (string | undefined)[]) =>
+    parts
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(' ');
+  return [words(buy.street, buy.number), words(buy.zip, buy.city), words(buy.country)].filter(Boolean).join(', ');
+}
+
 function Unavailable(): JSX.Element {
   const { translate } = useSettingsContext();
   return (
@@ -461,6 +473,10 @@ function BuyForm({
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const errorText = useQuoteErrorText(TransactionType.BUY);
+  const glass = useContext(GlassDesignContext) !== null;
+  const amountField = useRef<HTMLInputElement>(null);
+  // Glass design: the main button was pressed without an amount; from then on an empty field says what is missing.
+  const [checked, setChecked] = useState(false);
   const { state, asset } = quote;
   const resumed = resume?.buy;
   // The flow shows the form only once the currencies are there (WalletBuyFlow).
@@ -661,38 +677,79 @@ function BuyForm({
     primary = { label: t('New offer'), onClick: quote.retry };
   }
 
-  const limitLine = resume
-    ? undefined
-    : state.kind === 'amount'
-      ? t(
-          state.error === TransactionError.AMOUNT_TOO_LOW
-            ? 'Minimum amount: {{amount}} {{currency}}'
-            : 'Maximum amount: {{amount}} {{currency}}',
-          {
-            amount: fiatAmount(
-              state.error === TransactionError.AMOUNT_TOO_LOW ? state.buy.minVolume : state.buy.maxVolume,
-            ),
-            currency: state.buy.currency.name,
-          },
-        )
-      : state.kind === 'invalid'
-        ? t('Enter the amount without sign and thousands separator, with at most two decimals.')
-        : undefined;
+  // Glass design: why the amount cannot be taken, in short beside the label. The main button stays usable for it: it
+  // names a missing amount and leads to the field.
+  const typed = quote.amount.trim();
+  const amountFault =
+    !glass || resume
+      ? undefined
+      : state.kind === 'amount'
+        ? state.error === TransactionError.AMOUNT_TOO_LOW
+          ? t('At least {{amount}} {{currency}}', {
+              amount: fiatAmount(state.buy.minVolume),
+              currency: state.buy.currency.name,
+            })
+          : t('At most {{amount}} {{currency}}', {
+              amount: fiatAmount(state.buy.maxVolume),
+              currency: state.buy.currency.name,
+            })
+        : state.kind === 'invalid'
+          ? t(/^\d+[.,]\d{3,}$/.test(typed) ? 'At most 2 decimals' : 'Digits only, for example 1000.50')
+          : // Empty or zero.
+            Number(typed.replace(',', '.')) === 0
+            ? translate('screens/home', 'Enter an amount')
+            : undefined;
+  const amountNote = typed === '' && !checked ? undefined : amountFault;
+  if (amountFault !== undefined && !quote.needsPersonalIbanAcknowledgement) {
+    primary = {
+      label: primary.label,
+      onClick: () => {
+        setChecked(true);
+        amountField.current?.focus();
+      },
+    };
+  }
+
+  const limitLine =
+    resume || glass
+      ? undefined
+      : state.kind === 'amount'
+        ? t(
+            state.error === TransactionError.AMOUNT_TOO_LOW
+              ? 'Minimum amount: {{amount}} {{currency}}'
+              : 'Maximum amount: {{amount}} {{currency}}',
+            {
+              amount: fiatAmount(
+                state.error === TransactionError.AMOUNT_TOO_LOW ? state.buy.minVolume : state.buy.maxVolume,
+              ),
+              currency: state.buy.currency.name,
+            },
+          )
+        : state.kind === 'invalid'
+          ? t('Enter the amount without sign and thousands separator, with at most two decimals.')
+          : undefined;
 
   return (
     <FitScreen
       testId="wallet-buy-form"
       main={
         <>
-          <AmountCard label={t('You spend')} labelId="wallet-buy-spend" testId="wallet-buy-spend">
+          <AmountCard
+            label={t('You spend')}
+            labelId="wallet-buy-spend"
+            note={glass ? <CardNote id="wallet-buy-amount-note" text={amountNote} /> : undefined}
+            testId="wallet-buy-spend"
+          >
             <div className="wtk-amount-row">
               <input
+                ref={amountField}
                 className="wtk-amount"
                 data-fit-text
                 inputMode="decimal"
                 autoComplete="off"
                 aria-label={t('You spend')}
-                aria-invalid={(!resume && state.kind === 'invalid') || undefined}
+                aria-describedby={glass ? 'wallet-buy-amount-note' : undefined}
+                aria-invalid={(!resume && state.kind === 'invalid') || amountNote !== undefined || undefined}
                 placeholder="0"
                 // The held transfer's amount, held while its result is unknown.
                 value={resume ? String(resume.amount) : quote.amount}
@@ -822,6 +879,7 @@ function BuyTransfer({
   onNewOffer: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const [tab, setTab] = useState<'text' | 'qr'>('text');
   const [copied, setCopied] = useState<{ key: string; value: string; ok: boolean }>();
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -984,10 +1042,33 @@ function BuyTransfer({
 
   // The recipient in five lines, each copied on its own as the bank's form asks for it; a line without a value is left
   // out. It is a list of its own: under the details on a phone held upright, on the right above the notice held across.
+  // The glass design shows it as one row, the name with the address below, and copies the name.
   const recipient = recipientLines(buy, translate);
+  const address = recipientAddress(buy);
+  const name = (buy.name as string).trim();
+  const recipientRow = () =>
+    row(
+      'recipient',
+      p('Recipient'),
+      <>
+        {name}
+        {address ? <span className="wtk-list-sub">{address}</span> : null}
+      </>,
+      name,
+      {
+        waiting: (
+          <>
+            <Placeholder width="8ch" />
+            <span className="wtk-list-sub">
+              <Placeholder width="26ch" />
+            </span>
+          </>
+        ),
+      },
+    );
   const recipientList = (
     <dl className="wtk-list wtk-recipient" data-testid="wallet-buy-recipient-list" aria-busy={updating || undefined}>
-      {recipient.map((line) => row(line.key, line.label, line.value, line.value))}
+      {glass ? recipientRow() : recipient.map((line) => row(line.key, line.label, line.value, line.value))}
     </dl>
   );
   const qrShown = tab === 'qr' && Boolean(qrValue);
@@ -1100,7 +1181,14 @@ function BuyTransfer({
           ) : (
             <TradeNotice testId="wallet-buy-instruction">
               {buy.remittanceInfo ? (
-                <strong>{t('The remittance info is important.')}</strong>
+                glass ? (
+                  <span>
+                    {t('Transfer the amount with these details through your bank.')}{' '}
+                    <strong>{t('The remittance info is important!')}</strong>
+                  </span>
+                ) : (
+                  <strong>{t('The remittance info is important.')}</strong>
+                )
               ) : (
                 <span>
                   {t(
@@ -1179,6 +1267,7 @@ function IbanText({ iban }: { iban: string }): JSX.Element {
 function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Element {
   const { translate } = useSettingsContext();
   const { user } = useUserContext();
+  const glass = useContext(GlassDesignContext) !== null;
   const { buy, result } = done;
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
   const values = {
@@ -1224,7 +1313,7 @@ function BuyDone({ done, onDone }: { done: Done; onDone: () => void }): JSX.Elem
       }
       actions={
         <button type="button" className="wtk-primary" onClick={onDone} data-testid="wallet-buy-to-wallet">
-          {t('To the wallet')}
+          {glass ? translate('screens/home', 'Done') : t('To the wallet')}
         </button>
       }
     />

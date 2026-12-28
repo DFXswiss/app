@@ -102,11 +102,13 @@ jest.mock('../components/home/wallet-buy/wallet-buy-quote.hook', () => ({
 
 import WalletBuyFlow, {
   COPIED_MS,
+  recipientAddress,
   recipientLines,
   TradeSignInFrame,
   WALLET_KYC_TEXTS,
   withoutBankDetails,
 } from '../components/home/wallet-buy/wallet-buy-flow';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 
 const CHF = { name: 'CHF' };
 const EUR = { name: 'EUR' };
@@ -231,13 +233,18 @@ function yapeal() {
   });
 }
 
+// The glass design (switch walletGlassDesign) around the flow.
+let glass = false;
+
 function show(value: Record<string, unknown>, props: { onDone?: () => void; onBusy?: () => void } = {}) {
   mockQuote.mockReturnValue(value);
   const onDone = props.onDone ?? jest.fn();
   const onBusy = props.onBusy ?? jest.fn();
   const onHolding = jest.fn();
   const flow = () => (
-    <WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
+    <GlassDesignContext.Provider value={glass ? { current: new Set<string>() } : null}>
+      <WalletBuyFlow blockchain={'BitcoinRegtest' as never} onDone={onDone} onBusy={onBusy} onHolding={onHolding} />
+    </GlassDesignContext.Provider>
   );
   const view = render(flow());
   const update = (next: Record<string, unknown>) => {
@@ -2386,5 +2393,86 @@ describe('WalletBuyFlow', () => {
     unmount();
     expect(mockReport).toHaveBeenLastCalledWith(undefined);
     expect(mockSetBack).toHaveBeenLastCalledWith(undefined);
+  });
+});
+
+describe('WalletBuyFlow in the glass design', () => {
+  beforeEach(() => (glass = true));
+  afterEach(() => (glass = false));
+  const note = () => screen.getByTestId('wallet-buy-amount-note');
+  const field = () => screen.getByRole('textbox', { name: 'You spend' });
+
+  it('names a missing amount only after the button, which leads to the field', () => {
+    const { update } = show(quote({ state: { kind: 'idle' }, amount: '' }));
+    expect(note()).toBeEmptyDOMElement();
+    expect(field()).not.toHaveAttribute('aria-invalid');
+    expect(primary()).toBeEnabled();
+    fireEvent.click(primary());
+    expect(note()).toHaveTextContent('Enter an amount');
+    expect(note()).toHaveAttribute('role', 'alert');
+    expect(field()).toHaveFocus();
+    expect(field()).toHaveAttribute('aria-invalid', 'true');
+    expect(field()).toHaveAttribute('aria-describedby', note().id);
+    expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
+    update(quote());
+    expect(note()).toBeEmptyDOMElement();
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-transfer')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['0,00', { kind: 'idle' }, 'Enter an amount'],
+    ['12.345', { kind: 'invalid' }, 'At most 2 decimals'],
+    ["1'000", { kind: 'invalid' }, 'Digits only, for example 1000.50'],
+    ['5', { kind: 'amount', buy: buy(), error: 'AmountTooLow' }, 'At least 10.00 CHF'],
+    ['99999', { kind: 'amount', buy: buy(), error: 'AmountTooHigh' }, 'At most 50000.00 CHF'],
+  ])('explains the amount %s beside the label', (amount, state, text) => {
+    show(quote({ state, amount }));
+    expect(note()).toHaveTextContent(text);
+    expect(screen.queryByTestId('wallet-buy-limit')).not.toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(field()).toHaveFocus();
+    expect(screen.queryByTestId('wallet-buy-transfer')).not.toBeInTheDocument();
+  });
+
+  it('keeps the button off for every reason but the amount', () => {
+    const { update } = show(quote({ state: { kind: 'idle' } }));
+    expect(note()).toBeEmptyDOMElement();
+    expect(primary()).toBeDisabled();
+    update(quote({ state: { kind: 'invalid' }, amount: 'x', needsPersonalIbanAcknowledgement: true }));
+    expect(primary()).toBeDisabled();
+  });
+
+  it('shows the recipient as one row that copies the name, and none of it while the details change', async () => {
+    const value = quote({
+      state: { kind: 'quote', buy: buy({ isPersonalIban: true, bank: 'Bank Frick' }), final: true, key: 'k' },
+      providerSwitchTarget: 'Yapeal',
+    });
+    show(value);
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-recipient-list').children).toHaveLength(1);
+    const row = screen.getByTestId('wallet-buy-recipient');
+    expect(row).toHaveTextContent('RecipientDFX AGBahnhofstrasse 7, 6300 Zug, Switzerland');
+    expect(screen.getByTestId('wallet-buy-instruction')).toHaveTextContent(
+      'Transfer the amount with these details through your bank. The remittance info is important!',
+    );
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Recipient: Copy' })));
+    expect(mockWriteClipboard).toHaveBeenLastCalledWith('DFX AG');
+    fireEvent.click(screen.getByRole('button', { name: 'Show legacy Yapeal IBAN' }));
+    expect(row).toHaveTextContent(/^Recipient$/);
+    expect(row.querySelectorAll('.wtk-placeholder')).toHaveLength(2);
+    expect(within(row).getByRole('button')).toBeDisabled();
+  });
+
+  it('leaves out what the address does not have, and ends with Done', async () => {
+    const bare = { street: undefined, number: ' ', zip: '6300', city: 'Zug', country: undefined };
+    expect(recipientAddress(bare as never)).toBe('6300 Zug');
+    const none = { street: '', number: '', zip: '', city: '', country: '' };
+    const { onDone } = show(quote({ state: { kind: 'quote', buy: buy(none), final: true, key: 'k' } }));
+    fireEvent.click(primary());
+    expect(screen.getByTestId('wallet-buy-recipient')).toHaveTextContent(/^RecipientDFX AG$/);
+    await transferred();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

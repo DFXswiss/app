@@ -186,7 +186,13 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // request and no DFX API data.
   'components/home/wallet-trade-kit/fit-screen': new Set(['FitScreen']),
   'components/home/wallet-trade-kit/trade-icons': new Set(['CheckIcon']),
-  'components/home/wallet-trade-kit/trade-parts': new Set(['AmountCard', 'CardArrow', 'FixedUnit', 'Segment']),
+  'components/home/wallet-trade-kit/trade-parts': new Set([
+    'AmountCard',
+    'CardArrow',
+    'CardNote',
+    'FixedUnit',
+    'Segment',
+  ]),
   'config/api': new Set(['Api']),
   // The QR value of the wallet's Lightning address on Receive (Lnurl.addressToPaymentLink): pure bech32 encoding of
   // `https://<domain>/.well-known/lnurlp/<name>` into the app's own `/pl?lightning=` link; no request, no storage.

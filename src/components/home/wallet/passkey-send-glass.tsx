@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject }
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { FitScreen } from '../wallet-trade-kit/fit-screen';
 import { CheckIcon } from '../wallet-trade-kit/trade-icons';
-import { AmountCard, CardArrow, FixedUnit, Segment } from '../wallet-trade-kit/trade-parts';
+import { AmountCard, CardArrow, CardNote, FixedUnit, Segment } from '../wallet-trade-kit/trade-parts';
 import { addressGroups, shortMiddle } from './passkey-bitcoin';
 
 // The pages of a Bitcoin send in the glass design, built like Buy and Sell: the form with the cards "You send" and "To",
@@ -32,15 +32,6 @@ function Icon({ path }: { path: string }): JSX.Element {
     >
       <path d={path} />
     </svg>
-  );
-}
-
-// What stands right of a card's label: why its value cannot be taken, or what to do.
-function CardNote({ id, text }: { id: string; text?: string }): JSX.Element {
-  return (
-    <span id={id} role="alert" className="wtk-danger-line" data-testid={id}>
-      {text}
-    </span>
   );
 }
 

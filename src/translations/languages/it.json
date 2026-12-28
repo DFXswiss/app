@@ -2121,7 +2121,13 @@
     "DFX gave no clear answer, so the purchase may or may not be confirmed. Do not transfer the money twice. Check again to ask DFX about this same offer.": "DFX non ha dato una risposta chiara, quindi l'acquisto potrebbe essere confermato oppure no. Non trasferire il denaro due volte. Verifica di nuovo per chiedere a DFX di questa stessa offerta.",
     "Check again": "Verifica di nuovo",
     "The result of your confirmation is not known yet. Continue to check it on the transfer.": "L'esito della tua conferma non è ancora noto. Continua per verificarlo sul bonifico.",
-    "Postal code": "CAP"
+    "Postal code": "CAP",
+    "At least {{amount}} {{currency}}": "Almeno {{amount}} {{currency}}",
+    "At most {{amount}} {{currency}}": "Al massimo {{amount}} {{currency}}",
+    "At most 2 decimals": "Al massimo 2 decimali",
+    "Digits only, for example 1000.50": "Solo cifre, per esempio 1000.50",
+    "Transfer the amount with these details through your bank.": "Trasferisci l'importo con questi dati tramite la tua banca.",
+    "The remittance info is important!": "Lo scopo del pagamento è importante!"
   },
   "screens/sell": {
     "Add or select your IBAN": "Aggiungere o selezionare l'IBAN",
