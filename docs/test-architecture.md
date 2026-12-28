@@ -2526,9 +2526,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   real test.
   `e2e-stack/specs/passkey-wallet-networks-dev.spec.ts` runs on the DEV build against wallet-api with its `dev`
   profile, where several networks per mode are offered, and checks the network choice, the stored mode and links to
-  the other mode's networks against `networks` of the config answer the app loads; its loc counterpart
-  `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet, and its isolated cases are described
-  under "Isolated wallet-api network profiles".
+  the other mode's networks against `networks` of the config answer the app loads. It follows the switch
+  `walletExpertMode` of the switch set of the run: while that is off, Receive offers the families of the same networks,
+  the settings offer no mode, and the case ends on Mainnet. Its loc counterpart
+  `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet: a build of the test switch set serves
+  the regtest chain, a build of another set names Bitcoin Onchain on Receive and Send and says that it is not available.
+  Its isolated cases are described under "Isolated wallet-api network profiles".
   `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) on
   the isolated loc build against wallet-api of DEV's profile; its first case records `opaqueHistoryIds` of that
   wallet-api and of the loc app's as each answers it. The link case follows the app's switches in the switch set of the
@@ -2582,7 +2585,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   needs the wallet-api of #231 in the harness. A green run of that case does not prove that the earlier address is the wallet's real earlier single-key
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
-  `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. What is
+  `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
+  only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. Any other run
+  declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet
+  then names Waystone as unavailable), a link to Waystone says that it is not available, the page asks no live Waystone
+  route, and wallet-api holds no address, grant or archived address. What is
   replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
   (a network that is up), again every 15 s while the case runs because wallet-api admits a registration only while that
