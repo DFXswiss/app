@@ -916,7 +916,7 @@ test.describe('wallet buy flow: waiting and refused states', () => {
       expect(gone.length).toBeGreaterThan(3);
       expect(text).not.toContain(gone.replace(/\s/g, ''));
     }
-    for (const copy of await page.locator('.wtk-copy').all()) await expect(copy).toBeDisabled();
+    for (const copy of await page.locator('button.wtk-copy').all()) await expect(copy).toBeDisabled();
     expect(await layoutOf(page, SIZES)).toEqual(before);
     await shot(page, 'wallet-buy-updating-390.png');
     await fitsEverywhere(page, 'updating the bank details');

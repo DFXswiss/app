@@ -1477,8 +1477,9 @@ describe('WalletBuyFlow', () => {
     expect(screen.getByTestId('wallet-buy-amount')).toHaveTextContent('100.00');
     expect(screen.getByTestId('wallet-buy-view')).toBeInTheDocument();
     const rows = Array.from(document.querySelectorAll('.wtk-list-row'));
-    expect(rows.filter((row) => row.querySelector('dd .wtk-placeholder'))).toHaveLength(rows.length - 1);
-    const copies = document.querySelectorAll<HTMLButtonElement>('.wtk-copy');
+    const waitingRows = rows.filter((row) => row.querySelector('dd :is(.wtk-placeholder, .wtk-placeholder-text)'));
+    expect(waitingRows).toHaveLength(rows.length - 1);
+    const copies = document.querySelectorAll<HTMLButtonElement>('button.wtk-copy');
     expect(copies).toHaveLength(rows.length);
     copies.forEach((button) => expect(button).toBeDisabled());
     fireEvent.click(copies[1]);
@@ -1499,7 +1500,7 @@ describe('WalletBuyFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByTestId('wallet-buy-iban')).toHaveTextContent('CH22 2222');
     expect(screen.getByTestId('wallet-buy-details')).toHaveAttribute('data-quote-id', '4800');
-    expect(document.querySelector('.wtk-placeholder')).not.toBeInTheDocument();
+    expect(document.querySelector('.wtk-placeholder, .wtk-placeholder-text')).not.toBeInTheDocument();
   });
 
   it('leads back to the amount with the error and Try again when the new bank details do not come', () => {
