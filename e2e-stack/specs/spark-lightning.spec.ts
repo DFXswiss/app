@@ -43,9 +43,10 @@
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
  * 11. the steady payment screen of a scanned invoice of R: while it is prepared the receiver and the amount of the
  *    invoice stand in place with fee and total as grey bars, the progress where the button will be and, after about
- *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed figures stay while the
- *    signature is on its way, never saying nothing was sent; the end says Payment sent with what wallet-api stored. The
- *    real answers of the prepared send and of the signature reach the page only after the visitor waited.
+ *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
+ *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
+ *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
+ *    prepared send and of the signature reach the page only after the visitor waited.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -643,7 +644,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expectOwnLightningAddressQr(page);
   });
 
-  test('11. the steady payment screen: receiver and amount from preparing to Payment sent, the progress in the place of the button', async () => {
+  test('11. the steady payment screen: the facts known in each stage up to Payment sent, the progress in the place of the button', async () => {
     test.setTimeout(600_000);
     await followDestinationCheck();
     const page = a.page;
@@ -697,7 +698,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     });
     await signature.release();
 
-    // The end: Payment sent for the published send, with the amount and fee wallet-api stored, in the same place.
+    // The end: Payment sent for the published send, with its amount and no grey bar.
     const end = await sparkSendEnd(page);
     expect(end.outcome).toBe('published');
     const done = page.getByTestId('passkey-spark-send-done');
