@@ -13,7 +13,7 @@ async function expectNoNewEntry(page: Page): Promise<void> {
 /**
  * Follows the app switch walletNewEntry in the switch set of the run (followSwitch, recorded on the case). While it is
  * off, /wallet/new is no route (expectNoNewEntry) and the page created no passkey; it returns false and the case ends
- * there. `on` and `proof` are parameters only for the unit test: both switch sets have the switch on.
+ * there. `on` and `proof` are parameters only for the unit test, which tests both positions without a browser.
  */
 export async function newEntryOn(
   page: Page,

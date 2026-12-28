@@ -70,7 +70,7 @@ import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { LOC_WALLET_API_URL, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
   expectNoSettingsEntry,
   installPrfAuthenticator,
@@ -1280,6 +1280,8 @@ test.describe('Passkey wallet support', () => {
     page,
   }) => {
     test.setTimeout(240_000);
+    // Off on one side, a passkey without PRF holds no wallet: proven here, and the case ends.
+    if (!(await passwordWalletOn(page, 'E2E support password', 'loc'))) return;
     const sent = recordSupportRequests(page);
     await installPrfAuthenticator(page, { prf: false });
     await openWallet(page);

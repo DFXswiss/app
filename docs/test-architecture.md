@@ -1512,7 +1512,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   with the published SPAR shop locations, which hold one Liechtenstein shop (SPAR Triesen), plus a
   synthetic Liechtenstein SPAR pin (SPAR Vaduz) and a synthetic Volg pin. The page must plot none of these three.
   Names, addresses and coordinates of the published shops are that published list.
-  This spec runs with the switch `sparPlaceDetails` on, as in the test switch set; the unit test below covers it off.
+  This spec tests the switch `sparPlaceDetails` (`src/config/features/`) on; the unit test below covers it off.
   The payment-link stack spec below follows the switch set of the run (on: `shopType=SPAR` with the address and the
   description; off: `shopName=SPAR` without them).
   Country is on each fixture row; the page draws a pin only when country is CH.

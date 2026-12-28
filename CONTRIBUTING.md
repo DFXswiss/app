@@ -37,8 +37,14 @@ alone. In this repository:
   32 GiB built and ran it, tr-16b986bf0bfd). On a smaller one the call ends with every run as no test ran and a red
   `e2e/stack setup` line, never with a green row.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
-  than its base and none of the branch itself; the light checks run it (step `Check the touched test runs`). `topics` in `runs.json` says which code a
-  run belongs to; code in no topic is only named.
+  than its base and none of the branch itself. `topics` in `runs.json` says which code a run belongs to; code in no
+  topic is only named. PR CI runs it on a pull request into `develop` (step `Judge the rows of the touched test runs`)
+  together with `check.js --base-ref <commit>` below. Their verdict is the commit status `heavy test rows`, which is no
+  light check: a heavy run starts only after green light checks
+  ([the order of the runs](https://github.com/DFXswiss/agent/blob/develop/images/harness/topics/run-order.md)), so a
+  missing or red row never turns a light check red. The status is red until every test run the change touches or brings
+  has a newer row that passed or is ignored, and it holds Ready and the merge through the Hub of agent.dfx.swiss. A list
+  that cannot be judged turns `Lint and Markdown format` red.
 - `node scripts/test-runs/check.js` judges the list for the release, as `release gate / test runs`; it starts nothing.
   CodeQL and the review bot run on GitHub only: their row reads the newest run of the branch.
 - The endpoints are the pages of the router in `src/App.tsx`, their list is `docs/response-times.csv`.
@@ -49,7 +55,8 @@ alone. In this repository:
 - The light checks judge both lists with these two `check.js` as well (step `Check the lists of the release gate` of
   `Lint and Markdown format`). On `develop` every row that would hold the release is red, so the check of `develop`
   stays red until the row is renewed or ignored. On a pull request into `develop`, with `--base-ref <commit>`, only what
-  the change itself brings is red: a row it removes, breaks or enters red, or a new run or page without a result. A
+  the change itself brings is red: a row it removes, breaks or enters red, or a new run or page without a result, for a
+  page in this step and for a test run in the status `heavy test rows`. A
   change of the two lists alone may enter a red run. The other rows are named in the log.
 - `node scripts/test-runs/list.js --ignore "<run>" <time>` and
   `node scripts/response-times/update.js --ignore <page> <time>` ignore a row until that time (`2027-01-10T00:00:00Z`),
@@ -1397,6 +1404,9 @@ How each automatic event of this repository stays within the budget (how to coun
   renews their row ([Heavy tests and response times](#heavy-tests-and-response-times)). GitHub counts no check run of a
   dispatch for a pull request, so PR CI also sets two commit statuses on the head, first `pending`, at the end the
   result: `PR CI / Lint and Markdown format (workflow_dispatch)` and `PR CI / Build and test (workflow_dispatch)`.
+  Before them it sets `heavy test rows`, which is no light check
+  ([Heavy tests and response times](#heavy-tests-and-response-times)); when that status could not be set, the one of
+  `Lint and Markdown format` stays `pending`: re-run the job `Report the light checks`.
 - **A push to `develop`** runs the light checks of PR CI again, beside its deploy workflow (`dev.yml`) and
   `auto-release-pr.yaml`, and the release pull request whose head it moved runs `Release source branch`. The results are
   the check runs of the push, `Lint and Markdown format` and `Build and test`. Jest runs in the scope of what changed
@@ -1547,7 +1557,7 @@ database, browser or Docker):
 | `Build and test`           | the required check: the type check and Jest in its scope; in the full run the whole Jest suite (up to 222 s), `build:dev` (up to 129 s) and `widget:dev` (up to 115 s), one install (up to 87 s); on a push to `main` with release evidence nothing                                                                                                                                                                                                                                                            |
 
 On a dispatch into `develop` two more jobs, `Announce the light checks` and `Report the light checks`, set the commit
-statuses of the two (see [Default CI budget](#default-ci-budget)). They check out nothing and run nothing of the pull
+statuses of the two, and the second one also `heavy test rows` (see [Default CI budget](#default-ci-budget)). They check out nothing and run nothing of the pull
 request, and no other job of PR CI may write statuses.
 
 They run on a dispatch for the tip of its branch and on every push to `develop` and `main`; a push of `staging` is
@@ -3278,7 +3288,8 @@ This is this repository's row of the
   runs that step on real git histories and proves each rule with a mutation; it also fails when a file under `src/` or
   `functions/` uses fs and is no test on that list, or the list names a file that does not exist or uses no fs. A
   touched test that is heavy (full-stack
-  E2E, visual) stays by hand. After the merge the same light checks run on `develop`, where the step compares the push
+  E2E, visual) stays by hand; it starts after green light checks, and the commit status `heavy test rows` is red until
+  its new row passed ([Heavy tests and response times](#heavy-tests-and-response-times)). After the merge the same light checks run on `develop`, where the step compares the push
   with the newest earlier commit that passed ([Default CI budget](#default-ci-budget)).
 - **Stage 2, release pull request `develop` -> `staging`.** Only the checks of the push runs of its head (DEV CI/CD and
   PR CI) and `Release source branch` ([Default CI budget](#default-ci-budget)).
@@ -4778,7 +4789,7 @@ lines holds the time of all the job's tests.
 
 Heavy test runs of an app pull request may run on these GitHub-hosted runners
 under two conditions: Review 1 of that pull request is finished without a
-defect first (see [CI start rule](#ci-start-rule)), and only the test runs that
+defect and its light checks are green first (see [CI start rule](#ci-start-rule)), and only the test runs that
 are really needed run, nothing more. To run exactly the runs that
 `node scripts/test-runs/touched.js origin/develop` names as without a newer
 green result:

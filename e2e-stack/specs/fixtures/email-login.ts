@@ -22,7 +22,7 @@ export const USE_EMAIL = 'Use e-mail and password';
  * before either ends it (no short circuit). Returns true while both are on, and the case runs the e-mail account.
  * Otherwise it proves the off position on `page` (expectNoEmailLogin) and, where wallet-api's feature is off, that its
  * route refuses the prelogin (expectEmailRoutesRefused), and returns false; the case ends there. `app` and `proof` are
- * parameters only for the unit test, which has no browser and no switch set with `passwordWallet` off.
+ * parameters only for the unit test, which tests every combination without a browser.
  */
 export async function emailLoginOn(
   page: Page,
