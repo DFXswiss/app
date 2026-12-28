@@ -161,9 +161,6 @@ async function openNewWallet(
   await openWallet(page);
   if (kind === 'prf') await registerWallet(page, `${name} wallet`);
   else await registerPasswordWallet(page, `${name} password wallet`, PASSWORD);
-  // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
-  const address = await openReceiveAddress(page);
-  await backToDesk(page, 'Receive');
   const origin = new URL(page.url()).origin;
   // walletKyc in the switch set of the run, recorded on the case: off, /wallet/kyc shows what the app shows for a path
   // it does not know (featureRoute of App.tsx), and the case ends there.
@@ -171,6 +168,9 @@ async function openNewWallet(
     await expectUnknownPage(page, origin, '/wallet/kyc');
     return undefined;
   }
+  // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
   return { address, origin };
 }
 
