@@ -94,6 +94,7 @@ import {
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { followLocChain } from './fixtures/loc-chain';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { testEmail } from './fixtures/test-data';
 import { walletBuyFlowOn } from './fixtures/wallet-buy';
@@ -103,7 +104,7 @@ import {
   waitForChainTip,
   walletAccountOfCredential,
 } from './fixtures/wallet-api';
-import { pickSaleFlow, SALE_FLOW_TITLES, SALE_FLOWS, type SaleFlow } from './fixtures/wallet-sell';
+import { pickSaleFlow, SALE_FLOW_TITLES, saleFlows, type SaleFlow } from './fixtures/wallet-sell';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1710,7 +1711,8 @@ test.describe('KYC step TaxResidence', () => {
     /**
      * A new passkey wallet whose DFX account may trade in every respect but the self-certification. Leaves the wallet on
      * its Receive page and returns the wallet's address, its DFX account and the virtual device. Returns undefined while
-     * the app switch walletTradePages is off: the tile then hands off to /buy, whose case is above.
+     * the app switch walletTradePages is off: the tile then hands off to /buy, whose case is above. It also does where
+     * the build of the run refuses the chain of the loc app (followLocChain): no purchase and no sale starts there.
      */
     async function tradeReadyWallet(
       page: Page,
@@ -1721,6 +1723,7 @@ test.describe('KYC step TaxResidence', () => {
       const device = await installPrfAuthenticator(page);
       await openWallet(page);
       await registerWallet(page, name);
+      if (!(await followLocChain(page))) return undefined;
       const address = await openReceiveAddress(page);
       // the tile signs in to the DFX API with the wallet's address, which creates the DFX account
       await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
@@ -1755,7 +1758,7 @@ test.describe('KYC step TaxResidence', () => {
       return { address, userDataId: user.userDataId, device };
     }
 
-    // Follows the switch walletBuyFlow of the test switch set. On: the wallet's own purchase has no way into the main app,
+    // Follows the switch walletBuyFlow of the run. On: the wallet's own purchase has no way into the main app,
     // it names the missing tax residence in a notice without a button and keeps its main button off. Off: the page holds
     // the app's buy form, whose hint opens the KYC step.
     test('/wallet/buy without the self-certification names the missing tax residence, and only the app form opens the step', async ({
@@ -1791,10 +1794,11 @@ test.describe('KYC step TaxResidence', () => {
       await expectHintOpensStep(page, wallet.userDataId);
     });
 
-    // Both positions of the switch walletSellFlow. The hint with its way into the KYC step is the app's sell form's
-    // ('form', the page as a build with the switch off has it). The wallet's own sale ('own') has no way into the main
-    // app: it names the missing tax residence in a notice without a button and keeps its button off.
-    for (const flow of SALE_FLOWS) {
+    // The positions of the switch walletSellFlow the switch set of the run gives (saleFlows). The hint with its way
+    // into the KYC step is the app's sell form's ('form', the page as a build with the switch off has it). The wallet's
+    // own sale ('own') has no way into the main app: it names the missing tax residence in a notice without a button
+    // and keeps its button off.
+    for (const flow of saleFlows()) {
       test(`/wallet/sell without the self-certification ${flow === 'own' ? 'names the missing tax residence without a way into the app' : 'shows the hint, and Declare tax residence opens the step'}${SALE_FLOW_TITLES[flow]}`, async ({
         page,
       }) => {
