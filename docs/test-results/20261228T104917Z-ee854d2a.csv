@@ -1,0 +1,23 @@
+ee854d2a,2026-12-28T05:36:55Z,127.620,16,pass,,e2e/navigation
+ee854d2a,2026-12-28T05:39:04Z,345.728,16,pass,,e2e/passkey confirmation
+ee854d2a,2026-12-28T05:44:50Z,532.941,16,pass,,e2e/passkey history
+ee854d2a,2026-12-28T05:53:43Z,220.646,16,pass,,e2e/passkey imports
+ee854d2a,2026-12-28T05:57:25Z,435.999,16,pass,,e2e/passkey password
+ee854d2a,2026-12-28T07:00:11Z,1853.939,16,fail,2027-01-24T00:00:00Z,e2e/passkey wallet
+ee854d2a,2026-12-28T06:45:24Z,917.831,16,pass,,e2e/stack setup
+ee854d2a,2026-12-28T10:24:03Z,11.588,16,pass,,handbook image
+ee854d2a,2026-12-28T05:18:26Z,3.367,16,pass,,jest/navigation and layout
+ee854d2a,2026-12-28T05:18:51Z,4.435,16,pass,,jest/passkey business
+ee854d2a,2026-12-28T05:19:17Z,57.181,16,pass,,jest/passkey desk
+ee854d2a,2026-12-28T05:20:41Z,8.122,16,pass,,jest/passkey password
+ee854d2a,2026-12-28T05:21:15Z,6.257,16,pass,,jest/passkey send
+ee854d2a,2026-12-28T05:21:46Z,6.968,16,pass,,jest/passkey settings
+ee854d2a,2026-12-28T05:22:15Z,4.309,16,pass,,jest/passkey values
+ee854d2a,2026-12-28T05:22:38Z,5.726,16,pass,,jest/passkey wallet
+ee854d2a,2026-12-28T05:23:06Z,3.539,16,pass,,jest/wallet client
+ee854d2a,2026-12-28T10:26:27Z,131.370,16,pass,,visual/buy and sell
+ee854d2a,2026-12-28T10:28:38Z,236.774,16,pass,,visual/passkey settings
+ee854d2a,2026-12-28T10:32:35Z,166.227,16,pass,,visual/passkey sign-in
+ee854d2a,2026-12-28T10:41:50Z,414.232,16,pass,,visual/passkey wallet
+ee854d2a,2026-12-28T10:35:22Z,387.757,16,pass,,visual/passkey wallet states
+ee854d2a,2026-12-28T10:24:16Z,129.630,16,pass,,visual/wallet support

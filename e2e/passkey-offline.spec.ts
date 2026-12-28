@@ -23,6 +23,8 @@ async function openOffline(page: Page): Promise<void> {
   await openDesk(page, 'unlocked', true);
   await registerThroughGuidance(page);
   await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
+  // The offline view shows what the desk showed last, and the total has an answer of its own: wait for it as well.
+  await expect(page.getByTestId('passkey-test-value')).toBeVisible();
   await page.context().setOffline(true);
   const notice = page.getByTestId('passkey-offline');
   await expect(notice).toBeVisible();
