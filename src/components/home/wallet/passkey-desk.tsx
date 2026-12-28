@@ -184,11 +184,11 @@ import {
   WALLET_FIAT_BALANCE,
   WALLET_KYC_RETURN,
   WALLET_PATHS,
-  WALLET_TITLES,
   type WalletNavigationState,
   type WalletPage,
   type WalletSubpage,
   type WalletSwitchOn,
+  walletTitle,
 } from './passkey-wallet-routes';
 import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
@@ -2267,8 +2267,10 @@ export default function PasskeyDesk({
   // address where it offers the network Spark.
   // The glass design creates no invoice: Lightning is the wallet's Lightning address there.
   const sparkMethods = sparkReceiveMethods(!glass && networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
+  // The glass design names the kinds On-Chain, Spark and Lightning only on Receive.
+  const bitcoinName = glass && page !== 'receive' && page !== 'receive-address' ? 'Bitcoin' : 'Bitcoin Onchain';
   const networkSources: NetworkSources = {
-    bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
+    bitcoinLabel: network === 'mainnet' || !localChain ? bitcoinName : bitcoinLabel(network),
     bitcoin:
       bitcoinEnabled && (network === 'mainnet' || localChain)
         ? { read: () => readReceive('bitcoin'), receiveIndex, reading: accountReading }
@@ -2495,7 +2497,7 @@ export default function PasskeyDesk({
       if (hostedChain || (families !== undefined && !bitcoinOn)) {
         return (
           <p role="status" data-testid="passkey-trade-unavailable" className="px-4 pt-4 text-base text-dfxGray-800">
-            {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
+            {translate('screens/home', NETWORK_UNAVAILABLE, { network: t(bitcoinName) })}
           </p>
         );
       }
@@ -2719,7 +2721,7 @@ export default function PasskeyDesk({
       >
         <PasskeyWalletPage
           key={current}
-          title={t(WALLET_TITLES[current])}
+          title={t(walletTitle(current, glass !== null))}
           heading={receiveStage ? t('Receive') : undefined}
           busy={busy || sendBusy}
           fit={receiveStage || supportStage || tradeFit || sendFit}
@@ -2911,9 +2913,9 @@ export default function PasskeyDesk({
       {mainnetShown && hostedChain && (
         <section data-testid="passkey-mainnet-unavailable" className="mt-6">
           <div className="flex min-h-[60px] items-center justify-between gap-3 rounded-[16px] bg-dfxGray-300 px-4 py-3">
-            <b className="font-semibold">{t('Bitcoin Onchain')}</b>
+            <b className="font-semibold">{t(bitcoinName)}</b>
             <span className="text-right text-sm leading-[1.43] text-dfxBlue-400">
-              {translate('screens/home', NETWORK_UNAVAILABLE, { network: t('Bitcoin Onchain') })}
+              {translate('screens/home', NETWORK_UNAVAILABLE, { network: t(bitcoinName) })}
             </span>
           </div>
         </section>

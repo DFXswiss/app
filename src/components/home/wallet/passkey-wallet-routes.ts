@@ -90,6 +90,13 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   kyc: 'Verify identity',
 };
 
+// The glass design calls the address pages by their action alone, as the selection that opens them does.
+export function walletTitle(page: WalletSubpage, glass: boolean): string {
+  if (glass && page === 'receive-address') return WALLET_TITLES.receive;
+  if (glass && page === 'send-address') return WALLET_TITLES.send;
+  return WALLET_TITLES[page];
+}
+
 // The query parameter of /wallet/kyc that names the wallet page to return to (`?return=buy`). It is part of the URL,
 // so a reload, the link of the confirmation mail (the contact step sends this URL as its return page) and browser
 // history keep it.

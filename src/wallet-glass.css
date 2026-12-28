@@ -59,7 +59,9 @@
     --glass-hit-outset: calc((var(--glass-circle) - var(--glass-track-height)) / 2);
     --glass-hit-inset: calc(var(--glass-hit-outset) + var(--glass-track-padding));
     --glass-home-dock-inset: 16px;
-    --glass-dock-rim: linear-gradient(white 12%, rgb(0 0 0 / 8%) 45%, rgb(0 0 0 / 18%) 82%);
+    --glass-dock-rim: linear-gradient(rgb(255 255 255 / 95%), rgb(0 0 0 / 8%), rgb(0 0 0 / 18%));
+    --glass-shadow-near: 0 1px 2px rgb(7 36 64 / 6%);
+    --glass-shadow-far: 0 6px 16px rgb(7 36 64 / 8%);
     --glass-home-scan-size: 57.6px;
     --glass-home-dock-reserve: calc(
       var(--glass-home-dock-inset) + env(safe-area-inset-bottom) + var(--glass-home-scan-size) + 24px
@@ -370,26 +372,22 @@
     pointer-events: none;
   }
 
+  /* One glass for every light surface: the fill, the edge, the ring inside and the shadow of the Back circle. */
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     .dfx-wallet-glass {
       --glass-clear: linear-gradient(rgb(255 255 255 / 94%), rgb(255 255 255 / 88%));
       --glass-dark: rgb(255 255 255 / 16%);
       --glass-track: rgb(118 118 128 / 12%);
       --glass-dark-track: rgb(255 255 255 / 12%);
-      --glass-edge: 0 0 0 0.5px rgb(0 0 0 / 18%);
+      --glass-edge: 0 0 0 1px rgb(0 0 0 / 8%), 0 0.5px 0 0.5px rgb(0 0 0 / 11%);
       --glass-dark-edge: 0 0 0 0.5px rgb(255 255 255 / 30%);
-      --glass-inner:
-        inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 -1px 0 rgb(255 255 255 / 70%), inset 0 0 3px 1px rgb(0 0 0 / 7%);
-      --glass-shadow: 0 1px 2px rgb(7 36 64 / 6%), 0 6px 16px rgb(7 36 64 / 8%);
+      --glass-inner: inset 0 0 3px 1px rgb(0 0 0 / 7%);
+      --glass-shadow: var(--glass-shadow-near), var(--glass-shadow-far);
       --glass-backdrop: blur(14px) saturate(180%);
       --glass-rest-glint: radial-gradient(ellipse 30% 34% at 21% 15%, rgb(255 255 255 / 35%), transparent);
       --glass-selection: rgb(255 255 255 / 4%);
       --glass-dark-selection: rgb(255 255 255 / 2%);
       --glass-dark-lens-ground: #072440;
-    }
-
-    .dfx-wallet-glass [data-glass='action'] {
-      --glass-fill: linear-gradient(rgb(255 255 255 / 45%), rgb(255 255 255 / 10%), rgb(255 255 255 / 40%));
     }
   }
 
@@ -784,7 +782,7 @@
     font-size: 12px;
     font-weight: 600;
     line-height: 1.25;
-    filter: drop-shadow(var(--dock-shadow));
+    filter: var(--dock-lift, drop-shadow(var(--glass-shadow-near)) drop-shadow(var(--glass-shadow-far)));
     border-radius: 26px;
 
     &:last-child {
@@ -839,6 +837,7 @@
     }
 
     &:is(:active, [data-glass-pressed]) {
+      --dock-lift: drop-shadow(var(--dock-shadow));
       --dock-rim: linear-gradient(rgb(255 255 255 / 35%) 12%, rgb(0 0 0 / 8%) 45%, rgb(0 0 0 / 18%) 82%);
     }
 
@@ -1577,8 +1576,6 @@
 
   .dfx-wallet-glass :is([data-glass='back'], [data-testid='passkey-flow-back'] > button) {
     --glass-fill: var(--glass-clear);
-    --glass-control-edge: 0 0 0 0.5px rgb(7 36 64 / 20%);
-    --glass-control-inner: inset 0 0 0 2px rgb(255 255 255 / 75%);
     color: var(--glass-ink);
   }
 
@@ -2067,6 +2064,19 @@
 
     &[aria-controls='passkey-settings-danger'] > span.grid.bg-white {
       background: rgb(174 68 95 / 12%);
+    }
+  }
+
+  /* The settings come up from below; every other change of page or sheet happens at once. */
+  @media (prefers-reduced-motion: no-preference) {
+    .dfx-wallet-glass [role='dialog'].passkey-settings-sheet {
+      animation: wallet-sheet-up 420ms cubic-bezier(0.2, 0.72, 0.2, 1);
+    }
+  }
+
+  @keyframes wallet-sheet-up {
+    from {
+      transform: translateY(100%);
     }
   }
 
@@ -2638,7 +2648,7 @@
     --glass-edge: 0 0 0 0.5px rgb(0 0 0 / 18%);
     --glass-dark-edge: 0 0 0 0.5px rgb(255 255 255 / 30%);
     --glass-inner: 0 0 transparent;
-    --glass-shadow: 0 1px 2px rgb(7 36 64 / 6%), 0 6px 16px rgb(7 36 64 / 8%);
+    --glass-shadow: var(--glass-shadow-near), var(--glass-shadow-far);
     --glass-backdrop: none;
     --glass-rest-glint: none;
     --glass-lens-filter: none;
@@ -2647,10 +2657,6 @@
     --glass-dark-lens-ground: #2c5684;
     --glass-track: #dedee4;
     --glass-dark-track: #103456;
-
-    & [data-glass='action'] {
-      --glass-fill: var(--glass-clear);
-    }
 
     & [data-glass='card-control'] {
       --glass-control-inner: 0 0 transparent;

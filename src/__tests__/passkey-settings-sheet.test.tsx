@@ -786,6 +786,8 @@ describe('PasskeySettingsSheet in the glass design', () => {
     const expert = { state: mode(false), onExpertMode: jest.fn(), onNetworkMode: jest.fn(), onRetry: jest.fn() };
     const props = renderSheet({ expert, onWallets: jest.fn(), onSupport: jest.fn(), onReferral: jest.fn() }, glass);
     expect(headings()).toEqual(['Display', 'Advanced', 'Wallet and support', 'Security and help']);
+    // The settings alone come up from below (wallet-glass.css).
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toHaveClass('passkey-settings-sheet');
     const wallets = screen.getByRole('button', { name: /Manage wallets/ });
     expect(wallets).toHaveTextContent('Add addresses and keys');
     expect(screen.getByRole('button', { name: /Contact support/ }).parentElement).toBe(wallets.parentElement);

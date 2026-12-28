@@ -10114,6 +10114,20 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
     expect(mockTradeCalls).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['/wallet', 'passkey-mainnet-unavailable', 'Bitcoin'],
+    ['/wallet/sell', 'passkey-trade-unavailable', 'Bitcoin'],
+    ['/wallet/send/address', 'passkey-send-unavailable', 'Bitcoin'],
+    ['/wallet/receive/address', 'passkey-deposit-unavailable', 'Bitcoin Onchain'],
+  ])('glass: names the kind of Bitcoin only on Receive (%s)', async (path, box, name) => {
+    (featureFlagsModule as { FEATURE_ENVIRONMENT: string }).FEATURE_ENVIRONMENT = 'dev';
+    mockGetWalletSettings.mockResolvedValue(OFF);
+    open(ring(), { bitcoinNetwork: 'regtest' });
+    await renderDesk({}, path, true);
+    await act(async () => undefined);
+    expect(screen.getByTestId(box)).toHaveTextContent(`${name} is not available for this wallet right now.`);
+  });
+
   // The support pages are the DFX account's, which the wallet's login address names in every mode (switch walletSupport):
   // unlike the bank purchase and sale they sign in while the mode is read, on Testnet, on a hosted test chain and
   // whatever wallet-api's config says of Bitcoin Onchain (not offered, its read failed or still open).

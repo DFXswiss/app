@@ -13,6 +13,7 @@ import {
   WALLET_PATHS,
   WALLET_ROUTES,
   WALLET_TITLES,
+  walletTitle,
   WALLET_TX_ROUTE,
 } from '../components/home/wallet/passkey-wallet-routes';
 
@@ -74,6 +75,14 @@ describe('passkey wallet routes', () => {
     // Buy and Sell are pages of their own, with their own name.
     expect(WALLET_TITLES.buy).toBe('Buy');
     expect(WALLET_TITLES.sell).toBe('Sell');
+  });
+
+  it('names the address pages of the glass design by their action alone', () => {
+    expect(walletTitle('receive-address', true)).toBe('Receive');
+    expect(walletTitle('send-address', true)).toBe('Send');
+    expect(walletTitle('sell', true)).toBe('Sell');
+    expect(walletTitle('receive-address', false)).toBe('Receive Bitcoin to my address');
+    expect(walletTitle('send-address', false)).toBe('Send Bitcoin to an address');
   });
 
   it('reads the page from the path, with or without a trailing slash', () => {
