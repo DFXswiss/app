@@ -1202,6 +1202,20 @@
     padding-inline: var(--glass-gutter);
   }
 
+  /* On a phone a support page reaches the screen edges (main.passkey-support-main, wallet-transfer.css), so nothing
+     around its title bar keeps the Back circle away from them: the bar takes the gutter itself, and the page the
+     distance from the top edge of the other wallet pages (main.passkey-page-top). */
+  @media (max-width: 639px) {
+    .dfx-wallet-glass main.passkey-support-main {
+      box-sizing: border-box;
+      padding-top: calc(env(safe-area-inset-top, 0px) + clamp(8px, 2.6dvh, 28px));
+    }
+
+    .dfx-wallet-glass main.passkey-support-main section > div:has(> [data-glass='back']) {
+      padding-inline: var(--glass-gutter);
+    }
+  }
+
   /* A fitted trade page (main.passkey-fit-main, wallet-transfer.css) gives all the room under its title bar to the
      screen FitScreen fits: the gap under the bar would take 8px from it, and the tightest screen (step 2 of the bank
      purchase with both notices at 320 x 568) would scroll on the compact step. The screen keeps its own spacing. */
