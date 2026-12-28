@@ -1096,10 +1096,10 @@ hat, und den bestätigten Gesamtbetrag nur, solange beide gleich den bestätigte
 Fortschritt zeigt die Seite an der Stelle von **Confirm and send**: ein Drehsymbol mit dem Text der Stufe
 (**Preparing the payment…**, **Confirm with your passkey…**, **Exchanging sats with the service provider…**,
 **Sending…**), als Status angesagt. Die Schaltfläche selbst erscheint im Schritt der Bestätigung und bleibt deaktiviert,
-bis Betrag, Gebühr und Gesamtbetrag gezeigt sind (und eine Abfrage geprüft ist). Dauert eine Stufe etwa 10 Sekunden,
-steht darunter **This is taking longer than usual.**, vor deiner Bestätigung zusätzlich **Nothing has been sent.**; nach
-der Bestätigung nie. Endet die Zahlung, steht an derselben Stelle **Payment sent** (nur für den Endstatus `published`)
-oder der Satz, warum nicht bezahlt wurde.
+solange Betrag, Gebühr oder Gesamtbetrag fehlt oder, bei einer Abfrage oder einer vom Gerät geholten Rechnung, das Gerät
+sie nicht geprüft hat. Dauert eine Stufe etwa 10 Sekunden, steht darunter **This is taking longer than usual.**, vor
+deiner Bestätigung zusätzlich **Nothing has been sent.**; nach der Bestätigung nie. Endet die Zahlung, steht an
+derselben Stelle **Payment sent** (nur für den Endstatus `published`) oder der Satz, warum nicht bezahlt wurde.
 
 ![Lightning-Zahlung während der Vorbereitung: Empfänger und Betrag der Rechnung, Gebühr und Gesamtbetrag als graue Balken, der Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-preparing-chromium-linux.png)
 
