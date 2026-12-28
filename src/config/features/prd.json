@@ -11,7 +11,7 @@
   "walletCreateOnError": true,
   "walletReload": true,
   "walletPasskeyOnOpen": false,
-  "realunitCustomerExport": false,
+  "realunitCustomerExport": true,
   "walletTradePages": true,
   "walletBuyFlow": false,
   "walletSellFlow": false,
