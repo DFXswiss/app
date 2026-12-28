@@ -35,6 +35,7 @@ jest.mock('react-qr-code', () => ({
 }));
 
 import { fireEvent, render, screen } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { QrBasic, QrCopy } from '../components/payment/qr-code';
 
 describe('QrBasic', () => {
@@ -64,6 +65,15 @@ describe('QrBasic', () => {
     expect(qr).toHaveAttribute('data-fg', '#072440');
     expect(qr).toHaveAttribute('data-bg', '#ffffff');
     expect(qr).toHaveStyle({ width: '100%', height: '100%' });
+  });
+
+  it.each([true, false])('draws pure black codes in the glass design of the wallet (frame %s)', (frame) => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <QrBasic data="bc1qaddress" frame={frame} />
+      </GlassDesignContext.Provider>,
+    );
+    expect(screen.getByTestId('qr')).toHaveAttribute('data-fg', '#000000');
   });
 
   // A Swiss QR bill comes as a finished SVG: drawn as a QR code it would encode the SVG text instead of the payment.

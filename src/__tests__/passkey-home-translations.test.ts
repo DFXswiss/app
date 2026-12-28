@@ -146,6 +146,7 @@ const addedHomeKeys = [
   'Enter amount and address',
   'Scan QR code',
   'With the camera',
+  'On-Chain',
   'Show more',
   'That is all your transactions.',
   'Loading more transactions',
@@ -632,7 +633,7 @@ it('translates the texts of the passkey confirmation of a Lightning payment in G
 });
 
 // Network names, the fee unit and the name of the Ultra fee read the same in every language.
-const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra'];
+const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra', 'On-Chain'];
 
 const unchangedTranslations: Record<string, string[]> = {
   de: [

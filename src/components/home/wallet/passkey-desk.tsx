@@ -2263,7 +2263,8 @@ export default function PasskeyDesk({
   const localChain = build === 'loc' || build === 'test';
   // What the Spark session receives: a Lightning invoice where wallet-api offers the network Lightning, the Spark
   // address where it offers the network Spark.
-  const sparkMethods = sparkReceiveMethods(networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
+  // The glass design creates no invoice: Lightning is the wallet's Lightning address there.
+  const sparkMethods = sparkReceiveMethods(!glass && networkPolicy?.Lightning === true, networkPolicy?.Spark === true);
   const networkSources: NetworkSources = {
     bitcoinLabel: network === 'mainnet' || !localChain ? 'Bitcoin Onchain' : bitcoinLabel(network),
     bitcoin:
@@ -2502,7 +2503,9 @@ export default function PasskeyDesk({
     // Ethereum address for /wallet/receive/address). Use the same unavailable view as the network pages.
     const linked = linkedNetwork(current);
     const unavailableLink = linked && (!mode || !modeNetworks(mode).includes(linked));
-    if ((networkPages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
+    // The glass design always receives on the network page, but for a wallet with an EVM address, which has none.
+    const receivePages = networkPages || (glass && !shownFamilies.includes('evm'));
+    if ((receivePages || unavailableLink) && (current === 'receive' || current === 'receive-address')) {
       return (
         <>
           {pageAlert()}
@@ -2529,7 +2532,11 @@ export default function PasskeyDesk({
             onBuy={bankBuy}
             buyDisabled={busy || submissionPending}
             dfxUnreachable={noteKind === 'dfx'}
-            spark={<PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />}
+            spark={
+              glass && sparkMethods.length === 0 ? null : (
+                <PasskeySparkReceive currency={currentSymbol} methods={sparkMethods} />
+              )
+            }
             sparkLabel={networkPolicy?.Lightning === true ? 'Lightning' : 'Spark'}
           />
           <div className="shrink-0">{reuseHint('passkey-receive-reuse')}</div>

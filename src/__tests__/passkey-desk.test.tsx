@@ -11266,7 +11266,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         const state = { walletParent: choice };
         if (path === '/wallet/receive') {
           expect(mockNavigate).toHaveBeenLastCalledWith({ pathname: path, search: '?network=bitcoin' }, { state });
-          expect(networkButtons()).toEqual(['Bitcoin Onchain', 'Spark', 'Lightning']);
+          expect(networkButtons()).toEqual(['On-Chain', 'Spark', 'Lightning']);
           const address = await screen.findByTestId('passkey-receive-address');
           expect(address).toHaveAttribute('aria-label', 'bcrt1qreceiveaddress2');
           await click('Spark', screen.getByRole('group', { name: 'Network' }));
@@ -11567,6 +11567,23 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.getByTestId('receive-panel')).toBeInTheDocument();
       const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { onBuy?: unknown };
       expect(props.onBuy).toBeUndefined();
+    });
+
+    it.each([
+      [['Bitcoin', 'Spark', 'Lightning'], true, false],
+      [['Bitcoin', 'Spark', 'Lightning'], false, true],
+      [['Lightning', 'Ethereum'], true, true],
+    ])('without Expert mode and with %j: glass %s keeps the family panel: %s', async (ids, glass, panel) => {
+      FeatureFlags.walletExpertMode = false;
+      offer(...ids);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet/receive', glass);
+      expect(screen.queryByTestId('receive-panel') !== null).toBe(panel);
+      expect(screen.queryByTestId('passkey-network-choice') !== null).toBe(!panel);
+      if (panel && glass) {
+        const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { spark: unknown };
+        expect(props.spark).toBeNull();
+      }
     });
 
     it('with the switch walletExpertMode off: a Send link to an offered network opens the one destination field', async () => {

@@ -1208,7 +1208,8 @@
   }
 
   @media (max-width: 639px) {
-    .dfx-wallet-glass main.passkey-choice-main {
+    .dfx-wallet-glass main:is(.passkey-choice-main, .passkey-receive-main) {
+      box-sizing: border-box;
       padding-block-start: calc(env(safe-area-inset-top, 0px) + var(--glass-card-top));
     }
   }
@@ -1410,6 +1411,107 @@
 
   .dfx-wallet-glass .passkey-receive-fit:not(:has(.passkey-receive-card)) > .passkey-receive-tiles {
     display: none;
+  }
+
+  .dfx-wallet-glass main.passkey-receive-main {
+    font-family: var(--passkey-font);
+  }
+
+  /* Receive: the code with its address in one line, then the buttons. The code gives its height to a small screen, and
+     the line keeps the height of the whole Bitcoin address, so nothing moves when it opens. */
+  .dfx-wallet-glass .passkey-receive-fit {
+    gap: 12px;
+    padding-inline: var(--glass-gutter);
+
+    & .passkey-receive-fit {
+      padding: 0;
+    }
+
+    & .passkey-receive-card {
+      flex: 0 1 auto;
+      padding: 16px;
+      border: 0;
+      border-radius: var(--glass-group-radius);
+    }
+
+    & .passkey-receive-qr {
+      flex: 0 1 min(280px, 100cqi - 2 * var(--glass-gutter) - 32px);
+      max-height: none;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-receive-line {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    column-gap: 8px;
+    width: 100%;
+    min-block-size: 44px;
+    border-radius: 12px;
+    color: var(--glass-ink);
+    font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    font-feature-settings: 'calt' 0;
+    line-height: 20px;
+
+    & > span {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-receive-buttons {
+    display: flex;
+    flex: none;
+    gap: 12px;
+  }
+
+  /* A phone held across: the code on the left, everything else beside it. */
+  @media (max-height: 500px) and (min-aspect-ratio: 4/3) and (min-width: 480px) {
+    .dfx-wallet-glass main.passkey-receive-main:has(.passkey-receive-card) {
+      max-width: 920px;
+    }
+
+    #app-root.dfx-wallet-glass .passkey-receive-stage:has(.passkey-receive-card) {
+      display: grid;
+      grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+      padding: 0 var(--glass-gutter) 12px;
+      column-gap: 24px;
+
+      & > * {
+        grid-column: 2;
+        margin-inline: 0;
+        max-width: none;
+      }
+
+      & .passkey-receive-fit {
+        display: contents;
+      }
+
+      & .passkey-receive-card {
+        grid-area: 1 / 1 / -1 / 2;
+        align-self: start;
+        max-height: 100%;
+      }
+
+      & .passkey-receive-qr {
+        flex-basis: min(280px, 100dvh - 168px);
+      }
+
+      & .passkey-receive-buttons {
+        grid-column: 2;
+        align-self: start;
+      }
+    }
   }
 
   .dfx-wallet-glass .passkey-receive-tiles[data-columns],

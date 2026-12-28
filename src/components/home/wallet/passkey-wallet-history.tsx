@@ -1,6 +1,5 @@
 import type { JSX, ReactNode } from 'react';
-import { useContext, useEffect, useId, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassDesignContext } from './passkey-glass/context';
 import { GlassFold } from './passkey-glass/fold';
@@ -110,6 +109,7 @@ export default function PasskeyWalletHistory({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const card = useRef<HTMLDivElement>(null);
+  const toTop = useRef(false);
   const marker = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   useEffect(() => {
@@ -323,10 +323,14 @@ export default function PasskeyWalletHistory({
   // More than ten entries scroll inside the glass card, so Show less stays in sight.
   const long = Boolean(history && (history.items.length > HISTORY_OPEN || history.hasMore));
   function toggle(): void {
-    flushSync(() => setExpanded(!expanded));
-    // The card changes its height by up to a screen: it starts at the top of the window again.
-    if (long) card.current?.scrollIntoView?.({ block: 'start' });
+    toTop.current = long;
+    setExpanded(!expanded);
   }
+  // The card changes its height by up to a screen: it starts at the top of the window again.
+  useLayoutEffect(() => {
+    if (toTop.current) card.current?.scrollIntoView?.({ block: 'start' });
+    toTop.current = false;
+  }, [expanded]);
   return (
     <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={translate('screens/home', 'History')}>
       <h2 className="text-[20px] font-bold leading-[1.3]">{translate('screens/home', 'History')}</h2>

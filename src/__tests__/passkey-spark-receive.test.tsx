@@ -34,6 +34,7 @@ jest.mock('../components/payment/qr-code', () => ({
 jest.mock('../components/home/wallet/passkey-transfer', () => ({
   RECEIVE_TILE: 'tile',
   TILE_ICON: 'icon',
+  ReceiveDeposit: () => null,
   DangerNotice: ({ title, hint }: { title: string; hint?: string }) => (
     <div role="alert">
       <strong>{title}</strong>

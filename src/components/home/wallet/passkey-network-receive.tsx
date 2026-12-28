@@ -1,8 +1,9 @@
 import { walletNetworkAvailability, type WalletNetworkAvailability } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { RECEIVE_PENDING } from './passkey-bitcoin';
+import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
 import {
   LIGHTNING_ADDRESS_FAILED,
@@ -457,7 +458,9 @@ export function PasskeyNetworkReceive({
   bitcoinNote?: ReactNode;
 }): JSX.Element {
   const t = useT();
-  const [start] = useState(() => pageStart(networks, linked, soleNetwork(networks)));
+  // The glass design opens the first network at once and names its kinds On-Chain, Spark and Lightning in the choice only.
+  const glass = useContext(GlassDesignContext);
+  const [start] = useState(() => pageStart(networks, linked, glass ? networks[0] : soleNetwork(networks)));
   const [chosen, setChosen] = useState<WalletNetwork | undefined>(start.chosen);
   const stageRef = useRef<HTMLDivElement>(null);
   useReceiveMain(stageRef, scrollRef);
@@ -496,7 +499,7 @@ export function PasskeyNetworkReceive({
     }
     if (network === 'lightning') {
       // Without the network Spark the invoice of the Spark session belongs here (`invoice`), beside the address.
-      if (sources.invoice) {
+      if (sources.invoice && !glass) {
         return (
           <div className="passkey-receive-fit" data-testid="passkey-network-lightning-invoice">
             {sources.invoice}
@@ -533,10 +536,18 @@ export function PasskeyNetworkReceive({
       data-network={chosen}
     >
       {mode === 'testnet' && <PasskeyTestnetNotice className="px-5 pb-2" />}
-      <PasskeyNetworkChoice mode={mode} networks={networks} chosen={chosen} label={label} onChoose={setChosen} />
+      <PasskeyNetworkChoice
+        mode={mode}
+        networks={networks}
+        chosen={chosen}
+        label={glass ? (network) => (network === 'bitcoin' ? t('On-Chain') : label(network)) : label}
+        onChoose={setChosen}
+      />
       {chosen ? (
         <>
-          <NetworkIdentity network={chosen} label={label(chosen)} />
+          {glass && mode === 'mainnet' && networks.length > 1 ? null : (
+            <NetworkIdentity network={chosen} label={label(chosen)} />
+          )}
           {/* A new network is a new view: nothing of the address before stays on the screen or the clipboard line. */}
           <div key={chosen} className="contents">
             {deposit(chosen)}

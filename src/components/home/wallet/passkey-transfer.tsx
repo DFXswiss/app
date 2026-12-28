@@ -3,6 +3,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -46,7 +47,9 @@ import {
   recipientDustLimit,
   recipientOf,
 } from './passkey-send-recipient';
+import { GlassDesignContext } from './passkey-glass/context';
 import { passkeyMessage } from './passkey-host';
+import PasskeyReceiveCode from './passkey-receive-code';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
 import {
   LightningAddressNote,
@@ -868,7 +871,8 @@ export function PasskeyReceivePanel({
   onBuy?: () => void;
   buyDisabled?: boolean;
   dfxUnreachable?: boolean;
-  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address.
+  // What the Spark family shows instead of a derived address: wallet-api's invoice or Spark address; null: nothing but
+  // the Lightning address.
   spark?: ReactNode;
   // The name of the Spark family's choice: Lightning where wallet-api offers the network Lightning, Spark where it
   // offers only Spark.
@@ -921,7 +925,7 @@ export function PasskeyReceivePanel({
     setLightningChosen(false);
   }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
-  const shownLightning = lightningChosen && lightningAddress !== undefined;
+  const shownLightning = (lightningChosen || spark === null) && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
 
   const familyLabel: Record<ReceiveFamily, string> = {
@@ -959,7 +963,7 @@ export function PasskeyReceivePanel({
           ))}
         </div>
       ) : null}
-      {lightningAddress !== undefined && family === 'spark' ? (
+      {lightningAddress !== undefined && family === 'spark' && spark !== null ? (
         <LightningAddressSwitch lightning={shownLightning} onChange={setLightningChosen} />
       ) : null}
       <ReceiveDeposit
@@ -1039,6 +1043,36 @@ export function ReceiveDeposit({
     resetCopiedRef.current();
   }, [shown]);
   const share = (navigator as Partial<Pick<Navigator, 'share'>>).share;
+  const glass = useContext(GlassDesignContext);
+  // The whole sentence for screen readers, without taking room from the fitted page (the button shows it).
+  const status = (
+    <CopyStatus
+      feedback={copied}
+      text={(key) => translate('screens/home', key)}
+      testId="passkey-receive-copy-status"
+      className="sr-only"
+    />
+  );
+  // The glass design buys from the selection behind Receive, so it has no Bank purchase here.
+  if (glass) {
+    return (
+      <div className="passkey-receive-fit">
+        {lead}
+        {shown !== undefined ? (
+          <PasskeyReceiveCode
+            address={shown}
+            whole={whole}
+            copied={copied}
+            onCopy={() => void copy(shown, ADDRESS_COPIED)}
+            notice={notice}
+          />
+        ) : (
+          notice
+        )}
+        {status}
+      </div>
+    );
+  }
   return (
     <div className="passkey-receive-fit">
       {lead}
@@ -1124,13 +1158,7 @@ export function ReceiveDeposit({
           </button>
         ) : null}
       </div>
-      {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
-      <CopyStatus
-        feedback={copied}
-        text={(key) => translate('screens/home', key)}
-        testId="passkey-receive-copy-status"
-        className="sr-only"
-      />
+      {status}
     </div>
   );
 }

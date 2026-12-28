@@ -1,7 +1,8 @@
 import { CopyButton } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import type { JSX } from 'react';
+import { useContext, type JSX } from 'react';
 import QRCode from 'react-qr-code';
+import { GlassDesignContext } from '../home/wallet/passkey-glass/context';
 
 interface QrCopyProps {
   data: string;
@@ -35,13 +36,15 @@ function stringIsSVG(value: string): boolean {
 
 export function QrBasic({ data, isLoading, frame = true }: QrBasicProps): JSX.Element {
   const isSVG = stringIsSVG(data);
+  // The wallet's glass design draws its codes in pure black.
+  const ink = useContext(GlassDesignContext) ? '#000000' : '#072440';
   if (!frame) {
     // Without the frame the code fills its container: a finished Swiss QR bill (SVG) as it is, a payment text (a
     // GiroCode) drawn as a QR code.
     return isSVG ? (
       <img className="h-full w-full" src={`data:image/svg+xml;utf8,${encodeURIComponent(data)}`} alt="Swiss QR Bill" />
     ) : (
-      <QRCode value={data} fgColor="#072440" bgColor="#ffffff" style={{ width: '100%', height: '100%' }} />
+      <QRCode value={data} fgColor={ink} bgColor="#ffffff" style={{ width: '100%', height: '100%' }} />
     );
   }
 
@@ -58,7 +61,7 @@ export function QrBasic({ data, isLoading, frame = true }: QrBasicProps): JSX.El
           alt="Swiss QR Bill"
         />
       ) : (
-        <QRCode className="h-full w-full rounded-sm" value={data} fgColor={isLoading ? '#0000000A' : '#072440'} />
+        <QRCode className="h-full w-full rounded-sm" value={data} fgColor={isLoading ? '#0000000A' : ink} />
       )}
     </div>
   );

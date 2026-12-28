@@ -591,11 +591,11 @@
   },
   "/wallet/receive": {
     "as": "wallet",
-    "text": "Bank purchase"
+    "text": "Copy"
   },
   "/wallet/receive/address": {
     "as": "wallet",
-    "text": "Bank purchase"
+    "text": "Copy"
   },
   "/wallet/receive/choice": {
     "as": "wallet",
