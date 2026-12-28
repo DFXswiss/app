@@ -131,6 +131,15 @@ export function markerDecision(
         `${marker.error ? `: ${marker.error}` : ''}. A run registers at most one wallet; the next run checks this function.`,
     };
   }
+  if (marker.state === 'creating') {
+    return {
+      create: false,
+      reason:
+        `The run's wallet is lost: this run started creating its wallet in "${marker.createdBy}", and that worker ended ` +
+        `before the wallet reached its desk (Playwright restarted the worker after a failure). A run registers at most ` +
+        `one wallet; the next run checks this function.`,
+    };
+  }
   const lost = marker.lostIn
     ? `after "${marker.lostIn}" failed, Playwright restarted the worker, which loses the page that held the wallet`
     : `a test failed, and Playwright restarted the worker, which loses the page that held the wallet`;
@@ -200,6 +209,44 @@ export function refusedCreationCall(answer: {
     `The run's wallet could not be created: ${answer.method} ${path} answered ${answer.status}` +
     `${code ? ` ${code}` : ''}${retry}; ${meaning}.`
   );
+}
+
+/**
+ * Which requests of a browser context left without the guard's route (outcome `unchecked`), each counted once. The
+ * browser announces a request (`seen`) before the route's handler takes it (`routed`), so a request in flight may simply
+ * not be routed yet. take(false), for a context that stays open (the run's wallet, whose page keeps polling while a test
+ * ends), counts only requests that ended (`ended`: finished or failed) without the route and keeps the ones in flight
+ * for the next check; take(true), for a context whose test ended or that closed, counts every request the route has not
+ * seen. Routed requests are dropped at each take, so the list does not grow with a long-lived page.
+ */
+export class RouteWatch<R extends object> {
+  private pending: R[] = [];
+  private readonly passed = new WeakSet<R>();
+  private readonly over = new WeakSet<R>();
+
+  seen(request: R): void {
+    this.pending.push(request);
+  }
+
+  routed(request: R): void {
+    this.passed.add(request);
+  }
+
+  ended(request: R): void {
+    this.over.add(request);
+  }
+
+  take(final: boolean): R[] {
+    const unchecked: R[] = [];
+    const inFlight: R[] = [];
+    for (const request of this.pending) {
+      if (this.passed.has(request)) continue;
+      if (final || this.over.has(request)) unchecked.push(request);
+      else inFlight.push(request);
+    }
+    this.pending = inFlight;
+    return unchecked;
+  }
 }
 
 /** The failure of the creation for a call of it that got no answer at all (blocked, aborted, connection lost). */

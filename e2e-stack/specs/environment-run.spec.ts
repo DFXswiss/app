@@ -31,8 +31,9 @@
  * of the 5-minute slots, the marker decision, the texts of a refused wallet-api call), and in child runs of
  * specs/environment-checks/run-wallet.check.ts against a stand-in wallet (startWalletStandIn below): one registration
  * and one opening for all tests of a run, the wallet brought back to its desk inside the app, every request and console
- * line of the shared page in the log of the test that ran when it started (between two tests: the next test, after the
- * last: the end of the worker), each once; a refused register/finish fails the creating test at once with method,
+ * line of the shared page in the log of the test that ran when it ended (between two tests: the next test, after the
+ * last: the end of the worker), each once, a live-update stream open beyond the guard's limit that holds no test and
+ * fails nothing, and no request in flight counted unchecked; a refused register/finish fails the creating test at once with method,
  * path, status, code and Retry-After, and the next worker creates no second wallet; a run of an odd slot creates none.
  *
  * Needs a browser (Chromium), no stack, no database and no API: it runs in the chromium project with the other specs.
@@ -57,6 +58,7 @@ import {
   failedCreationCall,
   markerDecision,
   parseRunWalletMarker,
+  RouteWatch,
   refusedCreationCall,
   RUN_STARTED_AT_ENV,
   runStartedAt,
@@ -386,7 +388,12 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
         `wallet; the next run checks this function.`,
     );
     const creating = markerDecision(true, marker({ state: 'creating' }), EVEN_START);
-    expect(creating.create ? '' : creating.reason).toContain('a test failed, and Playwright restarted the worker');
+    // A creation that never reached the desk says so: started creating, not created.
+    expect(creating.create ? '' : creating.reason).toContain(
+      'this run started creating its wallet in "stand-in > wallet.spec.ts > the desk", and that worker ended before',
+    );
+    const open = markerDecision(true, marker({}), EVEN_START);
+    expect(open.create ? '' : open.reason).toContain('a test failed, and Playwright restarted the worker');
 
     const failed = markerDecision(
       true,
@@ -465,6 +472,33 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
     );
     expect(failedCreationCall('GET', `${api}/v1/wallet/balances`, 'net::ERR_FAILED')).toBeUndefined();
   });
+
+  test('a request in flight while a test of the shared page ends is not unchecked: counted only once it ended unrouted', () => {
+    const watch = new RouteWatch<{ name: string }>();
+    const routed = { name: 'routed' };
+    const inFlight = { name: 'announced, route handler not run yet' };
+    const unrouted = { name: 'finished without the route' };
+    for (const request of [routed, inFlight, unrouted]) watch.seen(request);
+    watch.routed(routed);
+    watch.ended(routed);
+    watch.ended(unrouted);
+    // The end of a test while the shared context stays open: only the request that ended without the route counts.
+    expect(watch.take(false)).toEqual([unrouted]);
+    // The route takes the request in flight a moment later: never counted.
+    watch.routed(inFlight);
+    expect(watch.take(false)).toEqual([]);
+    // A request that never reached the route and is still open when the context closes counts then, once.
+    const stuck = { name: 'open when the context closes' };
+    watch.seen(stuck);
+    expect(watch.take(false)).toEqual([]);
+    expect(watch.take(true)).toEqual([stuck]);
+    expect(watch.take(true)).toEqual([]);
+    // A context of one test (final at its end) keeps the old rule: every request the route has not seen counts.
+    const once = new RouteWatch<{ name: string }>();
+    const announced = { name: 'announced' };
+    once.seen(announced);
+    expect(once.take(true)).toEqual([announced]);
+  });
 });
 
 /** A wallet the stand-in serves: the steps and screens the fixture walks, with a poll while it is open. */
@@ -482,6 +516,8 @@ const WALLET_PAGE = `<!doctype html>
     );
   function poll() {
     if (timer) return;
+    // The live updates of the open wallet, as on dev (walletLiveUpdates): an event stream that never ends by itself.
+    new EventSource('/v1/wallet/events');
     timer = setInterval(async () => {
       const status = await fetch('/v1/wallet/poll').then((answer) => answer.status, () => 'failed');
       polls += 1;
@@ -579,6 +615,17 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
           { 'retry-after': '1800' },
         );
     } else if (request.method === 'GET' && url.pathname === '/v1/wallet/poll') json(200, { open: true });
+    else if (request.method === 'GET' && url.pathname === '/v1/wallet/events') {
+      // A live-update stream that stays open far beyond the guard's limit for a whole answer (30 s): an event every
+      // 300 ms, never an end. Its close is a hit of its own.
+      response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      response.write('retry: 500\n\n');
+      const timer = setInterval(() => response.write('data: tick\n\n'), 300);
+      response.on('close', () => {
+        clearInterval(timer);
+        hits.push('CLOSED /v1/wallet/events');
+      });
+    }
     // The versions the reporter of every run reads (environment-reporter.ts, readVersions).
     else if (request.method === 'GET' && url.pathname === '/version.json') json(200, { commit: STAND_IN_COMMIT });
     else if (request.method === 'GET' && url.pathname === '/version') json(200, { commit: STAND_IN_COMMIT });
@@ -598,6 +645,7 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
       { method: 'POST', host, path: '/v1/wallet/register/begin', why },
       { method: 'POST', host, path: '/v1/wallet/register/finish', why },
       { method: 'GET', host, path: '/v1/wallet/poll', why },
+      { method: 'GET', host, path: '/v1/wallet/events', why },
       { method: 'GET', host, path: '/version.json', why: 'the app version the reporter reads' },
       { method: 'GET', host, path: '/version', why: 'the API version the reporter reads' },
     ],
@@ -677,6 +725,30 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
     );
     expect(consoleLines.filter((line) => testName(line) === BETWEEN).length).toBeGreaterThanOrEqual(1);
     expect(result.lines.filter((line) => line.type === 'request' && line.outcome === 'unchecked')).toEqual([]);
+
+    // The live-update stream, open far beyond the guard's 30 s: no test waits for it. The guard ends each connection
+    // after its window with the events that arrived (`finished`, never `timed_out` or `unfinished`), the page connects
+    // again by itself, and every connection is one line.
+    for (const line of tests) expect(Number(line.duration_ms), String(line.test)).toBeLessThan(20_000);
+    const streams = result.lines.filter(
+      (line) => line.type === 'request' && String(line.url).endsWith('/v1/wallet/events'),
+    );
+    expect(streams.length).toBeGreaterThanOrEqual(2);
+    expect(streams.length).toBe(wallet.hits.filter((hit) => hit === 'GET /v1/wallet/events').length);
+    for (const line of streams) {
+      expect(line).toMatchObject({ status: 200, timing: 'guard', outcome: 'finished' });
+      expect(String(line.reason)).toContain('event stream, ended by the guard after');
+      expect(Number(line.size)).toBeGreaterThan(0);
+    }
+    expect(
+      result.lines.filter(
+        (line) => line.type === 'request' && ['timed_out', 'unfinished'].includes(String(line.outcome)),
+      ),
+    ).toEqual([]);
+    // The stand-in saw each connection end: the guard closed it, nothing kept it open after the run.
+    await expect
+      .poll(() => wallet.hits.filter((hit) => hit === 'CLOSED /v1/wallet/events').length)
+      .toBe(streams.length);
   });
 
   test('a refused register/finish fails the creating test at once, and the next worker creates no second wallet', async () => {

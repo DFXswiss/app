@@ -39,8 +39,10 @@
  * - Each context starts empty (Playwright's new context per test: no cookies, cache or storage) and with service
  *   workers blocked. The one exception is the run's wallet (fixture `runWallet`, below): one passkey wallet per run in
  *   a context of its own that lives through the worker's tests and is guarded like every other; each of its requests,
- *   console lines and refusals goes to the log of the test that runs when it starts, and what it does between two tests
- *   to the next test (after the last test: to the end of the worker), each once. In a run on dev, stg or prd it is
+ *   console lines and refusals goes to the log of the test that runs when it ends (no test's end waits for this page),
+ *   and what ends between two tests to the next test (after the last test: to the end of the worker), each once. An
+ *   event stream (text/event-stream) of any context is passed on with what arrived in its first seconds and then
+ *   ended (EVENT_STREAM_WINDOW_MS): a route answers with a whole body only. In a run on dev, stg or prd it is
  *   created only in a run of an even 5-minute slot and at most once per run (fixtures/run-wallet.ts).
  */
 
@@ -74,6 +76,7 @@ import {
   markerDecision,
   parseRunWalletMarker,
   refusedCreationCall,
+  RouteWatch,
   RUN_WALLET_MARKER,
   runStartedAt,
   walletSlotOpen,
@@ -332,6 +335,29 @@ interface Passed {
   wait: number | null;
   download: number | null;
   total: number;
+  /** An event stream (text/event-stream) the guard ended after EVENT_STREAM_WINDOW_MS; body is what arrived. */
+  streamCut: boolean;
+}
+
+/**
+ * How long the guard passes on an event stream (text/event-stream, for example the wallet's live updates on
+ * /v1/wallet/events) before it ends it. A route answers the browser with a whole body only, so a stream that stays open
+ * would hold the request until the guard's limit (30 s) and end `timed_out`; instead the browser gets the events of this
+ * window as a complete answer, and its EventSource connects again by itself, each connection one line of the log.
+ */
+const EVENT_STREAM_WINDOW_MS = 2_000;
+
+function isEventStream(contentType: string | string[] | undefined): boolean {
+  const value = Array.isArray(contentType) ? contentType[0] : contentType;
+  return (value ?? '').trim().toLowerCase().startsWith('text/event-stream');
+}
+
+/** The reason in the line of an event stream the guard ended. */
+function eventStreamReason(passed: Passed): string {
+  return (
+    `event stream, ended by the guard after ${Math.round(passed.total)} ms with the ${passed.size} bytes that arrived ` +
+    '(a route answers with a whole body only; the browser connects again by itself)'
+  );
 }
 
 /** How long the guard waits for the browser to hand it the headers of a request it routes (withLimit). */
@@ -346,7 +372,13 @@ function requestLimitMs(): number {
 }
 
 /** Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord). */
-async function endUnanswered(route: Route, log: TestLog, method: string, url: string, error: unknown): Promise<void> {
+async function endUnanswered(
+  route: Route,
+  log: Pick<TestLog, 'add'>,
+  method: string,
+  url: string,
+  error: unknown,
+): Promise<void> {
   const { record, abort } = unansweredRecord(method, url, error);
   log.add(record);
   await route.abort(abort).catch(() => undefined);
@@ -392,15 +424,17 @@ function clientErrorReport(request: Request): string {
 
 const HOP_HEADERS = ['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'content-encoding', 'host'];
 
-function decode(body: Buffer, encoding: string | undefined): Buffer {
+/** The decoded body; `partial` for the part of a stream the guard ended, which has no end of its encoding. */
+function decode(body: Buffer, encoding: string | undefined, partial = false): Buffer {
+  const flush = partial ? { finishFlush: zlib.constants.Z_SYNC_FLUSH } : {};
   switch ((encoding ?? '').trim().toLowerCase()) {
     case 'gzip':
     case 'x-gzip':
-      return zlib.gunzipSync(body);
+      return zlib.gunzipSync(body, flush);
     case 'deflate':
-      return zlib.inflateSync(body);
+      return zlib.inflateSync(body, flush);
     case 'br':
-      return zlib.brotliDecompressSync(body);
+      return zlib.brotliDecompressSync(body, partial ? { finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH } : {});
     default:
       return body;
   }
@@ -430,8 +464,10 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
           chunks.push(chunk);
           size += chunk.length;
         });
-        response.on('error', reject);
-        response.on('end', () => {
+        let done = false;
+        const finish = (streamCut: boolean): void => {
+          if (done) return;
+          done = true;
           const end = performance.now();
           const raw = Buffer.concat(chunks);
           const answerHeaders: Record<string, string> = {};
@@ -443,18 +479,34 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
             resolve({
               status: response.statusCode ?? 0,
               headers: answerHeaders,
-              body: decode(raw, response.headers['content-encoding']),
+              body: decode(raw, response.headers['content-encoding'], streamCut),
               size,
               start,
               connect: connected === null ? null : connected - t0,
               wait: sent === null ? null : first - sent,
               download: end - first,
               total: end - t0,
+              streamCut,
             });
           } catch (error) {
             reject(error);
           }
+        };
+        response.on('error', (error) => {
+          if (!done) reject(error);
         });
+        response.on('end', () => finish(false));
+        // An event stream does not end by itself: what arrived in its window is the answer, and the connection ends.
+        if (isEventStream(response.headers['content-type'])) {
+          const cut = setTimeout(
+            () => {
+              finish(true);
+              outgoing.destroy();
+            },
+            Math.min(EVENT_STREAM_WINDOW_MS, Math.max(limit - 100, 1)),
+          );
+          response.on('close', () => clearTimeout(cut));
+        }
       }),
     );
     outgoing.on('socket', (socket) => {
@@ -560,10 +612,12 @@ function hopRecord(
 }
 
 /**
- * Contexts this test guarded, with the function that lists the requests they sent without the guard's route since it
- * was last called: a context that lives through several tests (the run's wallet) counts each request once.
+ * Contexts this test guarded, with the function that lists the requests they sent without the guard's route
+ * (RouteWatch.take): `final` false for a context that stays open (the run's wallet), which counts only requests that
+ * ended without the route and keeps those still in flight for the next check; true for a context whose test ended or
+ * that closed, which counts every request the route has not seen. Each request is listed once.
  */
-const guardedContexts = new WeakMap<BrowserContext, () => Request[]>();
+const guardedContexts = new WeakMap<BrowserContext, (final: boolean) => Request[]>();
 let contextsOfThisTest: BrowserContext[] = [];
 
 /** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
@@ -571,24 +625,31 @@ const devToolsOf = new WeakMap<BrowserContext, (page: Page) => Promise<CDPSessio
 
 /**
  * Guards a context: every request, WebSocket, console line and page error of it goes to the log `logOf` names when it
- * happens. A context of one test names that test's log; the shared context of the run's wallet names the log of the
- * test that runs now, and between two tests the log betweenTests (sharedLog). A request writes its line into the log
- * that was current when it started, and the end of that test waits for it (TestLog.settle).
+ * happens. A context of one test names that test's log: a request writes its line there, and the end of the test waits
+ * for it (TestLog.settle). The shared context of the run's wallet (`pending` set) names the log of the test that runs
+ * now, and between two tests the log betweenTests (sharedLog): its requests are tracked in `pending` instead, so no
+ * test's end waits for them (the open wallet keeps a live-update stream and its polls running); each writes its line
+ * into the log current when it ends, and what is still open is settled when the context closes (closeRunWallet).
  */
-async function guardContext(context: BrowserContext, run: EnvironmentRun, logOf: () => TestLog): Promise<void> {
+async function guardContext(
+  context: BrowserContext,
+  run: EnvironmentRun,
+  logOf: () => TestLog,
+  pending?: TestLog,
+): Promise<void> {
   if (guardedContexts.has(context)) return;
-  const routed = new WeakSet<Request>();
-  let seen: Request[] = [];
-  guardedContexts.set(context, () => {
-    const unchecked = seen.filter((request) => !routed.has(request));
-    seen = [];
-    return unchecked;
-  });
+  const routeWatch = new RouteWatch<Request>();
+  guardedContexts.set(context, (final) => routeWatch.take(final));
   contextsOfThisTest.push(context);
 
-  const handle = async (route: Route, log: TestLog): Promise<void> => {
+  const handle = async (route: Route, logNow: () => TestLog): Promise<void> => {
     const request = route.request();
-    routed.add(request);
+    routeWatch.routed(request);
+    // Each line goes to the log current when it is written: for a context of one test always that test's log.
+    const log: Pick<TestLog, 'add' | 'violation'> = {
+      add: (record) => logNow().add(record),
+      violation: (text) => logNow().violation(text),
+    };
     const firstMethod = request.method();
     const firstUrl = request.url();
     let method = firstMethod;
@@ -672,12 +733,20 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, logOf:
       { status: passed.status, headers: answerHeaders, body: passed.body },
       null,
     );
-    log.add(hopRecord(method, url, passed, outcome, reason));
+    log.add(hopRecord(method, url, passed, outcome, reason ?? (passed.streamCut ? eventStreamReason(passed) : null)));
   };
-  // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle).
+  // Each request is tracked from its start, so the end of the test waits for its line (TestLog.settle); one of the
+  // shared context is tracked in `pending`, which only the close of that context waits for.
   await context.route('**/*', (route) => {
+    const { method, url } = { method: route.request().method(), url: route.request().url() };
+    if (pending) return pending.track('browser', method, url, handle(route, logOf));
     const log = logOf();
-    return log.track('browser', route.request().method(), route.request().url(), handle(route, log));
+    return log.track(
+      'browser',
+      method,
+      url,
+      handle(route, () => log),
+    );
   });
 
   // No WebSocket is on any list: each one is closed before it connects.
@@ -698,7 +767,11 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, logOf:
   });
 
   // Every request the browser sent: one that never reached the route above left without a check (outcome `unchecked`).
-  context.on('request', (request) => seen.push(request));
+  // The `request` event comes before the route's handler runs, so whether a request passed the route is known only once
+  // it ended (finished or failed).
+  context.on('request', (request) => routeWatch.seen(request));
+  context.on('requestfinished', (request) => routeWatch.ended(request));
+  context.on('requestfailed', (request) => routeWatch.ended(request));
 
   // Console errors and warnings, and uncaught page errors, of every page of the context.
   const watch = (page: Page): void => {
@@ -770,9 +843,12 @@ async function installVirtualPasskey(page: Page): Promise<void> {
   });
 }
 
-/** Logs the requests one context sent without the guard's route since the last call; one outside the list fails. */
-function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestLog): void {
-  for (const request of guardedContexts.get(context)?.() ?? []) {
+/**
+ * Logs the requests one context sent without the guard's route since the last call (guardedContexts, `final` as
+ * there); one outside the list fails.
+ */
+function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestLog, final: boolean): void {
+  for (const request of guardedContexts.get(context)?.(final) ?? []) {
     const { record, violation } = uncheckedRecord(request, run, Date.now());
     log.add(record);
     if (violation) log.violation(violation);
@@ -781,12 +857,14 @@ function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestL
 
 /**
  * Logs the requests the contexts of this test, and the shared context of the run's wallet, sent without the guard's
- * route; one outside the list fails the test. Each request is listed once (guardedContexts).
+ * route; one outside the list fails the test. Each request is listed once (guardedContexts). The shared context stays
+ * open: only its requests that ended without the route count now, those in flight at the next check or its close.
  */
 function logUncheckedRequests(run: EnvironmentRun, log: TestLog): void {
   const contexts = new Set(contextsOfThisTest);
-  if (runWalletState) contexts.add(runWalletState.context);
-  for (const context of contexts) logUncheckedOf(context, run, log);
+  const shared = runWalletState?.context;
+  if (shared) contexts.add(shared);
+  for (const context of contexts) logUncheckedOf(context, run, log, context !== shared);
   contextsOfThisTest = [];
 }
 
@@ -1502,8 +1580,13 @@ let runWalletLost: string | undefined;
 /** The spec file of the test that runs now, for the route recording of the wallet page in ci. */
 let runWalletFile = '';
 
-/** How long creating the wallet may take: its own limit, besides the test's (the screens wait up to 30 s and 60 s). */
+/** How long creating the wallet may take: its own limit, besides the test's. */
 const RUN_WALLET_CREATION_MS = 100_000;
+/**
+ * How long the steps of the creation may take, below RUN_WALLET_CREATION_MS, so a creation that hangs ends on the
+ * `failed` path (marker, the last wallet-api call) and leaves time for the context to close.
+ */
+const RUN_WALLET_STEPS_MS = 80_000;
 /** How long a later test waits for the desk to show after the in-app way back or a reload. */
 const DESK_WAIT_MS = 15_000;
 
@@ -1576,7 +1659,7 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
     const newContext = unguardedNewContext.get(browser);
     if (!newContext) throw new Error(`The browser of the run on ${run.name} has no request guard (guardBrowser).`);
     context = await newContext({ serviceWorkers: 'block' });
-    await guardContext(context, run, sharedLog);
+    await guardContext(context, run, sharedLog, betweenTests);
   } else {
     context = await browser.newContext();
   }
@@ -1598,10 +1681,14 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
     let refuse: (error: Error) => void = () => undefined;
     const refused = new Promise<never>((_resolve, reject) => (refuse = reject));
     refused.catch(() => undefined);
+    // The wallet-api calls of the creation so far, for the failure that names where it stopped.
+    let lastCall = 'none';
     const onResponse = (response: PageResponse): void => {
       const request = response.request();
       const status = response.status();
-      if ((status >= 200 && status < 300) || !creationCall(request.url())) return;
+      if (!creationCall(request.url())) return;
+      lastCall = `${request.method()} ${new URL(request.url()).pathname} answered ${status}`;
+      if (status >= 200 && status < 300) return;
       void (async () => {
         const body = await response.text().catch(() => undefined);
         const retryAfter = await response.headerValue('retry-after').catch(() => null);
@@ -1615,7 +1702,10 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
     };
     page.on('response', onResponse);
     page.on('requestfailed', onFailed);
-    // The steps of a customer who creates a wallet (as shared/wallet-sell.spec.ts did it for itself).
+    // The steps of a customer who creates a wallet (as shared/wallet-sell.spec.ts did it for itself). A step that fails
+    // fails the creation with its own message and the last wallet-api call.
+    const failure = (what: string): Error =>
+      new Error(`The run's wallet could not be created: ${what} (last wallet-api call of the creation: ${lastCall}).`);
     const steps = (async () => {
       await page.goto(`${app}/wallet?lang=en`);
       // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
@@ -1623,12 +1713,25 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
       await page.getByLabel('Wallet name').fill('Live check');
       await page.getByRole('button', { name: 'Create wallet' }).click();
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
-    })();
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 45_000 });
+    })().catch((error: unknown) => {
+      throw failure(String(error instanceof Error ? error.message : error).split('\n')[0]);
+    });
     steps.catch(() => undefined);
+    // The steps' own limit, below the fixture's: the creation always ends on the `failed` path, with the marker saying
+    // so and the call it stopped at, never in Playwright's timeout of the fixture.
+    let stepsTimer: NodeJS.Timeout | undefined;
+    const overdue = new Promise<never>((_resolve, reject) => {
+      stepsTimer = setTimeout(
+        () => reject(failure(`the wallet desk did not show within ${RUN_WALLET_STEPS_MS / 1000} s`)),
+        RUN_WALLET_STEPS_MS,
+      );
+    });
+    overdue.catch(() => undefined);
     try {
-      await Promise.race([steps, refused]);
+      await Promise.race([steps, refused, overdue]);
     } finally {
+      clearTimeout(stepsTimer);
       page.off('response', onResponse);
       page.off('requestfailed', onFailed);
     }
@@ -1677,14 +1780,15 @@ async function backToDesk(page: Page): Promise<boolean> {
 async function closeRunWallet(): Promise<void> {
   const wallet = runWalletState;
   runWalletState = undefined;
-  if (!wallet) return;
-  await wallet.context.close().catch(() => undefined);
+  if (wallet) await wallet.context.close().catch(() => undefined);
   const run = CURRENT.run;
   if (!run) return;
-  // Its last requests write their lines (closing the context ends them), and what it sent unchecked since the last
-  // test is listed once: into the test that runs now, else between tests (the next test or the end of the worker).
+  // The shared page's requests are tracked in betweenTests, which no test's end waits for: here they write their lines
+  // (closing the context ends them; also those of a creation that failed), and what the context sent without the route
+  // and was not counted yet is counted now, once: into the test that runs now, else between tests (the next test or
+  // the end of the worker).
   await betweenTests.settle(run.settleLimitMs ?? SETTLE_LIMIT_MS);
-  logUncheckedOf(wallet.context, run, sharedLog());
+  if (wallet) logUncheckedOf(wallet.context, run, sharedLog(), true);
 }
 
 /**

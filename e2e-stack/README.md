@@ -978,7 +978,9 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
 - **One wallet per run.** The first test of a worker that asks creates it: a fresh passkey wallet with PRF on a
   virtual passkey device, through the screens (`/wallet?lang=en`, "Do you already have a DFX Web Wallet?", "Create a
   new wallet", "Wallet name", "Create wallet", the desk). Its creation has a time limit of its own (100 s), so the test
-  keeps its own for its body. Every later test of the worker gets the same page, without a new sign-in: a PRF wallet
+  keeps its own for its body; its steps stop at 80 s, so a creation that hangs ends on the failed path below (marker
+  `failed`, the last wallet-api call of the creation and its status), not in Playwright's timeout of the fixture.
+  Every later test of the worker gets the same page, without a new sign-in: a PRF wallet
   lives only in the browser context that created it (a virtual passkey's PRF output does not move to another context),
   and each opening of a wallet page (`page.goto`) asks for the passkey again.
 - **Back at the desk.** Before each later test the fixture brings the page back to the desk without an opening: it
@@ -987,12 +989,26 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   before left the app, for example with `page.goto` to another address, or closed the page), the wallet is lost: the
   worker's remaining wallet tests are skipped with that reason. A wallet test therefore never calls `page.goto` to a
   wallet page and never leaves the app.
-- **Logs.** The wallet's context is guarded like every other (`guardContext`). Each request, console line and refusal
-  of its page goes to the log of the test that runs when it starts; what the page does between two tests (the open
-  wallet keeps polling) goes to the next test's log, prefixed `between two tests` for a refusal, and after the last
-  test to the end of the worker (`refusedAfterTests`), whose context is closed first. A request is logged once; a
-  refusal still fails a test or the run. Each test's log also has a `run-wallet` line saying what became of the wallet
-  in it: `created`, `taken over`, `skipped`, `failed` or `lost`, with the reason.
+- **Logs.** The wallet's context is guarded like every other (`guardContext`). The open wallet keeps requests running
+  of its own (its polls, and on dev the live-update stream `GET /v1/wallet/events`), so no test's end waits for a
+  request of this page: each writes its line, console line or refusal into the log of the test that runs when it
+  ends; what ends between two tests goes to the next test's log, prefixed `between two tests` for a refusal, and after
+  the last test to the end of the worker (`refusedAfterTests`). At the end of the worker the context is closed first,
+  and the requests still open then are waited for. A request is logged once; a refusal still fails a test or the run.
+  A request the page announced but the route has not taken yet is no `unchecked` request: for this context only a
+  request that ended without passing the route counts at a test's end, and what is left counts when the context
+  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`). Each test's log also has a `run-wallet` line saying what
+  became of the wallet in it: `created`, `taken over`, `skipped`, `failed` or `lost`, with the reason.
+- **Event streams** (every context of a run, not only the wallet's). A route answers the browser with a whole body
+  only, so the guard cannot pass on an answer that stays open. An answer of type `text/event-stream` is passed on with
+  what arrived in its first 2 s (`EVENT_STREAM_WINDOW_MS`), the connection to the server is closed, and the line is
+  `finished` with the reason `event stream, ended by the guard after …`; the browser's EventSource connects again by
+  itself, each connection one line. Without this the stream ran into the guard's 30 s limit (`timed_out`) and held the
+  end of every test that waited for it.
+- **Screenshots** (security, low). A failed test keeps its screenshot (`screenshot: 'only-on-failure'`), also of the
+  wallet page. If `wallet-security.spec.ts` fails while the 12 recovery words show, they are in that screenshot. They
+  belong to the run's throwaway wallet on dev, which holds nothing and is used by no one after the run; the screenshots
+  stay on the checker VM (14 days) and are not published. The spec hides the words right after its assertion.
 - **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
   `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
   the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute
@@ -1002,7 +1018,8 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   (budget, start, when the next run checks it). In `ci` there is no budget.
 - **At most one registration per run.** Before the first wallet-api call the fixture writes `run-wallet.json` into
   the run's output directory (`environment-results/<environment>/`, emptied by the runner at every start), with the
-  run's start, the creating test and the state (`creating`, `open`, `failed`). Playwright starts a new worker after a
+  run's start, the creating test and the state (`creating`, `open`, `failed`; a later skip of `creating` says the run
+  "started creating" its wallet, not that it created one). Playwright starts a new worker after a
   failed test, which loses the page; when a test fails while the wallet is open, the marker names it (`lostIn`). A
   later worker of the same run finds the marker and creates no second wallet: its wallet tests are skipped with the
   reason (the loss and the failed test, or the failed creation). In `ci` the marker does not apply: each worker
@@ -1019,9 +1036,10 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
 
 `specs/environment-run.spec.ts` proves the rules on their own and, in child runs of
 `specs/environment-checks/run-wallet.check.ts` against a stand-in wallet, the one registration and one opening per run,
-the way back to the desk, the logs of the shared page, the fail fast and the budget. `specs/shared-run-mode.spec.ts`
-skips the shared files that use `runWallet` or `virtualPasskey`: the stand-in's loopback address is no relying party
-of the stack's wallet-api; they run in `ci` itself.
+the way back to the desk, the logs of the shared page, an event stream open beyond the guard's limit that holds no
+test, the fail fast and the budget. `specs/shared-run-mode.spec.ts` skips the shared files with a test that takes
+`runWallet`: creating the wallet registers a passkey, and the stand-in's loopback address is no relying party of the
+stack's wallet-api; they run in `ci` itself.
 
 ## Relation to the existing suite under `e2e/`
 
