@@ -933,7 +933,9 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   stop-refusal case sets it to `Stopped` by SQL while the Stop dialog is open (another clerk's stop), and the
   payout-batch case inserts a `buy_crypto_batch` row and links the buy to it with status `PendingLiquidity` by
   SQL before the screen opens. The tab-switch case holds the browser's `PUT /v1/buyCrypto/:id` until the
-  screen has been checked and then lets it reach the API; the API itself is not slow there. A green run does
+  screen has been checked and then lets it reach the API; the API itself is not slow there. The case of the
+  expanded transaction seeds the same pending buy and holds the browser's second
+  `GET /v1/transaction/single` in the same way, so that the kept details are checked before their reload answers. A green run does
   **not** prove that the bank-tx cron creates such a buy, that the AML pipeline passes or holds it, that the
   payout pipeline batches it, that the customer mail is sent again after a route change, or any payout or
   refund transfer, because those processes are off during the run.
