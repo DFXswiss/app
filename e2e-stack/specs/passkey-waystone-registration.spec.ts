@@ -8,8 +8,14 @@
  * chooses Testnet (stored by wallet-api, DFXswiss/wallet-api#232); the desk then shows the one asset list with Waystone
  * as an ordinary row (its state, its balance), the one common history (the welcome grant's row with its state), and the
  * one Receive flow (the network choice, then the deposit view with the address). There is no Waystone section, sheet
- * or chooser of its own. This suite needs the switch walletExpertMode on (src/config/features/*.json):
- * switchExpertModeOn lifts the harness's runtime switch-off for it.
+ * or chooser of its own. switchExpertModeOn lifts the harness's runtime switch-off, so Expert mode follows the switch
+ * walletExpertMode of the switch set of the run (src/config/features/).
+ *
+ * The registration cases are declared only where the run can offer Waystone (WAYSTONE_OFFERED): with that switch on and
+ * in a build whose environment the app allows it in (waystoneEnvironmentAllowed of src/util/waystone-wallet.ts: DEV, or
+ * the build of the test switch set). Any other run declares one case per kind of wallet instead, which proves that
+ * Waystone is out of reach: no Expert mode in the settings, a link to Waystone says that it is not available, the page
+ * asks wallet-api's live Waystone routes for nothing, and wallet-api holds no address and no grant for the account.
  *
  * Every case runs for a PRF wallet, a password wallet (a passkey without PRF) and an e-mail and password account
  * (CONTRIBUTING.md, "Password wallets are equal to PRF wallets" and "E-mail and password account"): the package derives
@@ -65,7 +71,10 @@
 
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { openInApp } from './fixtures/business-history';
 import { depositAddress, enterTestnet, historyRows, switchExpertModeOn, testnetRow } from './fixtures/expert-mode';
+import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   expectDesk,
@@ -109,6 +118,9 @@ const GRANT_PENDING = '10000 sats are being prepared for this wallet.';
 const GRANT_RETIRED = 'The one-time grant is linked to an earlier address of this wallet. No new grant is available.';
 /** The one key type of the wallet's Waystone identity since the hard cut (DFXswiss/packages#392). */
 const TRIPLE_KEY_TYPE = 'secp256k1+secp521r1+shrincs';
+
+/** Whether a run can offer Waystone at all: Expert mode in its switch set, and a build that allows it (the header). */
+const WAYSTONE_OFFERED = testSwitch('walletExpertMode') && runSwitchSet() === 'test';
 
 type Kind = 'prf' | 'password' | 'email';
 const KINDS: readonly Kind[] = ['prf', 'password', 'email'];
@@ -217,11 +229,56 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
   test.beforeEach(async ({ page }) => {
     // Reachable and on wallet-api-dev, also after a case that ended inside a switch of wallet-link-dev.
     await resetWalletLink('dev');
-    // Expert mode exists (switch walletExpertMode on, src/config/features/*.json).
+    // Expert mode then follows the switch walletExpertMode of the switch set of the run.
     await switchExpertModeOn(page);
+    followSwitch('walletExpertMode');
   });
 
-  for (const kind of KINDS) {
+  for (const kind of WAYSTONE_OFFERED ? [] : KINDS) {
+    test(`where the run offers no Waystone, a new wallet reaches it nowhere and wallet-api holds nothing of it (${kind})`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E Waystone not offered password switched off')))
+        return;
+      await allowHostedNames(page);
+      const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
+      const live = recordLive(page);
+
+      // The network is up and wallet-api would take a registration: only the app keeps Waystone away.
+      await whileWalletApiDevWaystone(() =>
+        withWaystoneNetworkUp(async () => {
+          await openWalletAt(page, ORIGIN);
+          const accountId = await createWallet(page, kind, device, `E2E Waystone not offered ${kind}`);
+
+          await page.getByRole('button', { name: 'Settings' }).click();
+          const settings = page.getByRole('dialog', { name: 'Settings' });
+          await expect(settings).toBeVisible();
+          await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+          await page.keyboard.press('Escape');
+          await expect(settings).toHaveCount(0);
+
+          // A link to Waystone inside the app: the page has read wallet-api's networks, names Waystone and refuses it.
+          await openInApp(page, '/wallet/receive?network=waystone');
+          await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
+            'Waystone is not available for this wallet right now.',
+            { timeout: 60_000 },
+          );
+          await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+          await openInApp(page, '/wallet');
+          await expectDesk(page);
+          await expect(testnetRow(page, 'waystone')).toHaveCount(0);
+
+          expect(live.map((call) => `${call.method} ${call.path}`)).toEqual([]);
+          expect(await waystoneAddresses(accountId)).toEqual([]);
+          expect(await waystoneGrants(accountId)).toEqual([]);
+          expect(await waystoneRetiredAddresses(accountId)).toEqual([]);
+        }),
+      );
+    });
+  }
+
+  for (const kind of WAYSTONE_OFFERED ? KINDS : []) {
     test(`a refused first registration is repeated by itself until wallet-api stores one stable address and one grant (${kind})`, async ({
       page,
     }) => {
@@ -306,7 +363,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
   // The hard cut of the DFX test network v2 (owner decision of 2026-12-20, DEV only; DFXswiss/wallet-api#231): an account
   // whose stable address is still the earlier single-key one, with its grant paid and confirmed there, opens the wallet.
-  for (const kind of KINDS) {
+  for (const kind of WAYSTONE_OFFERED ? KINDS : []) {
     test(`an account with an earlier single-key stable address and its paid grant gets the triple address, no second grant (${kind})`, async ({
       page,
     }) => {
