@@ -10,7 +10,8 @@
  * second takes no wallet while the wallet page keeps polling, the third gets the same wallet back at its desk. The
  * parent spec reads the log and the stand-in's hits: one registration, one document load of /wallet, every request of
  * the shared page in the log of the test that ran when it ended, once, and no test held by the stream (the first test
- * ends after a delivered connection and the page's reconnect, while that new connection is still open: the stand-in holds its answer until the second test releases it). With a refused register/finish the first
+ * ends after a delivered connection and the page's reconnect, while that new connection is still open: the stand-in holds its answer until the second test releases it, and then ends the stream with 204, so no connection
+ * is open when the run closes the wallet). With a refused register/finish the first
  * fails at once and the third is skipped; in a run of an odd 5-minute slot the first and the third are skipped.
  */
 
@@ -37,10 +38,10 @@ test('first: creates the run wallet and leaves its desk inside the app', async (
       async () => {
         const streams = (await (await request.get(`${app}/v1/wallet/streams`)).json()) as {
           delivered: number;
-          fresh: number;
+          held: number;
         };
-        // Delivered first: a fresh connection seen then is one the page opened after that delivery, its reconnect.
-        return streams.delivered > 0 && streams.fresh > 0;
+        // Only a connection opened after a delivery is held: the page's reconnect, open until the release.
+        return streams.delivered > 0 && streams.held > 0;
       },
       { intervals: [100], timeout: 20_000 },
     )
@@ -50,16 +51,23 @@ test('first: creates the run wallet and leaves its desk inside the app', async (
 test('between: a test without the wallet while its page keeps polling', async ({ request }) => {
   await new Promise((resolve) => setTimeout(resolve, 1_000));
   // The stand-in held the stream connection that was open when the first test ended: released only now, after that
-  // test's end, it is answered and then ended by the guard, here or later, never in the first test's log. The test
-  // waits until every released connection was delivered, so none is still waiting at the end of the run.
+  // test's end, it is answered and then ended by the guard, here or later, never in the first test's log. Every later
+  // connection gets 204, which ends the page's stream. The test waits until every released connection was delivered
+  // and the page's next one was ended, so no stream connection is open when the run closes the wallet's context.
   const app = runEnvironment().appUrl;
-  const delivered = async (): Promise<number> =>
-    ((await (await request.get(`${app}/stand-in/delivered`)).json()) as { delivered: number }).delivered;
-  const before = await delivered();
+  const streams = async (): Promise<{ delivered: number; ended: number }> =>
+    (await (await request.get(`${app}/stand-in/delivered`)).json()) as { delivered: number; ended: number };
+  const before = (await streams()).delivered;
   const { released } = (await (await request.get(`${app}/stand-in/release`)).json()) as { released: number };
   await expect
-    .poll(async () => (await delivered()) - before, { intervals: [100], timeout: 20_000 })
-    .toBeGreaterThanOrEqual(released);
+    .poll(
+      async () => {
+        const now = await streams();
+        return now.delivered - before >= released && (released === 0 || now.ended > 0);
+      },
+      { intervals: [100], timeout: 20_000 },
+    )
+    .toBe(true);
 });
 
 test('second: gets the same wallet at its desk without a new registration', async ({ runWallet }) => {

@@ -12,7 +12,8 @@
  *   one stores recovery words, keys or addresses at wallet-api, and a hardware wallet needs a device);
  * - DFX Ultra is walked through its explanation and the choice of a setup; its activation is not available yet.
  * The further wallets need wallet-api's feature walletManagement (its GET /v1/wallet/config; off in the test stack's
- * `loc` wallet-api, where the test is skipped with that reason; on, a refused list fails it); the hardware
+ * `loc` wallet-api, where the test checks the sheet's notice instead of a list and is then skipped with that reason;
+ * on, a refused list fails it with the sheet's alert); the hardware
  * wallets page shows its devices or, where wallet-api refuses the wallet list, its notice; both are read from what the
  * wallet shows, never assumed. A test whose app switch is off is skipped with the reason.
  *
@@ -297,12 +298,7 @@ test.describe('DFX Web Wallet: security and export', () => {
     },
     async ({ runWallet, request }) => {
       test.skip(!featureSwitch('walletManagement'), 'walletManagement is off in this environment: no further wallets');
-      // wallet-api refuses the wallet list (GET /v1/wallet/wallets) with 403 WalletFeatureDisabled while its feature
-      // walletManagement is off, and the sheet then says "Further wallets are not available yet." instead of a list.
-      test.skip(
-        !(await walletApiFeature(request, 'walletManagement')),
-        "this environment's wallet-api has walletManagement off: it lists no further wallets",
-      );
+      const managed = await walletApiFeature(request, 'walletManagement');
       const { page } = runWallet;
       const settings = await openSettings(page);
       const manage = settings.getByRole('button', { name: /^Manage wallets/ });
@@ -312,13 +308,23 @@ test.describe('DFX Web Wallet: security and export', () => {
       }
       await manage.click();
       const sheet = page.getByRole('dialog', { name: 'Wallets' });
+      // The sheet shows the list once wallet-api answered GET /v1/wallet/wallets; for the run's wallet it holds the
+      // wallet of its passkey. A refused read shows an alert with Try again and no list (passkey-wallets-sheet.tsx).
       const list = sheet.getByRole('list', { name: 'Wallets' });
       const refused = sheet.getByRole('alert');
       await expect(list.or(refused).first()).toBeVisible({ timeout: 30_000 });
-      if (await refused.isVisible()) {
-        throw new Error(`The wallet list was refused: ${(await refused.innerText()).trim()}`);
+      if (!managed) {
+        // wallet-api refuses the list with 403 WalletFeatureDisabled while its feature walletManagement is off (the test
+        // stack's `loc` wallet-api), and the sheet says so: the designed behaviour, checked, then the reason.
+        await expect(refused).toHaveText('Further wallets are not available yet.');
+        await expect(list).toHaveCount(0);
+        await closeSheet(page, sheet);
+        test.skip(true, "this environment's wallet-api has walletManagement off: it lists no further wallets");
       }
-      await expect(list).toBeVisible();
+      if (await refused.isVisible()) {
+        throw new Error(`The wallet list (GET /v1/wallet/wallets) was refused: ${(await refused.innerText()).trim()}`);
+      }
+      await expect(list.getByRole('listitem')).not.toHaveCount(0);
       await expect(sheet.getByRole('button', { name: 'Add wallet', exact: true })).toBeEnabled();
       await closeSheet(page, sheet);
     },

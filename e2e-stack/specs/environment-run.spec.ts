@@ -663,8 +663,9 @@ interface WalletStandIn {
    */
   streamsCheckedAt: number | undefined;
   /**
-   * When a test after the first released the held stream connections (`/v1/wallet/release`, epoch ms, its own clock):
-   * from the first delivered connection on, each new connection waits for its answer until then.
+   * When a test after the first released the held stream connections (`/stand-in/release`, epoch ms, its own clock):
+   * from the first delivered connection on, each new connection waits for its answer until then; after it, a new
+   * connection gets 204, which ends the page's stream.
    */
   releasedAt: number | undefined;
   /** The allowed list of a run against it. */
@@ -676,8 +677,6 @@ interface WalletStandIn {
 async function startWalletStandIn(): Promise<WalletStandIn> {
   const stand = { finish: 'ok', streamsCheckedAt: undefined, releasedAt: undefined } as WalletStandIn;
   const hits: string[] = [];
-  /** The open stream connections, by the time each was opened. */
-  const openStreams = new Set<number>();
   /** The answers of the connections held until the release, each starting its stream. */
   const held = new Set<() => void>();
   const server = http.createServer((request, response) => {
@@ -707,14 +706,18 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
           { 'retry-after': '1800' },
         );
     } else if (request.method === 'GET' && url.pathname === '/v1/wallet/poll') json(200, { open: true });
-    else if (request.method === 'GET' && url.pathname === '/v1/wallet/events') {
+    else if (request.method === 'GET' && url.pathname === '/v1/wallet/events' && stand.releasedAt !== undefined) {
+      // After the release: 204, which ends the page's EventSource for good (it connects no more), so no stream
+      // connection is open when the run closes the wallet's context and every connection the stand-in saw has its line.
+      hits.push('ENDED /v1/wallet/events');
+      response.writeHead(204);
+      response.end();
+    } else if (request.method === 'GET' && url.pathname === '/v1/wallet/events') {
       // A live-update stream that stays open far beyond the guard's limit for a whole answer (30 s): its headers after
       // 1.5 s (a connection lives that long plus the guard's window), then an event every 300 ms, never an end. From the
-      // first delivered connection on until a later test releases them (/v1/wallet/release), a new connection gets its
+      // first delivered connection on until a later test releases them (/stand-in/release), a new connection gets its
       // headers only at the release: the one open when the first test ends lives past that test's end, however long
       // its teardown takes. Its close is a hit of its own.
-      const opened = Date.now();
-      openStreams.add(opened);
       let timer: NodeJS.Timeout | undefined;
       let answered = false;
       const answer = (): void => {
@@ -724,36 +727,37 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
         answered = true;
         timer = setInterval(() => response.write('data: tick\n\n'), 300);
       };
-      const hold = stand.releasedAt === undefined && hits.includes('DELIVERED /v1/wallet/events');
+      const hold = hits.includes('DELIVERED /v1/wallet/events');
       const begin = hold ? undefined : setTimeout(answer, 1_500);
       if (hold) held.add(answer);
       response.on('close', () => {
         clearTimeout(begin);
         held.delete(answer);
         clearInterval(timer);
-        openStreams.delete(opened);
         // A connection that ended after its answer had begun (the guard cut it, the browser had its events) is a hit of
         // its own as well, before its close.
         if (answered) hits.push('DELIVERED /v1/wallet/events');
         hits.push('CLOSED /v1/wallet/events');
       });
     } else if (request.method === 'GET' && url.pathname === '/v1/wallet/streams') {
-      // For the check: how many stream connections of this run were delivered (above), and how many are open and were
-      // opened less than a second ago.
+      // For the check: how many stream connections of this run were delivered (above), and how many wait for the release.
       stand.streamsCheckedAt = Date.now();
       json(200, {
         delivered: hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length,
-        fresh: [...openStreams].filter((opened) => Date.now() - opened < 1_000).length,
+        held: held.size,
       });
     } else if (request.method === 'GET' && url.pathname === '/stand-in/release') {
       // For the test after the first (outside /v1/wallet: a run without the wallet reaches nothing of it): the held
-      // connections get their answer now, and no later one is held.
+      // connections get their answer now, and every later one gets 204.
       stand.releasedAt = Date.now();
       const released = [...held];
       for (const start of released) start();
       json(200, { released: released.length });
     } else if (request.method === 'GET' && url.pathname === '/stand-in/delivered') {
-      json(200, { delivered: hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length });
+      json(200, {
+        delivered: hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length,
+        ended: hits.filter((hit) => hit === 'ENDED /v1/wallet/events').length,
+      });
     }
     // The versions the reporter of every run reads (environment-reporter.ts, readVersions).
     else if (request.method === 'GET' && url.pathname === '/version.json') json(200, { commit: STAND_IN_COMMIT });
@@ -891,15 +895,22 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
     expect(releasedAt).toBeGreaterThanOrEqual(nextStart);
     const openAtFirstEnd = streams.filter((line) => {
       const start = Date.parse(String(line.start));
-      return start < (bodyEnded ?? -Infinity) && start + Number(line.total_ms) >= (releasedAt ?? Infinity);
+      return start <= (bodyEnded ?? -Infinity) && start + Number(line.total_ms) >= (releasedAt ?? Infinity);
     });
     expect(openAtFirstEnd.length, 'a stream connection still open when the first test ended').toBeGreaterThan(0);
     for (const line of openAtFirstEnd) expect(testName(line)).not.toBe(FIRST);
-    // The first test waited for a delivered connection and the page's reconnect, so there are at least two.
+    // The first test waited for a delivered connection and the page's reconnect, so there are at least two; after the
+    // release the stand-in ended the stream with 204, so none was open when the run closed the wallet's context and
+    // every connection the stand-in saw is one line (a connection open at that close could reach the stand-in without
+    // one).
     expect(wallet.hits.filter((hit) => hit === 'DELIVERED /v1/wallet/events').length).toBeGreaterThanOrEqual(1);
     expect(streams.length).toBeGreaterThanOrEqual(2);
     expect(streams.length).toBe(wallet.hits.filter((hit) => hit === 'GET /v1/wallet/events').length);
-    for (const line of streams) {
+    const ended = streams.filter((line) => line.status === 204);
+    expect(ended.length, 'the 204 that ended the stream').toBe(1);
+    expect(ended.length).toBe(wallet.hits.filter((hit) => hit === 'ENDED /v1/wallet/events').length);
+    expect(ended[0]).toMatchObject({ timing: 'guard', outcome: 'finished' });
+    for (const line of streams.filter((candidate) => candidate.status !== 204)) {
       expect(line).toMatchObject({ status: 200, timing: 'guard', outcome: 'finished' });
       expect(String(line.reason)).toContain('event stream, ended by the guard after');
       expect(Number(line.size)).toBeGreaterThan(0);
@@ -909,10 +920,10 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
         (line) => line.type === 'request' && ['timed_out', 'unfinished'].includes(String(line.outcome)),
       ),
     ).toEqual([]);
-    // The stand-in saw each connection end: the guard closed it, nothing kept it open after the run.
+    // The stand-in saw each stream connection end: the guard closed it, nothing kept it open after the run.
     await expect
       .poll(() => wallet.hits.filter((hit) => hit === 'CLOSED /v1/wallet/events').length)
-      .toBe(streams.length);
+      .toBe(streams.length - ended.length);
   });
 
   test('a refused register/finish fails the creating test at once, and the next worker creates no second wallet', async () => {
