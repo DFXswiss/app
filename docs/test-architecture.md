@@ -4771,6 +4771,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   not that the KYC flow itself raises the level, that a level-50 account gets its deposit limit through a limit request,
   that an account can lose its mail through the product, or that a verified quote without the provisional approval shows
   the notice.
+- **The CoinTracking cases write an old wallet key, and the one-key case leaves the key-list capability out.**
+  `e2e-stack/specs/transactions.spec.ts` writes `user.apiKeyCT` and `user.apiFilterCT` of the signed-in address by SQL
+  as the starting state of its Cointracking cases (`seedWalletKey`), because no customer route creates a wallet key any
+  more. The case "Cointracking without the key-list capability ..." also removes `capabilities.canManageHistoryApiKeys`
+  from every `GET /v2/user` answer of the real API before the page receives it, whatever position the API runs with:
+  the harness's API takes the switch `historyApiKeyList` from its `loc` file (`src/config/environments/*.ts` of
+  DFXswiss/backend) and honours no override for it; every other request,
+  among them the deletes and the generate of `POST` and `DELETE /v1/user/apiKey/CT`, which the switch does not guard,
+  reaches the real API and its database unchanged. A green run proves the one-key view of an answer without the field
+  (an API that does not know the switch), not that the API with the switch off sends the field `false`, nor how a
+  wallet key came about in production.
 
 ## Known gaps
 
