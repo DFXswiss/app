@@ -18,7 +18,8 @@ is loaded.
   BIP-32 derivations (wallet-api#95) and the signer-based `BitcoinSend` of `@dfx.swiss/wallet` with a signer of
   `@dfx.swiss/wallet/hardware` (wallet-api prepares, the device signs, wallet-api submits), and later buy and sell from
   it within the wallet's DFX API exception. The page today adds an account and checks its receive address; it signs
-  nothing.
+  nothing. `docs/own-key-wallets.md` specifies sending, the receive address after the first one and the 2-of-3
+  multisig for the BitBox02.
 
 ## Modules
 
@@ -104,7 +105,9 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the DFX Web Wallet,
   an imported seed, an `xpub` wallet with another descriptor); the page shows it as "This account is already in your
   wallet." and closes the device. The app looks nothing up itself.
-- wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
+- wallet-api#95 (merged): prepared payments with BIP-32 derivations (`bip32Derivation: true`), which a device can
+  sign, for the addresses of a descriptor registered with `POST descriptor`. The coins of an `xpub` wallet, which is
+  what this page registers, answer 422 `DerivationUnknown`.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there and, while the harness's wallet-api has `walletManagement` off, sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
   (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
