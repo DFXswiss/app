@@ -205,6 +205,12 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       kept.some((file) => file.endsWith('.png')),
       `a screenshot in ${result.outputDir}`,
     ).toBe(true);
+    // Chromium's network log of the browser, the only place that names a load the browser failed before any request
+    // event (playwright.environments.config.ts, launchOptions).
+    expect(
+      kept.some((file) => /^netlog-\d+\.json$/.test(file)),
+      `a network log in ${result.outputDir}`,
+    ).toBe(true);
   });
 
   test('a read of answeredByGuard is answered with an empty 200 and never sent, and the log names it', async () => {
