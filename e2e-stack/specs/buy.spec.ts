@@ -913,10 +913,12 @@ test.describe('Buy flow', () => {
     await expect(page.getByText('I am already verified with DFX', { exact: true })).toHaveCount(0);
   });
 
+  // Follows buyPriceEstimate. While it is off, the page shows the notice alone: it asks no public quote and shows no rate
+  // and no fee.
   test('/buy: a quote refused until verification still shows amount, rate and fees of the standard quote', async ({
     page,
   }) => {
-    expect(followSwitch('buyPriceEstimate'), 'buyPriceEstimate is on in every switch set').toBe(true);
+    const estimateOn = followSwitch('buyPriceEstimate');
     test.setTimeout(90000);
     const user = await createUser({
       tag: 'buy-estimate-kyc30',
@@ -935,6 +937,32 @@ test.describe('Buy flow', () => {
         Number(response.request().postDataJSON()?.amount) === 300,
       { timeout: 45000 },
     );
+    const notice = page.getByText(
+      'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+      { exact: true },
+    );
+
+    if (!estimateOn) {
+      const publicQuotes: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() === 'PUT' && new URL(request.url()).pathname === '/v1/buy/quote') {
+          publicQuotes.push(request.url());
+        }
+      });
+      await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum', user.jwt);
+      const refused = await rejectedResponsePromise;
+      expect(refused.status()).toBe(400);
+      expect(((await refused.json()) as { message?: string }).message).toBe('KycRequired');
+      await expect(notice).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('button', { name: 'Complete KYC', exact: true })).toBeVisible();
+      // With the switch on, the page asks the public quote at the moment it shows the notice.
+      await page.waitForLoadState('networkidle');
+      expect(publicQuotes, 'public quotes asked while buyPriceEstimate is off').toEqual([]);
+      await expect(page.locator('details.dfx-wallet-rate-details')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+      return;
+    }
+
     const estimateResponsePromise = page.waitForResponse(
       (response) =>
         response.request().method() === 'PUT' &&
@@ -961,12 +989,7 @@ test.describe('Buy flow', () => {
     await expectQuoteFeeDisclosure(page, { ...estimate, currency: { name: 'CHF' } }, 'buy');
 
     // the notice and its action stay, the purchase cannot start
-    await expect(
-      page.getByText(
-        'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
-        { exact: true },
-      ),
-    ).toBeVisible();
+    await expect(notice).toBeVisible();
     await expect(page.getByRole('button', { name: 'Complete KYC', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toHaveCount(0);

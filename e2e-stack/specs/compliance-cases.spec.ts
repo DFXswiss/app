@@ -447,9 +447,7 @@ test.describe('Compliance area (cases)', () => {
   // -------------------------------------------------------------------------
 
   test('/compliance/user/:id/kyc sends a rejected bank data row back to manual review via UI', async ({ page }) => {
-    expect(followSwitch('complianceBankDataReReview'), 'complianceBankDataReReview is on in every switch set').toBe(
-      true,
-    );
+    const reReviewOn = followSwitch('complianceBankDataReReview');
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
 
@@ -470,6 +468,21 @@ test.describe('Compliance area (cases)', () => {
     const bankTab = page.getByRole('button', { name: /BankData Review/ });
     await expect(bankTab).toBeVisible({ timeout: 15000 });
     await bankTab.click();
+
+    // Switch off: the panel shows only its empty state, its answer to the loaded rows, and the row stays rejected.
+    if (!reReviewOn) {
+      await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Erneut prüfen', exact: true })).toHaveCount(0);
+      await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+      expect(
+        await queryOne<{ status: string; approved: boolean; manualApproved: boolean }>(
+          `SELECT status, approved, "manualApproved" FROM bank_data WHERE id = $1`,
+          [ba.bankAccountId],
+        ),
+      ).toEqual({ status: 'Failed', approved: false, manualApproved: false });
+      return;
+    }
 
     // The rejected row is listed read only, without a decision form.
     await expect(page.getByText('Abgelehnte Bank-Daten:', { exact: true })).toBeVisible({ timeout: 15000 });
