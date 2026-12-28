@@ -2047,11 +2047,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(diagnostics[0].n).toBe(1);
   });
 
-  // Switch walletSettingsGroups (src/components/home/wallet/passkey-settings-sheet.tsx): Help opens in place and starts
-  // closed on every opening of the sheet, and a Support row links the DFX FAQ in a new tab.
-  test('settings: the groups start closed and the support row links the FAQ', async ({ page }) => {
+  // Export and the danger zone start closed on every opening of the sheet; Help does so while the switch
+  // walletSettingsGroups is on and is an open group while it is off (passkey-settings-sheet.tsx). The Support row is
+  // Contact support while walletSupport is on; without it walletSettingsGroups alone decides whether the DFX FAQ is linked.
+  test('settings: the groups start closed and the support row follows its switches', async ({ page }) => {
     test.setTimeout(180_000);
-    expect(followSwitch('walletSettingsGroups'), 'walletSettingsGroups is on in every switch set').toBe(true);
+    const grouped = followSwitch('walletSettingsGroups');
+    const ownSupport = followSwitch('walletSupport');
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E settings groups wallet');
@@ -2061,23 +2063,38 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(sheet).toBeVisible({ timeout: 30_000 });
     const help = sheet.getByRole('button', { name: 'Help', exact: true });
     const reload = sheet.getByRole('button', { name: 'Reload data' });
-    for (const group of ['Help', 'Export', 'Danger zone']) {
+    const closedGroups = grouped ? ['Help', 'Export', 'Danger zone'] : ['Export', 'Danger zone'];
+    for (const group of closedGroups) {
       await expect(sheet.getByRole('button', { name: group, exact: true })).toHaveAttribute('aria-expanded', 'false');
     }
-    await expect(reload).toHaveCount(0);
     await expect(sheet.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
-    await help.click();
-    await expect(help).toHaveAttribute('aria-expanded', 'true');
+    if (grouped) {
+      await expect(reload).toHaveCount(0);
+      await help.click();
+      await expect(help).toHaveAttribute('aria-expanded', 'true');
+    } else {
+      await expect(sheet.getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
+      await expect(help).toHaveCount(0);
+    }
     await expect(reload).toBeVisible();
-    const support = sheet.getByRole('link', { name: /^Support for your questions/ });
-    await expect(support).toHaveAttribute('target', '_blank');
-    await expect(support).toHaveAttribute('href', /docs\.dfx\.swiss/);
 
-    // The sheet mounts anew on every opening: Help is closed again.
+    const contact = sheet.getByRole('button', { name: /^Contact support/ });
+    const faq = sheet.getByRole('link', { name: /^Support for your questions/ });
+    await expect(contact).toHaveCount(ownSupport ? 1 : 0);
+    await expect(faq).toHaveCount(!ownSupport && grouped ? 1 : 0);
+    if (!ownSupport && grouped) {
+      await expect(faq).toHaveAttribute('target', '_blank');
+      await expect(faq).toHaveAttribute('href', /docs\.dfx\.swiss/);
+    }
+
+    // The sheet mounts anew on every opening: a group opened before is closed again.
+    const reopened = grouped ? help : sheet.getByRole('button', { name: 'Export', exact: true });
+    if (!grouped) await reopened.click();
+    await expect(reopened).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
     await page.getByRole('button', { name: 'Settings' }).click();
-    await expect(help).toHaveAttribute('aria-expanded', 'false');
+    await expect(reopened).toHaveAttribute('aria-expanded', 'false');
   });
 
   // M-14: a failure whose code has no sentence of its own shows the general sentence, never the code; the next
