@@ -4484,7 +4484,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   here is one switch of the live build, at once for every request.
 - **The next deploy of `pwa-update.spec.ts` is the same commit with one change.** Build `b` is the commit under test
   with one statement added to the buy screen (`next-deploy.mjs`) and its own build ID; `b-broken` is `b` without one
-  file of the shell, `off` is `a` with `pwaAppShell` off in the test switch set. A green run proves the update between
+  file of the shell, `off` is `a` with `pwaAppShell` off in the switch set of the run. A green run proves the update between
   two builds of one commit that differ in the main script, the worker and one split chunk; it does not prove the update
   between two real releases, whose code differs in more places, or what a rollback to a deployment from before the
   worker does to an installed worker; the way back the cases prove is a build with the switch off.

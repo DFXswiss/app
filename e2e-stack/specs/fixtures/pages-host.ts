@@ -154,8 +154,8 @@ export async function registrations(page: Page): Promise<string[]> {
 }
 
 /**
- * The switch pwaAppShell off, on a started page of the live build: after a while the page has registered no worker, none
- * controls it, and the origin keeps no cache of the app.
+ * The switch pwaAppShell off, on a started page of any build of the harness: after a while the page has registered no
+ * worker, none controls it, and the origin keeps no cache of the app.
  */
 export async function expectNoWorker(page: Page): Promise<void> {
   await page.waitForTimeout(3000);

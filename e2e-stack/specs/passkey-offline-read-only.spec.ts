@@ -102,7 +102,14 @@ test.describe('Passkey wallet offline view sends nothing', () => {
       await mineBlocks(1);
       await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
     } else {
-      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }));
+      // The offline view shows the state of a finished load; the desk shows before one ended (expectSynced of
+      // passkey-offline.spec.ts), so this waits for the answer of Reload data.
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
+      await page.getByRole('button', { name: 'Reload data' }).click();
+      await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
     }
 
     // Switch walletOfflineView off: no offline view, nothing kept.

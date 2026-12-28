@@ -42,6 +42,8 @@ import {
   installPrfAuthenticator,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { expectNoWorker } from './fixtures/pages-host';
+import { walletApiFeatureOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 import {
   ensurePasskeyPage,
@@ -108,6 +110,13 @@ test.describe('Offline start of the app', () => {
     await installVirtualPasskey(page);
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
     await expectStarted(page, page.getByText(SIGN_IN));
+    if (!followSwitch('pwaAppShell')) {
+      // Without the app shell the wallet registers no worker, so nothing answers an offline start.
+      await expectNoWorker(page);
+      await context.setOffline(true);
+      await expect(page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet`)).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/);
+      return;
+    }
     await controlledByWorker(page, PASSKEY_PAGE_ORIGIN);
     // `/` once under the worker, so its document and the files of the start page are kept.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/`);
@@ -185,6 +194,7 @@ test.describe('Offline start of the app', () => {
       const shell = followSwitch('pwaAppShell');
       const reload = followSwitch('walletReload');
       const offlineView = followSwitch('walletOfflineView');
+      const secret = await walletApiFeatureOn('sessionReloadSecret');
       await allowHostedNames(page);
       await installPrfAuthenticator(page);
       const origin = await ensureLocalBuildPage(ENV);
@@ -194,7 +204,7 @@ test.describe('Offline start of the app', () => {
 
       // The next load runs under the worker, and the reload keeps the open wallet (walletReload).
       if (shell) await controlledByWorker(page, origin);
-      if (!shell || !reload || !offlineView) {
+      if (!shell || !reload || !offlineView || !secret) {
         // A part of the offline start is off: without the worker nothing answers the offline reload; under it, without the
         // kept wallet or its display copy, the started app shows no wallet and no offline view.
         await context.setOffline(true);

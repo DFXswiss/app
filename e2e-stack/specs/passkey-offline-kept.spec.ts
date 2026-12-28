@@ -4,7 +4,7 @@
  * reload while wallet-api cannot be reached shows the display copy kept beside the reload entry, read-only, without an
  * open session; a new start does so only while the switch `walletPasskeyOnOpen` is off (PW-XI-003 below).
  *
- * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, the switch set of the run) on
  * http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as
  * passkey-reload.spec.ts does, because a reload entry of a PRF wallet needs wallet-api's feature `sessionReloadSecret`
  * (its value is in wallet-api's configuration).
