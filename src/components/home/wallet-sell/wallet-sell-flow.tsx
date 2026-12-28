@@ -56,6 +56,12 @@ export function saleQuoteErrorAction(error: TransactionError): QuoteErrorAction 
   return error === TransactionError.LIMIT_EXCEEDED ? 'limit' : quoteErrorAction(error, false);
 }
 
+// Two spellings of one IBAN: spaces and case do not count.
+export function sameIban(a: string, b: string): boolean {
+  const plain = (iban: string) => iban.replace(/\s+/g, '').toUpperCase();
+  return plain(a) === plain(b);
+}
+
 type Step = 'form' | 'review';
 
 export interface WalletSellFlowProps {
@@ -252,14 +258,18 @@ function SellForm({
   const order = state.kind === 'quote' || state.kind === 'amount' ? state.sell : undefined;
   const received = state.kind === 'quote' ? state.sell.estimatedAmount : undefined;
   // Only the final offer of exactly the amount the field shows now, in the currency chosen now, is reviewed: an offer
-  // of an amount typed or a currency chosen before never opens the review.
+  // of an amount typed or a currency chosen before never opens the review. Neither does one without a chosen currency,
+  // nor one whose payout account (the offer's beneficiary IBAN, where the API names it) is not the account chosen now:
+  // the review would show one account and the API would pay out to another.
   const ready =
     state.kind === 'quote' &&
     state.final &&
     state.sell.amount === quotableAmount(quote.amount) &&
-    (currency === undefined || state.sell.currency.name === currency.name) &&
+    currency !== undefined &&
+    state.sell.currency.name === currency.name &&
     !quote.overBalance &&
-    account !== undefined;
+    account !== undefined &&
+    (state.sell.beneficiary?.iban === undefined || sameIban(state.sell.beneficiary.iban, account.iban));
   const noAccount = (quote.accounts as BankAccount[]).length === 0;
 
   let side: ReactNode;

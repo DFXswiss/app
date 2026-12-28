@@ -215,7 +215,12 @@ test.describe('Customer KYC capabilities', () => {
     await clearMail(withoutMail.userDataId);
     const { createSupportTicket } = await capabilitiesOf(withoutMail.jwt);
     expect(createSupportTicket, 'level 0 without a mail').toEqual({ available: false, missingPrerequisite: 'Email' });
+    // The contact step asks for the second factor at once and moves on to /2fa, so its path is read from the navigations.
+    const paths: string[] = [];
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) paths.push(new URL(frame.url()).pathname);
+    });
     await gotoWithSession(page, '/support/issue', withoutMail.jwt);
-    await expect.poll(() => pathOf(page), { timeout: 15000 }).toBe('/account/mail');
+    await expect.poll(() => paths, { timeout: 15000 }).toContain('/account/mail');
   });
 });

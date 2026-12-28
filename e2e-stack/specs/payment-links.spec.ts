@@ -1802,13 +1802,64 @@ test.describe('Payment links / routes / invoice', () => {
     expect(foreignRequests).toEqual([]);
   });
 
-  test.fixme('/pl/pos: with a real access key shows Create Payment and proves a UI-driven payment', async () => {
-    // Not written yet. Since the stack switches the Lightning process on, `GET /paymentLink/payment`
-    // answers a route with a real Pending payment with its quote (see the /pl cases above), so the
-    // success DTO with `externalId` that PaymentPosContext.checkAuthentication sends to
-    // GET paymentLink/history is reachable; the case with the access key, Create Payment and the
-    // payment it drives has not been written and run yet. Declared in docs/test-architecture.md.
-    // The unauthenticated state is covered by the passing test above.
+  // The terminal asks for a pending payment when it opens. The API's answer to that first question ("none") is held back
+  // until the cashier has created a payment, so it arrives after the wait for the new payment has begun.
+  test('/pl/pos: with an access key creates a payment and cancels it, and a late answer of the check before it ends nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const link = await payableLink('pl-pos-key');
+    const key = `e2e-key-${link.uniqueId}`;
+    await queryRows(`UPDATE payment_link SET config = $1 WHERE id = $2`, [
+      JSON.stringify({ accessKeys: [key] }),
+      link.paymentLinkId,
+    ]);
+    await apiDelete(`paymentLink/payment?linkId=${link.paymentLinkId}`, { jwt: link.ownerJwt });
+
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let firstCheck: Request | undefined;
+    let firstAnswer: { payments: unknown[] }[] | undefined;
+    await page.route(
+      (url) => url.pathname === '/v1/paymentLink/history' && url.searchParams.get('status') === 'Pending',
+      async (route) => {
+        if (route.request().method() !== 'GET' || firstCheck) return route.fallback();
+        firstCheck = route.request();
+        const response = await route.fetch();
+        firstAnswer = await response.json();
+        await released;
+        await route.fulfill({ response });
+      },
+    );
+    let waits = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && request.url().includes('/v1/paymentLink/payment/wait')) waits += 1;
+    });
+
+    await page.goto(`/pl/pos?lightning=${encodeURIComponent(link.lightning)}&key=${key}`);
+    const create = page.getByRole('button', { name: 'Create Payment', exact: true });
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    await expect(create).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => firstAnswer?.flatMap(({ payments }) => payments), 'the first check').toEqual([]);
+
+    await page.getByPlaceholder('0.00').fill('12');
+    await create.click();
+    await expect(cancel).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => waits, 'the terminal waits for the new payment').toBeGreaterThan(0);
+    const newest = `SELECT id, status, amount FROM payment_link_payment WHERE "linkId" = $1 ORDER BY id DESC LIMIT 1`;
+    const payment = await queryOne<{ id: number; status: string; amount: number }>(newest, [link.paymentLinkId]);
+    expect(payment).toMatchObject({ status: 'Pending', amount: 12 });
+
+    const lateAnswer = page.waitForEvent('requestfinished', (request) => request === firstCheck);
+    release();
+    await lateAnswer;
+    await page.waitForTimeout(3000);
+    await expect(cancel).toBeVisible();
+    await expect(create).toHaveCount(0);
+
+    await cancel.click();
+    await expect(create).toBeVisible({ timeout: 30_000 });
+    expect(await queryOne(newest, [link.paymentLinkId])).toEqual({ ...payment, status: 'Cancelled' });
   });
 
   // =========================================================================

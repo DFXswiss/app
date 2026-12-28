@@ -13,7 +13,7 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { NameEdit } from 'src/components/edit/name.edit';
 import { ErrorHint } from 'src/components/error-hint';
@@ -26,6 +26,7 @@ import { Portfolio } from 'src/components/safe/portfolio';
 import { SafeTransactionInterface } from 'src/components/safe/safe-transaction-interface';
 import { TransactionHistory } from 'src/components/safe/transaction-history';
 import { useOrderUIContext } from 'src/contexts/order-ui.context';
+import { SafeContextProvider } from 'src/contexts/safe.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { FiatCurrency, SafeOperationType } from 'src/dto/safe.dto';
 import { useUserGuard } from 'src/hooks/guard.hook';
@@ -40,6 +41,7 @@ interface PdfFormData {
 export default function SafeScreen(): JSX.Element {
   useUserGuard('/login');
 
+  const safe = useSafe();
   const {
     isInitialized,
     portfolio,
@@ -49,13 +51,14 @@ export default function SafeScreen(): JSX.Element {
     isLoadingHistory,
     isLoadingOrderHistory,
     error,
+    reloadPortfolio,
     reloadOrderHistory,
     downloadPdf,
     custodyAccounts,
     selectedAccount,
     selectAccount,
     canTransact,
-  } = useSafe();
+  } = safe;
   const { currency: userCurrency, translate } = useSettingsContext();
   const {
     completionType,
@@ -133,8 +136,14 @@ export default function SafeScreen(): JSX.Element {
     return translate('screens/safe', 'My DFX Safe');
   };
 
+  // The next order form offers what the Safe holds after the order.
+  function leaveCompletion(): void {
+    setCompletionType();
+    reloadPortfolio();
+  }
+
   const getBackHandler = () => {
-    if (completionType) return () => setCompletionType();
+    if (completionType) return leaveCompletion;
     if (bankAccountSelection) return () => setBankAccountSelection(false);
     if (showPaymentNameForm) return () => setPaymentNameForm(false);
     return undefined;
@@ -154,7 +163,7 @@ export default function SafeScreen(): JSX.Element {
         <SafeCompletion
           type={completionType}
           onClose={() => {
-            setCompletionType();
+            leaveCompletion();
             reloadOrderHistory();
           }}
         />
@@ -227,7 +236,9 @@ export default function SafeScreen(): JSX.Element {
           {canTransact && (
             <>
               <hr className="border-dfxGray-400" />
-              <SafeTransactionInterface />
+              <SafeContextProvider safe={safe}>
+                <SafeTransactionInterface />
+              </SafeContextProvider>
             </>
           )}
           <hr className="border-dfxGray-400" />

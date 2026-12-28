@@ -221,6 +221,52 @@ describe('SupportDashboardIssueScreen reply suggestion', () => {
     expect(panel()).not.toBeInTheDocument();
   });
 
+  function setSignal(view: RenderResult, isOn: boolean): Promise<void> {
+    mockStaffUser = { capabilities: { canHandleReplySuggestions: isOn } };
+    view.rerender(<SupportDashboardIssueScreen />);
+    return settle();
+  }
+
+  it.each([
+    ['answer', (late: ReturnType<typeof deferred<SupportReplySuggestion>>) => late.resolve(SUGGESTION)],
+    ['failure', (late: ReturnType<typeof deferred<SupportReplySuggestion>>) => late.reject(new Error('load boom'))],
+  ])('drops the late %s of a load the signal has overtaken', async (_name, finish) => {
+    const late = deferred<SupportReplySuggestion>();
+    mockGetReplySuggestion.mockReturnValueOnce(late.promise);
+    const view = await renderScreen();
+    await setSignal(view, false);
+    await act(async () => finish(late));
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+    // the signal is back: only the new load counts
+    mockGetReplySuggestion.mockReturnValue(new Promise(() => undefined));
+    await setSignal(view, true);
+    expect(panel()).not.toBeInTheDocument();
+  });
+
+  it('shows no suggestion of before when the signal comes back', async () => {
+    const view = await renderScreen();
+    await setSignal(view, false);
+    mockGetReplySuggestion.mockReturnValue(new Promise(() => undefined));
+    await setSignal(view, true);
+
+    expect(panel()).not.toBeInTheDocument();
+  });
+
+  it('asks for no suggestion after a refused decision once the signal is gone', async () => {
+    const decision = deferred();
+    mockAcceptReplySuggestion.mockReturnValue(decision.promise);
+    const view = await renderScreen();
+    await click('Accept');
+    await setSignal(view, false);
+    expect(mockGetReplySuggestion).toHaveBeenCalledTimes(1);
+
+    await act(async () => decision.reject(new Error('decision boom')));
+    expect(mockGetReplySuggestion).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('error-hint')).toHaveTextContent('decision boom');
+    expect(panel()).not.toBeInTheDocument();
+  });
+
   it('puts an accepted suggestion below what the clerk already wrote', async () => {
     await renderScreen();
     fireEvent.change(composer(), { target: { value: 'Hi Max' } });

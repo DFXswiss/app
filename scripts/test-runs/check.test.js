@@ -9,17 +9,22 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { MAX_AGE_HOURS, main, reasonOf } = require('./check');
-const { DEFINITION, HEADER, LIST, OLD_HEADER, loadDefinition, ROOT } = require('./list');
+const { DEFINITION, ENTRIES, HEADER, LIST, OLD_HEADER, loadDefinition, ROOT } = require('./list');
 
 const NOW = Date.parse('2026-12-24T12:00:00Z');
 const at = (hours) => new Date(NOW - Math.round(hours * 3600) * 1000).toISOString().replace('.000', '');
 const passed = (hours) => `${at(hours)},61.500,4,pass`;
 
 // Judges a list for these runs; a file given as null does not exist.
-function judge(t, list, runs = [{ name: 'a' }, { name: 'jest/b c' }]) {
+function judge(t, list, runs = [{ name: 'a' }, { name: 'jest/b c' }], entries = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-check-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
-  const files = { [LIST]: list, [DEFINITION]: runs && (typeof runs === 'string' ? runs : JSON.stringify({ runs })) };
+  const beside = Object.entries(entries).map(([name, text]) => [`${ENTRIES}/${name}`, text]);
+  const files = {
+    ...Object.fromEntries(beside),
+    [LIST]: list,
+    [DEFINITION]: runs && (typeof runs === 'string' ? runs : JSON.stringify({ runs })),
+  };
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     if (text !== null) fs.writeFileSync(path.join(root, file), text);
@@ -113,8 +118,53 @@ test('started as a program it judges the list of the repository and refuses an u
   const { status, stdout } = start();
   assert.ok(status === 0 || status === 1);
   assert.match(stdout, new RegExp(`^(All |\\d+ of )?${loadDefinition(ROOT).runs.length} test runs`));
-  for (const args of [['--all'], ['--root'], ['--root', ROOT, 'x'], ['--list', ROOT]]) {
+  const twice = ['--root', ROOT, '--root', ROOT];
+  for (const args of [['--all'], ['--root'], ['--root', ROOT, 'x'], ['--list', ROOT], ['--base-ref', '-x'], twice]) {
     assert.equal(start(...args).status, 2);
+  }
+});
+
+test('the entries count with the file, and one that cannot be read is no verdict', (t) => {
+  const list = rows(`a,${passed(1)}`, `jest/b c,${passed(80)}`);
+  const entered = `${at(1).replace(/[-:]/g, '')}-0a1b2c3d.csv`;
+  const line = `0a1b2c3d,${at(1)},61.500,4,pass,,jest/b c\n`;
+  assert.equal(judge(t, list).code, 1);
+  assert.equal(
+    judge(t, list, undefined, { [entered]: line }).lines[0],
+    'All 2 test runs passed within 72 h, 0 ignored',
+  );
+  assert.deepEqual(judge(t, list, undefined, { [entered]: 'x\n' }), {
+    code: 2,
+    lines: [
+      'Not judged: an entry in docs/test-results cannot be read',
+      `- ${entered.replace('.', '?')} is no entry of test rows`,
+    ],
+  });
+});
+
+test('the scripts the release gate fetches one by one are all it needs', (t) => {
+  const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/release-gate-main.yml'), 'utf8');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-gate-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const loops = workflow.matchAll(/for script in ([^;]+); do\s+fetch "(scripts\/[\w-]+)\/\$\{script\}" ''/g);
+  const scripts = [
+    ...[...loops].flatMap(([, names, folder]) => names.split(' ').map((name) => `${folder}/${name}`)),
+    ...Array.from(workflow.matchAll(/fetch (scripts\/\S+\.js) ''/g), ([, file]) => file),
+  ];
+  for (const file of scripts) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, file), path.join(root, file));
+  }
+  // The compiler: the last job of full-stack-e2e.yml installs the packages of e2e-stack/ alone.
+  const modules = ['node_modules', 'e2e-stack/node_modules'].map((folder) => path.join(ROOT, folder));
+  const env = { ...process.env, NODE_PATH: modules.join(path.delimiter) };
+  for (const folder of ['test-runs', 'response-times']) {
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      [path.join(root, `scripts/${folder}/check.js`), '--root', ROOT],
+      { encoding: 'utf8', env },
+    );
+    assert.ok([0, 1].includes(status) && !stderr, stderr);
   }
 });
 
@@ -181,6 +231,110 @@ test('a broken row stays red although it is ignored', (t) => {
 test('a list from before the column is read as before', (t) => {
   const text = rows(`a,${passed(1)}`, `jest/b c,${passed(1)}`).replace(HEADER, OLD_HEADER);
   assert.match(judge(t, text).lines[0], /^All 2 test runs passed within 72 h, 0 ignored$/);
+});
+
+// Judges a pull request that changes the list from `before` to `after`, and with it these files. `beside` are further
+// files of its base.
+function judgeChange(t, before, after, files = { 'src/a.ts': 'x' }, beside = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-change-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const commit = (changed) => {
+    for (const [file, text] of Object.entries(changed)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      if (text === null) fs.rmSync(path.join(root, file), { force: true });
+      else fs.writeFileSync(path.join(root, file), text);
+    }
+    const git = (...args) =>
+      spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root });
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-q', '--allow-empty', '-m', 'x');
+    return String(git('rev-parse', 'HEAD').stdout).trim();
+  };
+  const runs = JSON.stringify({ runs: [{ name: 'a' }, { name: 'jest/b c' }] });
+  const base = commit({ [LIST]: before, [DEFINITION]: runs, ...beside });
+  commit({ [LIST]: after, [DEFINITION]: runs, ...files });
+  const lines = [];
+  const code = main(['--root', root, '--base-ref', base], { now: NOW, log: (line) => lines.push(line) });
+  return { code, lines };
+}
+
+test('a pull request is held only by what it brings itself', (t) => {
+  const good = `a,${passed(1)},`;
+  const row = (values) => rows(good, `jest/b c,${values}`);
+  const red = `${at(1)},1.000,4,fail,`;
+  for (const [what, before, after, code] of [
+    ['an old row it did not change', `${passed(80)},`, `${passed(80)},`, 0],
+    ['a red row it did not change', red, red, 0],
+    ['a row that was red and is old now', red, `${passed(80)},`, 0],
+    ['a red run it entered', `${passed(80)},`, red, 1],
+    ['a time in the future', `${passed(80)},`, `${passed(-1)},`, 1],
+    ['a wrong ignored_until', `${passed(80)},`, `${passed(80)},soon`, 1],
+    ['a red row it no longer ignores', `${red}${UNTIL}`, red, 1],
+    ['a green row', red, `${passed(1)},`, 0],
+  ]) {
+    assert.equal(judgeChange(t, row(before), row(after)).code, code, what);
+  }
+  // A row it removed, a new run that never ran or whose row is old already, and a line that is no row.
+  assert.equal(judgeChange(t, row(`${passed(1)},`), rows(good)).code, 1);
+  assert.equal(judgeChange(t, rows(good), row('0,0,0,,')).code, 1);
+  assert.equal(judgeChange(t, rows(good), row(`${passed(80)},`)).code, 1);
+  assert.equal(judgeChange(t, row(red), `${row(red)}x\n`).code, 1);
+  assert.equal(judgeChange(t, `${row(red)}x\n`, `${row(red)}x\n`).code, 0);
+  assert.equal(judgeChange(t, row(red), null).code, 1);
+  assert.equal(judgeChange(t, null, row(red)).code, 1);
+});
+
+test('a pull request is held by a new run without a row, not by a run that had none before', (t) => {
+  const list = rows(`a,${passed(1)},`, `jest/b c,${passed(1)},`);
+  const runs = JSON.stringify({ runs: [{ name: 'a' }, { name: 'jest/b c' }, { name: 'new' }] });
+  const { code, lines } = judgeChange(t, list, list, { [DEFINITION]: runs });
+  assert.equal(code, 1);
+  assert.deepEqual(lines.slice(-3), ['## Brought by this change', '', '- new: missing']);
+  // Also one whose row an earlier change left behind, and every run when the base has no list of them.
+  const left = `${list}new,${passed(80)},\n`;
+  assert.equal(judgeChange(t, left, left, { [DEFINITION]: runs }).code, 1);
+  assert.equal(judgeChange(t, list, rows(`a,${passed(1)},`), {}, { [DEFINITION]: null }).code, 1);
+
+  const without = rows(`a,${passed(1)},`);
+  assert.equal(judgeChange(t, without, without).code, 0);
+});
+
+test('a pull request is compared with the entries of its base too, and its own entries count', (t) => {
+  const entry = (time, mark, values) => ({
+    [`${ENTRIES}/${time.replace(/[-:]/g, '')}-${mark}.csv`]: `${mark},${time},1.000,4,${values},jest/b c\n`,
+  });
+  const list = (entries) => ({ text: rows(`a,${passed(1)},`, `jest/b c,${passed(80)},`), entries });
+  const red = entry(at(2), '0a1b2c3d', 'fail,');
+  const change = (before, after, files) =>
+    judgeChange(t, before.text, after.text, { ...after.entries, ...files }, before.entries);
+  const other = { 'src/a.ts': 'x' };
+  // Red on the base by an entry alone: the change did not bring it.
+  assert.equal(change(list(red), list({}), other).code, 0);
+  // Red by an entry of the change: it did, unless it changes nothing but the lists.
+  assert.equal(change(list({}), list(red), other).code, 1);
+  assert.equal(change(list({}), list(red), {}).code, 0);
+});
+
+test('a change of the lists alone, as of a measuring run, enters a red run without being held', (t) => {
+  const before = rows(`a,${passed(1)},`, `jest/b c,${passed(80)},`);
+  const after = rows(`a,${passed(1)},`, `jest/b c,${at(1)},1.000,4,fail,`);
+  assert.equal(judgeChange(t, before, after, {}).code, 0);
+  assert.equal(judgeChange(t, before, after, { 'docs/response-times.csv': 'x' }).code, 0);
+  assert.equal(judgeChange(t, before, after, { 'docs/other.csv': 'x' }).code, 1);
+  // Never by a broken row.
+  assert.equal(judgeChange(t, before, rows(`a,${passed(1)},`, `jest/b c,${passed(-1)},`), {}).code, 1);
+});
+
+test('the report of a pull request keeps the verdict of the release gate and names what the change brings', (t) => {
+  const before = rows(`a,${passed(80)},`, `jest/b c,${passed(1)},`);
+  const held = judgeChange(t, before, before.replace(passed(1), `${at(1)},1.000,4,fail`));
+  assert.equal(held.lines[0], '2 test runs: 1 red, 1 older than 72 h, 0 ignored');
+  assert.deepEqual(held.lines.slice(-4), ['', '## Brought by this change', '', '- jest/b c: red']);
+  assert.equal(
+    judgeChange(t, before, before).lines.at(-1),
+    'Nothing of this comes from this change: it holds develop, not it.',
+  );
 });
 
 test('a verdict with too many counts for a commit status becomes a short one', (t) => {

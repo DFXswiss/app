@@ -1,0 +1,6 @@
+48a6b66b,2026-12-24T20:42:36Z,63.305,4,pass,2027-01-24T00:00:00Z,build/widget
+48a6b66b,2026-12-24T17:05:53Z,38.780,4,pass,2027-01-24T00:00:00Z,e2e/widget
+48a6b66b,2026-12-24T20:45:03Z,2.822,4,pass,2027-01-24T00:00:00Z,jest/account settings
+48a6b66b,2026-12-24T20:51:44Z,7.656,4,pass,2027-01-24T00:00:00Z,jest/passkey lightning
+48a6b66b,2026-12-24T21:01:04Z,2.163,4,pass,2027-01-24T00:00:00Z,jest/styles and translations
+48a6b66b,2026-12-24T20:44:03Z,5.999,4,pass,2027-01-24T00:00:00Z,tooling/prd deploy by hand

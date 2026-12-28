@@ -10,7 +10,9 @@
  * send; fixtures/environment.ts blocks every other one before it leaves.
  *
  * A spec file holds either only shared tests (they only read, need no login, database or test data, trigger nothing
- * on the server, and the running environment shows the same) or only ci-only tests. The shared files live in
+ * on the server, and the running environment shows the same; the exceptions on dev are the writes of
+ * WRITING_ENVIRONMENTS below: the passkey wallet, the key pair login and the company sign-in) or only ci-only tests.
+ * The shared files live in
  * e2e-stack/specs/shared/ (SHARED_DIR): only a file there may be true for dev, stg or prd, and every file there passes
  * the check of a real environment (checkEnvironmentSpecs) even while all its values are false.
  *
@@ -326,6 +328,11 @@ export const ALLOWED_LOCAL_MODULES = [
   'specs/fixtures/routes.ts',
   'specs/fixtures/url-path.ts',
   'specs/fixtures/network-quiet.ts',
+  // An Ethereum key held in the test process (keccak-256, secp256k1, personal_sign); imports only crypto and the header
+  // name below.
+  'specs/fixtures/evm-signer.ts',
+  // The name of the header with which the guard names the final address of a redirected answer; a constant only.
+  'specs/fixtures/guard-final-url.ts',
 ];
 
 /**
@@ -712,9 +719,12 @@ const METHODS = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'POST', 'PATCH', 'DELETE'];
  */
 export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 /**
- * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for the passkey
- * wallet of the live check, which registers a fresh wallet and signs in at DFX on every run
- * (specs/shared/wallet-sell.spec.ts). Each write is one entry with its reason; stg and prd keep reads only.
+ * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for three tests of
+ * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
+ * (specs/shared/wallet-sell.spec.ts), the key pair login, which opens a new customer on every run
+ * (specs/shared/key-pair-new-customer.spec.ts), and the company sign-in of the WalletPartner dashboard with the live
+ * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts).
+ * Each write is one entry with its reason; stg and prd keep reads only.
  */
 export const WRITING_ENVIRONMENTS: readonly RealEnvironment[] = ['dev'];
 

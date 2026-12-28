@@ -44,8 +44,9 @@ describe('.agent/measuring.json', () => {
     const record = `response-time ${TIME} 100.040ms 200 /buy/{id}`;
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'measuring-')), 'list.csv');
     fs.writeFileSync(`${file}.log`, `${record}\n`);
+    fs.writeFileSync(file, `${HEADER}\n`);
     try {
-      assert.equal(update([`${file}.log`], { file, endpoints: ['/buy/{id}'], log: () => undefined }), 0);
+      assert.equal(update(['--into-file', `${file}.log`], { file, endpoints: ['/buy/{id}'], log: () => undefined }), 0);
       assert.equal(fs.readFileSync(file, 'utf8'), `${HEADER}\n/buy/{id},100.1,${TIME},\n`);
     } finally {
       fs.rmSync(path.dirname(file), { recursive: true, force: true });

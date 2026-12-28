@@ -8,12 +8,24 @@ interface LoginRedirectSource {
   widgetPersonalIban?: string;
 }
 
-const LOGIN_PAGES: readonly string[] = ['/login', '/login/mail', '/login/wallet', '/login/key-pair'];
+// The passkey sign-in to the DFX account, a page of its own beside /login/mail and /login/wallet (home.screen.tsx).
+export const LOGIN_PASSKEY_PATH = '/login/passkey';
+
+const LOGIN_PAGES: readonly string[] = [
+  '/login',
+  '/login/mail',
+  '/login/wallet',
+  LOGIN_PASSKEY_PATH,
+  '/login/key-pair',
+];
+
+// Where a login of the login pages goes when no screen asked to be returned to.
+export const LOGIN_DEFAULT_TARGET = '/buy';
 
 // Where a login goes when no screen asked to be returned to. Only the login pages have a default.
 export function loginTarget(redirectPath: string | undefined, pathname: string): string | undefined {
   if (redirectPath) return redirectPath;
-  return LOGIN_PAGES.includes(normalizeRoute(pathname)) ? '/buy' : undefined;
+  return LOGIN_PAGES.includes(normalizeRoute(pathname)) ? LOGIN_DEFAULT_TARGET : undefined;
 }
 
 // The page a login that leaves the page returns to. A login target wins. Without one the API returns to

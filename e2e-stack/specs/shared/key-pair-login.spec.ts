@@ -1,7 +1,7 @@
 /**
  * The key pair login for a visitor without a session: the tile of the login card, its page /login/key-pair, the way
- * back, and what the page shows while the DFX API offers the login or does not. Moved from auth.spec.ts; the login
- * itself (a key, a signature, a new account) writes and stays there.
+ * back, and what the page shows while the DFX API offers the login or does not. The login itself (a key, a signature,
+ * a new account) writes: auth.spec.ts does it in the test stack, key-pair-new-customer.spec.ts on dev.
  *
  * The switch agentWalletLogin is read from the switch set of the environment the run tests (fixtures/environment.ts,
  * featureSwitch); without it neither the tile nor the page exists. Whether the DFX API offers the login is what the page
@@ -18,6 +18,7 @@
 
 import { expect, featureSwitch, runEnvironment, test } from '../fixtures/environment';
 import { normPath } from '../fixtures/routes';
+import type { Response } from '@playwright/test';
 
 const KEY_PAIR_TILE = '[data-dfx-tile="login-with-agent"]';
 const KEY_PAIR_FORM = 'form[name="key-pair-login"]';
@@ -73,14 +74,25 @@ test.describe('Key pair login page', () => {
       ],
     },
     async ({ page }) => {
-      test.skip(!featureSwitch('agentWalletLogin'), 'agentWalletLogin is off: the address shows the login choices');
+      if (!featureSwitch('agentWalletLogin')) {
+        // Without the switch the address shows the login choices and no key pair page.
+        await page.goto('/login/key-pair?lang=en');
+        await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeVisible({ timeout: 15000 });
+        await expect(page.locator(KEY_PAIR_FORM)).toHaveCount(0);
+        await expect(page.getByText('This login method is not available.', { exact: true })).toHaveCount(0);
+        return;
+      }
 
-      const answer = page.waitForResponse((response) => {
-        const isRead = response.request().method() === 'GET';
-        return isRead && new URL(response.url()).pathname === '/v1/auth/invite/config';
-      });
-      await page.goto('/login/key-pair?lang=en');
+      const readsConfig = (response: Response): boolean =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/auth/invite/config';
+      // The app reads the same address once at start, so the page is opened after that answer, from the tile.
+      const start = page.waitForResponse(readsConfig);
+      await page.goto('/login?lang=en&feature=Agent');
+      await start;
+      const answer = page.waitForResponse(readsConfig);
+      await page.locator(KEY_PAIR_TILE).click();
       const response = await answer;
+      await expect.poll(() => normPath(new URL(page.url()).pathname)).toBe('/login/key-pair');
       expect(response.status(), 'GET /v1/auth/invite/config of the DFX API').toBe(200);
       const { keyPairLogin } = (await response.json()) as { keyPairLogin?: unknown };
 

@@ -1,10 +1,14 @@
 'use strict';
 
 /*
- * Judges docs/test-results.csv for the release (CONTRIBUTING.md, "Heavy tests and response times") from the file and the
- * runs of runs.json; it starts nothing.
+ * Judges the list of docs/test-results.csv, with its entries (entries.js), for the release (CONTRIBUTING.md, "Heavy tests and response times") from the file and the
+ * runs of runs.json; it starts nothing. The light checks of develop judge it the same way.
  *
  *   node scripts/test-runs/check.js [--root <directory with docs/test-results.csv and scripts/test-runs/runs.json>]
+ *     [--base-ref <commit the branch left its base at>]
+ *
+ * With --base-ref, for a pull request, the verdict and the report stay the same, but only what the change itself brings
+ * is red (`isHeldByChange` in list.js).
  *
  * A row with a valid `ignored_until` (list.js) holds nothing back, whether red, old or never run; it is counted in the
  * verdict and named in the report. One that is broken stays red.
@@ -12,20 +16,26 @@
  * Red are the runs of REASONS, no file and any other line that cannot be read. A row whose run is gone is only named.
  *
  * The first line of the output is the verdict in one sentence made of counts only (the release gate posts it as its
- * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the runs cannot be read).
+ * status text), the rest is the report. Exit code: 0 passed, 1 not passed, 2 not judged (the runs or an entry cannot be
+ * read).
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { TESTS, readList } = require('./entries');
 const {
   DEFINITION,
+  ENTRIES,
   HEADER,
   IGNORE_PROBLEMS,
   LIST,
   OLD_HEADER,
   ROOT,
   ROW,
+  baseOf,
   ignoreState,
+  isHeldByChange,
+  optionsOf,
   resultOf,
   untilOf,
 } = require('./list');
@@ -147,21 +157,24 @@ function reportOf(result) {
     ...section('Rows without a run (not red, list.js removes them)', gone.map(printable)),
     ...(isPassed
       ? []
-      : ['', 'Start what is due and commit the file: node scripts/test-runs/start.js (CONTRIBUTING.md).']),
+      : ['', 'Start what is due and commit the new entries: node scripts/test-runs/start.js (CONTRIBUTING.md).']),
   ];
 }
 
-const readFile = (root, file) =>
-  fs.existsSync(path.join(root, file)) ? fs.readFileSync(path.join(root, file), 'utf8') : null;
+// The text of a file, null when there is none.
+const readFile = (file, read = () => fs.readFileSync(file, 'utf8')) => (fs.existsSync(file) ? read() : null);
+
+const namesIn = (definition) => JSON.parse(definition).runs.map((run) => run.name);
 
 function main(args, { log = console.log, now = Date.now() } = {}) {
-  const [option, root = ROOT] = args;
-  if (args.length && (option !== '--root' || args.length !== 2)) {
-    log('usage: check.js [--root <directory>]');
+  const options = optionsOf(args, ['--root', '--base-ref']);
+  if (!options) {
+    log('usage: check.js [--root <directory>] [--base-ref <commit>]');
     return 2;
   }
+  const { '--root': root = ROOT, '--base-ref': base } = options;
 
-  const definition = readFile(root, DEFINITION);
+  const definition = readFile(path.join(root, DEFINITION));
   // A commit from before the list has no runs to judge: that is no pass, and no error either.
   if (definition === null) {
     log(`No file ${DEFINITION}: no test run is known`);
@@ -169,7 +182,7 @@ function main(args, { log = console.log, now = Date.now() } = {}) {
   }
   let names;
   try {
-    names = JSON.parse(definition).runs.map((run) => run.name);
+    names = namesIn(definition);
     if (!names.length || !names.every((name) => typeof name === 'string')) throw new Error('no names of runs');
   } catch (error) {
     log(`Not judged: ${DEFINITION} cannot be read`);
@@ -177,9 +190,21 @@ function main(args, { log = console.log, now = Date.now() } = {}) {
     return 2;
   }
 
-  const result = judge(readFile(root, LIST), names, now);
+  const file = path.join(root, LIST);
+  let text;
+  try {
+    text = readFile(file, () => readList(TESTS, file));
+  } catch (error) {
+    log(`Not judged: an entry in ${ENTRIES} cannot be read`);
+    log(`- ${printable(error.message)}`);
+    return 2;
+  }
+  const result = judge(text, names, now);
   reportOf(result).forEach((line) => log(line));
-  return result.isPassed ? 0 : 1;
+  if (result.isPassed) return 0;
+  if (!base) return 1;
+  const before = baseOf(root, base, { file: LIST, form: TESTS, source: DEFINITION, namesIn });
+  return isHeldByChange(result, judge(before.text, before.names, now), { ...before, log }) ? 1 : 0;
 }
 
 module.exports = { MAX_AGE_HOURS, REASONS, main, reasonOf };

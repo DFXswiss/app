@@ -23,6 +23,7 @@ import {
   useOnline,
   useWalletDisplay,
 } from './passkey-offline';
+import PasskeyLoginAccount from './passkey-login-account';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import {
   asksPasskeyLogin,
@@ -91,7 +92,12 @@ import {
   walletEnvForHost,
 } from './passkey-host';
 import { COPY_FAILED, writeClipboard } from './passkey-copy';
-import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
+import {
+  PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_UNREACHABLE,
+  passkeyErrorCode,
+  passkeyLoginErrorText,
+} from './passkey-error-text';
 import { passkeyOnOpen } from './passkey-opening';
 import {
   endReloadOfDocument,
@@ -121,6 +127,7 @@ import {
   lockOpenPasskey,
   setWalletLockReason,
   subscribeWalletLockReason,
+  walletClosedInTab,
   type WalletLockReason,
 } from './passkey-lock';
 import PasskeyNewEntry, { type NewEntryExisting } from './passkey-new-entry';
@@ -345,6 +352,9 @@ export default function ConnectPasskey(
   const { txid } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
+  // /login/passkey, the passkey sign-in to the DFX account (home.screen.tsx hands down where that login leads): the
+  // prompt opens by itself as on /wallet, and the open passkey signs in to DFX and goes on there; no wallet shows.
+  const loginTo = onWalletPage ? undefined : loginReturn;
   // The direct entry for a new wallet, /wallet/new (switch walletNewEntry), read when the screen mounts (HomeScreen
   // mounts it fresh on each arrival there): the welcome step shows at once, no login card and no passkey prompt before
   // Create wallet. A wallet this device already holds (open, offline view, or a reload's password step) is asked about
@@ -358,13 +368,15 @@ export default function ConnectPasskey(
   // Read by ceremonies that end after a later render: the screen they end on is that of the page shown then.
   const newEntryNowRef = useRef(newEntry);
   newEntryNowRef.current = newEntry;
-  // This opening of /wallet: its history entry, and how an earlier mount of this screen on it ended (loginStartEnd).
+  // This opening of /wallet or /login/passkey: its history entry, and how an earlier mount of this screen on it ended
+  // (loginStartEnd).
   const [openedOnRoot] = useState(() => isWalletRootPath(location.pathname));
-  const [earlierEnd] = useState(() => (openedOnRoot ? loginStartEnd(location.key) : undefined));
+  const [openedOnLogin] = useState(() => loginTo !== undefined);
+  const [earlierEnd] = useState(() => (openedOnRoot || openedOnLogin ? loginStartEnd(location.key) : undefined));
   // Kept for every entry of /wallet this screen shows, also one it moved to from another wallet page ("Log in with
   // existing wallet" of /wallet/new): Cancel there mounts the screen again, and that is no opening of its own.
   const startEntryRef = useRef<string | undefined>(undefined);
-  if (isWalletRootPath(location.pathname)) startEntryRef.current = location.key;
+  if (isWalletRootPath(location.pathname) || loginTo !== undefined) startEntryRef.current = location.key;
   // The automatic start opened its prompt on this entry, and no wallet opened since: the screen rests on the choice.
   const promptedRef = useRef(
     earlierEnd === 'prompted' && getOpenPasskey() === undefined && lastEmailAccountOfTab() === undefined,
@@ -397,27 +409,25 @@ export default function ConnectPasskey(
   // The automatic start of the passkey sign-in on /wallet (owner decision of 2026-12-26, no switch): where the login
   // card would show, the passkey prompt opens instead, without a click (loginCardStart below). Decided once when this
   // screen mounts, at most one prompt per opening of /wallet: a mount on a history entry whose start is over already
-  // (earlierEnd) starts none. It stays off, and today's views show, after a lock or a sign-out of this tab (lockReason),
-  // on a page that came with an invitation (`invited`), on /wallet/new and every other wallet page, and with an e-mail
+  // (earlierEnd) starts none. It stays off, and today's views show, after a lock or a sign-out of this tab, also one
+  // without a reason such as a DFX logout (walletClosedInTab), on a page that came with an invitation (`invited`), on /wallet/new and every other wallet page, and with an e-mail
   // account of this tab: its e-mail step shows when wallet-api offers the e-mail sign-in (owner decision of 2026-12-15),
   // otherwise the login card.
-  // The Passkey tile of /login can ask for the same start (passkey-login-start.ts, switch walletPasskeyTilePrompt): its
-  // click is the visitor's own choice, so it also starts after a lock or a sign-out and with an invitation. That request
+  // The hand-off of passkey-login-start.ts (switch walletPasskeyTilePrompt), which nothing sends any more, asks for the
+  // same start also after a lock or a sign-out and with an invitation. That request
   // is taken out of the history entry by the effect of the first render, as the payment hand-off above. That render still
   // waits for the platform check, so the request is gone before any prompt can start. This order rests on `report`
   // starting undefined (useState below) and being set only when the asynchronous checkPasskeyPlatform resolves (its
   // effect below); a platform report that were known synchronously or cached at the first render would break it.
-  // This screen has a second automatic start, `loginReturn` (autoLoginRef below, before the open wallet): the Passkey
-  // tile of /login for a fresh target of a page that asked for a sign-in, on /login itself. The two stay apart because
-  // they end differently: this start ends at the first settled view that is not the login card, while
-  // `loginReturn` waits through such views (an e-mail step until the visitor leaves it for the passkey). They exclude
-  // each other: this one belongs to /wallet, `loginReturn` comes only outside the wallet pages (home.screen.tsx) and
-  // its start stays off on /wallet, so at most one prompt opens by itself.
+  // /login/passkey (`loginTo`) starts its prompt the same way, once per opening. Whoever opens it chose the passkey
+  // sign-in, so it starts also after a lock or a sign-out of this tab and with an invitation; only an e-mail account of
+  // this tab gets its e-mail step first (leaveEmail then asks for the passkey).
   const loginStartAsked = useRef(passkeyTilePromptOn() && openedOnRoot && asksPasskeyLogin(location.state));
   const [loginStart, setLoginStart] = useState(() => {
     if (lastEmailAccountOfTab() !== undefined) return false;
     if (loginStartAsked.current) return true;
-    return openedOnRoot && earlierEnd === undefined && !invited && getWalletLockReason() === undefined;
+    if (openedOnLogin) return earlierEnd === undefined;
+    return openedOnRoot && earlierEnd === undefined && !invited && !walletClosedInTab();
   });
   // Read by the removal of the screen: whether the start of this opening is over (its prompt opened, or none will).
   const loginStartOverRef = useRef(!loginStart);
@@ -826,12 +836,13 @@ export default function ConnectPasskey(
     setView(restView());
   }
 
-  // "Use another passkey" of the password step on /login (an e-mail account: "Use a passkey instead"): the step is left
-  // as with Cancel, in place, and the login card shows (with a pending loginReturn its passkey prompt opens, as on the
-  // first choice). An e-mail account leaves past its e-mail step, as leaveEmail() does.
+  // "Use another passkey" of the password step on /login/passkey (an e-mail account: "Use a passkey instead"): the step
+  // is left as with Cancel, in place, and this click asks for the passkey prompt of the page, as leaveEmail() does. An
+  // e-mail account leaves past its e-mail step as well.
   function leavePasswordForPasskey(): void {
     if (lockedSessionRef.current?.email) setEmailLockLeft(true);
     cancelPassword();
+    if (loginTo !== undefined && !promptedRef.current) setLoginStart(true);
   }
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown, automatic: boolean): void {
@@ -1310,6 +1321,9 @@ export default function ConnectPasskey(
     setEmailLockLeft(true);
     setEmailError(undefined);
     setView(restView());
+    // On /login/passkey the prompt waited for this step: this click asks for it. The start keeps its guards (loginStart):
+    // it waits for the platform check and opens nothing where this browser has no passkeys.
+    if (loginTo !== undefined && !promptedRef.current) setLoginStart(true);
   }
 
   function retryError(): void {
@@ -1367,8 +1381,8 @@ export default function ConnectPasskey(
   // /wallet at all have "Back to DFX" at the top left, to the start of the main app: the platform check, a browser,
   // in-app browser, operating system or host the wallet cannot use, the login card with its notices (signed out,
   // revoked, locked), and the choice while the screen rests on it (promptedRef). It is the one declared exit of this file (wallet-no-main-app-links.test.ts); the open wallet
-  // itself has none. Only on a wallet page, as signInBack(): elsewhere (/login) the arrow of the app header is the way
-  // back, and one view shows one control at the top left.
+  // itself has none. Only on a wallet page, as signInBack(): elsewhere (/login/passkey) the arrow of the app header is
+  // the way back, and one view shows one control at the top left.
   function backToDfx(): { label: string; onClick: () => void } | undefined {
     if (!onWalletPage) return undefined;
     return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
@@ -1379,7 +1393,7 @@ export default function ConnectPasskey(
   // choice after a prompt that opened by itself (restView). It does not start the wallet over:
   // a new start runs the restore of a kept session again, which would show the same card again (another tab still
   // holding the wallet, or the same failure of the restore). Only on a wallet page: it shows no app header, while
-  // elsewhere (/login) the arrow of the header is the way back. Decision of 2026-12-15 under the owner's mandate,
+  // elsewhere (/login/passkey) the arrow of the header is the way back. Decision of 2026-12-15 under the owner's mandate,
   // reversible by the owner: this rule of the sign-in wins on the choice, the unknown passkey, the error card and
   // another tab that holds the wallet; the resting view's "Back to DFX" then leads out, so every view has a way out in
   // at most two steps.
@@ -1425,25 +1439,6 @@ export default function ConnectPasskey(
       </PasskeyFlowFrame>
     );
   }
-
-  // `loginReturn` (the page, handed down by the screen): the visitor chose Passkey on /login for a page that asked
-  // for a sign-in (LOGIN_RETURN_PATHS). That click is the choice of this login, so the passkey prompt opens at once,
-  // once, as Log in would: no login card and no second click. Only when the login card itself would show (the check
-  // of a kept session is over, the platform is ready, no e-mail account of this tab and no offline view wait); every
-  // other view stays as it is. An e-mail account of this tab opens with its e-mail step, never with a passkey (owner
-  // decision of 2026-12-15): the prompt waits until the person leaves that step for the passkey, also while
-  // wallet-api's answer on the e-mail sign-in is still out. A dismissed or failed prompt ends on its usual card, whose
-  // buttons start it again.
-  // It is the second automatic start of this screen beside the one of /wallet (loginStart, see there why both stay); it
-  // stays off on /wallet, so the two never both open a prompt.
-  const autoLoginRef = useRef(loginReturn !== undefined && !openedOnRoot);
-  useEffect(() => {
-    if (!autoLoginRef.current || open || busy || restoring || passwordBusy || view !== 'idle') return;
-    if (passkeyPlatformView(report) !== 'ready' || offlineDisplay) return;
-    if (!emailLockLeft && lastEmailAccountOfTab() !== undefined) return;
-    autoLoginRef.current = false;
-    startLogin();
-  }, [open, busy, restoring, passwordBusy, view, report, offlineDisplay, emailLockLeft]);
 
   // /wallet/tx/:txid: after a reload the kept session (or the login above) opens first, then the same URL shows the
   // entry. With the merged history (walletBusinessHistory) the id is wallet-api's history entry id; otherwise it is the
@@ -1492,6 +1487,18 @@ export default function ConnectPasskey(
     );
   }
 
+  if (open && loginTo !== undefined) {
+    return (
+      <PasskeyLoginAccount
+        key={open.token}
+        session={open}
+        invitation={invitation}
+        loginReturn={loginTo}
+        waiting={preparing(false)}
+      />
+    );
+  }
+
   if (open) {
     return (
       <StyledVerticalStack gap={2} center full>
@@ -1505,7 +1512,6 @@ export default function ConnectPasskey(
           send={process.env.NODE_ENV === 'production' ? undefined : window.__dfxHandbookPasskeySend}
           scrollRef={scrollRef}
           invitation={invitation}
-          returnTo={onWalletPage ? undefined : loginReturn}
           trade={trade}
           tradeFrame={tradeFrame}
           fitsTrade={fitsTrade}
@@ -1518,6 +1524,21 @@ export default function ConnectPasskey(
           onRevoked={() => setNotice('The DFX Web Wallet was revoked.')}
         />
       </StyledVerticalStack>
+    );
+  }
+
+  // wallet-api could not be reached for the kept wallet. /login/passkey shows no wallet, also not read-only: it says that
+  // the service did not answer and tries again.
+  if (offlineDisplay && !busy && loginTo !== undefined) {
+    return (
+      <PasskeyFlowFrame
+        variant="start"
+        actions={
+          <PasskeyFlowButton tone="primary" label={translate('screens/home', PASSKEY_RETRY)} onClick={startRestore} />
+        }
+      >
+        <PasskeyFlowNotice tone="danger" body={translate('screens/home', PASSKEY_ERROR_UNREACHABLE)} />
+      </PasskeyFlowFrame>
     );
   }
 
@@ -1569,7 +1590,7 @@ export default function ConnectPasskey(
         onCreate={startEmailCreate}
         onSwitch={(address) => openEmail(emailView === 'email-login' ? 'email-create' : 'email-login', address)}
         onBack={leaveEmail}
-        // On /login the arrow of the app header is the way back (signInBack()); the passkey stays one of the actions.
+        // On /login/passkey the arrow of the app header is the way back (signInBack()); the passkey stays one of the actions.
         backAtTopLeft={onWalletPage}
       />
     );
@@ -1595,10 +1616,10 @@ export default function ConnectPasskey(
         remember={rememberDevice}
         onRememberChange={setRememberDevice}
         onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
-        // Only on a wallet page, as signInBack(): on /login the arrow of the app header is the way back, and the removal
-        // of this screen gives the password step up (the layout clean-up above).
+        // Only on a wallet page, as signInBack(): on /login/passkey the arrow of the app header is the way back, and the
+        // removal of this screen gives the password step up (the layout clean-up above).
         onCancel={onWalletPage ? cancelPassword : undefined}
-        // On /login the unlock step of a session a reload reopened offers the other login as an action of its own, as
+        // On /login/passkey the unlock step of a session a reload reopened offers the other login as an action of its own, as
         // the e-mail step's "Use a passkey instead" does: the header's arrow leaves the page but keeps that session (its
         // entry stays), so choosing Passkey again would only restore this step. Every other password step ends its
         // session when the arrow removes it (endUnlessKept), and a reload keeps only a wallet that opened, whose seed is

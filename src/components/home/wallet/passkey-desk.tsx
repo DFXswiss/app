@@ -109,6 +109,7 @@ import { sendReview } from './passkey-send-review';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
+import { markWalletClosed } from './passkey-lock';
 import { forgetWalletDisplay, keepWalletDisplay } from './passkey-reload';
 import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
@@ -159,8 +160,14 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
+import { businessPending, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
+import {
+  fiatAfterLinkSnapshot,
+  linkAfterDfxLogin,
+  subscribeFiatAfterLink,
+  takeFiatAfterLink,
+} from './passkey-login-link';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import { walletSupportEntryOn } from './passkey-support-switch';
 import PasskeyUltra from './passkey-ultra';
@@ -455,10 +462,6 @@ export interface PasskeyDeskProps {
   scrollRef?: RefObject<HTMLDivElement | null>;
   // The page came through an invitation link: the wallet signs in to DFX as soon as it is open.
   invitation?: boolean;
-  // The page the Passkey tile of /login opened this wallet for (a page of LOGIN_RETURN_PATHS, handed down by the screen
-  // through ConnectPasskey's loginReturn while its target is fresh): the wallet signs in to DFX and returns there.
-  // Without it (the wallet's own pages, no or a stale target) it never leaves. The wallet reads no target itself.
-  returnTo?: string;
   // The DFX buy or sell form of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it those pages stay empty.
   trade?: WalletTradeSlot;
   // The frame of the sign-in states of /wallet/buy and /wallet/sell (connect-wrapper.tsx). Without it they show as they are.
@@ -559,49 +562,6 @@ function failureRecord(errorCode: string): DiagnosticPayload {
 // remounts the desk.
 let supportFromSettings: string | undefined;
 
-// The wallet session (its wallet-api token) whose DFX link answered active at a DFX login of the desk, until a desk of
-// that session has seen its cash balances once more (#2149). It lives outside the desk: the DFX sign-in remounts the
-// desk, whose new first load reads the balances before the link is stored, and the link answers to the desk that
-// started the sign-in, which is gone by then.
-let fiatAfterLink: string | undefined;
-let fiatAfterLinkVersion = 0;
-const fiatAfterLinkListeners = new Set<() => void>();
-
-function markFiatAfterLink(walletSession: string): void {
-  fiatAfterLink = walletSession;
-  fiatAfterLinkVersion += 1;
-  fiatAfterLinkListeners.forEach((listener) => listener());
-}
-
-function subscribeFiatAfterLink(listener: () => void): () => void {
-  fiatAfterLinkListeners.add(listener);
-  return () => fiatAfterLinkListeners.delete(listener);
-}
-
-function fiatAfterLinkSnapshot(): number {
-  return fiatAfterLinkVersion;
-}
-
-// The open session whose balances read wallet-api once more after the link, read when the effect runs: only while they
-// say the account is not linked. The mark ends with that read, with any other answer of the balances, with a config
-// answer that does not offer them (`off`), with another open session and with none (a wallet locked meanwhile, so no read
-// carries the token of a session that ended); while the balances still load (or the section waits for its config
-// answer) it stays for their answer.
-function takeFiatAfterLink(
-  session: OpenPasskey | undefined,
-  shown: ShownFiatBalances,
-  off: boolean,
-): OpenPasskey | undefined {
-  if (fiatAfterLink === undefined) return undefined;
-  if (session === undefined || session.token !== fiatAfterLink || off) {
-    fiatAfterLink = undefined;
-    return undefined;
-  }
-  if (shown === undefined) return undefined;
-  fiatAfterLink = undefined;
-  return typeof shown === 'object' && shown.state === 'notLinked' ? session : undefined;
-}
-
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -612,7 +572,6 @@ export default function PasskeyDesk({
   history,
   scrollRef,
   invitation,
-  returnTo,
   receiveError,
   send: handbookSend,
   trade,
@@ -1237,19 +1196,8 @@ export default function PasskeyDesk({
           return;
         }
         if (!isCurrent()) return;
-        // The history grant at this same DFX login, once (only while wallet-api has no link of this wallet): no second
-        // login and no screen of its own. It does not hold up buy or sell; a failure leaves the history without the DFX
-        // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
-        // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
-        const grant = dfxAccount.sessionHistoryGrant();
-        // Once the link answers active, the cash balances that said not linked read wallet-api again (fiatAfterLink).
-        if (grant) {
-          linkDfxAccountAtLogin(businessClient, grant, session.token)
-            .then((state) => {
-              if (state === 'active') markFiatAfterLink(session.token);
-            })
-            .catch(() => undefined);
-        }
+        // The history grant at this same DFX login; it does not hold up buy or sell.
+        linkAfterDfxLogin(dfxAccount, businessClient, session.token);
         if (getDeskSend()?.operation) {
           if (origin === 'page') pageAttempt.current = undefined;
           return;
@@ -1497,38 +1445,6 @@ export default function PasskeyDesk({
       }
     });
   }, [dfxAccount.invitationPending, token, keys, busy, page, families]);
-
-  // A sign-in the main app asked for: a page of LOGIN_RETURN_PATHS sent the signed-out visitor to /login, whose Passkey
-  // tile opened this wallet in place (`returnTo`). As soon as the passkey is open the wallet signs in to DFX with its
-  // login address and the tab returns to that page, which decides on its own whether the DFX account may use it (owner
-  // order of 2026-12-17 for /partner/onboarding-fee). Only then: the wallet opened on its own pages (/wallet) never
-  // signs in for a target or leaves, also while one is pending. Once per open passkey: a failed or cancelled sign-in
-  // keeps the wallet open, shows the failure as the invitation sign-in does, and the target stays until it expires or
-  // another sign-in consumes it.
-  const loginReturnAttempt = useRef<string | undefined>(undefined);
-  // The newest `returnTo`, read again after the sign-in: another sign-in of this tab may have consumed it meanwhile.
-  const returnToRef = useRef(returnTo);
-  useEffect(() => {
-    returnToRef.current = returnTo;
-  }, [returnTo]);
-  useEffect(() => {
-    if (!returnTo || !token || !keys || busy || loginReturnAttempt.current === token) return;
-    // run() takes the open passkey of this render (the store and this render agree when the effect runs), whose
-    // keys the check above found unlocked; a passkey that changes meanwhile makes the run stale (isCurrent), so
-    // nothing opens.
-    const unlocked = keys;
-    void run(async (_client, session, isCurrent) => {
-      loginReturnAttempt.current = session.token;
-      try {
-        if (!(await connectDfx({ ...session, keys: unlocked })) || !isCurrent()) return;
-      } catch (caught) {
-        if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
-        return;
-      }
-      const loginReturn = returnToRef.current;
-      if (loginReturn) navigate(loginReturn, { replace: true });
-    });
-  }, [returnTo, token, keys, busy]);
 
   // Total and chart for the chosen currency and period, from the wallet-api balance history (or the
   // BTC price history for an empty wallet). On a currency or period change a cached answer of the same
@@ -1938,6 +1854,7 @@ export default function PasskeyDesk({
     clearChartCache();
     clearPortfolioCache();
     setOpenPasskey(undefined);
+    markWalletClosed();
     dfxAccount.disconnect().catch(() => undefined);
   };
   // Sign out: locks the wallet, ends its wallet-api session and the DFX account session the passkey opened.

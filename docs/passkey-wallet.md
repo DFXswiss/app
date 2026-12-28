@@ -29,9 +29,9 @@ Forced colours or a browser without backdrop filters always give opaque controls
 
 ## Wallet öffnen
 
-Wähle in der Login-Karte von DFX **Passkey** und entsperre die Wallet über die Passkey-Anmeldung.
+Öffne die Adresse `/wallet` und entsperre die Wallet über die Passkey-Anmeldung.
 
-Öffnest du `/wallet` (über **Passkey**, die Adresse, einen Link, ein Lesezeichen, die installierte App, die
+Öffnest du `/wallet` (über die Adresse, einen Link, ein Lesezeichen, die installierte App, die
 Wallet-Kachel der Startseite, den Menüpunkt Wallet oder **DFX Web Wallet** der Wallet-Auswahl), öffnet die Wallet
 die Passkey-Abfrage deines Geräts (Touch ID, Face ID oder dein Passwortmanager) selbst, ohne Klick auf **Log in**. In
 einem Tab im Hintergrund wartet sie, bis du ihn ansiehst. Dahinter steht **Preparing your login…** mit **Cancel**; nach deiner Bestätigung
@@ -43,9 +43,10 @@ weil sich die behaltene Sitzung beim Laden nicht wiederherstellen liess, in eine
 oder dieses Gerät keinen Passkey kann, oder wenn dieser Tab zuletzt eine Wallet mit E-Mail und Passwort offen hatte
 (dann erscheint deren Anmeldeschritt, oder die Anmeldekarte, wenn die Anmeldung mit E-Mail gerade nicht angeboten
 wird). Auch wenn die Wallet in diesem Tab gesperrt oder abgemeldet wurde, und auf einer Seite mit einer Einladung,
-öffnet sich keine Abfrage von selbst: Dann zeigt die Wallet ihre Anmeldekarte. Mit dem Schalter
-`walletPasskeyTilePrompt` (sein Wert je Umgebung steht in `src/config/features/`) öffnet der Klick auf **Passkey** die
-Abfrage auch in diesen drei Fällen.
+öffnet sich keine Abfrage von selbst: Dann zeigt die Wallet ihre Anmeldekarte.
+
+Der Eintrag **Passkey** unter `/login` öffnet nicht die Wallet, sondern die Seite `/login/passkey`: Sie fragt sofort nach
+dem Passkey, meldet dich bei deinem DFX-Konto an und führt weiter wie die anderen Anmeldungen.
 
 Lehnst du die Abfrage ab, weist der Browser sie zurück oder wählst du **Cancel**, erscheint die Auswahl **Do you already
 have a DFX Web Wallet?** mit **Log in with existing wallet** und **Create a new wallet** und, wo angeboten, **Use e-mail and
@@ -58,11 +59,10 @@ unbekannten Passkey), zeigt die Wallet wie nach **Log in** ihre Fehlerkarte oder
 Öffnen mit einer eigenen Abfrage.
 
 Hat dich eine Seite von DFX vor höchstens 30 Minuten zur Anmeldung geschickt (heute nur
-`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, meldet dich **Passkey**
-direkt in `/login` an und **DFX Web Wallet** an Ort und Stelle auf der Wallet-Auswahl, auf der die Kachel steht (etwa
-`/connect`, `/?mode=wallets`, Kaufen und Verkaufen → Bitcoin; die Wallet-Auswahl des Logins führt sie nicht): Die
-Passkey-Abfrage öffnet sich dort sofort, und nach der Anmeldung kehrst du zu dieser Seite zurück. Ist das Ziel abgelaufen, verhalten
-sich beide wie ohne Ziel.
+`/partner/onboarding-fee`) und ist dieses Ziel noch frisch, also weder verbraucht noch ersetzt, führt die
+Anmeldung auf `/login/passkey` zu dieser Seite zurück statt nach `/buy`. Auch die Kachel **DFX Web Wallet** einer
+Wallet-Auswahl (etwa `/connect`, `/?mode=wallets`, Kaufen und Verkaufen → Bitcoin; die Wallet-Auswahl des Logins führt
+sie nicht) öffnet dann `/login/passkey` statt der Wallet. Ist das Ziel abgelaufen, verhalten sich beide wie ohne Ziel.
 
 Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
 jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
@@ -734,7 +734,7 @@ nicht mit der Wallet verknüpft, enthält der Verlauf nur die Transaktionen der 
 Hinweis zur Verknüpfung, weder vor noch nach der Verknüpfung.
 
 Die Verknüpfung entsteht einmal, bei der DFX-Anmeldung, die es ohnehin gibt: Meldest du dich mit dieser Wallet für einen
-Kauf oder Verkauf bei DFX an, lässt die App DFX mit derselben Anmeldung einen Lesezugriff auf den Transaktionsverlauf
+Kauf oder Verkauf oder über **Passkey** auf der Login-Seite (`/login/passkey`) bei DFX an, lässt die App DFX mit derselben Anmeldung einen Lesezugriff auf den Transaktionsverlauf
 deines DFX-Kontos ausstellen und gibt nur diesen Zugriff an wallet-api weiter. Es gibt keine zweite Anmeldung und keine
 eigene Zustimmungsseite. Der Zugriff kann kein Geld bewegen und dein Konto nicht ändern. Nimmt wallet-api den Zugriff
 nicht an, widerruft die App ihn sofort wieder bei DFX. Wird die Verknüpfung gerade entfernt, ist sie entfernt oder hat

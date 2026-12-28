@@ -23,9 +23,9 @@ function callQueueForReason(reason: string | undefined): CallQueue | undefined {
 interface AmlCheckPendingPanelProps {
   data: ComplianceUserData;
   isSaving: boolean;
-  // Both resolve to whether the decision and its note were saved; the typed note stays in its field when not.
-  // logClerk is the clerk of the KYC log entry the receiver has to write; it is set only while the API does not say that
-  // it stores the note itself (canSendAmlNote).
+  // Both resolve to whether the decision was saved; the typed note stays in its field when not. logClerk is the clerk of
+  // the KYC log entry the receiver has to write; it is set only while the API does not say that it stores the note itself
+  // (canSendAmlNote). When only that entry fails, the receiver keeps it, with the note, until it is written.
   onUpdate: (tx: TransactionInfo, decision: AmlDecision, logClerk?: string) => Promise<boolean>;
   onReset: (tx: TransactionInfo, note: string, logClerk?: string) => Promise<boolean>;
   // Reloads the account after the referrer hold was waived for it (the parked transaction is reset by

@@ -370,6 +370,9 @@ services:
       # Repo root: Dockerfile needs package.json, lockfile, and full app source.
       context: ..
       dockerfile: e2e-stack/images/frontend/Dockerfile
+      args:
+        # The switch set of the run (scripts/up.sh): test.json, or prd.json of this checkout.
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       sandbox:
         aliases:
@@ -400,6 +403,9 @@ services:
     build:
       context: ..
       dockerfile: e2e-stack/images/frontend-pages/Dockerfile
+      args:
+        # The switch set of the run (scripts/up.sh): test.json, or prd.json of this checkout.
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     healthcheck:
@@ -548,8 +554,12 @@ services:
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db:5432/wallet
       # Throwaway secret of this harness (at least 32 characters), never used outside it.
       WALLET_SESSION_SECRET: e2e-wallet-session-secret-not-for-production-use
-      PASSKEY_RP_ID: localhost
-      PASSKEY_ORIGIN: http://localhost:3001
+      # With the switch set prd (scripts/up.sh): STG's test profile, with this page as its second relying party. Empty
+      # with the set test, which is the same as unset.
+      WALLET_LOC_PROFILE: ${E2E_WALLET_API_LOC_PROFILE:-}
+      PASSKEY_RP_ID: ${E2E_WALLET_API_RP_ID:-localhost}
+      PASSKEY_ORIGIN: ${E2E_WALLET_API_ORIGIN:-http://localhost:3001}
+      PASSKEY_LOCAL_ORIGIN: ${E2E_WALLET_API_LOCAL_ORIGIN:-}
     depends_on:
       wallet-db:
         condition: service_healthy
@@ -571,6 +581,8 @@ services:
       - sandbox
     environment:
       ENVIRONMENT: loc
+      # As wallet-api above: its feature switches decide which sync jobs run.
+      WALLET_LOC_PROFILE: ${E2E_WALLET_API_LOC_PROFILE:-}
       SYNC_DATABASE_URL: postgres://wallet_sync_e2e:wallet_sync_e2e@wallet-db:5432/wallet
       SYNC_HEALTH_PORT: "3001"
       SYNC_BITCOIN_BLOCKCHAINS: BitcoinRegtest
@@ -1168,8 +1180,8 @@ services:
     healthcheck: *front-api-hosted-health
     restart: "no"
 
-  # The app built for a local API (http://localhost:3015: environment `loc`, BitcoinRegtest) with the tests' own switch
-  # set (src/config/features/test.json), served on http://localhost:3005 through a forwarder in the tests container.
+  # The app built for a local API (http://localhost:3015: environment `loc`, BitcoinRegtest) with the switch set
+  # of the run (images/frontend/Dockerfile), served on http://localhost:3005 through a forwarder in the tests container.
   frontend-locdev:
     build:
       context: ..
@@ -1177,6 +1189,7 @@ services:
       args:
         REACT_APP_API_URL: http://localhost:3015
         REACT_APP_PUBLIC_URL: http://localhost:3005
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     healthcheck:
@@ -1239,6 +1252,7 @@ services:
       args:
         REACT_APP_API_URL: http://localhost:3016
         REACT_APP_PUBLIC_URL: http://localhost:3006
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     healthcheck:
@@ -1249,8 +1263,8 @@ services:
       start_period: 5s
 
   # The app built with the API and public URL scripts/build.sh stg and dev use: API https://stg.api.dfx.swiss or
-  # https://dev.api.dfx.swiss and the public URL of that host. Its feature switches are the tests' own set
-  # (src/config/features/test.json, images/frontend/Dockerfile), never stg.json or dev.json. Served on the hosted
+  # https://dev.api.dfx.swiss and the public URL of that host. Its feature switches are the switch set of
+  # the run (images/frontend/Dockerfile), never stg.json or dev.json. Served on the hosted
   # name through tls-edge and on http://localhost:3002 or :3003 through a forwarder in the tests container.
   frontend-stg:
     build:
@@ -1259,6 +1273,7 @@ services:
       args:
         REACT_APP_API_URL: https://stg.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://stg-app.dfx.swiss
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     healthcheck:
@@ -1275,6 +1290,7 @@ services:
       args:
         REACT_APP_API_URL: https://dev.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://dev-app.dfx.swiss
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     healthcheck:

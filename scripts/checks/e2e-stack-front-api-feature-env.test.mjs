@@ -7,10 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-// The app builds of the same harness (batches of at most two), run by the same step of .github/workflows/pr.yml.
+// The app builds of the same harness (as many at once as fit into the memory), run by the same step of .github/workflows/pr.yml.
 import './e2e-stack-app-builds.test.mjs';
 // The --no-deps starts of the same harness (every dependency started and healthy before), run by the same step.
 import './e2e-stack-no-deps-starts.test.mjs';
+// The build of the same harness with one switch off (images/frontend-pages/switch-off.mjs), run by the same step.
+import './e2e-stack-switch-off.test.mjs';
+// The switch set of a run of the same harness, refused where it cannot be built, run by the same step.
+import './e2e-stack-switch-set.test.mjs';
 
 const root = new URL('../../', import.meta.url);
 const read = (file) => fs.readFileSync(new URL(file, root), 'utf8');
@@ -214,9 +218,17 @@ test('every wallet-api process of the harness runs loc; the STG and DEV ones wit
     assert.match(block, /\n {6}ENVIRONMENT: loc\n/, `${name} runs loc`);
     assert.match(block, new RegExp(`\\n {6}WALLET_LOC_PROFILE: ${profile}\\n`), `${name} takes the ${profile} profile`);
   }
+  // The pair of the loc app takes a profile from scripts/up.sh alone: none with the switch set test, stg with prd.
   for (const name of ['wallet-api', 'wallet-sync']) {
-    assert.doesNotMatch(serviceBlock(compose, name), /WALLET_LOC_PROFILE/, `${name} is the plain loc pair`);
+    assert.deepEqual(
+      serviceBlock(compose, name).match(/WALLET_LOC_PROFILE:.*/g),
+      ['WALLET_LOC_PROFILE: ${E2E_WALLET_API_LOC_PROFILE:-}'],
+      `${name} is the plain loc pair unless the switch set prd names a profile`,
+    );
   }
+  const up = read('e2e-stack/scripts/up.sh');
+  assert.match(up, /\n {2}test\)\n {4}E2E_WALLET_API_LOC_PROFILE=\n/, 'the switch set test runs the plain loc pair');
+  assert.match(up, /\n {2}prd\)\n {4}E2E_WALLET_API_LOC_PROFILE=stg\n/, "the switch set prd gives it STG's profile");
 });
 
 test('the wallet-api image of the harness is built with the test-only target e2e, locally and in CI', () => {

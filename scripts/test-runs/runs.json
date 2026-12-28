@@ -74,7 +74,6 @@
       "bitbox",
       "blockchain",
       "device-transport",
-      "key-pair-login",
       "ledger",
       "phantom",
       "platform-support",
@@ -245,6 +244,7 @@
         "retried-load",
         "safe-components",
         "safe-file-preview",
+        "safe-orders",
         "safe.hook",
         "safe.screen",
         "sdk-api",
@@ -581,7 +581,11 @@
       ]
     },
     { "name": "e2e/partner", "topics": ["partner"], "files": ["partner.spec.ts"] },
-    { "name": "e2e/partner dashboard", "topics": ["partner dashboard"], "files": ["partner-dashboard.spec.ts"] },
+    {
+      "name": "e2e/partner dashboard",
+      "topics": ["partner dashboard"],
+      "files": ["partner-dashboard.spec.ts", "shared/wallet-partner-dashboard.spec.ts"]
+    },
     { "name": "e2e/payment chain", "files": ["buy-payment-chain.spec.ts", "sell-payment-chain.spec.ts"] },
     {
       "name": "e2e/payment links",
@@ -829,7 +833,8 @@
         "compliance-chargeback-dialog.spec.ts",
         "compliance-review-kyc-status.spec.ts",
         "compliance-stop-resume-dialog.spec.ts",
-        "compliance-tag-list.spec.ts"
+        "compliance-tag-list.spec.ts",
+        "compliance-user-files.spec.ts"
       ]
     },
     {

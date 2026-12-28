@@ -1198,7 +1198,7 @@ test('a failing guest refund link reports the error without the action secret', 
 // GET /v2/user reports as the capability canManageHistoryApiKeys (src/util/cointracking-key-list-capability.util.ts).
 // Each case reads that capability of its own session from the harness's API at run time, records it on the case and
 // runs only while the API reports it on; an API without the switch sends no capability, and the app then shows the
-// single key as before.
+// single key as before, which the case "Cointracking without the key-list capability ..." below checks in every run.
 async function skipUnlessKeyListOn(jwt: string): Promise<void> {
   const user = await apiGet<{ capabilities?: { canManageHistoryApiKeys?: unknown } }>('user', { jwt, version: 'v2' });
   const on = user.capabilities?.canManageHistoryApiKeys === true;
@@ -1305,4 +1305,111 @@ test('Cointracking generates the account key beside an old wallet key once the w
   await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(1);
   await expect.poll(async () => (await storedKeys(user.userId, user.userDataId)).account).not.toBeNull();
   expect((await storedKeys(user.userId, user.userDataId)).wallet).toBeNull();
+});
+
+// The one-key view runs while the API does not report the capability: an API that does not know the switch sends no
+// canManageHistoryApiKeys, and the app treats that like the switch off (CONTRIBUTING.md, "No app pull request waits for
+// the backend"). The harness's API takes the position of historyApiKeyList from its loc file (the backend's
+// src/config/environments/*.ts), and unlike hardwareKeyLogin (api-switch-off) it honours no override for it (its
+// src/config/service-switches.ts). So, whatever position the API runs with, the page receives every GET /v2/user answer
+// of the real API without that one field, and every other request reaches the real API unchanged. The routes of the one-key view, POST and
+// DELETE /v1/user/apiKey/CT, are not under the switch (the API's src/config/config.ts), so they act as with it off.
+async function withoutKeyListCapability(page: Page): Promise<() => number> {
+  let rewritten = 0;
+  await page.route(
+    (url) => url.pathname.endsWith('/v2/user'),
+    async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      const json = (await response.json()) as { capabilities?: Record<string, unknown> };
+      if (json.capabilities) delete json.capabilities.canManageHistoryApiKeys;
+      rewritten++;
+      return route.fulfill({ response, json });
+    },
+  );
+  return () => rewritten;
+}
+
+// The one key the view shows, which blankedAddress may shorten to its start and its end.
+function shownKey(page: Page, key: string) {
+  return page.getByText(new RegExp(`^${key.slice(0, 8)}\\w*(\\.\\.\\.)?\\w*${key.slice(-3)}$`));
+}
+
+test('Cointracking without the key-list capability shows the one key, deletes it and generates a new one', async ({
+  page,
+}) => {
+  const user = await createUser({ tag: 'tx-ct-single', kycLevel: 30, completePersonalData: true });
+  const api = await apiGet<{ capabilities?: { canManageHistoryApiKeys?: unknown } }>('user', {
+    jwt: user.jwt,
+    version: 'v2',
+  });
+  const apiPosition = api.capabilities?.canManageHistoryApiKeys === true ? 'on' : 'off';
+  test.info().annotations.push({
+    type: 'switch',
+    description: `dfx-api:historyApiKeyList=off (left out of GET /v2/user by the case; the API: ${apiPosition})`,
+  });
+  // The starting state: an old key of the signed-in address and a key of the account, created through the real API.
+  const walletKey = await seedWalletKey(user.userId);
+  const accountKey = required(
+    (await apiPost<{ key: string; secret: string }>('user/apiKey/CT', undefined, { jwt: user.jwt })).key,
+    'POST user/apiKey/CT must return the new key',
+  );
+
+  const rewritten = await withoutKeyListCapability(page);
+  const listCalls: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.includes('/user/apiKeys/'))
+      listCalls.push(`${request.method()} ${request.url()}`);
+  });
+  const deleteShown = () =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'DELETE' && new URL(response.url()).pathname.endsWith('/v1/user/apiKey/CT'),
+    );
+
+  await openCoinTracking(page, user.jwt);
+  expect(rewritten(), 'the page received GET /v2/user without the capability').toBeGreaterThan(0);
+
+  // The one key of keyCT, the key the user answer shows: the account key with its delete; no list, nothing to generate.
+  await expect(shownKey(page, accountKey)).toBeVisible();
+  await expect(shownKey(page, walletKey)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toHaveCount(0);
+  await expect(page.getByText('API key of your account', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('API key of a wallet', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('API secret', { exact: true })).toHaveCount(0);
+
+  // Delete without a choice: the real API deletes the key it showed, the account key; the user answer then shows the
+  // key of the signed-in address.
+  let deleted = deleteShown();
+  await page.getByRole('button', { name: 'Delete API key' }).click();
+  expect((await deleted).status()).toBe(200);
+  await expect(shownKey(page, walletKey)).toBeVisible();
+  await expect(shownKey(page, accountKey)).toHaveCount(0);
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: walletKey, account: null });
+
+  // The second delete clears the key of the signed-in address; nothing is left, so the view offers to generate.
+  deleted = deleteShown();
+  await page.getByRole('button', { name: 'Delete API key' }).click();
+  expect((await deleted).status()).toBe(200);
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(0);
+  await expect.poll(() => storedKeys(user.userId, user.userDataId)).toEqual({ wallet: null, account: null });
+
+  // Generate: the new account key shows in the one-key view with its one-time secret and its delete.
+  await page.getByRole('button', { name: 'Generate API key' }).click();
+  await expect(page.getByText('API secret', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete API key' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Generate API key' })).toHaveCount(0);
+  await expect.poll(async () => (await storedKeys(user.userId, user.userDataId)).account).not.toBeNull();
+  const stored = await storedKeys(user.userId, user.userDataId);
+  expect(stored.wallet).toBeNull();
+  const newKey = required(stored.account, 'the generated account key');
+  expect(newKey).not.toBe(accountKey);
+  await expect(shownKey(page, newKey)).toBeVisible();
+  await expect(page.getByText('API key of your account', { exact: true })).toHaveCount(0);
+
+  // Without the capability the app never asked for the list or a delete of exactly one key.
+  expect(listCalls).toEqual([]);
 });

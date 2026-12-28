@@ -68,6 +68,12 @@ test.describe('Shared spec files in the run mode (stand-in of the test stack)', 
         spec === 'shared/wallet-sell.spec.ts',
         'the stand-in address is no relying party of the stack’s wallet-api (PASSKEY_ORIGIN)',
       );
+      // This check carries reads only and leaves no rows behind; the login of a fresh key pair writes a customer. In
+      // the stack auth.spec.ts does the same login and tracks its rows.
+      test.skip(
+        spec === 'shared/key-pair-new-customer.spec.ts',
+        'the login of a fresh key pair writes; auth.spec.ts does it in the stack',
+      );
       const { allowed, answered } = standInListOf(loadAllowedRequests().dev, DEV, {
         appHost: app.host,
         apiHost: new URL(STACK_API_URL).host,
