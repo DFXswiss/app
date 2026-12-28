@@ -117,6 +117,8 @@ describe('dashboard screens', () => {
     const financial = renderScreen(DashboardFinancialScreen, dark);
     expect(financial.firstElementChild).toHaveStyle({ color: text });
     expect(screen.getByText('Balance history over time')).toHaveStyle({ color: muted });
+    fireEvent.click(screen.getByText('Balance history over time'));
+    expect(mockNavigate).toHaveBeenLastCalledWith('/dashboard/financial/history');
     expect(mockUseAdminGuard).toHaveBeenCalled();
   });
 
