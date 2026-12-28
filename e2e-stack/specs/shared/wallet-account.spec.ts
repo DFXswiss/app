@@ -100,7 +100,7 @@ test.describe('DFX Web Wallet: the DFX account', () => {
       await expect(faq).toHaveAttribute('href', /^https:\/\/docs\.dfx\.swiss\/(de|en|fr|it)\/faq\.html$/);
       // It opens in a tab of its own; the pattern avoids a literal name that starts with an underscore, which the static
       // check of real environments refuses.
-      await expect(faq).toHaveAttribute('target', /^.blank$/);
+      await expect(faq).toHaveAttribute('target', /^\x5fblank$/);
       await leaveSupport(page, support);
     },
   );

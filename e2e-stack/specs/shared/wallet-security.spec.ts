@@ -45,7 +45,10 @@ async function openGroup(sheet: Locator, group: 'Security' | 'Export' | 'Danger 
 
 /** Closes the sheet shown with Escape, the way back of a sheet: the desk again. */
 async function closeSheet(page: Page, sheet: Locator): Promise<void> {
-  await page.keyboard.press('Escape');
+  // The sheet's own Close where it has one (the imported wallets keep their sheet on Escape), else Escape.
+  const close = sheet.getByRole('button', { name: 'Close', exact: true }).last();
+  if (await close.isVisible()) await close.click();
+  else await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
 }
