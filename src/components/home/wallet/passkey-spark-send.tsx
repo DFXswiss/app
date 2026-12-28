@@ -46,9 +46,9 @@ import { TEST_VALUE_HINT } from './passkey-wallet-card';
 
 // Paying over Lightning and Spark. wallet-api said what the scanned, pasted or typed text is (POST
 // /v1/wallet/destination); this screen lets the Spark wallet of the package pay that answer (`sendDestination` of
-// useSparkWallet), by itself where the answer names the amount and on Continue where it is entered here, and shows its
-// stages: the prepared amount, fee and total the user confirms, then the signature and the final status. A payment left
-// before that confirmation is cancelled. It decodes no invoice, converts no amount and
+// useSparkWallet) on Continue, and shows its stages: the prepared amount, fee and total the user confirms, then the
+// signature and the final status. Only with a package that has `cancelSend`, a payment whose amount the answer names is
+// prepared by itself, and one left before that confirmation is cancelled. It decodes no invoice, converts no amount and
 // decides nothing about a payment: an amount in fiat goes to wallet-api as typed (`amountFiat`), which converts it,
 // and only `mayPayAgain` of the package's result allows a new payment. Without a destination the view shows the
 // unfinished payments wallet-api lists (passkey-spark-open.tsx) and goes on with one of them. Of a payment the device
