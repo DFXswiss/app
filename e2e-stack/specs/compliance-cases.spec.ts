@@ -992,6 +992,70 @@ test.describe('Compliance area (cases)', () => {
     expect(new URL(page.url()).searchParams.get('highlight')).toBe(`buyCrypto:${held.buyCryptoId}`);
   });
 
+  test('/compliance/user/:id keeps the details of an expanded transaction after a tab switch', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffReady(userId);
+    const customer = await createUser({ tag: 'cmp-tx-tab', kycLevel: 30, completePersonalData: true });
+    const tx = await createTransaction({
+      tag: 'cmp-tx-tab',
+      state: 'pending_buy',
+      userId: customer.userId,
+      userDataId: customer.userDataId,
+      jwt: customer.jwt,
+      amlCheck: 'Pending',
+      amlReason: 'ManualCheck',
+    });
+
+    // Every load of the details after the first one waits on its way to the API until the test releases it.
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let detailLoads = 0;
+    const isDetailUrl = (url: URL): boolean =>
+      url.pathname === '/v1/transaction/single' && url.searchParams.get('uid') === tx.uid;
+    await page.route(isDetailUrl, async (route) => {
+      if (route.request().method() === 'GET' && ++detailLoads > 1) await released;
+      await route.continue();
+    });
+
+    const uid = page.getByText(tx.uid, { exact: true });
+    // Both show only with the loaded details of the expanded row.
+    const amlReason = page.getByText('AmlReason:', { exact: true });
+    const transactionPdf = page.getByRole('button', { name: 'Transaction PDF (DE)', exact: true });
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    await uid.click({ timeout: 20000 });
+    await expect(amlReason).toBeVisible({ timeout: 20000 });
+    await expect(transactionPdf).toBeVisible();
+    expect(detailLoads).toBe(1);
+
+    await page.getByRole('button', { name: /^KYC Steps \(/ }).click();
+    await expect(uid).toHaveCount(0);
+    await page.getByRole('button', { name: /^Transactions \(/ }).click();
+
+    // Back on the tab, nobody clicks the row: it shows its details while their reload still waits.
+    await expect.poll(() => detailLoads).toBe(2);
+    await expect(uid).toBeVisible();
+    await expect(amlReason).toBeVisible();
+    await expect(transactionPdf).toBeVisible();
+
+    // The answer of the reload keeps them.
+    const reloaded = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && isDetailUrl(new URL(response.url())),
+    );
+    release();
+    expect((await reloaded).status()).toBe(200);
+    await expect(amlReason).toBeVisible();
+    await expect(transactionPdf).toBeVisible();
+
+    // One click closes the row, so it was open all the time.
+    await uid.click();
+    await expect(amlReason).toHaveCount(0);
+    await expect(transactionPdf).toHaveCount(0);
+    expect(detailLoads).toBe(2);
+  });
+
   test('/compliance/user/:id/kyc shows no referrer hold for the comment InvalidKycStatus', async ({ page }) => {
     const { jwt, userId } = await loginAs('Compliance');
     await ensureStaffReady(userId);
