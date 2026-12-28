@@ -330,7 +330,7 @@ const EVEN_START = WALLET_SLOT_MS * 2_000_000 + 1_234;
 const ODD_START = EVEN_START + WALLET_SLOT_MS;
 
 test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-wallet.ts)", () => {
-  test('a run creates its wallet only in an even 5-minute slot: at most 6 of the 12 runs an hour register one', () => {
+  test('a run creates its wallet only in an even 5-minute slot: at most 6 in a clock hour, 7 in a sliding hour', () => {
     expect(walletSlotOpen(EVEN_START)).toBe(true);
     expect(walletSlotOpen(ODD_START)).toBe(false);
     // The whole slot has one parity: its first and last millisecond, and a run started late in it by the timer.
@@ -345,6 +345,29 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
         (_, index) => hour + index * WALLET_SLOT_MS + ((index * 7_000) % 50_000),
       );
       expect(starts.filter(walletSlotOpen)).toHaveLength(6);
+    }
+    // wallet-api's window slides: with each run up to a minute late in its slot, a 60-minute window holds at most 7
+    // registering runs, below its 10. 10:00:50, 10:10, ..., 10:50, 11:00:10 is such a window.
+    const hour = 60 * 60 * 1000;
+    const late = Date.UTC(2026, 11, 28, 10, 0, 50);
+    expect(walletSlotOpen(late), 'the example needs an even slot at 10:00').toBe(true);
+    const example = [late, ...[1, 2, 3, 4, 5].map((n) => late - 50_000 + n * 2 * WALLET_SLOT_MS), late + hour - 40_000];
+    expect(example.filter(walletSlotOpen)).toHaveLength(7);
+    expect(example[example.length - 1] - example[0]).toBeLessThan(hour);
+    // One run per slot with delays from 0 to 59 s, over three hours: no 60-minute window holds more than 7.
+    const first = Date.UTC(2026, 11, 28, 10);
+    const delays: Array<(index: number) => number> = [
+      (index) => (index * 37_000) % 60_000,
+      (index) => (index % 2 === 0 ? 59_000 : 0),
+      (index) => (index % 12 === 0 ? 59_000 : 0),
+    ];
+    for (const delay of delays) {
+      const runs = Array.from({ length: 36 }, (_, index) => first + index * WALLET_SLOT_MS + delay(index)).filter(
+        walletSlotOpen,
+      );
+      for (const start of runs) {
+        expect(runs.filter((other) => other >= start && other < start + hour).length).toBeLessThanOrEqual(7);
+      }
     }
   });
 
@@ -588,6 +611,8 @@ interface WalletStandIn {
 async function startWalletStandIn(): Promise<WalletStandIn> {
   const stand = { finish: 'ok' } as WalletStandIn;
   const hits: string[] = [];
+  /** The open stream connections, by the time each was opened. */
+  const openStreams = new Set<number>();
   const server = http.createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://wallet');
     hits.push(`${request.method} ${url.pathname}`);
@@ -616,15 +641,26 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
         );
     } else if (request.method === 'GET' && url.pathname === '/v1/wallet/poll') json(200, { open: true });
     else if (request.method === 'GET' && url.pathname === '/v1/wallet/events') {
-      // A live-update stream that stays open far beyond the guard's limit for a whole answer (30 s): an event every
-      // 300 ms, never an end. Its close is a hit of its own.
-      response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-      response.write('retry: 500\n\n');
-      const timer = setInterval(() => response.write('data: tick\n\n'), 300);
+      // A live-update stream that stays open far beyond the guard's limit for a whole answer (30 s): its headers after
+      // 1.5 s (a connection lives that long plus the guard's window), then an event every 300 ms, never an end. Its
+      // close is a hit of its own.
+      const opened = Date.now();
+      openStreams.add(opened);
+      let timer: NodeJS.Timeout | undefined;
+      const begin = setTimeout(() => {
+        response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        response.write('retry: 500\n\n');
+        timer = setInterval(() => response.write('data: tick\n\n'), 300);
+      }, 1_500);
       response.on('close', () => {
+        clearTimeout(begin);
         clearInterval(timer);
+        openStreams.delete(opened);
         hits.push('CLOSED /v1/wallet/events');
       });
+    } else if (request.method === 'GET' && url.pathname === '/v1/wallet/streams') {
+      // For the check: how many stream connections are open and were opened less than a second ago.
+      json(200, { fresh: [...openStreams].filter((opened) => Date.now() - opened < 1_000).length });
     }
     // The versions the reporter of every run reads (environment-reporter.ts, readVersions).
     else if (request.method === 'GET' && url.pathname === '/version.json') json(200, { commit: STAND_IN_COMMIT });
@@ -646,6 +682,7 @@ async function startWalletStandIn(): Promise<WalletStandIn> {
       { method: 'POST', host, path: '/v1/wallet/register/finish', why },
       { method: 'GET', host, path: '/v1/wallet/poll', why },
       { method: 'GET', host, path: '/v1/wallet/events', why },
+      { method: 'GET', host, path: '/v1/wallet/streams', why: 'the open stream connections the check waits for' },
       { method: 'GET', host, path: '/version.json', why: 'the app version the reporter reads' },
       { method: 'GET', host, path: '/version', why: 'the API version the reporter reads' },
     ],
@@ -729,10 +766,19 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
     // The live-update stream, open far beyond the guard's 30 s: no test waits for it. The guard ends each connection
     // after its window with the events that arrived (`finished`, never `timed_out` or `unfinished`), the page connects
     // again by itself, and every connection is one line.
-    for (const line of tests) expect(Number(line.duration_ms), String(line.test)).toBeLessThan(20_000);
     const streams = result.lines.filter(
       (line) => line.type === 'request' && String(line.url).endsWith('/v1/wallet/events'),
     );
+    // No test waits for it, shown by the order of events: the first test ends with a connection the stand-in had just
+    // opened (the check waits for one), and that connection was still open when the test had ended, log written and
+    // all; its line went to a later log, written when it ended.
+    const firstEnd = Date.parse(String(tests[0].start)) + Number(tests[0].duration_ms);
+    const openAtFirstEnd = streams.filter((line) => {
+      const start = Date.parse(String(line.start));
+      return start < firstEnd && start + Number(line.total_ms) > firstEnd;
+    });
+    expect(openAtFirstEnd.length, 'a stream connection still open when the first test ended').toBeGreaterThan(0);
+    for (const line of openAtFirstEnd) expect(testName(line)).not.toBe(FIRST);
     expect(streams.length).toBeGreaterThanOrEqual(2);
     expect(streams.length).toBe(wallet.hits.filter((hit) => hit === 'GET /v1/wallet/events').length);
     for (const line of streams) {
@@ -769,8 +815,10 @@ test.describe("The run's wallet in the run mode (stand-in wallet)", () => {
         "(Retry-After: 1800); wallet-api's registration limit (10 per address and hour) is reached.",
     );
     expect(String(first.error)).toContain('No other test of this run creates a wallet');
-    // At once, not after the 60 s the desk is waited for.
-    expect(Number(first.duration_ms)).toBeLessThan(30_000);
+    // At once: the refused call ended the creation, not the wait for the desk, which ends with its own message.
+    expect(String(first.error)).not.toContain('did not show within');
+    expect(String(first.error)).not.toContain('toBeVisible');
+    expect(String(first.error)).not.toContain('Timeout');
     // The next worker (Playwright starts one after a failed test) read the marker and registered nothing.
     expect(wallet.hits.filter((hit) => hit === 'POST /v1/wallet/register/finish')).toHaveLength(1);
     const skipped = result.lines.find((line) => line.type === 'run-wallet' && testName(line) === SECOND);

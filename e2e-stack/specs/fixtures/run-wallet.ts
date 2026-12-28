@@ -7,7 +7,10 @@
  * The budget: wallet-api allows 10 `POST /v1/wallet/register/finish` per client address and hour (sliding window,
  * src/passkey/registration-limiter.ts of DFXswiss/wallet-api), and the live check starts a run every full fifth minute,
  * 12 runs an hour from one address. So a run creates its wallet only when it started in an even 5-minute slot of the
- * epoch: the timer starts at most one run per slot, inside its slot, so at most 6 runs an hour register one wallet each.
+ * epoch: the timer starts at most one run per slot, inside its slot, so the even slots of a clock hour register at most
+ * 6 wallets. wallet-api's window slides, and a run starts some seconds into its slot: a 60-minute window that begins
+ * with a late start in one even slot and ends just after the start of the sixth even slot after it holds 7 runs of
+ * even slots (for example 10:00:50, 10:10, ..., 10:50, 11:00:10). At most 7 in any 60 minutes, below wallet-api's 10.
  */
 
 /** The variable with the start time of a run (epoch ms), set once by its runner (playwright.environments.config.ts). */

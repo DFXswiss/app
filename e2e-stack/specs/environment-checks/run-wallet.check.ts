@@ -9,7 +9,8 @@
  * The three tests run in this order in one worker: the first creates the wallet and leaves its desk inside the app, the
  * second takes no wallet while the wallet page keeps polling, the third gets the same wallet back at its desk. The
  * parent spec reads the log and the stand-in's hits: one registration, one document load of /wallet, every request of
- * the shared page in the log of the test that ran when it ended, once, and no test held by the stream. With a refused register/finish the first
+ * the shared page in the log of the test that ran when it ended, once, and no test held by the stream (the first test
+ * ends while a stream connection it waited for is still open). With a refused register/finish the first
  * fails at once and the third is skipped; in a run of an odd 5-minute slot the first and the third are skipped.
  */
 
@@ -18,8 +19,8 @@ import { expect, test } from '../fixtures/environment';
 /** The wallet the first test created, which the third must get again (one worker: the module stays loaded). */
 let createdWallet: string | null = null;
 
-test('first: creates the run wallet and leaves its desk inside the app', async ({ runWallet }) => {
-  const { page } = runWallet;
+test('first: creates the run wallet and leaves its desk inside the app', async ({ runWallet, request }) => {
+  const { page, app } = runWallet;
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   createdWallet = await page.locator('#wallet-id').textContent();
   expect(createdWallet).toMatch(/^w-/);
@@ -27,6 +28,13 @@ test('first: creates the run wallet and leaves its desk inside the app', async (
   await expect.poll(async () => Number(await page.locator('#polls').textContent())).toBeGreaterThan(1);
   await page.getByRole('link', { name: 'Leave' }).click();
   await expect(page.getByText('elsewhere in the wallet')).toBeVisible();
+  // The test ends right after the stand-in opened a stream connection, which lives seconds longer: the parent spec
+  // shows from the log that this test ended while that connection was still open.
+  await expect
+    .poll(async () => ((await (await request.get(`${app}/v1/wallet/streams`)).json()) as { fresh: number }).fresh, {
+      intervals: [100],
+    })
+    .toBeGreaterThan(0);
 });
 
 test('between: a test without the wallet while its page keeps polling', async () => {

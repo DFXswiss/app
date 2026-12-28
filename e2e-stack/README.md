@@ -1012,7 +1012,9 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
 - **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
   `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
   the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute
-  slot of the epoch (`walletSlotOpen` in `specs/fixtures/run-wallet.ts`): at most 6 registrations an hour. The start
+  slot of the epoch (`walletSlotOpen` in `specs/fixtures/run-wallet.ts`): at most 6 registrations in a clock hour, and
+  at most 7 in any sliding 60 minutes (a run starts some seconds into its slot, so a window can begin with a late start
+  and end just after the start of the sixth even slot after it), below wallet-api's 10. The start
   is `E2E_RUN_STARTED_AT` (epoch ms), which the config sets once in the runner when it is not set, so every worker,
   also one started again, reads the same value. In a run of an odd slot each wallet test is skipped with the reason
   (budget, start, when the next run checks it). In `ci` there is no budget.

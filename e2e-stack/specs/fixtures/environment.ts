@@ -305,8 +305,10 @@ const betweenTests = new TestLog();
 
 /**
  * The log of the test whose body (with its fixtures) runs now, for the shared context of the run's wallet; unset from
- * the end of that body on, so the end of the test waits only for the requests the page started in it, not for the
- * polls it keeps starting meanwhile (those go to betweenTests).
+ * the end of that body on. A line, console line or refusal of the wallet page goes to the log current when it is
+ * written (a request's line when the request ends), so what ends after the body goes to betweenTests and the next
+ * test. No test's end waits for a request of this page: they are tracked in betweenTests, which only the close of the
+ * wallet's context waits for (closeRunWallet).
  */
 let sharedTestLog: TestLog | undefined;
 
@@ -317,7 +319,7 @@ const sharedLog = (): TestLog => sharedTestLog ?? betweenTests;
 function takeBetweenTests(log: TestLog): void {
   for (const record of betweenTests.records.splice(0, betweenTests.records.length)) log.add(record);
   for (const text of betweenTests.violations.splice(0, betweenTests.violations.length)) {
-    log.violation(`between two tests, on the page of the run's wallet: ${text}`);
+    log.violation(`${BETWEEN_TESTS_PREFIX}${text}`);
   }
 }
 
@@ -845,14 +847,25 @@ async function installVirtualPasskey(page: Page): Promise<void> {
 
 /**
  * Logs the requests one context sent without the guard's route since the last call (guardedContexts, `final` as
- * there); one outside the list fails.
+ * there); one outside the list fails. `prefix` starts the refusal of one that ended before the test it is logged in.
  */
-function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestLog, final: boolean): void {
+function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestLog, final: boolean, prefix = ''): void {
   for (const request of guardedContexts.get(context)?.(final) ?? []) {
     const { record, violation } = uncheckedRecord(request, run, Date.now());
     log.add(record);
-    if (violation) log.violation(violation);
+    if (violation) log.violation(`${prefix}${violation}`);
   }
+}
+
+/** The start of a refusal on the run's wallet page that happened while no test ran (takeBetweenTests says the same). */
+const BETWEEN_TESTS_PREFIX = "between two tests, on the page of the run's wallet: ";
+
+/**
+ * At the start of a test: the requests of the run's wallet page that ended without the route since the last test
+ * ended, counted in this test's log with the prefix of everything else that happened between two tests.
+ */
+function logUncheckedBetweenTests(run: EnvironmentRun, log: TestLog): void {
+  if (runWalletState) logUncheckedOf(runWalletState.context, run, log, false, BETWEEN_TESTS_PREFIX);
 }
 
 /**
@@ -1994,6 +2007,7 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
       contextsOfThisTest = [];
       takeNodeRefusals(log);
       takeBetweenTests(log);
+      logUncheckedBetweenTests(run, log);
       sharedTestLog = log;
       try {
         await use(log);
@@ -2003,7 +2017,8 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
         sharedTestLog = undefined;
         currentLog = undefined;
       }
-      // A request of the wallet page that started before this test and ended in it wrote into the log between tests.
+      // A line of the wallet page is written when its request ends; one that ended after this test's body ended went to
+      // the log between tests, and comes into this test's log now, before the next test starts.
       takeBetweenTests(log);
       logUncheckedRequests(run, log);
       takeNodeRefusals(log);
