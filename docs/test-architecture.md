@@ -320,10 +320,15 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
 - **The reply-suggestion tests follow the position of the API of the stack.**
   `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id … a suggested reply …`) reads
   `capabilities.canHandleReplySuggestions` from the real `GET /v2/user`, records it (annotation `switch`,
-  `dfx-api:replySuggestions=on|off`) and submits the suggestion through the real
+  `api:replySuggestions=on|off`) and submits the suggestion through the real
   `POST /v1/support/issue/:id/suggestion`. While the API does not send the capability, a green run proves that the
-  screen shows no stored suggestion and never asks for one, and the cases Accept and Discard are skipped with that
-  reason: it does not prove that a decision reaches the API.
+  screen shows no stored suggestion and never asks for one, and that the cases Accept and Discard find nothing to
+  decide: it does not prove that a decision reaches the API.
+- **The proof that the login offers no e-mail account is tested with a late, changed config answer.** Two cases of
+  `e2e-stack/specs/passkey-email.spec.ts` (`the proof that the login offers no e-mail account …`) hold the real
+  `GET /v1/wallet/config` answer of wallet-api back for three seconds; one hands it on with the feature
+  `emailPasswordLogin` off, although that wallet-api has it on. A green run proves that the login follows that answer
+  and that the proof waits for it. It does not prove that a wallet-api with the feature off sends this answer.
 - **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
   itself.** `e2e-stack/specs/compliance.spec.ts`
   (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,

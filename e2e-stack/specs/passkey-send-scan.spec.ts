@@ -13,9 +13,13 @@
  * passkey-wallet.spec.ts. The outcome is checked on the screen first (the scanned address on the amount page, then
  * Payment sent), then where it lands: wallet-api's outbox with the scanned address as destination,
  * and the node's mempool.
+ *
+ * Declared only for the test switch set: a build of another set refuses the loc app's regtest chain on Send, as a hosted
+ * build does (CONTRIBUTING.md, "The switch set of a run"); passkey-wallet.spec.ts proves that.
  */
 
 import { expect, test } from './fixtures';
+import { runSwitchSet } from './fixtures/feature-switches';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import {
   chooseDeskAction,
@@ -45,6 +49,10 @@ const CAMERA = writeQrVideo('passkey-send-scan', SCANNED);
 
 test.use({ launchOptions: { args: fakeCameraArgs(CAMERA) } });
 
+/** Declares a case that pays on the regtest chain where the build serves it; elsewhere none. */
+const it: (title: string, body: Parameters<typeof test>[2]) => void =
+  runSwitchSet() === 'test' ? test : () => undefined;
+
 test.describe('Passkey wallet: send to a scanned QR code', () => {
   test.beforeEach(async ({ page }) => {
     await setWalletApiReachable(true);
@@ -56,7 +64,7 @@ test.describe('Passkey wallet: send to a scanned QR code', () => {
     });
   });
 
-  test('a browser without BarcodeDetector scans the recipient and the payment goes to it', async ({ page }) => {
+  it('a browser without BarcodeDetector scans the recipient and the payment goes to it', async ({ page }) => {
     test.setTimeout(300_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);

@@ -8,6 +8,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { followSwitch, followWalletApiFeature } from './follow-switch';
 import { allowHostedNames, type BuildPage, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
+import { afterNextPaint } from './switch-off';
 import { walletApiFeatures, walletApiPost, type WalletApiEnv } from './wallet-api';
 import { refusePromptBeforeClick, SIGN_IN } from '../passkey-virtual-authenticator';
 
@@ -40,9 +41,10 @@ export async function emailLoginOn(
 /**
  * The login form of the pair's build, settled, offers no "Use e-mail and password", and the page sent nothing to
  * wallet-api's e-mail routes. The passkey prompt /wallet opens by itself is refused, as for a case with the e-mail
- * account on, so the screen rests on the choice that would hold the button.
+ * account on, so the screen rests on the choice that would hold the button. passkey-email.spec.ts tests this proof
+ * itself with a late config answer.
  */
-async function expectNoEmailLogin(page: Page, env: BuildPair): Promise<void> {
+export async function expectNoEmailLogin(page: Page, env: BuildPair): Promise<void> {
   const emailRequests: string[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
@@ -69,9 +71,7 @@ async function expectNoEmailLogin(page: Page, env: BuildPair): Promise<void> {
     (url) => performance.getEntriesByName(url).some((entry) => (entry as PerformanceResourceTiming).responseEnd > 0),
     config.url(),
   );
-  await page.evaluate(
-    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-  );
+  await afterNextPaint(page);
   await expect(page.getByText(SIGN_IN)).toBeVisible();
   await expect(page.getByRole('button', { name: USE_EMAIL })).toHaveCount(0);
   expect(emailRequests, 'requests to the e-mail routes of wallet-api').toEqual([]);
