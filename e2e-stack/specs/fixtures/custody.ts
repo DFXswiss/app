@@ -48,8 +48,16 @@ export async function safeUnavailableReason(jwt: string, probeTag: string): Prom
      WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM "user" WHERE ref ~ '^[0-9]{3}-[0-9]{3}$')`,
     [probe.userId],
   );
-  const { accessToken } = await apiPost<{ accessToken: string }>('custody', { addressType: 'EVM' }, { jwt: probe.jwt });
   let status = 0;
+  const signUp = await apiPost<{ accessToken?: string }>(
+    'custody',
+    { addressType: 'EVM' },
+    { jwt: probe.jwt, onStatus: (s) => (status = s) },
+  );
+  // without a token the next request would be refused with 401 as well, which is no reason to skip a case
+  expect(status, 'POST /v1/custody creates the custody user').toBe(201);
+  const accessToken = signUp.accessToken ?? '';
+  expect(accessToken, 'POST /v1/custody answers with the token of the custody user').not.toBe('');
   const order = await apiPost<unknown>(
     'custody/order',
     {},

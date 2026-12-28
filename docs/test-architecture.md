@@ -433,17 +433,17 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   credits a relation or that Aktionariat answers with such a reference. The other RealUnit staff screens of that spec
   (transactions, support, referrals, and the quote detail and compliance dossier with an implausible id) accept an
   empty state or an error hint and prove no more than that the screen does not crash.
-- **The full-stack case of the custody dashboard `/safe` with data is skipped on this stack.** The e2e API runs
-  `ENVIRONMENT=loc`, where the product switch `custody` is off (as on dev, stg and prd), so DFXswiss/backend mounts no
-  custody controller (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. `e2e-stack/specs/account.spec.ts`
-  (`/safe shows the error hint while the custody routes are not mounted`) accepts that unavailable answer: the `404`,
-  the title `My DFX Safe` and the error hint instead of the portfolio. A green run proves only that unavailable state,
-  not that the portfolio, its balances, history or orders load. The case of that spec that books an order on the
-  selected Safe, changes to another Safe and has its balance loaded after the order asks the API first
-  (`e2e-stack/specs/fixtures/custody.ts`) and is skipped with the reason it gave until the API has the flags `custody`
-  and `custodyWalletLogin` on and `DISABLED_PROCESSES` holds `!CustodyWalletLogin`. When it runs, SQL writes the right
-  to act on the other customer's Safe (`custody_account_access`) and the balances of that Safe, so it does not prove an
-  invitation or a completed deposit.
+- **The full-stack cases of the custody dashboard `/safe` follow the custody routes of the API.** While the product
+  switch `custody` of the API is off (DFXswiss/backend, `src/config/environments/`), it mounts no custody controller
+  (`custody.module.ts`) and `GET /v1/custody/account` answers `404`. The case of
+  `e2e-stack/specs/account.spec.ts` for the unmounted routes runs then and accepts that unavailable answer: the `404`,
+  the title `My DFX Safe` and the error hint instead of the portfolio. Such a run proves only that unavailable state,
+  not that the portfolio, its balances, history or orders load. Two cases of that spec need the order forms: one books
+  orders on the selected Safe and on another one and confirms the second, the other holds a confirmation back until
+  another Safe is selected. They ask the API first (`e2e-stack/specs/fixtures/custody.ts`), run only while its
+  flags `custody` and `custodyWalletLogin` are on and `DISABLED_PROCESSES` holds `!CustodyWalletLogin`, and are skipped
+  with the reason the API gave otherwise. When they run, SQL writes the right to act on the other customer's Safe
+  (`custody_account_access`) and the balances of that Safe, so they do not prove an invitation or a completed deposit.
 - **The payment-link cases start from payment links written with SQL.** `createPaymentLink`
   (`e2e-stack/specs/fixtures/factories.ts`) sets `user_data.paymentLinksAllowed` and writes a Lightning deposit, a
   Sell `deposit_route` with its `bank_data` and its `route` label row, an Active `payment_link` with a `pl_` id and a
