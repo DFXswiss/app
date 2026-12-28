@@ -34,9 +34,13 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
+import { BankAccountParamConfirmation } from 'src/components/payment/bank-account-param-confirmation';
 import { PaymentInformationContent } from 'src/components/payment/payment-info-sell';
-import { useWalletContext } from 'src/contexts/wallet.context';
+import { paymentCause, paymentFailure, submitFailureCode } from 'src/components/home/wallet/passkey-submit';
+import { WalletType, useWalletContext } from 'src/contexts/wallet.context';
+import { SELL_FAILED_MANUAL, WALLET_SELL_FAILED } from 'src/util/sell-failure';
+import { hasUserRejectedCode } from 'src/util/user-rejection';
 import { useCountdown } from 'src/hooks/countdown.hook';
 import { useTxHelper } from 'src/hooks/tx-helper.hook';
 import { ErrorHint } from '../components/error-hint';
@@ -52,7 +56,7 @@ export default function SellInfoScreen(): JSX.Element {
   useAddressGuard();
 
   const { allowedCountries, translate } = useSettingsContext();
-  const { bankAccounts, createAccount } = useBankAccountContext();
+  const { bankAccounts } = useBankAccountContext();
   const { getAccount } = useBankAccount();
   const {
     assetIn,
@@ -67,7 +71,10 @@ export default function SellInfoScreen(): JSX.Element {
   const { getAsset } = useAsset();
   const { getCurrency } = useFiat();
   const { currencies, receiveFor } = useSell();
-  const { closeServices } = useAppHandlingContext();
+  const { closeServices, isEmbedded, canClose } = useAppHandlingContext();
+  // Close hands the customer back to the partner (frame, widget or redirect); the app alone has nothing to close, and
+  // its way back is the arrow at the top left (CONTRIBUTING.md, "Navigation: the way back").
+  const partnerClose = isEmbedded || canClose;
   const { sendTransaction, canSendTransaction } = useTxHelper();
   const { activeWallet } = useWalletContext();
   const { getTransactionByRequestId } = useTransaction();
@@ -76,15 +83,19 @@ export default function SellInfoScreen(): JSX.Element {
   const [isLoading, setIsLoading] = useState(true);
   const [paymentInfo, setPaymentInfo] = useState<Sell>();
   const [showsCompletion, setShowsCompletion] = useState(false);
+  const [confirmedPaymentInfo, setConfirmedPaymentInfo] = useState<Sell>();
   const [asset, setAsset] = useState<Asset>();
   const [currency, setCurrency] = useState<Fiat>();
   const [bankAccount, setBankAccount] = useState<BankAccount>();
-  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
   const [customAmountError, setCustomAmountError] = useState<string>();
   const [errorMessage, setErrorMessage] = useState<string>();
   const [kycError, setKycError] = useState<TransactionError>();
   const [isProcessing, setIsProcessing] = useState(false);
   const [sellTxId, setSellTxId] = useState<string>();
+  // The cause of a failed passkey payment, under the button (showPaymentFailure), and whether that payment may be on
+  // its way, which hides the button.
+  const [paymentError, setPaymentError] = useState<string>();
+  const [paymentMayBeSent, setPaymentMayBeSent] = useState(false);
 
   // default params
   useEffect(() => {
@@ -98,26 +109,28 @@ export default function SellInfoScreen(): JSX.Element {
     if (!currency) setCurrency(getCurrency(currencies, assetOut));
   }, [assetOut, getCurrency, currencies]);
 
+  // The `bank-account` link parameter is unsigned: an IBAN that is not on the account is added only after the
+  // customer confirms it (BankAccountParamConfirmation below), never by the link alone (SEC-077).
   useEffect(() => {
     if (bankAccountParam && bankAccounts !== undefined) {
       const account = getAccount(bankAccounts, bankAccountParam);
       if (account) {
         setBankAccount(account);
-      } else if (!isCreatingAccount) {
+      } else {
         const ibanIsValid = Validations.Iban(allowedCountries).validate(bankAccountParam);
-        if (ibanIsValid !== true) {
-          setErrorMessage(`Invalid IBAN: ${ibanIsValid}`);
-          return;
-        }
-
-        setIsCreatingAccount(true);
-        createAccount({ iban: bankAccountParam })
-          .then(setBankAccount)
-          .catch((error) => setErrorMessage(`Failed to create bank account: ${error.message}`))
-          .finally(() => setIsCreatingAccount(false));
+        if (ibanIsValid !== true) setErrorMessage(`Invalid IBAN: ${ibanIsValid}`);
       }
     }
   }, [bankAccountParam, getAccount, bankAccounts, allowedCountries]);
+
+  const bankAccountParamToConfirm =
+    !bankAccount &&
+    bankAccountParam &&
+    bankAccounts !== undefined &&
+    !getAccount(bankAccounts, bankAccountParam) &&
+    Validations.Iban(allowedCountries).validate(bankAccountParam) === true
+      ? bankAccountParam
+      : undefined;
 
   useEffect(() => {
     if (!paymentInfo || isLoading) return;
@@ -129,6 +142,7 @@ export default function SellInfoScreen(): JSX.Element {
       getTransactionByRequestId(paymentInfo.id)
         .then((tx) => {
           setSellTxId(tx.inputTxId);
+          setConfirmedPaymentInfo(paymentInfo);
           setShowsCompletion(true);
           clearInterval(checkTransactionInterval);
         })
@@ -142,9 +156,11 @@ export default function SellInfoScreen(): JSX.Element {
     };
   }, [paymentInfo, isLoading]);
 
+  // A payment that may be on its way keeps its order: the polling above waits for it, and a new quote would watch
+  // another order.
   useEffect(() => {
-    if (remainingSeconds <= 1) fetchData();
-  }, [remainingSeconds]);
+    if (remainingSeconds <= 1 && !isProcessing && !showsCompletion && !paymentMayBeSent) fetchData();
+  }, [remainingSeconds, isProcessing]);
 
   useEffect(() => fetchData(), [asset, currency, bankAccount, amountIn, amountOut]);
 
@@ -166,8 +182,8 @@ export default function SellInfoScreen(): JSX.Element {
     };
     if (amountIn) {
       request.amount = +amountIn;
-    } else if (amountOut) {
-      request.targetAmount = +amountOut;
+    } else {
+      request.targetAmount = Number(amountOut);
     }
 
     setIsLoading(true);
@@ -182,6 +198,9 @@ export default function SellInfoScreen(): JSX.Element {
   }
 
   function validateSell(sell: Sell): Sell | undefined {
+    setCustomAmountError(undefined);
+    setKycError(undefined);
+
     switch (sell.error) {
       case TransactionError.AMOUNT_TOO_LOW:
         setCustomAmountError(
@@ -214,28 +233,54 @@ export default function SellInfoScreen(): JSX.Element {
       case TransactionError.TRADING_NOT_ALLOWED:
       case TransactionError.RECOMMENDATION_REQUIRED:
       case TransactionError.EMAIL_REQUIRED:
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
         setKycError(sell.error);
         return undefined;
     }
-
-    setCustomAmountError(undefined);
-    setKycError(undefined);
 
     return sell;
   }
 
   async function handleNext(paymentInfo: Sell): Promise<void> {
-    setIsProcessing(true);
+    if (canSendTransaction() && !activeWallet) {
+      closeServices({ type: CloseType.SELL, isComplete: false, sell: paymentInfo }, false);
+      return;
+    }
 
-    if (canSendTransaction() && !activeWallet)
-      return closeServices({ type: CloseType.SELL, isComplete: false, sell: paymentInfo }, false);
+    setIsProcessing(true);
+    setPaymentError(undefined);
 
     try {
       if (canSendTransaction()) await sendTransaction(paymentInfo).then(setSellTxId);
+      setConfirmedPaymentInfo(paymentInfo);
       setShowsCompletion(true);
+    } catch (error) {
+      showPaymentFailure(error);
     } finally {
       setIsProcessing(false);
     }
+  }
+
+  // A failed wallet payment, as /sell shows it (sell.screen.tsx showPaymentFailure and showFinalFailure). A rejection
+  // in the wallet keeps the customer on the order. The passkey wallet names the cause under the button and keeps the
+  // order and its rate: wallet-api's sentence or the text of the error's code (the device's refusals before the
+  // signature included), else the general failure; nothing was signed or sent, and the next click prepares a new
+  // payment. A signed payment whose submit got no answer (submit-unknown) may be on its way: its sentence stays and the
+  // button goes, so that no second payment follows; the polling above shows the completion once it arrives. Another
+  // wallet shows the manual transfer, whose Retry loads the order again.
+  function showPaymentFailure(error: unknown): void {
+    if (hasUserRejectedCode(error)) return;
+    if (activeWallet !== WalletType.PASSKEY) {
+      setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
+      return;
+    }
+    if (submitFailureCode(error)) {
+      setPaymentError(translate('screens/home', paymentFailure(error).text));
+      if (submitFailureCode(error) === 'submit-unknown') setPaymentMayBeSent(true);
+      return;
+    }
+    const cause = paymentCause(error);
+    setPaymentError(cause ? translate('screens/home', cause) : translate('screens/sell', WALLET_SELL_FAILED));
   }
 
   function getPaymentInfoString(paymentInfo: Sell, selectedBankAccount: BankAccount): string {
@@ -246,12 +291,12 @@ export default function SellInfoScreen(): JSX.Element {
     );
   }
 
-  useLayoutOptions({ textStart: true, backButton: false });
+  useLayoutOptions({ textStart: true });
 
   return (
     <>
-      {showsCompletion && paymentInfo ? (
-        <SellCompletion paymentInfo={paymentInfo} navigateOnClose={false} txId={sellTxId} />
+      {showsCompletion && confirmedPaymentInfo ? (
+        <SellCompletion paymentInfo={confirmedPaymentInfo} navigateOnClose={false} txId={sellTxId} />
       ) : errorMessage ? (
         <StyledVerticalStack center className="text-center">
           <ErrorHint message={errorMessage} />
@@ -264,19 +309,23 @@ export default function SellInfoScreen(): JSX.Element {
             color={StyledButtonColor.STURDY_WHITE}
           />
         </StyledVerticalStack>
-      ) : !paymentInfo ? (
-        <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : customAmountError ? (
         <>
           <StyledInfoText invertedIcon>{customAmountError}</StyledInfoText>
-          <StyledButton
-            width={StyledButtonWidth.FULL}
-            label={translate('general/actions', 'Close')}
-            onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
-          />
+          {partnerClose && (
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('general/actions', 'Close')}
+              onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
+            />
+          )}
         </>
       ) : kycError ? (
         <QuoteErrorHint type={TransactionType.SELL} error={kycError} />
+      ) : bankAccountParamToConfirm ? (
+        <BankAccountParamConfirmation iban={bankAccountParamToConfirm} onConfirmed={setBankAccount} />
+      ) : !paymentInfo ? (
+        <StyledLoadingSpinner size={SpinnerSize.LG} />
       ) : (
         bankAccount &&
         paymentInfo && (
@@ -352,7 +401,7 @@ export default function SellInfoScreen(): JSX.Element {
                   />
                 </div>
 
-                {canSendTransaction() && (
+                {canSendTransaction() && !paymentMayBeSent && (
                   <div className="pt-2 w-full leading-none">
                     <StyledButton
                       width={StyledButtonWidth.FULL}
@@ -363,6 +412,11 @@ export default function SellInfoScreen(): JSX.Element {
                       isLoading={isProcessing}
                     />
                   </div>
+                )}
+                {paymentError && (
+                  <p role="alert" className="pt-2 w-full text-left text-dfxRed-150" data-testid="sell-info-payment-error">
+                    {paymentError}
+                  </p>
                 )}
               </>
             )}

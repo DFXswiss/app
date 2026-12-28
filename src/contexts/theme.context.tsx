@@ -1,8 +1,8 @@
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, PropsWithChildren, type JSX, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import { useStore } from '../hooks/store.hook';
 
-// Brand-aligned dark palette tokens for use in inline styles where Tailwind classes are not practical.
-// Light tokens mirror the values previously hardcoded throughout dashboard components.
+// The palette for inline styles, where Tailwind classes are not practical. The light values are the ones the dashboard
+// always used; the dark values are colours of tailwind.config.js.
 export interface ThemeTokens {
   background: string;
   surface: string;
@@ -36,68 +36,37 @@ interface ThemeContextInterface {
   tokens: ThemeTokens;
 }
 
-const ThemeContext = createContext<ThemeContextInterface | undefined>(undefined);
+// Without a provider the theme is light: the widget lives on a partner's page and never has a dark mode.
+const ThemeContext = createContext<ThemeContextInterface>({
+  isDark: false,
+  setDark: () => undefined,
+  tokens: LIGHT_TOKENS,
+});
 
 export function useThemeContext(): ThemeContextInterface {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) throw new Error('useThemeContext must be used within ThemeContextProvider');
-  return ctx;
+  return useContext(ThemeContext);
 }
 
-// Reads dark-mode preference from URL (?dark=1, ?dark=0, ?theme=dark, ?theme=light) and persists it.
-// Once consumed, the URL param is removed so the rest of the app sees a clean URL.
-function readUrlOverride(): boolean | undefined {
-  if (typeof window === 'undefined') return undefined;
-
-  const params = new URLSearchParams(window.location.search);
-  const dark = params.get('dark');
-  const theme = params.get('theme');
-
-  let value: boolean | undefined;
-  if (dark != null) value = dark === '1' || dark.toLowerCase() === 'true';
-  else if (theme != null) value = theme.toLowerCase() === 'dark';
-
-  if (value === undefined) return undefined;
-
-  params.delete('dark');
-  params.delete('theme');
-  const newSearch = params.toString();
-  const newUrl =
-    window.location.pathname + (newSearch ? `?${newSearch}` : '') + window.location.hash;
-  window.history.replaceState(undefined, '', newUrl);
-
-  return value;
-}
-
+/**
+ * The theme of the standalone app (Main.tsx). It starts with the stored choice, which a link parameter may have written
+ * just before (util/theme-url.ts), and carries it as the class `dark` on html and body.
+ */
 export function ThemeContextProvider({ children }: PropsWithChildren): JSX.Element {
-  const { darkMode: storedDarkMode } = useStore();
+  const { darkMode } = useStore();
+  const [isDark, setIsDark] = useState(() => darkMode.get() ?? false);
 
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    const fromUrl = readUrlOverride();
-    if (fromUrl !== undefined) {
-      storedDarkMode.set(fromUrl);
-      return fromUrl;
-    }
-    return storedDarkMode.get() ?? false;
-  });
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const body = document.body;
-    if (isDark) {
-      root.classList.add('dark');
-      body.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-      body.classList.remove('dark');
-    }
+  // Before the first paint, so a dark page does not flash white.
+  useLayoutEffect(() => {
+    const elements = [document.documentElement, document.body];
+    elements.forEach((element) => element.classList.toggle('dark', isDark));
+    return () => elements.forEach((element) => element.classList.remove('dark'));
   }, [isDark]);
 
   const context = useMemo<ThemeContextInterface>(
     () => ({
       isDark,
-      setDark: (value: boolean) => {
-        storedDarkMode.set(value);
+      setDark: (value) => {
+        darkMode.set(value);
         setIsDark(value);
       },
       tokens: isDark ? DARK_TOKENS : LIGHT_TOKENS,

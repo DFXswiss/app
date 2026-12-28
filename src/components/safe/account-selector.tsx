@@ -1,9 +1,10 @@
+import { CustodyAccount } from '@dfx.swiss/react';
 import { Form, StyledDropdown } from '@dfx.swiss/react-components';
 import { useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { CustodyAccount } from 'src/dto/safe.dto';
 import { canActOn } from 'src/util/safe-account';
+import { deepEqual } from 'src/util/utils';
 
 interface AccountSelectorFormData {
   account: CustodyAccount;
@@ -29,7 +30,8 @@ export function AccountSelector({ accounts, selected, onSelect }: AccountSelecto
   }, [selected, setValue]);
 
   useEffect(() => {
-    if (selectedValue && selectedValue !== selected) onSelect(selectedValue);
+    // by content: the form hands out copies of its values, never the account object itself
+    if (!deepEqual(selectedValue, selected)) onSelect(selectedValue);
   }, [selectedValue, selected, onSelect]);
 
   if (accounts.length <= 1) return null;
@@ -42,9 +44,9 @@ export function AccountSelector({ accounts, selected, onSelect }: AccountSelecto
         smallLabel
         items={accounts}
         labelFunc={(account) => account.title}
-        // Labelled by the same predicate the screen acts on: a mandate over someone else's
-        // account cannot transact either, and an entry that looks fully usable but silently
-        // drops the transaction area on selection is worse than one that says so upfront.
+        // Labelled by the same predicate the screen acts on: View only when the caller cannot
+        // act (Read, own or foreign). A write mandate is no longer View only, because orders
+        // now go through the account resource.
         descriptionFunc={(account) => (canActOn(account) ? '' : translate('screens/safe', 'View only'))}
       />
     </Form>

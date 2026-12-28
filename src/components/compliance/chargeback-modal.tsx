@@ -11,14 +11,18 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
 import { RefundDataTable } from 'src/components/refund/refund-data-table';
+import { SubmitReason } from 'src/components/submit-reason';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { TransactionRefundData, useCompliance } from 'src/hooks/compliance.hook';
+import { useCountryField } from 'src/hooks/country-field.hook';
+import { apiRejectionCode } from 'src/util/known-rejections';
+import { mapRefundApiError } from 'src/util/refund-error';
 import { ZipValidation } from 'src/util/validation-rules';
 
 interface ChargebackModalProps {
@@ -42,6 +46,17 @@ interface ChargebackFormData {
 
 type RefundMode = 'bank' | 'crypto' | 'card';
 
+interface ModalError {
+  message: string;
+  code?: string; // the API's code, so ErrorHint shows the hint of a known refusal (e.g. BIC_NOT_ALLOWED)
+}
+
+function refundError(e: unknown, fallback: string, translate: (ns: string, key: string) => string): ModalError {
+  const raw = e instanceof Error ? e.message : fallback;
+  const mapped = mapRefundApiError(raw);
+  return { message: mapped !== raw.trim() ? translate('screens/compliance', mapped) : raw, code: apiRejectionCode(e) };
+}
+
 function getRefundMode(transactionType?: string, sourceType?: string): RefundMode {
   if (transactionType === 'BuyFiat') return 'crypto';
   if (sourceType === 'CryptoInput') return 'crypto';
@@ -58,12 +73,13 @@ export function ChargebackModal({
   onSuccess,
 }: ChargebackModalProps): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
   const { getTransactionRefundData, chargebackTransaction } = useCompliance();
   const { rootRef } = useLayoutContext();
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<ModalError>();
   const [refundData, setRefundData] = useState<TransactionRefundData>();
   const [manualAmount, setManualAmount] = useState<string>('');
 
@@ -72,7 +88,7 @@ export function ChargebackModal({
   const {
     control,
     handleSubmit,
-    formState: { isValid, errors },
+    formState: { errors, isSubmitted },
     setValue,
     reset,
   } = useForm<ChargebackFormData>({ mode: 'onTouched' });
@@ -114,7 +130,7 @@ export function ChargebackModal({
         if (data.refundTarget) setValue('refundAddress', data.refundTarget);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load refund data');
+      setError(refundError(e, 'Failed to load refund data', translate));
     } finally {
       setIsLoading(false);
     }
@@ -147,7 +163,7 @@ export function ChargebackModal({
       });
       onSuccess();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Chargeback failed');
+      setError(refundError(e, 'Chargeback failed', translate));
     } finally {
       setIsSubmitting(false);
     }
@@ -178,8 +194,14 @@ export function ChargebackModal({
   if (!isOpen) return <></>;
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} variant="dialog">
-      <div className="bg-white rounded-lg shadow-sm p-6 max-w-lg mx-auto w-full">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      variant="dialog"
+      maxWidthClass="max-w-lg"
+      label={translate('screens/payment', 'Transaction refund')}
+    >
+      <div className="px-6 pb-6">
         <h2 className="text-lg font-semibold text-dfxBlue-800 mb-4 text-left">
           {translate('screens/payment', 'Transaction refund')}
         </h2>
@@ -190,13 +212,7 @@ export function ChargebackModal({
           </div>
         ) : !refundData ? (
           <StyledVerticalStack gap={4} full>
-            {error && <ErrorHint message={error} />}
-            <StyledButton
-              label={translate('general/actions', 'Close')}
-              onClick={handleClose}
-              width={StyledButtonWidth.FULL}
-              color={StyledButtonColor.STURDY_WHITE}
-            />
+            {error && <ErrorHint message={error.message} code={error.code} />}
           </StyledVerticalStack>
         ) : (
           <StyledVerticalStack gap={4} full>
@@ -266,12 +282,7 @@ export function ChargebackModal({
                       name="creditorCountry"
                       label={translate('screens/kyc', 'Country')}
                       placeholder={translate('general/actions', 'Select') + '...'}
-                      items={allowedCountries ?? []}
-                      labelFunc={(item) => item.name}
-                      filterFunc={(i, s) =>
-                        !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))
-                      }
-                      matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+                      {...countryField}
                       full
                       smallLabel
                     />
@@ -325,7 +336,7 @@ export function ChargebackModal({
                     )}
                 </div>
 
-                {error && <ErrorHint message={error} />}
+                {error && <ErrorHint message={error.message} code={error.code} />}
 
                 <div className="flex gap-2 w-full">
                   <StyledButton
@@ -336,18 +347,19 @@ export function ChargebackModal({
                     disabled={isSubmitting}
                   />
                   <StyledButton
+                    className="dfx-wallet-danger"
                     type="submit"
                     label={translate('general/actions', 'Confirm refund')}
                     onClick={handleSubmit(onSubmit)}
                     width={StyledButtonWidth.FULL}
                     disabled={
-                      !isValid ||
-                      (manualAmount !== '' &&
-                        (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount))
+                      manualAmount !== '' &&
+                      (parseFloat(manualAmount) <= 0 || parseFloat(manualAmount) > refundData.inputAmount)
                     }
                     isLoading={isSubmitting}
                   />
                 </div>
+                <SubmitReason isSubmitted={isSubmitted} errors={errors} />
               </StyledVerticalStack>
             </Form>
           </StyledVerticalStack>

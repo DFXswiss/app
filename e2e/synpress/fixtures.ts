@@ -1,15 +1,15 @@
 /**
- * Synpress Test Fixtures
+ * MetaMask Test Fixtures
  *
  * Reusable fixtures for EIP-5792 E2E tests with MetaMask.
  */
 
-import { testWithSynpress } from '@synthetixio/synpress';
-import { MetaMask, metaMaskFixtures } from '@synthetixio/synpress/playwright';
+import type { Page, Response } from '@playwright/test';
 import basicSetup, { WALLET_PASSWORD } from '../../test/wallet-setup/basic.setup';
+import { MetaMask, metaMaskFixtures } from './metamask-driver';
 
-// Create base test with Synpress and MetaMask fixtures
-export const test = testWithSynpress(metaMaskFixtures(basicSetup));
+// Create base test with the MetaMask fixtures
+export const test = metaMaskFixtures(basicSetup);
 
 // Extended test with pre-configured MetaMask instance
 export const testWithMetaMask = test.extend<{ metamask: MetaMask }>({
@@ -32,13 +32,30 @@ export const SUPPORTED_CHAINS = [
   { name: 'Gnosis', chainId: 100, chainHex: '0x64' },
 ];
 
+function isDfxAuthResponse(response: Response): boolean {
+  return response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/auth';
+}
+
 /**
  * Helper to connect wallet to the DFX app
  */
-export async function connectWallet(
-  page: any,
-  metamask: MetaMask,
-): Promise<void> {
+export async function connectWallet(page: Page, metamask: MetaMask): Promise<void> {
+  const cryptoWalletTile = page.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
+  if (await cryptoWalletTile.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await cryptoWalletTile.click();
+  }
+
+  const metamaskTile = page.locator('[data-dfx-tile="metamask"]').first();
+  if (await metamaskTile.isVisible({ timeout: 5000 }).catch(() => false)) {
+    await metamaskTile.click();
+    await metamask.connectToDapp();
+    const auth = page.waitForResponse(isDfxAuthResponse, { timeout: 30000 });
+    await metamask.confirmSignature();
+    const response = await auth;
+    if (!response.ok()) throw new Error(`DFX login failed: POST /v1/auth returned ${response.status()}`);
+    return;
+  }
+
   const connectButton = page.locator('button:has-text("Wallet"), button:has-text("Connect"), button:has-text("Verbinden")').first();
 
   if (await connectButton.isVisible({ timeout: 5000 }).catch(() => false)) {

@@ -1,4 +1,5 @@
-import { walletConnect } from '@wagmi/connectors';
+// the subpath, not the package root: the root re-exports every connector, and those reach SDKs this app does not install
+import { walletConnect } from '@wagmi/connectors/walletConnect';
 import { createConfig, http } from '@wagmi/core';
 import { arbitrum, base, bsc, mainnet, optimism, polygon, type Chain } from '@wagmi/core/chains';
 

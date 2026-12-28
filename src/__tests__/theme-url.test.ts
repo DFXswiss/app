@@ -1,0 +1,47 @@
+import { consumeThemeUrl } from '../util/theme-url';
+
+const STATE = { idx: 3 };
+
+function consume(url: string): { url: string; stored: string | null } {
+  window.history.replaceState(STATE, '', url);
+  consumeThemeUrl();
+  const { pathname, search, hash } = window.location;
+  return { url: `${pathname}${search}${hash}`, stored: window.localStorage.getItem('dfx.srv.darkMode') };
+}
+
+describe('consumeThemeUrl', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it.each([
+    ['?dark=1', 'true'],
+    ['?dark=true', 'true'],
+    ['?dark=TRUE', 'true'],
+    ['?dark=0', 'false'],
+    ['?dark=false', 'false'],
+    ['?theme=dark', 'true'],
+    ['?theme=light', 'false'],
+    ['?theme=light&dark=1', 'true'],
+    ['?theme=dark&dark=0', 'false'],
+  ])('stores the theme of %s as %s and removes it from the address', (search, stored) => {
+    expect(consume(`/buy${search}`)).toEqual({ url: '/buy', stored });
+  });
+
+  it('keeps every other parameter, the hash and the history state as they are', () => {
+    expect(consume('/buy?a=x%20y&dark=1&b=1+2&c&theme=dark#part')).toEqual({
+      url: '/buy?a=x%20y&b=1+2&c#part',
+      stored: 'true',
+    });
+    expect(window.history.state).toEqual(STATE);
+  });
+
+  it.each(['', '?lang=en', '?theme=blue', '?dark=', '?dark', '?theme=constructor'])(
+    'leaves an address without a theme alone: %j',
+    (search) => {
+      expect(consume(`/buy${search}`)).toEqual({ url: `/buy${search}`, stored: null });
+    },
+  );
+
+  it('leaves the value that names no theme next to one that does', () => {
+    expect(consume('/buy?dark=1&theme=blue')).toEqual({ url: '/buy?theme=blue', stored: 'true' });
+  });
+});

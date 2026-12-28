@@ -1,6 +1,7 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo } from 'react';
-import Chart from 'react-apexcharts';
+import { chartTheme } from 'src/components/dashboard/chart-theme';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { FinancialChangesEntry } from 'src/dto/dashboard.dto';
 import { TimeRange } from 'src/util/chart';
 
@@ -22,11 +23,10 @@ function makeBaseOptions(timeRange?: TimeRange, dark?: boolean): ApexOptions {
       zoom: { enabled: true },
       background: '0',
     },
-    theme: { mode: dark ? 'dark' : 'light' },
+    ...chartTheme(dark),
     stroke: { width: 2, curve: 'smooth' },
     dataLabels: { enabled: false },
     fill: { type: 'gradient', gradient: { opacityFrom: 0.3, opacityTo: 0.05 } },
-    grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
     xaxis: {
       type: 'datetime',
       labels: { datetimeUTC: false, format: isShortRange ? 'dd MMM HH:mm' : 'dd MMM yy' },
@@ -104,7 +104,7 @@ export function FinancialChangesMinusChart({ entries, timeRange, dark, onDetails
             className="text-xs font-medium px-3 py-1 rounded"
             style={{
               color: dark ? '#93c5fd' : '#3b82f6',
-              background: dark ? '#082948' : '#eff6ff',
+              background: dark ? '#0A355C' : '#eff6ff',
             }}
           >
             Details

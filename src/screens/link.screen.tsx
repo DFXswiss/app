@@ -2,7 +2,6 @@ import {
   ApiError,
   KycContactData,
   KycInfo,
-  KycLevel,
   KycSession,
   KycStepSession,
   KycStepStatus,
@@ -25,18 +24,52 @@ import {
   StyledLoadingSpinner,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from '../components/error-hint';
+import { AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
 import { useSettingsContext } from '../contexts/settings.context';
 import { useLayoutOptions } from '../hooks/layout-config.hook';
+import { useMergedAccount } from 'src/hooks/merged-account.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { appOrigin } from '../util/app-origin';
+import { kycDataFacts } from '../util/customer-kyc-capability.util';
+import { APP_PARAM_URL_NAMES } from '../util/app-param-names';
+import { LOGIN_PARAMS } from '../util/login-params';
+import { loginRedirectParams } from '../util/login-redirect';
+import { relativeUrl } from '../util/utils';
+
+type ContactDataWithReturn = KycContactData & { redirectUri?: string };
+
+// Page parameters the return page does not get back: the partner redirect URI (loginRedirectParams adds the one of
+// this session) and the personal data a partner can prefill. LOGIN_PARAMS are left out by their URL name.
+const RETURN_EXCLUDED_PARAMS = new Set<keyof AppParams>([
+  'redirectUri',
+  'mail',
+  'accountType',
+  'firstName',
+  'lastName',
+  'street',
+  'houseNumber',
+  'zip',
+  'city',
+  'country',
+  'organizationName',
+  'organizationStreet',
+  'organizationHouseNumber',
+  'organizationZip',
+  'organizationCity',
+  'organizationCountry',
+  'phone',
+]);
 
 export default function LinkScreen(): JSX.Element {
   const { translate, translateError } = useSettingsContext();
   const { getKycInfo, continueKyc, setContactData } = useKyc();
   const { user, reloadUser } = useUserContext();
   const { navigate, goBack: navigateBack } = useNavigation();
+  const { handleMergedError } = useMergedAccount();
+  const { redirectPath, params, isWidget, widgetPersonalIban } = useAppHandlingContext();
 
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -49,30 +82,58 @@ export default function LinkScreen(): JSX.Element {
 
   useEffect(() => {
     if (!kycCode) return;
+    // Local per-run flag, not a ref: a ref shared across effect re-runs would be reset to
+    // false by a newer run while an older run's request is still in flight, un-cancelling it.
+    let cancelled = false;
+
+    function handleInitial(info: KycInfo) {
+      // an account whose contact data is already complete has nothing to link (fact of the KYC info answer)
+      if (kycDataFacts(info).contactDataComplete || !kycCode) {
+        goBack();
+      } else {
+        return continueKyc(kycCode, false)
+          .then((session) => {
+            if (cancelled) return;
+            handleReload(session);
+          })
+          .catch((error: ApiError) => {
+            if (cancelled) return;
+            if (handleMergedError(error)) return;
+            setError(error.message ?? 'Unknown error');
+          });
+      }
+    }
 
     getKycInfo(kycCode)
-      .then(handleInitial)
-      .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
-      .finally(() => setIsLoading(false));
+      .then((info) => {
+        if (cancelled) return;
+        return handleInitial(info);
+      })
+      .catch((error: ApiError) => {
+        if (cancelled) return;
+        if (handleMergedError(error)) return;
+        setError(error.message ?? 'Unknown error');
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [kycCode]);
 
-  function handleInitial(info: KycInfo) {
-    if (info.kycLevel > 0 || !kycCode) {
-      goBack();
-    } else {
-      return continueKyc(kycCode, false)
-        .then(handleReload)
-        .catch((error: ApiError) => setError(error.message ?? 'Unknown error'));
-    }
-  }
-
   function handleReload(info: KycSession) {
-    if (info.kycLevel === KycLevel.Link) {
-      // no account found
-      linkFailed();
-    } else if (info.kycLevel > KycLevel.Link) {
+    // facts of the KYC session answer: the personal data came with an account merged into this one, contact data
+    // alone means no account was found for the mail
+    const facts = kycDataFacts(info);
+    if (facts.personalDataComplete) {
       // merged
       goBack();
+    } else if (facts.contactDataComplete) {
+      // no account found
+      linkFailed();
     } else if (info.currentStep?.status === KycStepStatus.FAILED) {
       setShowLinkHint(true);
     } else {
@@ -96,14 +157,36 @@ export default function LinkScreen(): JSX.Element {
     formState: { isValid, errors },
   } = useForm<KycContactData>({ mode: 'onTouched' });
 
+  function returnUri(): string | undefined {
+    if (!redirectPath) return undefined;
+
+    const query = loginRedirectParams({ isWidget, widgetPersonalIban }, (window as Window).location.search);
+    // Every page parameter the app read, under the URL name it read it from, so the return page starts the same flow.
+    Object.entries(params).forEach(([key, value]) => {
+      const name = APP_PARAM_URL_NAMES[key as keyof typeof APP_PARAM_URL_NAMES];
+      if (!value || !name || RETURN_EXCLUDED_PARAMS.has(key as keyof AppParams) || LOGIN_PARAMS.includes(name)) return;
+      query.set(name, value);
+    });
+
+    const target = new URL(relativeUrl({ path: redirectPath, params: query }), appOrigin());
+    LOGIN_PARAMS.forEach((name) => target.searchParams.delete(name));
+    return target.href;
+  }
+
   function onSubmit(data: KycContactData) {
     if (!contactStep?.session || !kycCode) return;
 
+    const redirectUri = returnUri();
+    const contactData: ContactDataWithReturn = redirectUri ? { ...data, redirectUri } : data;
+
     setIsUpdating(true);
     setError(undefined);
-    setContactData(kycCode, contactStep.session.url, data)
+    setContactData(kycCode, contactStep.session.url, contactData)
       .then((r) => (isStepDone(r) ? linkFailed() : setShowLinkHint(true)))
-      .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
+      .catch((error: ApiError) => {
+        if (handleMergedError(error)) return;
+        setError(error.message ?? 'Unknown error');
+      })
       .finally(() => setIsUpdating(false));
   }
 

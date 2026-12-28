@@ -289,7 +289,7 @@ test.describe('Wallet 2 - Sepolia Gasless USDT Sell (Real MetaMask)', () => {
   test.skip('should sell USDT on Sepolia without ETH (gasless flow)', async ({ page, metamask, metamaskPage }) => {
     /**
      * NOTE: This test requires MetaMask to be configured with Wallet 2's derivation path
-     * The current Synpress setup only supports the default (first) wallet.
+     * The current MetaMask setup (custom-fixtures.ts) only supports the default (first) wallet.
      *
      * To fully test gasless flow:
      * 1. Configure MetaMask with the second account (m/44'/60'/0'/0/0)

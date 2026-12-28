@@ -1,17 +1,11 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Performance', () => {
-  test('homepage should load within acceptable time', async ({ page }) => {
-    const startTime = Date.now();
-    
-    await page.goto('/');
+  // No test judges a time: the load time of a page is judged only by the measurement of docs/response-times.csv.
+  test('homepage loads', async ({ page }) => {
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
-    
-    const loadTime = Date.now() - startTime;
-    
-    // Seite sollte innerhalb von 10 Sekunden laden
-    expect(loadTime).toBeLessThan(10000);
-    console.log(`Homepage load time: ${loadTime}ms`);
+    await expect(page.locator('body')).toBeVisible();
   });
 
   test('should not have console errors on homepage', async ({ page }) => {
@@ -23,7 +17,7 @@ test.describe('Performance', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Filtere bekannte/akzeptable Fehler heraus
@@ -52,7 +46,7 @@ test.describe('Performance', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     expect(pageErrors).toHaveLength(0);
@@ -69,7 +63,7 @@ test.describe('Network Requests', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Es sollten API-Aufrufe gemacht werden
@@ -85,7 +79,7 @@ test.describe('Network Requests', () => {
       }
     });
     
-    await page.goto('/');
+    await page.goto('/?lang=en');
     await page.waitForLoadState('networkidle');
     
     // Filtere bekannte 404s heraus (z.B. optionale Ressourcen)

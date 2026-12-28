@@ -1,4 +1,4 @@
-import { ApiError, Asset, UserAddress, Utils, Validations, useUserContext } from '@dfx.swiss/react';
+import { ApiError, Asset, CustodyOrder, UserAddress, Utils, Validations, useUserContext } from '@dfx.swiss/react';
 import {
   AlignContent,
   Form,
@@ -14,12 +14,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useOrderUIContext } from 'src/contexts/order-ui.context';
+import { useSafeForm } from 'src/contexts/safe.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
-import { OrderPaymentInfo } from 'src/dto/order.dto';
 import { SafeOperationType } from 'src/dto/safe.dto';
 import useDebounce from 'src/hooks/debounce.hook';
-import { useSafe } from 'src/hooks/safe.hook';
 import { blankedAddress, findCustodyBalanceString } from 'src/util/utils';
 import { AssetInput } from '../order/asset-input';
 
@@ -32,10 +31,10 @@ interface SendFormData {
 export const SendInterface = () => {
   const { translate, translateError } = useSettingsContext();
   const { width } = useWindowContext();
-  const { sendableAssets, fetchSendInfo, confirmSend, portfolio, custodyBlockchains } = useSafe();
+  const { sendableAssets, fetchSendInfo, confirmSend, portfolio, custodyBlockchains } = useSafeForm();
   const { setCompletionType } = useOrderUIContext();
 
-  const [quote, setQuote] = useState<OrderPaymentInfo>();
+  const [quote, setQuote] = useState<CustodyOrder>();
   const [isFetchingQuote, setIsFetchingQuote] = useState(false);
   const [error, setError] = useState<string>();
   const { user } = useUserContext();
@@ -76,7 +75,6 @@ export const SendInterface = () => {
 
   useEffect(() => {
     if (!debouncedData?.sendAsset || !debouncedData.sendAmount || !debouncedData.address?.address) return;
-    if (!debouncedData.address.blockchains?.length) return;
 
     setIsFetchingQuote(true);
     setError(undefined);
@@ -102,7 +100,8 @@ export const SendInterface = () => {
   );
 
   async function onConfirmSend(): Promise<void> {
-    await confirmSend();
+    if (!(await confirmSend())) return;
+
     setCompletionType(SafeOperationType.SEND);
     setQuote(undefined);
   }
@@ -138,7 +137,7 @@ export const SendInterface = () => {
 
         {error && <div className="text-sm text-center text-dfxRed-100">{error}</div>}
 
-        {quote?.paymentInfo && (
+        {quote?.paymentInfo && debouncedData?.address && (
           <StyledVerticalStack gap={3} full>
             <StyledInfoText>
               {translate('screens/safe', 'Please verify the address and confirm to withdraw your assets.')}
@@ -149,7 +148,7 @@ export const SendInterface = () => {
                 {quote.paymentInfo.amount} {quote.paymentInfo.sourceAsset}
               </StyledDataTableRow>
               <StyledDataTableRow label={translate('screens/safe', 'Destination address')}>
-                <p className="break-all">{blankedAddress(debouncedData?.address?.address ?? '', { width })}</p>
+                <p className="break-all">{blankedAddress(debouncedData.address.address, { width })}</p>
               </StyledDataTableRow>
               <StyledDataTableRow label={translate('screens/safe', 'Blockchain')}>
                 <p>{data.sendAsset?.blockchain}</p>

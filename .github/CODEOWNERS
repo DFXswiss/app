@@ -1,5 +1,9 @@
-# Code Owners for DFXswiss/services
+# Code Owners for DFXswiss/app
 # These users must approve all pull requests to protected branches
 
 # Default owners for everything in the repo
 * @davidleomay @TaprootFreak
+
+# Where each full-stack spec file runs (ci, dev, stg, prd), and what a run on dev, stg or prd may send
+/e2e-stack/test-environments.json @davidleomay @TaprootFreak
+/e2e-stack/allowed-requests.json @davidleomay @TaprootFreak

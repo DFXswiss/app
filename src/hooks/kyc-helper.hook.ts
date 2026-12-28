@@ -71,6 +71,7 @@ export function useKycHelper(): KycHelperInterface {
     [KycStepName.AUTHORITY]: 'Power of Attorney',
     [KycStepName.BENEFICIAL_OWNER]: 'Beneficial owners',
     [KycStepName.OPERATIONAL_ACTIVITY]: 'Operational activity',
+    [KycStepName.TAX_RESIDENCE]: 'Tax residence',
     [KycStepName.IDENT]: 'Identification',
     [KycStepName.FINANCIAL_DATA]: 'Additional data',
     [KycStepName.ADDITIONAL_DOCUMENTS]: 'Additional documents',
@@ -135,13 +136,14 @@ export function useKycHelper(): KycHelperInterface {
 
   const isComplete = user && user.kyc.level >= KycLevel.Completed;
 
-  function start() {
+  function start(): void {
     navigate('/kyc');
   }
 
-  function startStep(stepName: KycStepName, stepType?: KycStepType) {
+  function startStep(stepName: KycStepName, stepType?: KycStepType): void {
     const step = stepName + (stepType ? `/${stepType}` : '');
-    navigate({ pathname: '/kyc', search: `step=${step}` });
+    // the router state marks the step as started inside the app by this account, so the KYC screen does not ask again
+    navigate({ pathname: '/kyc', search: `step=${step}` }, { state: { kycStep: step, kycOwner: user?.kyc.hash } });
   }
 
   // formatting

@@ -1,137 +1,69 @@
 import { act, renderHook } from '@testing-library/react';
-import { PropsWithChildren } from 'react';
+import { type JSX, PropsWithChildren } from 'react';
 import { ThemeContextProvider, useThemeContext } from '../contexts/theme.context';
 
-const localStorageMock = (() => {
-  let store: Record<string, string> = {};
-  return {
-    getItem: (key: string) => store[key] || null,
-    setItem: (key: string, value: string) => {
-      store[key] = value;
-    },
-    removeItem: (key: string) => {
-      delete store[key];
-    },
-    clear: () => {
-      store = {};
-    },
-  };
-})();
-
-Object.defineProperty(window, 'localStorage', { value: localStorageMock });
-
-function setUrl(search: string) {
-  window.history.replaceState(undefined, '', `/${search}`);
-}
+const KEY = 'dfx.srv.darkMode';
 
 function wrapper({ children }: PropsWithChildren): JSX.Element {
   return <ThemeContextProvider>{children}</ThemeContextProvider>;
 }
 
+function themedElements(): boolean[] {
+  return [document.documentElement, document.body].map((element) => element.classList.contains('dark'));
+}
+
 describe('ThemeContext', () => {
-  beforeEach(() => {
-    localStorageMock.clear();
-    document.documentElement.classList.remove('dark');
-    document.body.classList.remove('dark');
-    setUrl('');
+  beforeEach(() => window.localStorage.clear());
+
+  it.each([null, 'false'])('is light when %j is stored', (stored) => {
+    if (stored) window.localStorage.setItem(KEY, stored);
+
+    const { result } = renderHook(() => useThemeContext(), { wrapper });
+
+    expect(result.current.isDark).toBe(false);
+    expect(result.current.tokens).toMatchObject({ background: '#ffffff', textPrimary: '#111827' });
+    expect(themedElements()).toEqual([false, false]);
   });
 
-  describe('initial state', () => {
-    it('defaults to light mode when nothing is set', () => {
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(false);
-      expect(document.documentElement.classList.contains('dark')).toBe(false);
-    });
+  it('is dark when dark is stored, and takes the class away with the app', () => {
+    window.localStorage.setItem(KEY, 'true');
 
-    it('restores dark mode from localStorage', () => {
-      localStorageMock.setItem('dfx.srv.darkMode', 'true');
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(true);
-      expect(document.documentElement.classList.contains('dark')).toBe(true);
-      expect(document.body.classList.contains('dark')).toBe(true);
-    });
+    const { result, unmount } = renderHook(() => useThemeContext(), { wrapper });
 
-    it('restores light mode from localStorage', () => {
-      localStorageMock.setItem('dfx.srv.darkMode', 'false');
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(false);
+    expect(result.current.isDark).toBe(true);
+    expect(result.current.tokens).toMatchObject({
+      background: '#072440',
+      surface: '#082948',
+      textPrimary: '#ffffff',
     });
+    expect(themedElements()).toEqual([true, true]);
+
+    unmount();
+    expect(themedElements()).toEqual([false, false]);
   });
 
-  describe('URL parameter activation', () => {
-    it('enables dark mode via ?dark=1', () => {
-      setUrl('?dark=1');
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(true);
-      expect(localStorageMock.getItem('dfx.srv.darkMode')).toBe('true');
-      expect(window.location.search).toBe('');
-    });
+  it('switches the theme, the classes and the stored choice with setDark', () => {
+    const { result } = renderHook(() => useThemeContext(), { wrapper });
 
-    it('disables dark mode via ?dark=0', () => {
-      localStorageMock.setItem('dfx.srv.darkMode', 'true');
-      setUrl('?dark=0');
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(false);
-      expect(localStorageMock.getItem('dfx.srv.darkMode')).toBe('false');
-      expect(window.location.search).toBe('');
-    });
+    act(() => result.current.setDark(true));
+    expect(result.current.isDark).toBe(true);
+    expect(themedElements()).toEqual([true, true]);
+    expect(window.localStorage.getItem(KEY)).toBe('true');
 
-    it('enables dark mode via ?theme=dark', () => {
-      setUrl('?theme=dark');
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(true);
-      expect(window.location.search).toBe('');
-    });
-
-    it('disables dark mode via ?theme=light', () => {
-      localStorageMock.setItem('dfx.srv.darkMode', 'true');
-      setUrl('?theme=light');
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(false);
-      expect(window.location.search).toBe('');
-    });
-
-    it('preserves other URL parameters', () => {
-      setUrl('?dark=1&foo=bar');
-      renderHook(() => useThemeContext(), { wrapper });
-      expect(window.location.search).toBe('?foo=bar');
-    });
+    act(() => result.current.setDark(false));
+    expect(result.current.isDark).toBe(false);
+    expect(themedElements()).toEqual([false, false]);
+    expect(window.localStorage.getItem(KEY)).toBe('false');
   });
 
-  describe('tokens', () => {
-    it('returns dark palette when in dark mode', () => {
-      localStorageMock.setItem('dfx.srv.darkMode', 'true');
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.tokens.background).toBe('#072440');
-      expect(result.current.tokens.surface).toBe('#082948');
-      expect(result.current.tokens.textPrimary).toBe('#ffffff');
-    });
+  it('is always light without the provider, as in the widget', () => {
+    window.localStorage.setItem(KEY, 'true');
+    const { result } = renderHook(() => useThemeContext());
 
-    it('returns light palette when in light mode', () => {
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.tokens.background).toBe('#ffffff');
-      expect(result.current.tokens.textPrimary).toBe('#111827');
-    });
-  });
+    act(() => result.current.setDark(true));
 
-  describe('setDark', () => {
-    it('switches mode and updates dom + localStorage', () => {
-      const { result } = renderHook(() => useThemeContext(), { wrapper });
-      expect(result.current.isDark).toBe(false);
-
-      act(() => result.current.setDark(true));
-
-      expect(result.current.isDark).toBe(true);
-      expect(document.documentElement.classList.contains('dark')).toBe(true);
-      expect(document.body.classList.contains('dark')).toBe(true);
-      expect(localStorageMock.getItem('dfx.srv.darkMode')).toBe('true');
-
-      act(() => result.current.setDark(false));
-
-      expect(result.current.isDark).toBe(false);
-      expect(document.documentElement.classList.contains('dark')).toBe(false);
-      expect(document.body.classList.contains('dark')).toBe(false);
-      expect(localStorageMock.getItem('dfx.srv.darkMode')).toBe('false');
-    });
+    expect(result.current.isDark).toBe(false);
+    expect(result.current.tokens.background).toBe('#ffffff');
+    expect(themedElements()).toEqual([false, false]);
   });
 });

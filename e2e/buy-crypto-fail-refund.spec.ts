@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { getCachedAuth } from './helpers/auth-cache';
+import {
+  HANDBOOK_FAILED_REFUND_ID,
+  installHandbookApiFixtures,
+} from './helpers/handbook-api-fixtures';
 
 /**
  * E2E Visual Regression Tests: BuyCrypto FAIL Refund Flow
@@ -11,14 +15,12 @@ import { getCachedAuth } from './helpers/auth-cache';
  * 4. See refund page with fixed IBAN/name and empty address fields
  * 5. Fill in address data (street, house nr, zip, city, country)
  * 6. Submit refund request
- * 7. Verify status changes to "Refund pending"
+ * 7. Photograph the fixture-provided "Refund pending" state
  *
  * This is different from BANK_TX_RETURN:
  * - BANK_TX_RETURN: Unassigned bank transaction that couldn't be matched
  * - BUY_CRYPTO_FAIL: Failed buy crypto transaction (e.g., AML check failed)
  */
-
-const TEST_TX_ID = process.env.BUY_CRYPTO_TX_ID!;
 
 test.describe('BuyCrypto FAIL Refund Flow - Complete E2E Test', () => {
   let token: string;
@@ -29,6 +31,7 @@ test.describe('BuyCrypto FAIL Refund Flow - Complete E2E Test', () => {
   });
 
   test('Complete BuyCrypto FAIL refund flow from start to finish', async ({ page }) => {
+    await installHandbookApiFixtures(page, { transactions: true });
     // ========================================
     // STEP 1: Transaction list
     // ========================================
@@ -45,7 +48,7 @@ test.describe('BuyCrypto FAIL Refund Flow - Complete E2E Test', () => {
     // ========================================
     // STEP 2: Click on failed transaction to see details
     // ========================================
-    await page.goto(`/tx/${TEST_TX_ID}?session=${token}`);
+    await page.goto(`/tx/${HANDBOOK_FAILED_REFUND_ID}?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -144,10 +147,6 @@ test.describe('BuyCrypto FAIL Refund Flow - Complete E2E Test', () => {
     await page.goto(`/tx?session=${token}`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
-
-    // Status should now show "Refund pending" - use first() since there may be multiple transactions
-    const pendingStatus = page.getByText(/Return pending|Refund pending/).first();
-    await expect(pendingStatus).toBeVisible();
 
     await expect(page).toHaveScreenshot('08-buy-crypto-fail-refund-pending-status.png', {
       fullPage: true,

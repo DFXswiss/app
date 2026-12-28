@@ -18,7 +18,7 @@ import { RecallReason } from 'src/dto/recall.dto';
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { useNavigation } from 'src/hooks/navigation.hook';
+import { useBackNavigation } from 'src/hooks/back-navigation.hook';
 
 interface FormData {
   reason: RecallReason;
@@ -32,7 +32,7 @@ export default function ComplianceBankTxRecallScreen(): JSX.Element {
   const { id } = useParams<{ id: string }>();
   const { translate, translateError } = useSettingsContext();
   const { createRecall } = useCompliance();
-  const { navigate } = useNavigation();
+  const back = useBackNavigation();
   const { rootRef } = useLayoutContext();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -85,7 +85,6 @@ export default function ComplianceBankTxRecallScreen(): JSX.Element {
           <h2 className="text-dfxBlue-800 text-xl font-semibold mb-4">
             {translate('screens/compliance', 'Recall created successfully')}
           </h2>
-          <StyledButton label={translate('general/actions', 'Back')} onClick={() => navigate(-1)} width={StyledButtonWidth.MD} />
         </div>
       </StyledVerticalStack>
     );
@@ -123,6 +122,7 @@ export default function ComplianceBankTxRecallScreen(): JSX.Element {
         )}
 
         <StyledButton
+          className="dfx-wallet-danger"
           type="submit"
           label={translate('general/actions', 'Create recall')}
           onClick={handleSubmit(onSubmit)}
@@ -133,7 +133,7 @@ export default function ComplianceBankTxRecallScreen(): JSX.Element {
 
         <StyledButton
           label={translate('general/actions', 'Cancel')}
-          onClick={() => navigate(-1)}
+          onClick={back}
           width={StyledButtonWidth.FULL}
           color={StyledButtonColor.WHITE}
         />

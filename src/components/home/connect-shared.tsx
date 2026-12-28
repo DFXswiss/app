@@ -1,13 +1,18 @@
 import { Blockchain } from '@dfx.swiss/react';
-import { RefObject } from 'react';
+import type { RefObject, JSX } from 'react';
 import { BitcoinAddressType } from '../../config/key-path';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
+import { useReportDisplayedError } from '../../hooks/report-displayed-error.hook';
+import { SignInfo } from '../../hooks/sign-in-challenge.hook';
+import { mapWalletErrorMessage } from '../../util/pending-wallet-request';
 
 export type Account =
   | {
       address: string;
       signature?: string;
+      // the sign info the given signature was made for
+      signInfo?: SignInfo;
       key?: string;
       accountIndex?: number;
       index?: number;
@@ -21,17 +26,22 @@ export interface Address {
 }
 
 export interface ConnectProps {
-  rootRef: RefObject<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement | null>;
+  scrollRef?: RefObject<HTMLDivElement | null>;
   wallet: WalletType;
   blockchain?: Blockchain;
   isConnect: boolean;
   onLogin: () => void;
   onCancel: () => void;
   onSwitch: (wallet: WalletType) => void;
+  // Only on /login/passkey: where the passkey sign-in to the DFX account leads. The prompt opens at once, and the open
+  // passkey signs in to DFX and goes on there (ConnectPasskey, PasskeyLoginAccount). The screen hands
+  // down how to read the target, so the wallet imports nothing of it and still gets the one of that moment.
+  loginReturn?: () => string;
 }
 
 export interface ConnectContentProps {
-  rootRef: RefObject<HTMLDivElement>;
+  rootRef: RefObject<HTMLDivElement | null>;
   back: () => void;
   connect: (chain?: Blockchain) => Promise<void>;
   isConnecting: boolean;
@@ -39,7 +49,9 @@ export interface ConnectContentProps {
   onSwitch: (wallet: WalletType) => void;
 }
 
-export function ConnectError({ error }: { error: string }): JSX.Element {
+export function ConnectError({ error: rawError }: { error: string }): JSX.Element {
+  const error = mapWalletErrorMessage(rawError);
+  useReportDisplayedError(error);
   const { translate } = useSettingsContext();
 
   return (

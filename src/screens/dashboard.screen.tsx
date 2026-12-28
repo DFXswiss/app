@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useThemeContext } from 'src/contexts/theme.context';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';

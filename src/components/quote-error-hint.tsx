@@ -1,31 +1,90 @@
-import { KycStepName, KycStepType, TransactionError, TransactionType, useUserContext } from '@dfx.swiss/react';
+import type { JSX } from 'react';
+import { KycStepName, KycStepType, TransactionError, TransactionType } from '@dfx.swiss/react';
 import {
   StyledButton,
+  StyledButtonColor,
   StyledButtonWidth,
   StyledInfoText,
-  StyledLink,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useWalletDesign } from '../contexts/wallet-design.context';
 import { useKycHelper } from '../hooks/kyc-helper.hook';
 import { useNavigation } from '../hooks/navigation.hook';
+import { useReportDisplayedError } from '../hooks/report-displayed-error.hook';
+import { AlreadyVerifiedLink } from './already-verified-link';
 
-export function QuoteErrorHint({
-  type,
-  error,
-  message,
-}: {
-  type: TransactionType;
-  error: TransactionError;
-  /** Optional feature-specific explanation; keeps the standard KYC/limit actions. */
-  message?: string;
-}): JSX.Element {
-  const { translate } = useSettingsContext();
-  const { start, startStep, limit, defaultLimit, limitToString, isComplete } = useKycHelper();
+// What a quote error lets the customer do: nothing (a restriction verification does not lift), a video
+// identification, a recommendation, the tax residence, an email, the missing user data, a higher limit, or the KYC
+// process.
+export type QuoteErrorAction =
+  'none' | 'video' | 'recommendation' | 'taxResidence' | 'email' | 'userData' | 'limit' | 'kyc';
+
+export function quoteErrorAction(error: TransactionError, isComplete: boolean | undefined): QuoteErrorAction {
+  switch (error) {
+    case TransactionError.NATIONALITY_NOT_ALLOWED:
+    case TransactionError.IBAN_CURRENCY_MISMATCH:
+    case TransactionError.BANK_TRANSACTION_MISSING:
+    case TransactionError.PAYMENT_METHOD_NOT_ALLOWED:
+      return 'none';
+    case TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING:
+    case TransactionError.VIDEO_IDENT_REQUIRED:
+      return 'video';
+    case TransactionError.RECOMMENDATION_REQUIRED:
+      return 'recommendation';
+    case TransactionError.TAX_RESIDENCE_REQUIRED:
+      return 'taxResidence';
+    case TransactionError.EMAIL_REQUIRED:
+      return 'email';
+    case TransactionError.KYC_DATA_REQUIRED:
+      return 'userData';
+    default:
+      return isComplete ? 'limit' : 'kyc';
+  }
+}
+
+// The English label of the button of an action (screens/kyc); none for 'none'.
+export const QUOTE_ERROR_ACTION_LABELS: Record<Exclude<QuoteErrorAction, 'none'>, string> = {
+  video: 'Start video identification',
+  recommendation: 'Enter recommendation',
+  taxResidence: 'Declare tax residence',
+  email: 'Enter email',
+  userData: 'Enter user data',
+  limit: 'Increase limit',
+  kyc: 'Complete KYC',
+};
+
+// Runs the action of a quote error on the existing KYC path: the KYC steps, the profile, or the limit request.
+export function useQuoteErrorActions(): (action: Exclude<QuoteErrorAction, 'none'>) => void {
+  const { start, startStep } = useKycHelper();
   const { navigate } = useNavigation();
-  const { user } = useUserContext();
+  return (action) => {
+    switch (action) {
+      case 'video':
+        return startStep(KycStepName.IDENT, KycStepType.SUMSUB_VIDEO);
+      case 'recommendation':
+        return startStep(KycStepName.RECOMMENDATION);
+      case 'taxResidence':
+        return startStep(KycStepName.TAX_RESIDENCE);
+      case 'email':
+        return startStep(KycStepName.CONTACT_DATA);
+      case 'userData':
+        return navigate('/profile', { setRedirect: true });
+      case 'limit':
+        return navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' });
+      case 'kyc':
+        return start();
+    }
+  };
+}
 
-  function getHint(error: TransactionError): string | undefined {
+// The sentence of a quote error (empty for missing user data, which the button says), or undefined for an error that
+// has no hint.
+export function useQuoteErrorText(type: TransactionType): (error: TransactionError) => string | undefined {
+  const { translate } = useSettingsContext();
+  const { limit, defaultLimit, limitToString, isComplete } = useKycHelper();
+
+  return function getHint(error: TransactionError): string | undefined {
     switch (error) {
       case TransactionError.LIMIT_EXCEEDED:
         return isComplete
@@ -50,13 +109,17 @@ export function QuoteErrorHint({
         );
 
       case TransactionError.RECOMMENDATION_REQUIRED:
-        return translate(
-          'screens/kyc',
-          'To trade, you need a recommendation from an existing DFX customer.',
-        );
+        return translate('screens/kyc', 'To trade, you need a recommendation from an existing DFX customer.');
 
       case TransactionError.EMAIL_REQUIRED:
         return translate('screens/kyc', 'To trade, please enter your email address.');
+
+      case TransactionError.TAX_RESIDENCE_REQUIRED:
+        // the API sends it only while its switch kycTaxResidence is on
+        return translate(
+          'screens/kyc',
+          'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+        );
 
       case TransactionError.KYC_DATA_REQUIRED:
         return '';
@@ -80,8 +143,8 @@ export function QuoteErrorHint({
               type === TransactionType.SELL
                 ? 'your sell transaction volume'
                 : type === TransactionType.SWAP
-                ? 'your swap transaction volume'
-                : 'your credit card transaction volume',
+                  ? 'your swap transaction volume'
+                  : 'your credit card transaction volume',
             ),
             limit: limitToString(defaultLimit),
           },
@@ -108,67 +171,52 @@ export function QuoteErrorHint({
       case TransactionError.PAYMENT_METHOD_NOT_ALLOWED:
         return translate('screens/kyc', 'This payment method is not allowed for your account.');
     }
-  }
+  };
+}
+
+export function QuoteErrorHint({
+  type,
+  error,
+  message,
+  showAlreadyVerifiedLink = true,
+  alreadyVerifiedKycLevel,
+}: {
+  type: TransactionType;
+  error: TransactionError;
+  /** Optional feature-specific explanation; keeps the standard KYC/limit actions. */
+  message?: string;
+  /** Suppresses the customer link until the standalone identity matches the quote. */
+  showAlreadyVerifiedLink?: boolean;
+  /** Pins the link to the identity that produced the standalone quote. */
+  alreadyVerifiedKycLevel?: number;
+}): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { isComplete } = useKycHelper();
+  const getHint = useQuoteErrorText(type);
+  const runAction = useQuoteErrorActions();
+  const walletDesign = useWalletDesign();
+  const standalonePrimaryColor = walletDesign ? StyledButtonColor.BLUE : undefined;
 
   const hint = message ?? getHint(error);
+  useReportDisplayedError(hint != null ? hint || String(error) : undefined, 'QuoteError');
+  const action = quoteErrorAction(error, isComplete);
 
   return hint != null ? (
     <StyledVerticalStack gap={4} full center>
       {hint && <StyledInfoText invertedIcon>{hint}</StyledInfoText>}
 
-      {[
-        TransactionError.NATIONALITY_NOT_ALLOWED,
-        TransactionError.IBAN_CURRENCY_MISMATCH,
-        TransactionError.BANK_TRANSACTION_MISSING,
-        TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
-      ].includes(error) ? (
+      {action === 'none' ? (
         <></>
-      ) : [TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING, TransactionError.VIDEO_IDENT_REQUIRED].includes(
-          error,
-        ) ? (
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/kyc', 'Start video identification')}
-          onClick={() => startStep(KycStepName.IDENT, KycStepType.SUMSUB_VIDEO)}
-        />
-      ) : error === TransactionError.RECOMMENDATION_REQUIRED ? (
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/kyc', 'Enter recommendation')}
-          onClick={() => startStep(KycStepName.RECOMMENDATION)}
-        />
-      ) : error === TransactionError.EMAIL_REQUIRED ? (
-        <StyledButton
-          width={StyledButtonWidth.FULL}
-          label={translate('screens/kyc', 'Enter email')}
-          onClick={() => startStep(KycStepName.CONTACT_DATA)}
-        />
       ) : (
         <>
           <StyledButton
             width={StyledButtonWidth.FULL}
-            label={translate(
-              'screens/kyc',
-              error === TransactionError.KYC_DATA_REQUIRED
-                ? 'Enter user data'
-                : isComplete
-                ? 'Increase limit'
-                : 'Complete KYC',
-            )}
-            onClick={
-              error === TransactionError.KYC_DATA_REQUIRED
-                ? () => navigate('/profile', { setRedirect: true })
-                : isComplete
-                ? () => navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
-                : start
-            }
+            label={translate('screens/kyc', QUOTE_ERROR_ACTION_LABELS[action])}
+            onClick={() => runAction(action)}
+            color={walletDesign && action === 'kyc' ? StyledButtonColor.RED : standalonePrimaryColor}
           />
-          {user?.kyc.level === 0 && (
-            <StyledLink
-              label={translate('screens/kyc', 'I am already verified with DFX')}
-              onClick={() => navigate('/link', { setRedirect: true })}
-              dark
-            />
+          {(action === 'kyc' || action === 'limit' || action === 'userData') && showAlreadyVerifiedLink && (
+            <AlreadyVerifiedLink kycLevel={alreadyVerifiedKycLevel} />
           )}
         </>
       )}

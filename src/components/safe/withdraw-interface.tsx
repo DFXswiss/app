@@ -1,22 +1,21 @@
 import { useBankAccountContext } from '@dfx.swiss/react';
 import { useCallback } from 'react';
 import { useOrderUIContext } from 'src/contexts/order-ui.context';
+import { useSafeForm } from 'src/contexts/safe.context';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { SafeOperationType } from 'src/dto/safe.dto';
 import { OrderFormData, OrderType } from 'src/hooks/order.hook';
-import { useSafe } from 'src/hooks/safe.hook';
 import { findCustodyBalanceString } from 'src/util/utils';
 import { OrderInterface } from '../order/order-interface';
 
 export const WithdrawInterface = () => {
   const { translate } = useSettingsContext();
-  const { withdrawableAssets, pairMap, fetchWithdrawInfo, confirmWithdraw, portfolio } = useSafe();
+  const { withdrawableAssets, pairMap, fetchWithdrawInfo, confirmWithdraw, portfolio } = useSafeForm();
   const { setCompletionType } = useOrderUIContext();
   const { bankAccounts } = useBankAccountContext();
 
   async function onConfirmWithdraw(): Promise<void> {
-    await confirmWithdraw();
-    setCompletionType(SafeOperationType.WITHDRAW);
+    if (await confirmWithdraw()) setCompletionType(SafeOperationType.WITHDRAW);
   }
 
   const handleFetchWithdrawInfo = useCallback(

@@ -1,11 +1,12 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo } from 'react';
-import Chart from 'react-apexcharts';
-import { FinancialLogEntry } from 'src/dto/dashboard.dto';
+import { chartTheme } from 'src/components/dashboard/chart-theme';
+import Chart from 'src/components/dashboard/lazy-chart';
+import { FinancialLogEntryWithBalancesByType } from 'src/dto/dashboard.dto';
 import { TimeRange } from 'src/util/chart';
 
 interface Props {
-  entries: FinancialLogEntry[];
+  entries: FinancialLogEntryWithBalancesByType[];
   timeRange?: TimeRange;
   dark?: boolean;
 }
@@ -20,7 +21,7 @@ const TYPE_COLORS: Record<string, string> = {
 
 const DEFAULT_COLOR = '#6b7280';
 
-function useFinancialTypes(entries: FinancialLogEntry[]) {
+function useFinancialTypes(entries: FinancialLogEntryWithBalancesByType[]) {
   return useMemo(() => {
     const types = new Set<string>();
     for (const entry of entries) {
@@ -41,11 +42,10 @@ function makeOptions(financialTypes: string[], timeRange?: TimeRange, dark?: boo
       zoom: { enabled: true },
       background: '0',
     },
-    theme: { mode: dark ? 'dark' : 'light' },
+    ...chartTheme(dark),
     stroke: { width: 1, curve: 'smooth' },
     colors: financialTypes.map((t) => TYPE_COLORS[t] ?? DEFAULT_COLOR),
     dataLabels: { enabled: false },
-    grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
     xaxis: {
       type: 'datetime',
       labels: { datetimeUTC: false, format: 'dd MMM yy' },

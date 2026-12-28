@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useCallQueueClerks } from 'src/hooks/call-queue-clerks.hook';
 import { KycFile, KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
+import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
+import { StaffIdentityBlock } from './staff-identity';
 import {
   buildAddress,
   display,
+  findLatestStep,
   formatBirthday,
   formatDate,
   formatDateTime,
@@ -50,10 +52,6 @@ interface SavedComment {
   amlAccountType?: string;
   processedBy?: string;
   finalDecision?: string;
-}
-
-function findStep(steps: KycStepInfo[], name: string): KycStepInfo | undefined {
-  return steps.filter((s) => s.name === name).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
 }
 
 function parseResult(step: KycStepInfo | undefined): Record<string, unknown> | undefined {
@@ -270,7 +268,14 @@ function TextareaField({
 
 // --- Main component ---
 
-export function ComplianceReviewFreigabePanel({
+// The editor of the approval is keyed by the id of its step: when the step changes under the open tab, the editor starts
+// again with a clean draft, so a decision or a field filled in for one step is never saved against another. The same
+// step keeps its editor and its draft.
+export function ComplianceReviewFreigabePanel(props: OnboardingComplianceReviewFreigabePanelProps): JSX.Element {
+  return <ComplianceReviewFreigabeEditor key={props.step?.id ?? 'none'} {...props} />;
+}
+
+function ComplianceReviewFreigabeEditor({
   step,
   userData,
   kycSteps,
@@ -280,9 +285,9 @@ export function ComplianceReviewFreigabePanel({
   isSaving,
 }: OnboardingComplianceReviewFreigabePanelProps): JSX.Element {
   // Derived from predecessor step status (read-only, like in GS)
-  const ownerDirectoryStep = findStep(kycSteps, 'OwnerDirectory');
-  const legalEntityStepForDecision = findStep(kycSteps, 'LegalEntity');
-  const authorityStepForDecision = findStep(kycSteps, 'Authority');
+  const ownerDirectoryStep = findLatestStep(kycSteps, 'OwnerDirectory');
+  const legalEntityStepForDecision = findLatestStep(kycSteps, 'LegalEntity');
+  const authorityStepForDecision = findLatestStep(kycSteps, 'Authority');
 
   function stepToDecision(s: KycStepInfo | undefined): DecisionValue {
     if (!s) return '';
@@ -302,8 +307,7 @@ export function ComplianceReviewFreigabePanel({
   const [reasonSeatingCompany, setReasonSeatingCompany] = useState('');
   const [businessActivities, setBusinessActivities] = useState('');
   const [finalDecision, setFinalDecision] = useState<DecisionValue>('');
-  const [processedBy, setProcessedBy] = useState('');
-  const { clerks, isLoading: isLoadingClerks } = useCallQueueClerks();
+  const { name: processedBy, isLoading: isLoadingClerk } = useStaffVerifiedName();
 
   // Load saved state from result.complianceReview and result text fields
   useEffect(() => {
@@ -324,7 +328,6 @@ export function ComplianceReviewFreigabePanel({
           if (saved.complexOrgStructure) setComplexOrgStructure(saved.complexOrgStructure);
           if (saved.highRisk) setHighRisk(saved.highRisk);
           if (saved.amlAccountType) setAmlAccountType(saved.amlAccountType);
-          if (saved.processedBy) setProcessedBy(saved.processedBy);
           if (saved.finalDecision) setFinalDecision(saved.finalDecision as DecisionValue);
         }
       } catch {
@@ -343,20 +346,20 @@ export function ComplianceReviewFreigabePanel({
 
   const accountType = display(userData.accountType);
   const isOrganization = accountType === 'Organization';
-  const legalEntityStep = findStep(kycSteps, 'LegalEntity');
+  const legalEntityStep = findLatestStep(kycSteps, 'LegalEntity');
   const legalEntityResult = parseResult(legalEntityStep);
   const legalEntity = legalEntityResult?.legalEntity ? String(legalEntityResult.legalEntity) : '';
   const isGmbH = legalEntity === 'GmbH';
 
   const kycHash = display(userData.kycHash);
-  const financialDataStep = findStep(kycSteps, 'FinancialData');
-  const beneficialOwnerStep = findStep(kycSteps, 'BeneficialOwner');
-  const signatoryPowerStep = findStep(kycSteps, 'SignatoryPower');
-  const operationalActivityStep = findStep(kycSteps, 'OperationalActivity');
+  const financialDataStep = findLatestStep(kycSteps, 'FinancialData');
+  const beneficialOwnerStep = findLatestStep(kycSteps, 'BeneficialOwner');
+  const signatoryPowerStep = findLatestStep(kycSteps, 'SignatoryPower');
+  const operationalActivityStep = findLatestStep(kycSteps, 'OperationalActivity');
   const operationalActivityResult = parseResult(operationalActivityStep);
 
   async function handleSave(): Promise<void> {
-    if (!step || !finalDecision) return;
+    if (!step || !finalDecision || !processedBy) return;
 
     const status = finalDecision === 'Akzeptiert' ? 'Completed' : 'Failed';
 
@@ -682,13 +685,11 @@ Beschreibung der Geschäftlichen Aktivitäten"
                 {formatDateTime(new Date().toISOString())}
               </td>
             </tr>
-            <DropdownField
-              label="Bearbeitet von:"
-              value={processedBy}
-              options={clerks.map((c) => ({ value: c, label: c }))}
-              onChange={setProcessedBy}
-              disabled={isLoadingClerks}
-            />
+            <tr>
+              <td className="py-1 pr-4 align-top" colSpan={3}>
+                <StaffIdentityBlock label="Bearbeitet von:" />
+              </td>
+            </tr>
           </tbody>
         </table>
 
@@ -697,7 +698,7 @@ Beschreibung der Geschäftlichen Aktivitäten"
           <button
             className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
             onClick={handleSave}
-            disabled={isSaving || !finalDecision || !processedBy}
+            disabled={isSaving || isLoadingClerk || !finalDecision || !processedBy}
           >
             {isSaving ? 'Speichern...' : 'Speichern'}
           </button>

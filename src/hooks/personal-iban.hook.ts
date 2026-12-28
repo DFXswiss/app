@@ -1,109 +1,45 @@
-import { useAuthContext } from '@dfx.swiss/react';
-import { useCallback } from 'react';
+import { normalizePersonalIban, useAuthContext } from '@dfx.swiss/react';
 import { useLocation } from 'react-router-dom';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
-import {
-  PersonalIbanAnswer,
-  usePersonalIbanConfirmationContext,
-} from '../contexts/personal-iban-confirmation.context';
-import {
-  isExplicitFrickPersonalIbanRequest,
-  normalizePersonalIban,
-} from '../util/personal-iban';
+import { isExplicitPersonalIbanRequest } from '../util/personal-iban';
 
-export interface PersonalIbanConfirmation {
-  /** Selector requested by the URL or widget, before confirmation is applied. */
+export interface PersonalIbanSelection {
+  /** Selector requested by the URL or widget. */
   requestedPersonalIban?: string;
   /** Selector that may be added to the next quote request. */
   personalIban?: string;
-  /** True while this customer must explicitly confirm or decline this selector occurrence. */
-  requiresCustomerConfirmation: boolean;
-  /** True only when quote ownership can be tied to an authenticated account. */
+  /** Numeric account identity of the current session, if available. */
+  customerIdentity?: number;
+  /** True only when quote ownership can be tied to a currently authenticated (non-expired) account. */
   hasAuthenticatedCustomer: boolean;
-  /** Confirm the personal IBAN for this customer for this running app instance. */
-  confirmForCurrentCustomer: () => void;
-  /** Decline the personal IBAN for this selector occurrence. */
-  declineForCurrentCustomer: () => void;
 }
 
-interface PersonalIbanSelection {
-  occurrence: string;
-  requestedPersonalIban?: string;
-}
-
-function usePersonalIbanSelection(): PersonalIbanSelection {
-  const { isWidget, widgetPersonalIban, widgetPersonalIbanOccurrence } =
-    useAppHandlingContext();
+/**
+ * Derives the personal-IBAN selector from the URL (standalone) or live widget property.
+ * A recognized provider request - Frick or Yapeal - is applied directly; no intermediate
+ * confirmation step.
+ */
+export function usePersonalIbanSelection(): PersonalIbanSelection {
+  const { isWidget, widgetPersonalIban } = useAppHandlingContext();
   const location = useLocation();
   const urlPersonalIban =
     // lgtm[js/clear-text-storage-of-sensitive-data] - The public parameter carries a provider
     // identifier, never an IBAN; this hook reads the live URL and does not persist the value.
     new URLSearchParams(location.search).get('personal-iban') ?? undefined;
-
-  return {
-    requestedPersonalIban: normalizePersonalIban(
-      isWidget ? widgetPersonalIban : urlPersonalIban,
-    ),
-    occurrence: isWidget
-      ? `widget:${widgetPersonalIbanOccurrence}:navigation:${location.key}`
-      : `navigation:${location.key}`,
-  };
-}
-
-/**
- * Requires an explicit personal-IBAN answer per running app instance and authenticated customer.
- * Confirmations last for that app instance. Declines last only for the current selector occurrence,
- * so a new navigation or changed widget/React selector asks again.
- */
-export function usePersonalIbanConfirmation(): PersonalIbanConfirmation {
-  const { requestedPersonalIban, occurrence } = usePersonalIbanSelection();
-  const { session } = useAuthContext();
-  const { answers, saveAnswer: saveInMemoryAnswer } =
-    usePersonalIbanConfirmationContext();
-  const customerIdentity =
-    typeof session?.account === 'number' ? session.account : undefined;
-  const answer =
-    customerIdentity === undefined ? undefined : answers.get(customerIdentity);
-  const confirmed = answer?.answer === 'confirmed';
-  const declinedForOccurrence =
-    answer?.answer === 'declined' && answer.occurrence === occurrence;
-  const isRecognizedFrickRequest =
-    isExplicitFrickPersonalIbanRequest(requestedPersonalIban);
-  const requiresCustomerConfirmation =
-    isRecognizedFrickRequest &&
-    customerIdentity !== undefined &&
-    !confirmed &&
-    !declinedForOccurrence;
-  const personalIban =
-    confirmed && isRecognizedFrickRequest ? requestedPersonalIban : undefined;
-
-  const saveAnswer = useCallback(
-    (nextAnswer: PersonalIbanAnswer) => {
-      if (
-        customerIdentity === undefined ||
-        !isExplicitFrickPersonalIbanRequest(requestedPersonalIban)
-      )
-        return;
-
-      saveInMemoryAnswer(customerIdentity, nextAnswer);
-    },
-    [customerIdentity, requestedPersonalIban, saveInMemoryAnswer],
-  );
-  const confirmForCurrentCustomer = useCallback(
-    () => saveAnswer({ answer: 'confirmed' }),
-    [saveAnswer],
-  );
-  const declineForCurrentCustomer = useCallback(
-    () => saveAnswer({ answer: 'declined', occurrence }),
-    [occurrence, saveAnswer],
-  );
+  const requestedPersonalIban = normalizePersonalIban(isWidget ? widgetPersonalIban : urlPersonalIban);
+  const { session, isLoggedIn } = useAuthContext();
+  const customerIdentity = typeof session?.account === 'number' ? session.account : undefined;
+  // session.account comes from decoded JWT state set via setAuthToken; isLoggedIn is independently
+  // recomputed each render from the live token ref and expiry check. They can only diverge in the
+  // expiry window (session.account still populated from the old jwt state, isLoggedIn already false).
+  // Consulting isLoggedIn closes that gap and cannot spuriously block a legitimate non-expired session.
+  const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
+  const personalIban = isExplicitPersonalIbanRequest(requestedPersonalIban) ? requestedPersonalIban : undefined;
 
   return {
     requestedPersonalIban,
     personalIban,
-    requiresCustomerConfirmation,
-    hasAuthenticatedCustomer: customerIdentity !== undefined,
-    confirmForCurrentCustomer,
-    declineForCurrentCustomer,
+    customerIdentity,
+    hasAuthenticatedCustomer,
   };
 }

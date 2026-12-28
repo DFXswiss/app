@@ -1,13 +1,13 @@
 /**
- * Basic EIP-5792 E2E Test with Synpress
+ * Basic EIP-5792 E2E Test with MetaMask
  *
- * Simple test to verify Synpress + MetaMask integration works.
+ * Simple test to verify the MetaMask driver (metamask-driver.ts) integration works.
+ * It loads MetaMask 11.9.1, which has no EIP-5792 support; under synpress it loaded 13.13.1.
  */
 
-import { testWithSynpress, defineWalletSetup } from '@synthetixio/synpress';
-import { MetaMask, metaMaskFixtures } from '@synthetixio/synpress/playwright';
 import * as dotenv from 'dotenv';
 import path from 'path';
+import { defineWalletSetup, MetaMask, metaMaskFixtures } from './metamask-driver';
 
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 
@@ -19,7 +19,7 @@ const walletSetup = defineWalletSetup(WALLET_PASSWORD, async (context, walletPag
   await metamask.importWallet(TEST_SEED_PHRASE);
 });
 
-const test = testWithSynpress(metaMaskFixtures(walletSetup));
+const test = metaMaskFixtures(walletSetup);
 const { expect } = test;
 
 test('should load sell page with MetaMask connected', async ({ context, page, metamaskPage, extensionId }) => {

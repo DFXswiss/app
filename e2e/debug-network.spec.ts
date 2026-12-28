@@ -18,7 +18,7 @@ test('debug network requests', async ({ page }) => {
     }
   });
 
-  await page.goto('/');
+  await page.goto('/?lang=en');
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(3000); // Extra warten für API calls
   

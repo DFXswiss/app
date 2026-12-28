@@ -1,11 +1,20 @@
 import { useState } from 'react';
 import { ComplianceUserData, IpLogInfo, KycFile, KycStepInfo } from 'src/hooks/compliance.hook';
-import { display, formatBirthday, refName, statusBadge, todayAsString } from 'src/util/compliance-helpers';
+import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
+import {
+  display,
+  findLatestStep,
+  formatBirthday,
+  refName,
+  statusBadge,
+  todayAsString,
+} from 'src/util/compliance-helpers';
+import { formatSwissDate } from 'src/util/utils';
 import { renderResultTable } from './compliance-review-panel';
+import { StaffIdentityBlock } from './staff-identity';
 
 interface IdentPanelProps {
   data: ComplianceUserData;
-  clerks: string[];
   onOpenFile: (file: KycFile) => void;
   onSave: (
     stepId: number,
@@ -31,12 +40,6 @@ interface IdentResult {
   ipCountry?: string;
   country?: string;
   type?: string;
-}
-
-function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
-  const steps = kycSteps.filter((s) => s.name === stepName);
-  const manualReview = steps.filter((s) => s.status === 'ManualReview');
-  return (manualReview.length ? manualReview : steps).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
 }
 
 function parseIdentResult(step: KycStepInfo): IdentResult | undefined {
@@ -78,15 +81,28 @@ function InfoLine({ label, value }: { label: string; value: string }): JSX.Eleme
   );
 }
 
-export function IdentPanel({ data, clerks, onOpenFile, onSave, isSaving }: IdentPanelProps): JSX.Element {
-  const step = findLatestStep(data.kycSteps, 'Ident');
+// The editor of the ident is keyed by the id of its step, as the other review panels: when the step changes under the
+// open tab (after a decision the read-back can name another ident in review), the editor starts again with a clean
+// draft, so a decision or a reason chosen for one ident is never saved against another. The same step keeps its draft.
+export function IdentPanel(props: IdentPanelProps): JSX.Element {
+  const step = findLatestStep(props.data.kycSteps, 'Ident');
+  return <IdentEditor key={step?.id ?? 'none'} {...props} step={step} />;
+}
+
+function IdentEditor({
+  data,
+  step,
+  onOpenFile,
+  onSave,
+  isSaving,
+}: IdentPanelProps & { step: KycStepInfo | undefined }): JSX.Element {
+  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
   const nationalityStep = findLatestStep(data.kycSteps, 'NationalityData');
 
   const [decision, setDecision] = useState<DecisionValue>(
     step?.status === 'Completed' ? 'Akzeptiert' : step?.status === 'Failed' ? 'Abgelehnt' : '',
   );
   const [rejectionComment, setRejectionComment] = useState(step?.comment ?? '');
-  const [clerk, setClerk] = useState('');
 
   if (!step) {
     return (
@@ -132,9 +148,7 @@ export function IdentPanel({ data, clerks, onOpenFile, onSave, isSaving }: Ident
       <div className="flex items-center gap-3">
         <span className="text-sm text-dfxGray-700 font-medium">Status:</span>
         {statusBadge(step.status)}
-        <span className="text-xs text-dfxGray-700">
-          Eingangsdatum: {new Date(step.created).toLocaleDateString('de-CH')}
-        </span>
+        <span className="text-xs text-dfxGray-700">Eingangsdatum: {formatSwissDate(step.created)}</span>
       </div>
 
       {/* Documents */}
@@ -295,23 +309,8 @@ export function IdentPanel({ data, clerks, onOpenFile, onSave, isSaving }: Ident
             </div>
           )}
 
-          {/* Clerk */}
           <div className="bg-white rounded-lg shadow-sm px-3 py-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-dfxBlue-800 font-medium">Editor:</span>
-              <select
-                className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
-                value={clerk}
-                onChange={(e) => setClerk(e.target.value)}
-              >
-                <option value="">—</option>
-                {clerks.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <StaffIdentityBlock label="Editor:" />
           </div>
 
           {/* Save */}
@@ -319,7 +318,7 @@ export function IdentPanel({ data, clerks, onOpenFile, onSave, isSaving }: Ident
             <button
               className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
               onClick={handleSave}
-              disabled={isSaving || !decision || !clerk}
+              disabled={isSaving || isLoadingClerk || !decision || !clerk}
             >
               {isSaving ? 'Speichern...' : 'Speichern'}
             </button>

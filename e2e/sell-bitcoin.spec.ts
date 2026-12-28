@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { getCachedAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 /**
  * E2E Tests for Sell process with Bitcoin wallet.
@@ -19,7 +20,8 @@ test.describe('Sell Process - Bitcoin Wallet', () => {
   });
 
   test('should load sell page with Bitcoin session token', async ({ page }) => {
-    await page.goto(`/sell?session=${token}&blockchain=Bitcoin`);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
+    await page.goto(`/sell?session=${token}&blockchain=Bitcoin&asset-in=BTC&asset-out=CHF&amount-in=0.001`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(500);
 
@@ -90,7 +92,8 @@ test.describe('Sell Process - Bitcoin Wallet', () => {
   });
 
   test('should handle sell flow with pre-filled BTC amount', async ({ page }) => {
-    await page.goto(`/sell?session=${token}&blockchain=Bitcoin`);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
+    await page.goto(`/sell?session=${token}&blockchain=Bitcoin&asset-in=BTC&asset-out=CHF&amount-in=0.001`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -114,7 +117,8 @@ test.describe('Sell Process - Bitcoin Wallet', () => {
   });
 
   test('should display exchange rate for BTC sell', async ({ page }) => {
-    await page.goto(`/sell?session=${token}&blockchain=Bitcoin`);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
+    await page.goto(`/sell?session=${token}&blockchain=Bitcoin&asset-in=BTC&asset-out=CHF&amount-in=0.001`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -122,7 +126,7 @@ test.describe('Sell Process - Bitcoin Wallet', () => {
     await page.evaluate(() => {
       const input = document.querySelector('input[type="number"]') as HTMLInputElement;
       if (input) {
-        input.value = '0.01';
+        input.value = '0.001';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }
@@ -187,9 +191,10 @@ test.describe('Sell Process - Bitcoin Full UI Flow', () => {
 
   test('should complete Bitcoin sell UI flow with amount entry', async ({ page }) => {
     test.setTimeout(60000);
+    await installHandbookApiFixtures(page, { trade: 'sell' });
 
     // Step 1: Navigate to sell page with Bitcoin blockchain
-    await page.goto(`/sell?session=${token}&blockchain=Bitcoin`);
+    await page.goto(`/sell?session=${token}&blockchain=Bitcoin&asset-in=BTC&asset-out=CHF&amount-in=0.001`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 

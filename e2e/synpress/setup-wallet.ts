@@ -119,14 +119,14 @@ async function setupWallet() {
     await appPage.waitForLoadState('networkidle');
 
     // Click WALLET tile
-    const walletTile = appPage.locator('img[src*="wallet"]').first();
+    const walletTile = appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
     if (await walletTile.isVisible({ timeout: 5000 }).catch(() => false)) {
       await walletTile.click();
     }
     await appPage.waitForTimeout(2000);
 
     // Click MetaMask
-    const metamaskImg = appPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
+    const metamaskImg = appPage.locator('[data-dfx-tile="metamask"]').first();
     if (await metamaskImg.isVisible({ timeout: 3000 }).catch(() => false)) {
       await metamaskImg.click();
     }

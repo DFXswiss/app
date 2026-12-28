@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { NavigateOptions, To, useLocation, useNavigate } from 'react-router-dom';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
+import { anchoredReturnPath } from '../util/login-return';
 import { relativeUrl } from '../util/utils';
 
 interface NavigationOptions extends NavigateOptions {
@@ -16,13 +17,55 @@ interface NavigationInterface {
   clearParams: (params: string[]) => void;
 }
 
+function clearKycReturnStorage() {
+  try {
+    sessionStorage.removeItem('dfx.kyc.redirect');
+    sessionStorage.removeItem('dfx.kyc.address');
+  } catch {
+    // ignore unavailable sessionStorage
+  }
+}
+
 export function useNavigation(): NavigationInterface {
   const navigateTo = useNavigate();
   const { search, pathname } = useLocation();
-  const { redirectPath, setRedirectPath } = useAppHandlingContext();
+  const { redirectPath, setRedirectPath, params: appParams } = useAppHandlingContext();
 
   function navigate(to: To | number, options?: NavigationOptions) {
-    if (options?.setRedirect) setRedirectPath(options?.redirectPath ?? pathname);
+    if (options?.setRedirect) {
+      if (pathname === '/kyc' && search) {
+        const query = new URLSearchParams(search);
+        let returnPath = `${pathname}${search}`;
+        let added = false;
+        if (!query.has('wallet') && appParams.wallet) {
+          query.set('wallet', appParams.wallet);
+          added = true;
+        }
+        if (!query.has('address')) {
+          try {
+            const storedAddress = sessionStorage.getItem('dfx.kyc.address');
+            if (storedAddress) {
+              query.set('address', storedAddress);
+              added = true;
+            }
+          } catch {
+            // ignore unavailable sessionStorage
+          }
+        }
+        if (added) {
+          returnPath = `${pathname}?${query.toString()}`;
+        }
+        setRedirectPath(returnPath);
+        try {
+          sessionStorage.setItem('dfx.kyc.redirect', returnPath);
+        } catch {
+          // ignore unavailable sessionStorage
+        }
+      } else {
+        // a known section of the page (LOGIN_RETURN_ANCHORS) stays with its anchor, any other query stays behind
+        setRedirectPath(options?.redirectPath ?? anchoredReturnPath(pathname, search));
+      }
+    }
 
     switch (typeof to) {
       case 'number':
@@ -40,8 +83,18 @@ export function useNavigation(): NavigationInterface {
   }
 
   function goBack(options?: NavigationOptions) {
+    const target = redirectPath ?? '/account';
+    const queryIndex = target.indexOf('?');
+    if (queryIndex !== -1) {
+      navigate({ pathname: target.slice(0, queryIndex), search: target.slice(queryIndex) }, options);
+      setRedirectPath(undefined);
+      clearKycReturnStorage();
+      return;
+    }
+
     setRedirectPath(undefined);
-    navigate(redirectPath ?? '/account', options);
+    clearKycReturnStorage();
+    navigate(target, options);
   }
 
   function setParams(newParams: URLSearchParams) {
@@ -62,5 +115,8 @@ export function useNavigation(): NavigationInterface {
     navigate({ pathname }, { replace: true, clearParams: params });
   }
 
-  return useMemo(() => ({ navigate, goBack, setParams, clearParams }), [navigateTo, search, pathname, redirectPath]);
+  return useMemo(
+    () => ({ navigate, goBack, setParams, clearParams }),
+    [navigateTo, search, pathname, redirectPath, appParams],
+  );
 }

@@ -8,7 +8,7 @@ const TEST_EMAIL = process.env.TEST_EMAIL!;
 test.describe('Mail-Only Login Tests', () => {
   test('Step 1: Send login email', async ({ page }) => {
 
-    await page.goto('https://dev.app.dfx.swiss/login/mail');
+    await page.goto('https://dev-app.dfx.swiss/login/mail');
     await page.waitForLoadState('networkidle');
 
     const emailInput = page.locator('input[type="email"]');

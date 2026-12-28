@@ -388,14 +388,14 @@ async function setupWalletAndLogin(
   await appPage.waitForLoadState('networkidle');
 
   // Click WALLET tile
-  const walletTile = appPage.locator('img[src*="wallet"]').first();
+  const walletTile = appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
   if (await walletTile.isVisible({ timeout: 5000 }).catch(() => false)) {
     await walletTile.click();
   }
   await appPage.waitForTimeout(2000);
 
   // Click MetaMask
-  const metamaskImg = appPage.locator('img[src*="metamask"], img[src*="rabby"]').first();
+  const metamaskImg = appPage.locator('[data-dfx-tile="metamask"]').first();
   if (await metamaskImg.isVisible({ timeout: 3000 }).catch(() => false)) {
     await metamaskImg.click();
   }
@@ -433,18 +433,18 @@ async function runSellFlow(
 
   // Check if we need to login again (session might have expired)
   const pageContent = await appPage.textContent('body').catch(() => '');
-  if (pageContent?.includes('Login to DFX') || (pageContent?.includes('WALLET') && pageContent?.includes('E-MAIL'))) {
+  if (pageContent?.includes('Log in to DFX') || (pageContent?.includes('WALLET') && pageContent?.includes('E-MAIL'))) {
     console.log('   Session expired, logging in again...');
 
-    // Click WALLET tile (look for text or image)
-    const walletTile = appPage.locator('text=WALLET').first();
+    // Click the canonical crypto-wallet control.
+    const walletTile = appPage.locator('[data-dfx-tile="login-with-crypto-wallet"]').first();
     if (await walletTile.isVisible({ timeout: 5000 }).catch(() => false)) {
       await walletTile.click();
       await appPage.waitForTimeout(2000);
     }
 
     // Click MetaMask option
-    const metamaskOption = appPage.locator('text=MetaMask, img[alt*="MetaMask"], img[src*="metamask"]').first();
+    const metamaskOption = appPage.locator('[data-dfx-tile="metamask"]').first();
     if (await metamaskOption.isVisible({ timeout: 5000 }).catch(() => false)) {
       await metamaskOption.click();
       await appPage.waitForTimeout(1000);

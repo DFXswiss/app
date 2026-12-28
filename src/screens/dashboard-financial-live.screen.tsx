@@ -1,6 +1,6 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { type JSX, useEffect, useMemo, useState } from 'react';
 import { BalanceBarChart } from 'src/components/dashboard/latest-balance-bar-chart';
 import { SummaryCard } from 'src/components/dashboard/summary-card';
 import { useThemeContext } from 'src/contexts/theme.context';
@@ -8,7 +8,7 @@ import { LatestBalanceResponse } from 'src/dto/dashboard.dto';
 import { useDashboard } from 'src/hooks/dashboard.hook';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { formatChfOrDash } from 'src/util/utils';
+import { formatChfOrDash, formatSwissDateTimeWithSeconds } from 'src/util/utils';
 
 export default function DashboardFinancialLiveScreen(): JSX.Element {
   useAdminGuard();
@@ -57,7 +57,7 @@ export default function DashboardFinancialLiveScreen(): JSX.Element {
         <SummaryCard label="Minus Balance" value={formatChfOrDash(totalMinus)} color="#ef4444" dark={isDark} />
         <SummaryCard
           label="Timestamp"
-          value={latestBalance ? new Date(latestBalance.timestamp).toLocaleString('de-CH') : '-'}
+          value={latestBalance ? formatSwissDateTimeWithSeconds(latestBalance.timestamp) : '-'}
           dark={isDark}
         />
       </div>

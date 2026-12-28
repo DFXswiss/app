@@ -1,5 +1,6 @@
 #!/bin/bash
-# Start app with dev API
+# Start app with a hosted API: dev (default) or stg
+# Usage: ./scripts/start-dev.sh [dev|stg]
 # Temporarily modifies .env, starts app, restores on exit
 
 set -e
@@ -15,7 +16,14 @@ if [ ! -f "$ENV_FILE" ]; then
     cp "$ENV_SAMPLE" "$ENV_FILE"
 fi
 
-API_URL="https://dev.api.dfx.swiss"
+case "${1:-dev}" in
+  dev) API_URL="https://dev.api.dfx.swiss" ;;
+  stg) API_URL="https://stg.api.dfx.swiss" ;;
+  *)
+    echo "Usage: $0 [dev|stg]" >&2
+    exit 1
+    ;;
+esac
 
 echo "Starting with API: $API_URL"
 

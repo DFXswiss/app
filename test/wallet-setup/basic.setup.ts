@@ -1,12 +1,11 @@
 /**
- * Basic MetaMask Wallet Setup for Synpress E2E Tests
+ * Basic MetaMask Wallet Setup for the MetaMask E2E Tests
  *
  * This setup creates a fresh MetaMask wallet for testing.
  * Uses Hardhat's default test seed phrase for deterministic addresses.
  */
 
-import { defineWalletSetup } from '@synthetixio/synpress';
-import { MetaMask } from '@synthetixio/synpress/playwright';
+import { defineWalletSetup, MetaMask } from '../../e2e/synpress/metamask-driver';
 
 // Hardhat's default test seed phrase - DO NOT use in production!
 // This is the standard test seed phrase used by Hardhat/Foundry

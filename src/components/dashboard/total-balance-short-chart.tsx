@@ -1,6 +1,7 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo } from 'react';
-import Chart from 'react-apexcharts';
+import { chartTheme } from 'src/components/dashboard/chart-theme';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { FinancialLogEntry } from 'src/dto/dashboard.dto';
 import { TimeRange } from 'src/util/chart';
 
@@ -18,10 +19,9 @@ function makeBaseOptions(timeRange?: TimeRange, dark?: boolean): ApexOptions {
       zoom: { enabled: true },
       background: '0',
     },
-    theme: { mode: dark ? 'dark' : 'light' },
+    ...chartTheme(dark),
     stroke: { width: 2, curve: 'smooth' },
     dataLabels: { enabled: false },
-    grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
     xaxis: {
       type: 'datetime',
       labels: { datetimeUTC: false, format: 'dd MMM HH:mm' },

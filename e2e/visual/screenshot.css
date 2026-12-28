@@ -1,0 +1,11 @@
+/*
+ * Applied to every gate screenshot (playwright.config.ts, toHaveScreenshot.stylePath), like caret: 'hide'.
+ *
+ * The moving arc of StyledLoadingSpinner (spinners-react SpinnerCircular, matched by its own attribute
+ * values): with animations disabled it stops as a round dot of a few pixels, whose edge pixels differ
+ * between runner machines and fail the comparison. The rest of the page, and the spinner's place in it,
+ * is still compared.
+ */
+circle[stroke-dasharray='1, 174'][stroke-dashoffset='306'] {
+  visibility: hidden;
+}

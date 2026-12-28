@@ -7,7 +7,7 @@ interface UseSplitPaneOptions {
 }
 
 interface UseSplitPaneResult {
-  containerRef: RefObject<HTMLDivElement>;
+  containerRef: RefObject<HTMLDivElement | null>;
   splitPercent: number;
   setSplitPercent: (percent: number) => void;
   handleSplitDrag: (e: ReactMouseEvent) => void;

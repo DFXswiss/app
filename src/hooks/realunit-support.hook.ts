@@ -1,14 +1,10 @@
 import { useMemo } from 'react';
 import { useGuardedApi } from './guarded-api.hook';
-import {
-  SupportIssueInternalData,
-  SupportIssueListItem,
-  SupportMessageInfo,
-} from './support-dashboard.hook';
+import { SupportIssueInternalData, SupportIssueListItem, SupportMessageInfo } from './support-dashboard.hook';
 
 // RealUnit tenant support dashboard hook. Thin wrapper over the strictly customer-scoped `/v1/realunit/support/*`
-// endpoints (the DFX RoleGuard is never widened; scoping is enforced server-side and by useRealunitGuard on the
-// screens). Response shapes are identical to the DFX support dashboard, so the DFX support DTO interfaces are
+// endpoints (the DFX RoleGuard is never widened; scoping is enforced server-side, and the screens open only through
+// RealunitAccessGate on the API's capability). Response shapes are identical to the DFX support dashboard, so the DFX support DTO interfaces are
 // reused. `call` MUST come from useGuardedApi so the staff 2FA (TFA_REQUIRED) redirect works.
 export function useRealunitSupport() {
   const { call } = useGuardedApi();
@@ -53,6 +49,15 @@ export function useRealunitSupport() {
     });
   }
 
+  // the clerk name mapped to the logged-in RealUnit support account (null if unmapped)
+  async function getMyClerk(): Promise<string | undefined> {
+    const result = await call<{ clerk: string | null }>({
+      url: 'realunit/support/clerk',
+      method: 'GET',
+    });
+    return result.clerk?.trim() || undefined;
+  }
+
   async function getIssueData(issueId: number): Promise<SupportIssueInternalData> {
     return call<SupportIssueInternalData>({
       url: `realunit/support/${issueId}/data`,
@@ -85,9 +90,10 @@ export function useRealunitSupport() {
   async function getFile(
     issueId: number,
     messageId: number,
+    access: 'View' | 'Download' = 'View',
   ): Promise<{ data: { type: string; data: number[] }; contentType: string }> {
     return call<{ data: { type: string; data: number[] }; contentType: string }>({
-      url: `realunit/support/${issueId}/message/${messageId}/file`,
+      url: `realunit/support/${issueId}/message/${messageId}/file?access=${access}`,
       method: 'GET',
     });
   }
@@ -107,6 +113,7 @@ export function useRealunitSupport() {
       getIssueCounts,
       getIssueActivity,
       getClerks,
+      getMyClerk,
       getIssueData,
       updateIssue,
       createMessage,

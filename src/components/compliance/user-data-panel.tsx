@@ -1,28 +1,44 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState, type JSX } from 'react';
+import { useInRouterContext } from 'react-router-dom';
+import { AccountAccessToggles } from 'src/components/compliance/account-access-toggles';
+import { AccountMergeEditor } from 'src/components/compliance/account-merge-editor';
 import { CollapsibleSection } from 'src/components/compliance/collapsible-section';
 import { LimitRequestModal } from 'src/components/compliance/limit-request-modal';
+import { OnboardingFeeEditor } from 'src/components/compliance/onboarding-fee-editor';
+import { useSessionUser } from 'src/contexts/session-user.context';
+import { ReactivateAccount } from 'src/components/compliance/reactivate-account';
+import { RiskStatusEditor } from 'src/components/compliance/risk-status-editor';
+import { OrganizationEditForm } from 'src/components/compliance/organization-edit-form';
+import { UserDataEditForm } from 'src/components/compliance/user-data-edit-form';
+import type { UserDataStatusInfo } from 'src/hooks/account-reactivation.hook';
 import { useClipboard } from 'src/hooks/clipboard.hook';
-import { OrganizationDetail, UserDataDetail } from 'src/hooks/compliance.hook';
+import { OrganizationDetail, UserDataDetail, UserInfo } from 'src/hooks/compliance.hook';
+import { useNavigation } from 'src/hooks/navigation.hook';
+import { useOrganizationEdit } from 'src/hooks/organization-edit.hook';
+import { DEACTIVATED_STATUS } from 'src/util/account-reactivation.util';
+import { appOrigin } from 'src/util/app-origin';
 import { display, formatBirthday, formatDate, formatDateTime, Primitive, refName } from 'src/util/compliance-helpers';
+import { onboardingFeeCapabilities } from 'src/util/onboarding-fee-capability.util';
+import { staffAccountPermissions } from 'src/util/staff-action-capability.util';
 
 interface UserDataPanelProps {
   userData: UserDataDetail;
   userDataId?: number;
   canRequestLimit?: boolean;
   canCopyKycLinks?: boolean;
+  // The staff actions on this account the API grants the session (permissions of GET support/:id); none without it.
+  permissions?: object;
   wide?: boolean;
   onLimitRequestCreated?: () => void;
   onCreateNote?: () => void;
-}
-
-function kycServicesBaseUrl(): string {
-  return process.env.REACT_APP_PUBLIC_URL ?? window.location.origin;
+  users?: UserInfo[];
+  onAccountAccessChanged?: () => void;
 }
 
 function KycLinkButtons({ kycHash }: Readonly<{ kycHash: string }>): JSX.Element {
   const kycLink = useClipboard();
   const videoLink = useClipboard();
-  const base = kycServicesBaseUrl();
+  const base = appOrigin();
   const buttonClass =
     'px-2 py-0.5 text-xs font-medium bg-dfxBlue-800 text-white rounded hover:bg-dfxBlue-800/80 transition-colors whitespace-nowrap';
   return (
@@ -44,6 +60,32 @@ function KycLinkButtons({ kycHash }: Readonly<{ kycHash: string }>): JSX.Element
         {videoLink.isCopying ? '✓ Video' : 'Video'}
       </button>
     </div>
+  );
+}
+
+interface AccountMergeEntryProps {
+  userDataId: number;
+  userData: UserDataDetail;
+  onAccountAccessChanged: () => void;
+}
+
+// The merge form needs the router to open the remaining account after a merge. It is mounted only
+// inside a router so the panel can also render in environments without one (e.g. component tests).
+function AccountMergeEntry({
+  userDataId,
+  userData,
+  onAccountAccessChanged,
+}: Readonly<AccountMergeEntryProps>): JSX.Element {
+  const { navigate } = useNavigation();
+
+  return (
+    <AccountMergeEditor
+      userDataId={userDataId}
+      userData={userData}
+      onMerged={(remaining) =>
+        remaining === userDataId ? onAccountAccessChanged() : navigate(`/compliance/user/${remaining}`)
+      }
+    />
   );
 }
 
@@ -100,16 +142,15 @@ function SectionTable({
   );
 }
 
-function userDataRows(d: UserDataDetail, depositLimitNode: ReactNode, idNode: ReactNode): Row[] {
+function userDataRows(d: UserDataDetail, depositLimitNode: ReactNode, idNode: ReactNode, statusNode: ReactNode): Row[] {
   return [
     { key: 'id', value: idNode },
     { key: 'created', value: fmtDateTime(d.created) },
-    { key: 'status', value: display(d.status) },
+    { key: 'status', value: statusNode },
     { key: 'riskStatus', value: display(d.riskStatus) },
     { key: 'kycStatus', value: display(d.kycStatus) },
     { key: 'kycLevel', value: display(d.kycLevel) },
     { key: 'depositLimit', value: depositLimitNode },
-    { key: 'wallet', value: refName(d.wallet) },
   ];
 }
 
@@ -197,6 +238,7 @@ function otherRows(d: UserDataDetail): Row[] {
   return [
     { key: 'isTrustedReferrer', value: display(d.isTrustedReferrer) },
     { key: 'tradeApprovalDate', value: fmtDate(d.tradeApprovalDate) },
+    { key: 'provisionalApprovalDate', value: fmtDate(d.provisionalApprovalDate) },
     { key: 'deactivationDate', value: fmtDate(d.deactivationDate) },
     { key: 'lastNameCheckDate', value: fmtDate(d.lastNameCheckDate) },
     { key: 'letterSentDate', value: fmtDate(d.letterSentDate) },
@@ -209,11 +251,78 @@ export function UserDataPanel({
   userDataId,
   canRequestLimit = true,
   canCopyKycLinks = false,
+  permissions,
   wide = false,
   onLimitRequestCreated,
   onCreateNote,
+  users = [],
+  onAccountAccessChanged,
 }: Readonly<UserDataPanelProps>): JSX.Element {
   const [showLimitRequestModal, setShowLimitRequestModal] = useState(false);
+  const [editFormUserDataId, setEditFormUserDataId] = useState<number>();
+  const organizationEdit = useOrganizationEdit(userDataId, onAccountAccessChanged);
+  const actions = staffAccountPermissions(permissions);
+  // The signed-in staff member of the current session, not the customer shown here: the API tells
+  // whether they may manage the customer's onboarding fee.
+  const { user: staffUser } = useSessionUser();
+  const inRouter = useInRouterContext();
+  const editFields = actions.editableUserDataFields;
+  const mayEditUserData = editFields.length > 0;
+
+  // The form belongs to one account: it must not carry over to another one, or returning to the first
+  // account would reopen its form. The organization form does the same in useOrganizationEdit.
+  useEffect(() => {
+    setEditFormUserDataId(undefined);
+  }, [userDataId]);
+
+  // A reactivation answers with the account's new status row; the box shows it until the screen reloads
+  // the account. The row on screen must be that same account: this box stays mounted, and the screen
+  // can still pass the previous row with the next route id until the reload returns. Overlay and the
+  // button both fail closed unless the row is that id; the overlay also requires the stored answer.
+  const [reactivated, setReactivated] = useState<UserDataStatusInfo>();
+  const rowIsThisAccount = userData.id === userDataId;
+  // The form is keyed by the account it was opened for and reset when the route's userDataId changes
+  // underneath it. The reload callback is required for the edit entry point: without it the screen
+  // could not show the saved values.
+  const editEntryPoint =
+    userDataId !== undefined && rowIsThisAccount && onAccountAccessChanged && mayEditUserData
+      ? { userDataId, reload: onAccountAccessChanged, fields: editFields }
+      : undefined;
+  const editTarget = editEntryPoint && editEntryPoint.userDataId === editFormUserDataId ? editEntryPoint : undefined;
+  // The organization form follows the same rules, for a linked organization and the fields the API names for this
+  // account and session (it names none on a personal account, and none while the API's switch
+  // userDataLinkedOrganizationEdit is off). Without a field there is no entry point, so the form never opens and no
+  // request goes to the edit endpoint.
+  const organizationFields = actions.editableOrganizationFields;
+  const organizationEditEntryPoint =
+    userDataId !== undefined &&
+    rowIsThisAccount &&
+    onAccountAccessChanged &&
+    userData.organization &&
+    organizationFields.length > 0
+      ? { userDataId, fields: organizationFields }
+      : undefined;
+  const organizationEditTarget =
+    organizationEditEntryPoint && organizationEditEntryPoint.userDataId === organizationEdit.formUserDataId
+      ? organizationEditEntryPoint
+      : undefined;
+  const current: UserDataDetail =
+    rowIsThisAccount && reactivated && reactivated.id === userDataId
+      ? { ...userData, status: reactivated.status, deactivationDate: reactivated.deactivationDate }
+      : userData;
+
+  const statusNode: ReactNode =
+    rowIsThisAccount &&
+    userDataId !== undefined &&
+    current.status === DEACTIVATED_STATUS &&
+    actions.canReactivateAccount ? (
+      <div className="flex items-center justify-between gap-2">
+        <span>{display(current.status)}</span>
+        <ReactivateAccount userDataId={userDataId} onReactivated={setReactivated} />
+      </div>
+    ) : (
+      display(current.status)
+    );
 
   const depositLimitNode: ReactNode =
     userDataId && canRequestLimit ? (
@@ -244,24 +353,116 @@ export function UserDataPanel({
     display(userData.id)
   );
 
+  let organizationNode: ReactNode;
+  if (!userData.organization) {
+    organizationNode = <div className="px-3 py-2 text-sm text-dfxGray-700">No organization linked.</div>;
+  } else if (organizationEditTarget) {
+    // The form starts from the stored values once. A reload after a late save (A -> B -> A) brings new
+    // values while the form is open; the key starts the form again from them.
+    const { name, street, houseNumber, zip, location, country } = userData.organization;
+    organizationNode = (
+      <OrganizationEditForm
+        key={JSON.stringify([name, street, houseNumber, zip, location, country?.symbol])}
+        userDataId={organizationEditTarget.userDataId}
+        organization={userData.organization}
+        fields={organizationEditTarget.fields}
+        onSave={organizationEdit.save}
+        onCancel={organizationEdit.close}
+      />
+    );
+  } else {
+    organizationNode = (
+      <>
+        <SectionTable rows={organizationRows(userData.organization)} />
+        {organizationEditEntryPoint && (
+          <div className="px-3 py-2">
+            <button
+              type="button"
+              className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors whitespace-nowrap"
+              onClick={() => organizationEdit.open(organizationEditEntryPoint.userDataId)}
+            >
+              Edit organization data
+            </button>
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <>
       <div className={`${wide ? 'w-full' : 'w-1/2'} min-w-0`}>
         <div className="bg-white rounded-lg shadow-sm divide-y divide-dfxGray-300">
           <CollapsibleSection title="UserData" initiallyOpen>
-            <SectionTable rows={userDataRows(userData, depositLimitNode, idNode)} />
+            <SectionTable rows={userDataRows(current, depositLimitNode, idNode, statusNode)} />
+            {userDataId !== undefined && rowIsThisAccount && onAccountAccessChanged && (
+              <AccountAccessToggles
+                userDataId={userDataId}
+                provisionalApprovalDate={current.provisionalApprovalDate}
+                applies={actions.accountAccessApplies}
+                users={users}
+                canManage={actions.canManageAccountAccess}
+                onChanged={onAccountAccessChanged}
+              />
+            )}
+            {userDataId !== undefined && rowIsThisAccount && onAccountAccessChanged && actions.canManageRiskStatus && (
+              <RiskStatusEditor
+                userDataId={userDataId}
+                currentRiskStatus={current.riskStatus}
+                onChanged={onAccountAccessChanged}
+              />
+            )}
+            {userDataId !== undefined &&
+              rowIsThisAccount &&
+              onAccountAccessChanged &&
+              onboardingFeeCapabilities(staffUser).canManageAccountOnboardingFee && (
+                <OnboardingFeeEditor userDataId={userDataId} users={users} onChanged={onAccountAccessChanged} />
+              )}
+            {userDataId !== undefined &&
+              rowIsThisAccount &&
+              onAccountAccessChanged &&
+              actions.canMergeAccounts &&
+              inRouter && (
+                <AccountMergeEntry
+                  userDataId={userDataId}
+                  userData={current}
+                  onAccountAccessChanged={onAccountAccessChanged}
+                />
+              )}
           </CollapsibleSection>
 
           <CollapsibleSection title="Personal Data" initiallyOpen>
-            <SectionTable rows={personalDataRows(userData)} />
+            {editTarget ? (
+              <UserDataEditForm
+                userDataId={editTarget.userDataId}
+                userData={userData}
+                fields={editTarget.fields}
+                onSaved={() => {
+                  setEditFormUserDataId(undefined);
+                  editTarget.reload();
+                }}
+                onCancel={() => setEditFormUserDataId(undefined)}
+              />
+            ) : (
+              <>
+                <SectionTable rows={personalDataRows(userData)} />
+                {editEntryPoint && (
+                  <div className="px-3 py-2">
+                    <button
+                      type="button"
+                      className="px-3 py-1 text-xs text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded transition-colors whitespace-nowrap"
+                      onClick={() => setEditFormUserDataId(editEntryPoint.userDataId)}
+                    >
+                      Edit personal data
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </CollapsibleSection>
 
           <CollapsibleSection title="Organization Data" initiallyOpen={!!userData.organization}>
-            {userData.organization ? (
-              <SectionTable rows={organizationRows(userData.organization)} />
-            ) : (
-              <div className="px-3 py-2 text-sm text-dfxGray-700">No organization linked.</div>
-            )}
+            {organizationNode}
           </CollapsibleSection>
 
           <CollapsibleSection title="KYC / AML">
@@ -281,7 +482,7 @@ export function UserDataPanel({
           </CollapsibleSection>
 
           <CollapsibleSection title="Other">
-            <SectionTable rows={otherRows(userData)} />
+            <SectionTable rows={otherRows(current)} />
           </CollapsibleSection>
         </div>
       </div>

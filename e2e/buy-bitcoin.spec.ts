@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { BlockchainType, getCachedAuth } from './helpers/auth-cache';
+import { installHandbookApiFixtures } from './helpers/handbook-api-fixtures';
 
 /**
  * E2E Tests for Buy process with Bitcoin wallet.
@@ -19,8 +20,9 @@ test.describe('Buy Process - Bitcoin Wallet', () => {
 
   test('should load buy page with Bitcoin session token', async ({ page, request }) => {
     const token = await getBitcoinToken(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Bitcoin`);
+    await page.goto(`/buy?session=${token}&blockchain=Bitcoin&asset-in=CHF&asset-out=BTC&amount-in=100`);
     await page.waitForLoadState('networkidle');
 
     const pageContent = await page.textContent('body');
@@ -107,8 +109,9 @@ test.describe('Buy Process - Bitcoin Wallet', () => {
 
   test('should handle buy flow with pre-filled amount for Bitcoin', async ({ page, request }) => {
     const token = await getBitcoinToken(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Bitcoin&amount-in=100`);
+    await page.goto(`/buy?session=${token}&blockchain=Bitcoin&asset-in=CHF&asset-out=BTC&amount-in=100`);
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(2000);
 
@@ -122,8 +125,9 @@ test.describe('Buy Process - Bitcoin Wallet', () => {
 
   test('should display exchange rate for BTC purchase', async ({ page, request }) => {
     const token = await getBitcoinToken(request);
+    await installHandbookApiFixtures(page, { trade: 'buy' });
 
-    await page.goto(`/buy?session=${token}&blockchain=Bitcoin&amount-in=100`);
+    await page.goto(`/buy?session=${token}&blockchain=Bitcoin&asset-in=CHF&asset-out=BTC&amount-in=100`);
     await page.waitForLoadState('networkidle');
 
     // Wait for exchange rate to load

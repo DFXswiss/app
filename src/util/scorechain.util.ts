@@ -7,6 +7,7 @@ import {
   ScorechainScreeningDto,
   ScorechainSeverity,
 } from 'src/dto/scorechain.dto';
+import type { TransactionAmlHold } from 'src/hooks/compliance.hook';
 
 // The three sentinel severities that must be rendered neutrally (informational), not as a risk color.
 export const SCORECHAIN_SENTINEL_SEVERITIES: ReadonlySet<string> = new Set<string>([
@@ -19,18 +20,16 @@ export function isSentinelSeverity(severity?: string): boolean {
   return severity != null && SCORECHAIN_SENTINEL_SEVERITIES.has(severity);
 }
 
-// Internal AML-error token the api writes into a transaction comment (';'-joined list) when a Scorechain
-// screening flagged the transaction as high risk. The manual-check UI turns it into a deep-link.
-export const SCORECHAIN_HIGH_RISK_TOKEN = 'ScorechainHighRisk';
+// The two Scorechain holds compliance may acknowledge for one transaction (PUT :id/scorechainCleared).
+// A Sanction hit is a Fail and is never acknowledged this way.
+export type ScorechainHold = 'HighRisk' | 'Unavailable';
 
-// True iff the comment carries the ScorechainHighRisk token as one of its ';'-joined members. Membership
-// (not substring) so a longer token that merely contains the string is not a false positive.
-export function hasScorechainHighRisk(comment?: string): boolean {
-  if (!comment) return false;
-  return comment
-    .split(';')
-    .map((token) => token.trim())
-    .includes(SCORECHAIN_HIGH_RISK_TOKEN);
+// The acknowledgement row to show for the AML holds the API reports. HighRisk wins over Unavailable: it is the
+// finding the clerk has to review, and one acknowledgement covers both.
+export function scorechainHold(amlHolds?: TransactionAmlHold[]): ScorechainHold | undefined {
+  if (amlHolds?.includes('ScorechainHighRisk')) return 'HighRisk';
+  if (amlHolds?.includes('ScorechainUnavailable')) return 'Unavailable';
+  return undefined;
 }
 
 // --- deep-link (highlight) plumbing shared by the link call-sites and the screen --- //

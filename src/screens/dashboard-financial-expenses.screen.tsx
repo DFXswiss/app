@@ -1,27 +1,22 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { ApexOptions } from 'apexcharts';
-import { useEffect, useMemo, useState } from 'react';
-import Chart from 'react-apexcharts';
+import { type JSX, useEffect, useMemo, useState } from 'react';
+import { chartTheme } from 'src/components/dashboard/chart-theme';
+import Chart from 'src/components/dashboard/lazy-chart';
 import { useThemeContext } from 'src/contexts/theme.context';
 import { FinancialChangesEntry, RefRewardRecipient } from 'src/dto/dashboard.dto';
 import { useDashboard } from 'src/hooks/dashboard.hook';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 
-const KNOWN_USERS: Record<number, string> = {
-  8938: 'Fab',
-  187402: 'Cake Wallet',
-};
-
 function makeBaseOptions(dark?: boolean): ApexOptions {
   return {
     chart: { type: 'area', toolbar: { show: true, offsetY: -5 }, zoom: { enabled: true }, background: '0' },
-    theme: { mode: dark ? 'dark' : 'light' },
+    ...chartTheme(dark),
     stroke: { width: 2, curve: 'smooth' },
     dataLabels: { enabled: false },
     fill: { type: 'gradient', gradient: { opacityFrom: 0.3, opacityTo: 0.05 } },
-    grid: { borderColor: dark ? '#0A355C' : '#e5e7eb' },
     xaxis: { type: 'datetime', labels: { datetimeUTC: false, format: 'dd MMM yy' } },
     yaxis: {
       title: { text: 'CHF (cumulative)' },
@@ -161,7 +156,7 @@ export default function DashboardFinancialExpensesScreen(): JSX.Element {
                   key={r.userDataId}
                   className="border-b border-gray-100 dark:border-dfxBlue-600 hover:bg-gray-50 dark:hover:bg-dfxBlue-600"
                 >
-                  <td className="py-1.5 px-3">{KNOWN_USERS[r.userDataId] ?? r.userDataId}</td>
+                  <td className="py-1.5 px-3">{r.userDataId}</td>
                   <td className="py-1.5 px-3 text-right">{r.count}</td>
                   <td className="py-1.5 px-3 text-right font-medium">
                     {Number(r.totalChf).toLocaleString('de-CH')} CHF

@@ -2,22 +2,35 @@ import {
   ApiError,
   Asset,
   Blockchain,
+  CreateCustodyOrder,
+  CustodyAccount,
+  CustodyAddressType,
+  CustodyAsset,
+  CustodyBalance,
+  CustodyHistory,
+  CustodyHistoryEntry,
+  CustodyOrder,
+  CustodyOrderHistory,
+  CustodyOrderType,
+  CustodyPdfQuery,
+  CustodyValueCurrency,
   Fiat,
+  LegacyCustodyAccountId,
   SignIn,
-  useApi,
+  toCustodyAccountId,
   useAssetContext,
   useAuthContext,
   useBuy,
+  useCustody,
   useSessionContext,
   useUser,
   useUserContext,
 } from '@dfx.swiss/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CustodyOrderHistory, CustodyOrderType, OrderPaymentInfo } from 'src/dto/order.dto';
-import { CustodyAccount, CustodyAsset, CustodyBalance, CustodyHistory, CustodyHistoryEntry } from 'src/dto/safe.dto';
-import { canActOn, isOwnAccount } from 'src/util/safe-account';
+import { accountKey, canActOn, isOwnAccount } from 'src/util/safe-account';
 import { downloadPdfFromString } from 'src/util/utils';
 import { OrderFormData } from './order.hook';
+import { usePendingHardwareKeySession } from './pending-hardware-key-session.hook';
 
 const DEPOSIT_PAIRS: Record<string, string> = {
   EUR: 'dEURO',
@@ -32,10 +45,8 @@ const WITHDRAW_PAIRS: Record<string, string> = Object.entries(DEPOSIT_PAIRS).red
 /** The loads that follow the selected account; each tracks its own generation. */
 type LoadKind = 'portfolio' | 'history' | 'orders';
 
-/** Stable identity for an account, including the legacy Safe, which has no id. */
-function accountKey(account: CustodyAccount): string {
-  return account.isLegacy ? 'legacy' : String(account.id);
-}
+/** What a Safe holds until its balances are loaded. */
+const EMPTY_PORTFOLIO: CustodyBalance = { totalValue: { chf: 0, eur: 0, usd: 0 }, balances: [] };
 
 export interface SendOrderFormData {
   asset: Asset;
@@ -46,7 +57,7 @@ export interface SendOrderFormData {
 
 export interface PdfDownloadParams {
   date: string;
-  currency: 'CHF' | 'EUR' | 'USD';
+  currency: CustodyValueCurrency;
 }
 
 export interface UseSafeResult {
@@ -74,37 +85,52 @@ export interface UseSafeResult {
   canTransact: boolean;
   selectAccount: (account: CustodyAccount) => void;
   setSelectedSourceAsset: (asset: string) => void;
-  fetchPaymentInfo: (data: OrderFormData) => Promise<OrderPaymentInfo>;
-  fetchReceiveInfo: (data: OrderFormData) => Promise<OrderPaymentInfo>;
-  fetchSwapInfo: (data: OrderFormData) => Promise<OrderPaymentInfo>;
-  fetchWithdrawInfo: (data: OrderFormData) => Promise<OrderPaymentInfo>;
-  fetchSendInfo: (data: SendOrderFormData) => Promise<OrderPaymentInfo>;
-  confirmPayment: () => Promise<void>;
-  confirmReceive: () => Promise<void>;
-  confirmSwap: () => Promise<void>;
-  confirmWithdraw: () => Promise<void>;
-  confirmSend: () => Promise<void>;
+  fetchPaymentInfo: (data: OrderFormData) => Promise<CustodyOrder>;
+  fetchReceiveInfo: (data: OrderFormData) => Promise<CustodyOrder>;
+  fetchSwapInfo: (data: OrderFormData) => Promise<CustodyOrder>;
+  fetchWithdrawInfo: (data: OrderFormData) => Promise<CustodyOrder>;
+  fetchSendInfo: (data: SendOrderFormData) => Promise<CustodyOrder>;
+  confirmPayment: () => Promise<boolean>;
+  confirmReceive: () => Promise<boolean>;
+  confirmSwap: () => Promise<boolean>;
+  confirmWithdraw: () => Promise<boolean>;
+  confirmSend: () => Promise<boolean>;
+  endOrderForm: () => void;
+  reloadPortfolio: () => void;
   reloadOrderHistory: () => void;
   pairMap: (asset: string) => Asset | Fiat | undefined;
   downloadPdf: (params: PdfDownloadParams) => Promise<void>;
 }
 
+/**
+ * The Safe of the screen. Each call keeps its own selected account, so only the screen calls it; the order forms take
+ * it from there (useSafeForm in safe.context.tsx).
+ */
 export function useSafe(): UseSafeResult {
-  const { call } = useApi();
+  const custody = useCustody();
   const { currencies } = useBuy();
-  const { session } = useAuthContext();
+  const { session, getAuthToken } = useAuthContext();
   const { changeUserAddress } = useUser();
   const { getAssets } = useAssetContext();
   const { user, isUserLoading, reloadUser, custodyAddresses } = useUserContext();
   const { isLoggedIn, tokenStore } = useSessionContext();
+  // A pending staff session gets neither a custody address nor a switch to it before its hardware-key proof: both mint
+  // a token from the pending one (POST custody, POST /v1/user/change). It goes to the staff sign-in instead
+  // (usePendingHardwareKeyRedirect); until then the Safe stays uninitialised.
+  const pendingProof = usePendingHardwareKeySession();
 
-  const currentOrderId = useRef<number>();
+  const currentOrderId = useRef<number | undefined>(undefined);
+  // The number of the open order form: an order placed by a form that is gone is no longer the current one.
+  const orderForm = useRef(0);
 
   const [error, setError] = useState<string>();
   const [isInitialized, setIsInitialized] = useState(false);
   const [custodyAddress, setCustodyAddress] = useState<string>();
   const [custodyBlockchains, setCustodyBlockchains] = useState<Blockchain[]>([]);
-  const [portfolio, setPortfolio] = useState<CustodyBalance>({ totalValue: { chf: 0, eur: 0, usd: 0 }, balances: [] });
+  // Kept with the account it was loaded for: the forms must not offer the assets of the Safe selected before.
+  const [loadedPortfolio, setLoadedPortfolio] = useState<{ accountKey?: string; portfolio: CustodyBalance }>({
+    portfolio: EMPTY_PORTFOLIO,
+  });
   const [history, setHistory] = useState<CustodyHistoryEntry[]>([]);
   const [orderHistory, setOrderHistory] = useState<CustodyOrderHistory[]>([]);
   const [isLoadingPortfolio, setIsLoadingPortfolio] = useState(true);
@@ -113,6 +139,8 @@ export function useSafe(): UseSafeResult {
   const [selectedSourceAsset, setSelectedSourceAsset] = useState<string>();
   const [custodyAccounts, setCustodyAccounts] = useState<CustodyAccount[]>([]);
   const [isAccountsLoaded, setIsAccountsLoaded] = useState(false);
+  // Counts the orders confirmed after their form was gone: no completion follows them that would reload the Safe.
+  const [lateConfirmations, setLateConfirmations] = useState(0);
   // Keyed by a stable string, not by the account object: an object in an effect's dependency
   // list is a new reference on every render and would re-fetch forever. The legacy Safe has a
   // null id, so it needs a key of its own rather than being addressed by id.
@@ -123,8 +151,12 @@ export function useSafe(): UseSafeResult {
     [custodyAccounts, selectedAccountKey],
   );
 
+  const portfolio = loadedPortfolio.accountKey === selectedAccountKey ? loadedPortfolio.portfolio : EMPTY_PORTFOLIO;
+
   /** Same predicate the picker labels by, so the list cannot promise what the screen refuses. */
   const canTransact = isAccountsLoaded && selectedAccount !== undefined && canActOn(selectedAccount);
+
+  const isCustodySession = custodyAddress !== undefined && session?.address === custodyAddress;
 
   // ---- Safe Screen Initialization ----
 
@@ -145,12 +177,12 @@ export function useSafe(): UseSafeResult {
       }
     }
 
-    if (!isUserLoading && session && user && isLoggedIn) {
+    if (!pendingProof && !isUserLoading && session && user && isLoggedIn) {
       createCustodyOrSwitch()
         .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
         .finally(() => setIsInitialized(true));
     }
-  }, [isUserLoading, user, isLoggedIn, session, reloadUser, changeUserAddress, tokenStore]);
+  }, [isUserLoading, user, isLoggedIn, session, reloadUser, changeUserAddress, tokenStore, pendingProof]);
 
   useEffect(() => {
     if (!isInitialized || !user || !isLoggedIn) return;
@@ -225,11 +257,17 @@ export function useSafe(): UseSafeResult {
     };
   }, []);
 
+  function reloadPortfolio(): () => void {
+    setIsLoadingPortfolio(true);
+    return runLatest('portfolio', getBalances(selectedAccount), (value) =>
+      setLoadedPortfolio({ accountKey: selectedAccountKey, portfolio: value }),
+    );
+  }
+
   useEffect(() => {
     if (!user || !isLoggedIn || !isAccountsLoaded) return;
-    setIsLoadingPortfolio(true);
-    return runLatest('portfolio', getBalances(selectedAccount), setPortfolio);
-  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, runLatest]);
+    return reloadPortfolio();
+  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, lateConfirmations, runLatest]);
 
   useEffect(() => {
     if (!user || !isLoggedIn || !isAccountsLoaded) return;
@@ -246,7 +284,7 @@ export function useSafe(): UseSafeResult {
     if (!user || !isLoggedIn || !isAccountsLoaded) return;
     setIsLoadingOrderHistory(true);
     return runLatest('orders', getOrderHistory(selectedAccount), setOrderHistory);
-  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, runLatest]);
+  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, lateConfirmations, runLatest]);
 
   // ---- Available Deposit Pairs ----
 
@@ -293,7 +331,7 @@ export function useSafe(): UseSafeResult {
   const swappableTargetAssets = useMemo(() => {
     const targetAssets =
       custodyBlockchains.length > 0 ? getAssets(custodyBlockchains, { buyable: true, comingSoon: false }) : [];
-    return targetAssets?.filter((a) => a.name !== selectedSourceAsset);
+    return targetAssets.filter((a) => a.name !== selectedSourceAsset);
   }, [getAssets, custodyBlockchains, selectedSourceAsset]);
 
   const sendableAssets = useMemo(() => {
@@ -304,7 +342,7 @@ export function useSafe(): UseSafeResult {
 
   const pairMap = useCallback(
     (asset: string) =>
-      availableAssets?.find((a) => a.name === DEPOSIT_PAIRS[asset]) ||
+      availableAssets.find((a) => a.name === DEPOSIT_PAIRS[asset]) ||
       availableCurrencies?.find((c) => c.name === WITHDRAW_PAIRS[asset]),
     [availableAssets, availableCurrencies],
   );
@@ -313,163 +351,164 @@ export function useSafe(): UseSafeResult {
     setSelectedAccountKey(accountKey(account));
   }
 
+  /** Drops what an order form leaves behind: its order, also one still on its way, and its source asset. */
+  const endOrderForm = useCallback((): void => {
+    orderForm.current += 1;
+    currentOrderId.current = undefined;
+    setSelectedSourceAsset(undefined);
+  }, []);
+
   // ---- API Calls ----
 
-  async function createCustodyUser(): Promise<SignIn> {
-    return call<SignIn>({
-      url: 'custody',
-      method: 'POST',
-      data: { addressType: 'EVM' },
-    });
+  /**
+   * The API prices from one side or the other, never from both and never from neither. Deciding
+   * that here keeps a request that cannot be answered from going out at all.
+   */
+  function orderAmount(source?: string, target?: string): { sourceAmount: number } | { targetAmount: number } {
+    if (source) return { sourceAmount: Number(source) };
+    if (target) return { targetAmount: Number(target) };
+    throw new Error('Order needs an amount');
   }
 
-  async function getCustodyAccounts(): Promise<CustodyAccount[]> {
-    return call<CustodyAccount[]>({ url: 'custody/account', method: 'GET' });
+  /** A withdrawal has to name the account it pays out to; the API rejects it otherwise. */
+  function withdrawalIban(iban?: string): string {
+    if (!iban) throw new Error('Withdrawal needs a bank account');
+    return iban;
   }
 
   /**
-   * The legacy Safe appears in the account list flagged as such and without an id — it has no
-   * account row, so it is read through the plain endpoints. Treating it as an id would request
-   * `.../account/null/...` and break the screen for everyone still on legacy, which today is
-   * nearly everyone.
-   *
-   * No account at all means the list has not been resolved to one; the plain endpoints are the
+   * Orders are placed against the custody address, not the address the caller signed in with. A
+   * session that is on the custody address already gets no token of its own: its token is the custody
+   * token. Any other session token would be refused by the API, so fail here rather than there.
+   */
+  function custodyToken(): string {
+    const token = tokenStore.get('custody') ?? (isCustodySession ? getAuthToken() : undefined);
+    if (!token) throw new Error('Custody session is not available');
+    return token;
+  }
+
+  async function createCustodyUser(): Promise<SignIn> {
+    return custody.signup({ addressType: CustodyAddressType.EVM });
+  }
+
+  async function getCustodyAccounts(): Promise<CustodyAccount[]> {
+    return custody.getAccounts();
+  }
+
+  /**
+   * No account at all means the list has not been resolved to one; the plain endpoints read the
    * caller's own Safe, which is the closest thing to a correct answer and the pre-existing
    * behaviour. Acting is refused separately in that state (see canTransact).
    */
-  function accountPath(account: CustodyAccount | undefined, suffix: string, plain: string): string {
-    return account !== undefined && !account.isLegacy && account.id !== null
-      ? `custody/account/${account.id}/${suffix}`
-      : plain;
-  }
-
   async function getBalances(account?: CustodyAccount): Promise<CustodyBalance> {
-    return call<CustodyBalance>({ url: accountPath(account, 'balance', 'custody'), method: 'GET' });
+    return account ? custody.getAccountBalance(toCustodyAccountId(account)) : custody.getBalance();
   }
 
   async function getHistory(account?: CustodyAccount): Promise<CustodyHistory> {
-    return call<CustodyHistory>({ url: accountPath(account, 'history', 'custody/history'), method: 'GET' });
+    return account ? custody.getAccountHistory(toCustodyAccountId(account)) : custody.getHistory();
   }
 
   async function getOrderHistory(account?: CustodyAccount): Promise<CustodyOrderHistory[]> {
-    return call<CustodyOrderHistory[]>({ url: accountPath(account, 'order', 'custody/order'), method: 'GET' });
+    return account ? custody.getAccountOrders(toCustodyAccountId(account)) : custody.getOrders();
   }
 
-  async function fetchPaymentInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
-    const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
-      method: 'POST',
-      data: {
-        type: CustodyOrderType.DEPOSIT,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: DEPOSIT_PAIRS[data.sourceAsset.name],
-        sourceAmount: Number(data.sourceAmount),
-        paymentMethod: data.paymentMethod,
-      },
-      token: tokenStore.get('custody'),
-    });
+  /**
+   * Places the order on the selected Safe, so a write mandate books against that Safe and not against
+   * the caller's own. The legacy Safe has no account row to order on; its orders take the plain endpoint.
+   */
+  async function placeOrder(data: CreateCustodyOrder): Promise<CustodyOrder> {
+    const token = custodyToken();
+    const form = orderForm.current;
+    const accountId = selectedAccount ? toCustodyAccountId(selectedAccount) : LegacyCustodyAccountId;
+    const order =
+      accountId === LegacyCustodyAccountId
+        ? await custody.createOrder(data, token)
+        : await custody.createAccountOrder(accountId, data, token);
 
-    currentOrderId.current = order.orderId;
+    if (form === orderForm.current) currentOrderId.current = order.orderId;
     return order;
   }
 
-  async function fetchReceiveInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
-    const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
-      method: 'POST',
-      data: {
-        type: CustodyOrderType.RECEIVE,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: data.sourceAsset.name,
-        sourceAmount: Number(data.sourceAmount),
-      },
-      token: tokenStore.get('custody'),
+  async function fetchPaymentInfo(data: OrderFormData): Promise<CustodyOrder> {
+    return placeOrder({
+      type: CustodyOrderType.DEPOSIT,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: DEPOSIT_PAIRS[data.sourceAsset.name],
+      sourceAmount: Number(data.sourceAmount),
+      paymentMethod: data.paymentMethod,
     });
-
-    currentOrderId.current = order.orderId;
-    return order;
   }
 
-  async function fetchSwapInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
-    const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
-      method: 'POST',
-      data: {
-        type: CustodyOrderType.SWAP,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: data.targetAsset.name,
-        sourceAmount: data.sourceAmount ? Number(data.sourceAmount) : undefined,
-        targetAmount: data.targetAmount ? Number(data.targetAmount) : undefined,
-      },
-      token: tokenStore.get('custody'),
+  async function fetchReceiveInfo(data: OrderFormData): Promise<CustodyOrder> {
+    return placeOrder({
+      type: CustodyOrderType.RECEIVE,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: data.sourceAsset.name,
+      sourceAmount: Number(data.sourceAmount),
     });
-
-    currentOrderId.current = order.orderId;
-    return order;
   }
 
-  async function fetchWithdrawInfo(data: OrderFormData): Promise<OrderPaymentInfo> {
-    const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
-      method: 'POST',
-      data: {
-        type: CustodyOrderType.WITHDRAWAL,
-        sourceAsset: data.sourceAsset.name,
-        targetAsset: WITHDRAW_PAIRS[data.sourceAsset.name],
-        sourceAmount: data.sourceAmount ? Number(data.sourceAmount) : undefined,
-        targetAmount: data.targetAmount ? Number(data.targetAmount) : undefined,
-        targetIban: data.bankAccount?.iban,
-      },
-      token: tokenStore.get('custody'),
+  async function fetchSwapInfo(data: OrderFormData): Promise<CustodyOrder> {
+    return placeOrder({
+      type: CustodyOrderType.SWAP,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: data.targetAsset.name,
+      ...orderAmount(data.sourceAmount, data.targetAmount),
     });
-
-    currentOrderId.current = order.orderId;
-    return order;
   }
 
-  async function fetchSendInfo(data: SendOrderFormData): Promise<OrderPaymentInfo> {
-    const order = await call<OrderPaymentInfo>({
-      url: 'custody/order',
-      method: 'POST',
-      data: {
-        type: CustodyOrderType.SEND,
-        sourceAsset: data.asset.name,
-        targetAsset: data.asset.name,
-        sourceAmount: data.amount ? Number(data.amount) : undefined,
-        targetAmount: data.targetAmount ? Number(data.targetAmount) : undefined,
-        targetAddress: data.address,
-        targetBlockchain: data.asset.blockchain,
-      },
-      token: tokenStore.get('custody'),
+  async function fetchWithdrawInfo(data: OrderFormData): Promise<CustodyOrder> {
+    return placeOrder({
+      type: CustodyOrderType.WITHDRAWAL,
+      sourceAsset: data.sourceAsset.name,
+      targetAsset: WITHDRAW_PAIRS[data.sourceAsset.name],
+      ...orderAmount(data.sourceAmount, data.targetAmount),
+      targetIban: withdrawalIban(data.bankAccount?.iban),
     });
-
-    currentOrderId.current = order.orderId;
-    return order;
   }
 
-  async function confirmPayment(): Promise<void> {
-    if (!currentOrderId.current) return;
-
-    await call({
-      url: `custody/order/${currentOrderId.current}/confirm`,
-      method: 'POST',
-      token: tokenStore.get('custody'),
-    }).then(() => (currentOrderId.current = undefined));
+  async function fetchSendInfo(data: SendOrderFormData): Promise<CustodyOrder> {
+    return placeOrder({
+      type: CustodyOrderType.SEND,
+      sourceAsset: data.asset.name,
+      targetAsset: data.asset.name,
+      ...orderAmount(data.amount, data.targetAmount),
+      targetAddress: data.address,
+      targetBlockchain: data.asset.blockchain,
+    });
   }
 
-  async function confirmReceive(): Promise<void> {
+  /**
+   * Confirms the order of the open form. Answers whether that form is still open afterwards: the completion of a form
+   * that is gone must not replace the form the customer works on now.
+   */
+  async function confirmPayment(): Promise<boolean> {
+    const form = orderForm.current;
+    const orderId = currentOrderId.current;
+    if (!orderId) return true;
+
+    await custody.confirmOrder(orderId, custodyToken());
+    // the form may have placed a newer order meanwhile, as may another form
+    if (currentOrderId.current === orderId) currentOrderId.current = undefined;
+
+    const isFormOpen = form === orderForm.current;
+    if (!isFormOpen) setLateConfirmations((count) => count + 1);
+    return isFormOpen;
+  }
+
+  async function confirmReceive(): Promise<boolean> {
     return confirmPayment();
   }
 
-  async function confirmSwap(): Promise<void> {
+  async function confirmSwap(): Promise<boolean> {
     return confirmPayment();
   }
 
-  async function confirmWithdraw(): Promise<void> {
+  async function confirmWithdraw(): Promise<boolean> {
     return confirmPayment();
   }
 
-  async function confirmSend(): Promise<void> {
+  async function confirmSend(): Promise<boolean> {
     return confirmPayment();
   }
 
@@ -480,10 +519,10 @@ export function useSafe(): UseSafeResult {
       throw new Error('Accounts are still loading');
     }
 
-    const queryParams = new URLSearchParams({ currency: params.currency, date: params.date });
-    const pdfUrl = `${accountPath(selectedAccount, 'pdf', 'custody/pdf')}?${queryParams.toString()}`;
-
-    const response = await call<{ pdfData: string }>({ url: pdfUrl, method: 'GET' });
+    const query: CustodyPdfQuery = { currency: params.currency, date: new Date(params.date) };
+    const response = selectedAccount
+      ? await custody.getAccountPdf(toCustodyAccountId(selectedAccount), query)
+      : await custody.getPdf(query);
 
     const filename = `${params.date}_DFX_Safe_Balance_Report.pdf`;
     downloadPdfFromString(response.pdfData, filename);
@@ -525,6 +564,8 @@ export function useSafe(): UseSafeResult {
       confirmSwap,
       confirmWithdraw,
       confirmSend,
+      endOrderForm,
+      reloadPortfolio,
       reloadOrderHistory,
       pairMap,
       downloadPdf,
@@ -551,6 +592,7 @@ export function useSafe(): UseSafeResult {
       custodyAccounts,
       selectedAccount,
       isAccountsLoaded,
+      isCustodySession,
       selectedSourceAsset,
       pairMap,
     ],

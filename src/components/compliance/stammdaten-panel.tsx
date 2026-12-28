@@ -2,11 +2,12 @@ import { Country } from '@dfx.swiss/react';
 import { useEffect, useState } from 'react';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { ComplianceUserData, KycFile, KycStepInfo, UserDataDetail } from 'src/hooks/compliance.hook';
-import { statusBadge, formatDateTime } from 'src/util/compliance-helpers';
+import { useStaffVerifiedName } from 'src/hooks/staff-verified-name.hook';
+import { findLatestStep, statusBadge, formatDateTime } from 'src/util/compliance-helpers';
+import { StaffIdentityBlock } from './staff-identity';
 
 interface StammdatenPanelProps {
   data: ComplianceUserData;
-  clerks: string[];
   onOpenFile: (file: KycFile) => void;
   onSave: (
     stepId: number,
@@ -72,10 +73,6 @@ const changeSections: ChangeSection[] = [
   { label: 'Namensänderung', stepName: 'NameChange', fileType: 'NameChange' },
   { label: 'Adressänderung', stepName: 'AddressChange', fileType: 'AddressChange' },
 ];
-
-function findLatestStep(kycSteps: KycStepInfo[], stepName: string): KycStepInfo | undefined {
-  return kycSteps.filter((s) => s.name === stepName).sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
-}
 
 function safeString(value: unknown): string {
   if (value == null) return '-';
@@ -186,7 +183,6 @@ function ChangeSectionPanel({
   files,
   userData,
   checkItems,
-  clerks,
   onOpenFile,
   onSave,
   isSaving,
@@ -196,7 +192,6 @@ function ChangeSectionPanel({
   files: KycFile[];
   userData: UserDataDetail;
   checkItems: DocumentCheckItem[];
-  clerks: string[];
   onOpenFile: (file: KycFile) => void;
   onSave: (
     stepId: number,
@@ -208,12 +203,12 @@ function ChangeSectionPanel({
   ) => Promise<void>;
   isSaving: boolean;
 }): JSX.Element {
+  const { name: clerk, isLoading: isLoadingClerk } = useStaffVerifiedName();
   const [decision, setDecision] = useState<DecisionValue>(
     step.status === 'Completed' ? 'Akzeptiert' : step.status === 'Failed' ? 'Abgelehnt' : '',
   );
   const [comment, setComment] = useState(step.comment ?? '');
   const [checks, setChecks] = useState<Record<string, string>>({});
-  const [clerk, setClerk] = useState('');
 
   useEffect(() => {
     const initial: Record<string, string> = {};
@@ -372,23 +367,8 @@ function ChangeSectionPanel({
             </div>
           )}
 
-          {/* Clerk */}
           <div className="bg-white rounded-lg shadow-sm px-3 py-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-dfxBlue-800 font-medium">Editor:</span>
-              <select
-                className="ml-4 shrink-0 px-2 py-1 text-sm border border-dfxGray-400 rounded bg-white text-dfxBlue-800"
-                value={clerk}
-                onChange={(e) => setClerk(e.target.value)}
-              >
-                <option value="">—</option>
-                {clerks.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <StaffIdentityBlock label="Editor:" />
           </div>
 
           {/* Save */}
@@ -396,7 +376,7 @@ function ChangeSectionPanel({
             <button
               className="px-4 py-2 text-sm text-white bg-dfxBlue-800 hover:bg-dfxBlue-800/80 rounded-lg transition-colors disabled:opacity-50"
               onClick={handleSave}
-              disabled={isSaving || !decision || !clerk}
+              disabled={isSaving || isLoadingClerk || !decision || !clerk}
             >
               {isSaving ? 'Speichern...' : 'Speichern'}
             </button>
@@ -411,7 +391,7 @@ function ChangeSectionPanel({
   );
 }
 
-export function StammdatenPanel({ data, clerks, onOpenFile, onSave, isSaving }: StammdatenPanelProps): JSX.Element {
+export function StammdatenPanel({ data, onOpenFile, onSave, isSaving }: StammdatenPanelProps): JSX.Element {
   const accountType = String(data.userData.accountType ?? '');
 
   const activeSections = changeSections
@@ -431,15 +411,15 @@ export function StammdatenPanel({ data, clerks, onOpenFile, onSave, isSaving }: 
 
   return (
     <div className="flex flex-col gap-6">
+      {/* keyed by the step's id: a new step of the section starts its editor again with a clean draft */}
       {activeSections.map(({ section, step }) => (
-        <div key={section.stepName} className="border-b border-dfxGray-300 pb-6 last:border-0">
+        <div key={`${section.stepName}-${step.id}`} className="border-b border-dfxGray-300 pb-6 last:border-0">
           <ChangeSectionPanel
             section={section}
             step={step}
             files={data.kycFiles ?? []}
             userData={data.userData}
             checkItems={getCheckItems(section.stepName, accountType)}
-            clerks={clerks}
             onOpenFile={onOpenFile}
             onSave={onSave}
             isSaving={isSaving}

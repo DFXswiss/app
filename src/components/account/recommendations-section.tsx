@@ -1,4 +1,13 @@
-import { ApiError, Utils, Validations } from '@dfx.swiss/react';
+import {
+  ApiError,
+  CreateRecommendation,
+  Recommendation,
+  RecommendationStatus,
+  RecommendationType,
+  Utils,
+  Validations,
+  useRecommendation,
+} from '@dfx.swiss/react';
 import {
   AlignContent,
   Form,
@@ -12,20 +21,13 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { ErrorHint } from 'src/components/error-hint';
 import { Modal } from 'src/components/modal';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { useWindowContext } from 'src/contexts/window.context';
-import {
-  CreateRecommendation,
-  Recommendation,
-  RecommendationStatus,
-  RecommendationType,
-} from 'src/dto/recommendation.dto';
-import useRecommendation from 'src/hooks/recommendation.hook';
-import { blankedAddress, partition, url } from 'src/util/utils';
+import { blankedAddress, formatSwissDate, partition, url } from 'src/util/utils';
 
 interface RecommendationFormData {
   recommendedAlias: string;
@@ -43,7 +45,7 @@ export function RecommendationsSection({
 }: RecommendationsSectionProps): JSX.Element {
   const { getRecommendations, createRecommendation, confirmRecommendation, rejectRecommendation } = useRecommendation();
   const { width } = useWindowContext();
-  const { translate, translateError, locale } = useSettingsContext();
+  const { translate, translateError } = useSettingsContext();
 
   const [recommendations, setRecommendations] = useState<Recommendation[]>();
   const [isCreatingRecommendation, setIsCreatingRecommendation] = useState(false);
@@ -116,7 +118,7 @@ export function RecommendationsSection({
 
     const action = confirm ? confirmRecommendation : rejectRecommendation;
 
-    action(recommendation)
+    action(recommendation.id)
       .then(() => loadRecommendations())
       .catch((error: ApiError) => setRecommendationError(error.message ?? 'Unknown error'))
       .finally(() => {
@@ -176,21 +178,22 @@ export function RecommendationsSection({
             if (recommendation.mail)
               items.push({
                 label: translate('screens/kyc', 'Email'),
-                text: recommendation.mail ?? '',
+                text: recommendation.mail,
               });
 
-            if (recommendation.code) {
+            const { code } = recommendation;
+            if (code) {
               const link = url({
                 path: 'login',
-                params: new URLSearchParams({ 'recommendation-code': recommendation.code }),
+                params: new URLSearchParams({ 'recommendation-code': code }),
               });
 
               items.push(
                 ...[
                   {
                     label: translate('screens/recommendation', 'Code'),
-                    text: recommendation.code,
-                    onClick: () => copy(recommendation.code ?? ''),
+                    text: code,
+                    onClick: () => copy(code),
                     isCopy: true,
                   },
                   {
@@ -206,7 +209,7 @@ export function RecommendationsSection({
             if (recommendation.expirationDate) {
               items.push({
                 label: translate('screens/payment', 'Expiry date'),
-                text: new Date(recommendation.expirationDate).toLocaleDateString(locale),
+                text: formatSwissDate(recommendation.expirationDate),
               });
             }
 

@@ -1,0 +1,217 @@
+import type { Feature } from '../../../config/feature-flags';
+
+// The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
+// route, so browser back/forward and a reload land on the same page. Further wallet pages join
+// WALLET_ROUTES below and App.tsx the same way.
+export type WalletPage =
+  | 'home'
+  | 'receive'
+  | 'receive-address'
+  | 'buy'
+  | 'send'
+  | 'send-address'
+  | 'sell'
+  | 'ultra'
+  | 'referral'
+  | 'support'
+  | 'support-new'
+  | 'support-ticket'
+  | 'kyc';
+
+export type WalletSubpage = Exclude<WalletPage, 'home'>;
+
+export const WALLET_ROOT = '/wallet';
+
+export const WALLET_PATHS: Record<WalletPage, string> = {
+  home: WALLET_ROOT,
+  receive: `${WALLET_ROOT}/receive`,
+  'receive-address': `${WALLET_ROOT}/receive/address`,
+  buy: `${WALLET_ROOT}/buy`,
+  send: `${WALLET_ROOT}/send`,
+  'send-address': `${WALLET_ROOT}/send/address`,
+  sell: `${WALLET_ROOT}/sell`,
+  // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
+  ultra: `${WALLET_ROOT}/ultra`,
+  // The DFX referral link and invitations (the referral and recommendation system of /account), behind the switch
+  // `walletReferral`: App.tsx answers 404 for it when the switch is off.
+  referral: `${WALLET_ROOT}/referral`,
+  // Support tickets, behind the switch `walletSupport` (src/config/features/): App.tsx answers 404 for them when the
+  // switch is off. The chat names no ticket: the chosen ticket lives only in the memory of the page.
+  support: `${WALLET_ROOT}/support`,
+  'support-new': `${WALLET_ROOT}/support/new`,
+  'support-ticket': `${WALLET_ROOT}/support/ticket`,
+  // Identity verification (the app's KYC flow framed by the wallet), behind the switch `walletKyc`: App.tsx answers
+  // 404 for it when the switch is off. The page that opened it is its return target (walletKycPath).
+  kyc: `${WALLET_ROOT}/kyc`,
+};
+
+// Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
+// Sell (opened from Send), /wallet for those pages. The KYC page returns to the page named in its URL (walletKycReturn)
+// and only without one to /wallet. Buy and Sell opened from the glass dock return directly to the wallet home.
+export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
+  receive: 'home',
+  'receive-address': 'receive',
+  buy: 'receive',
+  send: 'home',
+  'send-address': 'send',
+  sell: 'send',
+  ultra: 'home',
+  referral: 'home',
+  support: 'home',
+  'support-new': 'support',
+  'support-ticket': 'support',
+  kyc: 'home',
+};
+
+// The visible heading and the document title of each page (English source, translated on screen).
+export const WALLET_TITLES: Record<WalletSubpage, string> = {
+  receive: 'Receive',
+  'receive-address': 'Receive Bitcoin to my address',
+  buy: 'Buy',
+  send: 'Send',
+  'send-address': 'Send Bitcoin to an address',
+  sell: 'Sell',
+  ultra: 'DFX Ultra',
+  referral: 'Recommendations',
+  support: 'Support',
+  'support-new': 'Create ticket',
+  // The chat names its ticket's type in the bar once it is loaded (the page reports it); until then this.
+  'support-ticket': 'Support ticket',
+  kyc: 'Verify identity',
+};
+
+// The query parameter of /wallet/kyc that names the wallet page to return to (`?return=buy`). It is part of the URL,
+// so a reload, the link of the confirmation mail (the contact step sends this URL as its return page) and browser
+// history keep it.
+export const WALLET_KYC_RETURN = 'return';
+
+// /wallet/kyc with the page that opens it as its return target. The KYC page itself is no return target.
+export function walletKycPath(from: WalletPage): string {
+  const target = from === 'kyc' ? 'home' : from;
+  return `${WALLET_PATHS.kyc}?${new URLSearchParams({ [WALLET_KYC_RETURN]: target })}`;
+}
+
+// The switch of each wallet page that has one (src/config/features/): App.tsx answers 404 for the page while it is off.
+// This file names the switches only and reads no configuration, so scripts can load it without the app's build (the
+// import of the switch names is a type only, which Node and the build drop). The names are typed against the switch
+// list (Feature of feature-flags.ts), so a renamed or removed switch fails the type check instead of counting as off.
+export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, Feature>> = {
+  ultra: 'ultra',
+  referral: 'walletReferral',
+  support: 'walletSupport',
+  'support-new': 'walletSupport',
+  'support-ticket': 'walletSupport',
+  kyc: 'walletKyc',
+};
+
+// Whether a switch is on; the app passes its feature configuration (passkey-desk.tsx), the default counts every one on.
+export type WalletSwitchOn = (name: Feature) => boolean;
+const everySwitchOn: WalletSwitchOn = () => true;
+
+// The return target of /wallet/kyc from its search: a wallet page other than the KYC page itself whose switch is on,
+// else /wallet. Only the names of WALLET_PATHS count, so the parameter can never lead outside the wallet, and a page
+// whose switch is off (which answers like an unknown path) is never the way back.
+export function walletKycReturn(search: string, isOn: WalletSwitchOn = everySwitchOn): WalletPage {
+  const value = new URLSearchParams(search).get(WALLET_KYC_RETURN);
+  const page = (Object.keys(WALLET_PATHS) as WalletPage[]).find((name) => name === value);
+  if (page === undefined || page === 'kyc') return 'home';
+  const name = WALLET_PAGE_SWITCHES[page];
+  return name === undefined || isOn(name) ? page : 'home';
+}
+
+// The page Back of a subpage returns to: the return target of the KYC page, the fixed parent of every other page.
+export function walletParent(page: WalletSubpage, search: string, isOn: WalletSwitchOn = everySwitchOn): WalletPage {
+  return page === 'kyc' ? walletKycReturn(search, isOn) : WALLET_PARENT[page];
+}
+
+// One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
+const WALLET_TX_PREFIX = `${WALLET_ROOT}/tx/`;
+export const WALLET_TX_ROUTE = `${WALLET_TX_PREFIX}:txid`;
+
+// The direct entry for a new wallet (switch walletNewEntry, App.tsx answers 404 for it while the switch is off): it
+// opens the welcome step of a new wallet at once, with or without ?invite=, and asks for no passkey before the
+// customer creates the wallet. It is no page of the desk: walletPage() gives the wallet home for it.
+export const WALLET_NEW = `${WALLET_ROOT}/new`;
+
+// Every route of the passkey wallet. App.tsx declares each of these paths literally (the full-stack
+// route-coverage gate reads it statically); app-routes.test.tsx checks that both lists stay equal, and
+// isWalletPath (and with it getMode) accepts exactly these routes.
+export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_NEW, WALLET_TX_ROUTE];
+
+// The order page of the EUR and CHF balances (fiat-balance.screen.tsx, no app switch): a wallet page with a
+// screen of its own, so the wallet's orders never leave /wallet. It is no page of the desk: App.tsx declares it with
+// its own element, and isWalletPath does not count it.
+export const WALLET_FIAT_BALANCE = `${WALLET_ROOT}/fiat-balance`;
+
+// Wallet routes with a screen of their own instead of HomeScreen; App.tsx declares each literally, like WALLET_ROUTES.
+export const WALLET_SCREEN_ROUTES: string[] = [WALLET_FIAT_BALANCE];
+
+function trimSlash(pathname: string): string {
+  return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+}
+
+// The router matches paths case-insensitively (/Wallet opens the wallet route), so the wallet does too.
+function findPage(path: string): WalletPage | undefined {
+  const lower = path.toLowerCase();
+  return (Object.keys(WALLET_PATHS) as WalletPage[]).find((page) => WALLET_PATHS[page] === lower);
+}
+
+// /wallet/tx/:txid with a non-empty single-segment txid and an optional trailing slash. The prefix matches in any
+// case, like the router; the txid keeps its own.
+export function isWalletTxPath(pathname: string): boolean {
+  const path = trimSlash(pathname);
+  if (!path.toLowerCase().startsWith(WALLET_TX_PREFIX)) return false;
+  const txid = path.slice(WALLET_TX_PREFIX.length);
+  return txid.length > 0 && !txid.includes('/');
+}
+
+// /wallet/new, with or without a trailing slash and in any letter case, like the router.
+export function isWalletNewPath(pathname: string): boolean {
+  return trimSlash(pathname).toLowerCase() === WALLET_NEW;
+}
+
+// /wallet itself, with or without a trailing slash and in any letter case, like the router.
+export function isWalletRootPath(pathname: string): boolean {
+  return trimSlash(pathname).toLowerCase() === WALLET_ROOT;
+}
+
+// True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
+export function isWalletPath(pathname: string): boolean {
+  return findPage(trimSlash(pathname)) !== undefined || isWalletNewPath(pathname) || isWalletTxPath(pathname);
+}
+
+// Every path at or below /wallet, known route or not, matched like the router (case-insensitive). The wallet is a
+// product of its own: on these paths the app shows no way into the main app (header, menu, home grid, Support).
+export function isWalletArea(pathname: string): boolean {
+  const path = trimSlash(pathname.toLowerCase());
+  return path === WALLET_ROOT || path.startsWith(`${WALLET_ROOT}/`);
+}
+
+// The page a wallet path shows; a path this table does not know (a transaction page) is the wallet home.
+export function walletPage(pathname: string): WalletPage {
+  return findPage(trimSlash(pathname)) ?? 'home';
+}
+
+// Navigation state: the path of the page that opened this one. Back walks history only when that path
+// is the parent, so it can never land on a screen outside the wallet.
+export interface WalletNavigationState {
+  walletParent?: string;
+}
+
+// `search`: the search of the page, for the return target of the KYC page (walletParent). `glass`: the glass design
+// reads the parent like the router (trailing slash, letter case) and takes the wallet home as a parent of Buy and Sell.
+export function openedFromParent(
+  state: unknown,
+  page: WalletSubpage,
+  search = '',
+  isOn: WalletSwitchOn = everySwitchOn,
+  glass = false,
+): boolean {
+  if (typeof state !== 'object' || state === null) return false;
+  const parent = (state as WalletNavigationState).walletParent;
+  const target = walletParent(page, search, isOn);
+  if (!glass) return parent === WALLET_PATHS[target];
+  if (typeof parent !== 'string') return false;
+  const from = findPage(trimSlash(parent));
+  return from === target || ((page === 'buy' || page === 'sell') && from === 'home');
+}

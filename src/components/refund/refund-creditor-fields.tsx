@@ -1,7 +1,8 @@
 import { StyledHorizontalStack, StyledInput, StyledSearchDropdown } from '@dfx.swiss/react-components';
-import { MutableRefObject } from 'react';
+import { MutableRefObject, type JSX } from 'react';
 import { Control, FieldError } from 'react-hook-form';
 import { useSettingsContext } from 'src/contexts/settings.context';
+import { useCountryField } from 'src/hooks/country-field.hook';
 
 interface RefundCreditorFieldsProps {
   readonly rootRef: MutableRefObject<HTMLDivElement | null>;
@@ -24,6 +25,7 @@ export function RefundCreditorFields({
   showName = true,
 }: RefundCreditorFieldsProps): JSX.Element {
   const { translate, translateError, allowedCountries } = useSettingsContext();
+  const countryField = useCountryField(allowedCountries);
 
   function getError(name: string): FieldError | undefined {
     const err = errors?.[name] as FieldError | undefined;
@@ -115,10 +117,7 @@ export function RefundCreditorFields({
         autocomplete="country"
         label={translate('screens/kyc', 'Country')}
         placeholder={translate('general/actions', 'Select') + '...'}
-        items={allowedCountries ?? []}
-        labelFunc={(item) => item.name}
-        filterFunc={(i, s) => !s || [i.name, i.symbol].some((w) => w.toLowerCase().includes(s.toLowerCase()))}
-        matchFunc={(i, s) => i.name.toLowerCase() === s?.toLowerCase()}
+        {...countryField}
         full
         smallLabel
       />

@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable, { RowInput } from 'jspdf-autotable';
 import { BankTxInfo, CryptoInputInfo, TransactionInfo, UserDataDetail } from 'src/hooks/compliance.hook';
+import { isDelivered, isReturnedToSender } from 'src/util/transaction-return.util';
 import {
   COLOR,
   dashIfEmpty,
@@ -42,6 +43,7 @@ interface TxPdfLabels {
   successfullyPassed: string;
   cryptoDelivered: string;
   moneyTransferred: string;
+  returnedToSender: string;
   complete: string;
   offrampComplete: string;
   payoutAmount: string;
@@ -84,6 +86,7 @@ const LABELS: Record<PdfLang, TxPdfLabels> = {
     successfullyPassed: 'erfolgreich durchgeführt',
     cryptoDelivered: 'erledigt - Krypto ausgeliefert',
     moneyTransferred: 'erledigt - Geld überwiesen',
+    returnedToSender: 'erledigt - an Absender zurückgesendet',
     complete: 'Complete',
     offrampComplete: 'Offramp-Prozess ist abgeschlossen',
     payoutAmount: 'Dein Auszahlungsbetrag',
@@ -124,6 +127,7 @@ const LABELS: Record<PdfLang, TxPdfLabels> = {
     successfullyPassed: 'passed',
     cryptoDelivered: 'done · crypto delivered',
     moneyTransferred: 'done · money transferred',
+    returnedToSender: 'done · returned to sender',
     complete: 'Complete',
     offrampComplete: 'Offramp Process is completed',
     payoutAmount: 'Your payout amount',
@@ -148,6 +152,12 @@ function amlStyle(amlCheck?: string): AmlStyle {
   if (c === 'pass') return { bg: [220, 245, 220], textColor: COLOR.okDark };
   if (c === 'fail') return { bg: [253, 230, 230], textColor: COLOR.errorDark };
   return { bg: [255, 250, 220], textColor: COLOR.warnDark };
+}
+
+function orderStatusText(tx: TransactionInfo, ramp: TxRamp, t: TxPdfLabels): string {
+  if (isReturnedToSender(tx)) return t.returnedToSender;
+  if (isDelivered(tx)) return ramp === 'onramp' ? t.cryptoDelivered : t.moneyTransferred;
+  return dashIfEmpty(tx.amlCheck);
 }
 
 interface TxPdfInput {
@@ -186,7 +196,8 @@ export function generateTransactionPdf(input: TxPdfInput): void {
   const created = formatDateTimeUtc(tx.created);
   const paymentMethod = t.bankTransfer;
   const idCell = `${tx.buyCryptoId ?? tx.buyFiatId ?? '-'} / ${tx.id}`;
-  const inputAmountCell = tx.inputAmount != null ? `${formatAmount(tx.inputAmount)} ${tx.inputAsset ?? ''}`.trim() : '-';
+  const inputAmountCell =
+    tx.inputAmount != null ? `${formatAmount(tx.inputAmount)} ${tx.inputAsset ?? ''}`.trim() : '-';
   const outputAmountCell =
     tx.outputAmount != null ? `${formatAmount(tx.outputAmount)} ${tx.outputAsset ?? ''}`.trim() : '-';
   const kycLevelStr = userData.kycLevel != null ? `${userData.kycLevel}` : '-';
@@ -236,11 +247,7 @@ export function generateTransactionPdf(input: TxPdfInput): void {
 
   // Order status (ramp-specific)
   const orderLabel = ramp === 'onramp' ? t.order : t.payout;
-  const orderStatus = tx.isCompleted
-    ? ramp === 'onramp'
-      ? t.cryptoDelivered
-      : t.moneyTransferred
-    : dashIfEmpty(tx.amlCheck);
+  const orderStatus = orderStatusText(tx, ramp, t);
   rows.push([
     { content: orderLabel + ':', styles: { fillColor: COLOR.labelBg, fontStyle: 'bold' } },
     { content: orderStatus, styles: { fontStyle: 'bold' } },
@@ -258,7 +265,10 @@ export function generateTransactionPdf(input: TxPdfInput): void {
   ]);
   rows.push([
     { content: t.cryptoDelivery + ':', styles: { fillColor: COLOR.labelBg, fontStyle: 'bold' } },
-    { content: formatDateTimeUtc(input.cryptoDeliveryDate).date + ' ' + formatDateTimeUtc(input.cryptoDeliveryDate).time },
+    {
+      content:
+        formatDateTimeUtc(input.cryptoDeliveryDate).date + ' ' + formatDateTimeUtc(input.cryptoDeliveryDate).time,
+    },
     '',
   ]);
   rows.push([
@@ -303,8 +313,7 @@ export function generateTransactionPdf(input: TxPdfInput): void {
   extraRows.push([
     { content: t.dfxIban + ':', styles: { fillColor: COLOR.labelBg, fontStyle: 'bold' } },
     {
-      content:
-        `${dashIfEmpty(input.dfxIban)} ${input.bankName ? '(' + input.bankName + ')' : ''}`.trim(),
+      content: `${dashIfEmpty(input.dfxIban)} ${input.bankName ? '(' + input.bankName + ')' : ''}`.trim(),
       styles: { textColor: COLOR.link },
     },
   ]);

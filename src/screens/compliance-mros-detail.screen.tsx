@@ -21,7 +21,7 @@ import { DEFAULT_MROS_INDICATOR_CODES, MrosListEntry, MrosPersonOverrides, MrosS
 import { useCompliance } from 'src/hooks/compliance.hook';
 import { useComplianceGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
-import { useNavigation } from 'src/hooks/navigation.hook';
+import { useBackNavigation } from 'src/hooks/back-navigation.hook';
 import { DetailRow, formatDateTime, mrosStatusBadge } from 'src/util/compliance-helpers';
 
 interface FormData {
@@ -66,7 +66,7 @@ export default function ComplianceMrosDetailScreen(): JSX.Element {
   const { id } = useParams<{ id: string }>();
   const { translate, translateError } = useSettingsContext();
   const { getMrosById, updateMros, getUserData } = useCompliance();
-  const { navigate } = useNavigation();
+  const back = useBackNavigation();
   const { rootRef } = useLayoutContext();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -96,6 +96,8 @@ export default function ComplianceMrosDetailScreen(): JSX.Element {
     getMrosById(+id)
       .then(async (entry) => {
         setMros(entry);
+        // no report under this id: the screen says so (below) instead of failing on the missing entry
+        if (!entry) return;
         const overrides = parsePersonOverrides(entry.personOverrides);
         reset({
           status: entry.status,
@@ -338,7 +340,7 @@ export default function ComplianceMrosDetailScreen(): JSX.Element {
           />
           <StyledButton
             label={translate('general/actions', 'Cancel')}
-            onClick={() => navigate(-1)}
+            onClick={back}
             width={StyledButtonWidth.FULL}
             color={StyledButtonColor.WHITE}
             disabled={isSaving}

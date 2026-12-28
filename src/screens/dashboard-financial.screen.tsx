@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useThemeContext } from 'src/contexts/theme.context';
 import { useAdminGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -13,6 +14,11 @@ const pages = [
     path: '/dashboard/financial/log-validity',
     title: 'Log Validity',
     description: 'Set validity of log entries by ID or financial range',
+  },
+  {
+    path: '/dashboard/financial/kundengelder',
+    title: 'Kundengelder',
+    description: 'Year extract of every DFX bank account, including accounts with no movements',
   },
 ];
 

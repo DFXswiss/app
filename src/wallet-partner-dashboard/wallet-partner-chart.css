@@ -1,0 +1,221 @@
+@layer utilities {
+  .wallet-partner-chart {
+    --wallet-partner-chart-axis: #566174;
+    --wallet-partner-chart-border: #dde5f0;
+    --wallet-partner-chart-control: #f1f4f9;
+    --wallet-partner-chart-tab: #566174;
+    --wallet-partner-chart-surface: #ffffff;
+    --wallet-partner-chart-text: #0b1426;
+    background: var(--wallet-partner-chart-surface);
+    border: 1px solid var(--wallet-partner-chart-border);
+    border-radius: 14px;
+    color: var(--wallet-partner-chart-text);
+    font-family: inherit;
+    min-width: 0;
+    overflow: hidden;
+    padding: 18px;
+  }
+
+  .wallet-partner-chart__header {
+    align-items: flex-start;
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+  }
+
+  .wallet-partner-chart__heading {
+    min-width: 0;
+  }
+
+  .wallet-partner-chart__heading h2 {
+    color: var(--wallet-partner-chart-text);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.4;
+    margin: 0;
+  }
+
+  .wallet-partner-chart__heading p {
+    color: var(--wallet-partner-chart-axis);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    line-height: 1.4;
+    margin: 3px 0 0;
+  }
+
+  .wallet-partner-chart__tabs {
+    background: var(--wallet-partner-chart-control);
+    border: 1px solid var(--wallet-partner-chart-border);
+    border-radius: 999px;
+    display: flex;
+    flex: 0 0 auto;
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .wallet-partner-chart__tab {
+    appearance: button;
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    color: var(--wallet-partner-chart-tab);
+    cursor: pointer;
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    line-height: 16.5px;
+    min-height: 28px;
+    padding: 0 10px;
+  }
+
+  .wallet-partner-chart__tab[aria-selected='true'] {
+    background: var(--wallet-partner-chart-surface);
+    box-shadow: inset 0 0 0 1px var(--wallet-partner-chart-border);
+    color: var(--wallet-partner-chart-text);
+  }
+
+  .wallet-partner-chart__tab:focus-visible,
+  .wallet-partner-chart__table-control button:focus-visible {
+    outline: 2px solid #1e6ef7;
+    outline-offset: 2px;
+  }
+
+  .wallet-partner-chart__panel {
+    min-width: 0;
+  }
+
+  .wallet-partner-chart__plot {
+    height: 275px;
+    min-width: 0;
+  }
+
+  .wallet-partner-chart__plot .apexcharts-canvas,
+  .wallet-partner-chart__plot .apexcharts-svg {
+    font-size: 16px !important;
+    line-height: 1.5;
+    max-width: 100%;
+  }
+
+  /* ApexCharts centres every category label on its tick. Keep the two endpoint
+   labels inside the SVG crop without moving the ticks or the plot itself. */
+  .wallet-partner-chart__plot .apexcharts-xaxis-texts-g > text:first-child {
+    text-anchor: start !important;
+  }
+
+  .wallet-partner-chart__plot .apexcharts-xaxis-texts-g > text:last-child {
+    text-anchor: end !important;
+  }
+
+  .wallet-partner-chart__plot .apexcharts-xaxis-texts-g > text:only-child {
+    text-anchor: middle !important;
+  }
+
+  .wallet-partner-chart__plot .apexcharts-tooltip,
+  .wallet-partner-chart__plot .apexcharts-xaxistooltip {
+    border-color: var(--wallet-partner-chart-border);
+    color: var(--wallet-partner-chart-text);
+  }
+
+  .wallet-partner-chart__empty {
+    align-items: center;
+    color: var(--wallet-partner-chart-axis);
+    display: flex;
+    font-size: 14px;
+    justify-content: center;
+    margin: 0;
+    min-height: 192px;
+    text-align: center;
+  }
+
+  .wallet-partner-chart__table-control {
+    margin-top: 8px;
+    min-height: 21px;
+  }
+
+  .wallet-partner-chart__table-control button {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    color: var(--wallet-partner-chart-axis);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    padding: 0;
+    text-decoration: underline;
+  }
+
+  .wallet-partner-chart__table-wrap {
+    margin-top: 12px;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .wallet-partner-chart__table {
+    border-collapse: collapse;
+    color: var(--wallet-partner-chart-text);
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    line-height: 1.45;
+    width: 100%;
+  }
+
+  .wallet-partner-chart__table caption {
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
+  .wallet-partner-chart__table th,
+  .wallet-partner-chart__table td {
+    border-bottom: 1px solid var(--wallet-partner-chart-border);
+    padding: 8px;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .wallet-partner-chart__table th:first-child,
+  .wallet-partner-chart__table td:first-child {
+    padding-left: 0;
+    text-align: left;
+  }
+
+  .wallet-partner-chart__table th:last-child,
+  .wallet-partner-chart__table td:last-child {
+    padding-right: 0;
+  }
+
+  .wallet-partner-chart__table thead th {
+    color: var(--wallet-partner-chart-axis);
+    font-weight: 400;
+  }
+
+  @media (max-width: 760px) {
+    .wallet-partner-chart__header {
+      flex-direction: column;
+    }
+  }
+
+  @media (max-width: 580px) {
+    .wallet-partner-chart {
+      padding: 14px;
+    }
+
+    .wallet-partner-chart__tabs {
+      width: 100%;
+    }
+
+    .wallet-partner-chart__tab {
+      flex: 1 1 0;
+    }
+
+    .wallet-partner-chart__plot {
+      height: 220px;
+    }
+  }
+}
