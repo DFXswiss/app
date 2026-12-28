@@ -80,6 +80,7 @@ import {
   withDb,
 } from './fixtures';
 import { expectBuyOpen } from './fixtures/business-history';
+import { fundSafe, safeUnavailableReason } from './fixtures/custody';
 import { ensurePersonalDataComplete } from './fixtures/factories';
 import { swapUnavailableResponse } from './fixtures/paused';
 import {
@@ -1867,50 +1868,6 @@ test.describe('KYC step TaxResidence', () => {
     // and a swap need funds of that user, and no customer route of the harness completes a custody deposit (it runs no
     // bank import and no custody job), so the funded Safe is a starting state written by SQL (fundSafe).
 
-    /**
-     * The reason the order forms of the Safe cannot reach the API, or undefined when they can. Read on the path the
-     * Safe itself takes: the list of custody accounts with the customer's token (404: the routes are not mounted),
-     * then a probe account at KYC level 50 creates its custody user as the Safe does (POST /v1/custody), and that
-     * user's token is sent to the route of the order forms without an order (POST /v1/custody/order): the API checks
-     * the token before the body, so 401 says that it refuses the token and 400 that it accepted it and refused the
-     * empty order. Any other answer fails the case with what the API said.
-     */
-    async function safeUnavailableReason(jwt: string): Promise<string | undefined> {
-      const accounts = await apiAnswer('GET', '/v1/custody/account', { jwt });
-      if (accounts.status === 404)
-        return (
-          'the API mounts no custody routes (GET /v1/custody/account answers 404): its feature flag `custody` is off ' +
-          '(DFXswiss/backend, src/config/environments/), so the Safe has no order forms'
-        );
-
-      const probe = await createUser({
-        tag: 'tax-residence-gate-safe-probe',
-        country: 'CH',
-        kycLevel: 50,
-        completePersonalData: true,
-        language: 'EN',
-      });
-      const custodyUser = await apiAnswer('POST', '/v1/custody', { jwt: probe.jwt, body: { addressType: 'EVM' } });
-      const custodyToken = (custodyUser.body as { accessToken?: unknown } | null)?.accessToken;
-      expect(
-        custodyUser.status === 201 && typeof custodyToken === 'string',
-        `POST /v1/custody of the probe account: HTTP ${custodyUser.status} ${JSON.stringify(custodyUser.body)}`,
-      ).toBe(true);
-      const order = await apiAnswer('POST', '/v1/custody/order', { jwt: custodyToken as string, body: {} });
-      if (order.status === 401)
-        return (
-          'the API refuses the token of a custody user (POST /v1/custody/order answers 401): its feature flag ' +
-          '`custodyWalletLogin` is off (DFXswiss/backend, src/config/environments/) or the process CustodyWalletLogin ' +
-          'is off (`!CustodyWalletLogin` is missing in DISABLED_PROCESSES of the api service, e2e-stack/compose.yml), ' +
-          'so the Safe cannot send an order'
-        );
-      expect(
-        order.status,
-        `POST /v1/custody/order with the custody token and no order: ${JSON.stringify(order.body)}`,
-      ).toBe(400);
-      return undefined;
-    }
-
     interface SafeOrderAnswer {
       status: number;
       orderStatus?: string;
@@ -1941,52 +1898,6 @@ test.describe('KYC step TaxResidence', () => {
       return answers;
     }
 
-    /**
-     * Starting state of a Safe that holds 500 ZCHF, for the custody user the page created. The API takes the funds an
-     * order may spend from the completed orders of the user (CustodyOrderService.isCoveredByBalance: completed inputs
-     * minus completed and reserved outputs of the asset) and refuses an order they do not cover before it asks the
-     * quote; the portfolio the Safe shows comes from custody_balance, which the API writes as the same sum whenever an
-     * order completes (CustodyService.recomputeCustodyBalance). So both rows are written, as a completed deposit leaves
-     * them: a custody order of the type Deposit, Completed with its value date, with the asset and amount received
-     * (the input side; a deposit has no output side) and the custody user, and the balance row of that sum. The order
-     * names no custody account, route or transaction request: the readers of the funds, the balance, the value history
-     * and the order history take none of them from a completed deposit.
-     */
-    async function fundSafe(userDataId: number): Promise<void> {
-      const custodyUser = await waitForRow<{ id: number }>(
-        `SELECT id FROM "user" WHERE "userDataId" = $1 AND role = 'Custody'`,
-        [userDataId],
-        30000,
-      );
-      // the asset the API books ZCHF of the Safe on: the one on its custody chain
-      const zchf = required(
-        await queryOne<{ id: number }>(
-          `SELECT id FROM asset WHERE name = 'ZCHF' AND blockchain = 'Ethereum' AND sellable`,
-        ),
-        'the asset ZCHF on Ethereum, sellable',
-      );
-      const [deposit] = await queryRows<{ id: number }>(
-        `INSERT INTO custody_order
-           (type, status, "completedAt", "inputAmount", "inputAssetId", "userId", created, updated)
-         VALUES ('Deposit', 'Completed', NOW(), 500, $2, $1, NOW(), NOW()) RETURNING id`,
-        [custodyUser.id, zchf.id],
-      );
-      trackRow('custody_order', deposit.id);
-      const [balance] = await queryRows<{ id: number }>(
-        `INSERT INTO custody_balance (balance, "userId", "assetId", created, updated)
-         VALUES (500, $1, $2, NOW(), NOW()) RETURNING id`,
-        [custodyUser.id, zchf.id],
-      );
-      trackRow('custody_balance', balance.id);
-      // the funds the API will check the order against
-      const funds = await queryOne<{ available: string }>(
-        `SELECT COALESCE(SUM("inputAmount"), 0) AS available FROM custody_order
-         WHERE "userId" = $1 AND "inputAssetId" = $2 AND status = 'Completed'`,
-        [custodyUser.id, zchf.id],
-      );
-      expect(Number(funds?.available)).toBe(500);
-    }
-
     const SAFE_ORDERS = [
       { name: 'deposit', button: 'Deposit', amount: '100', balance: false },
       { name: 'withdrawal', button: 'Withdraw', amount: '50', balance: true },
@@ -2006,7 +1917,7 @@ test.describe('KYC step TaxResidence', () => {
           language: 'EN',
         });
         const unavailable =
-          (await safeUnavailableReason(user.jwt)) ??
+          (await safeUnavailableReason(user.jwt, 'tax-residence-gate-safe-probe')) ??
           (order.name === 'swap' ? await swapUnavailableReason(user.jwt) : undefined);
         test.skip(unavailable !== undefined, unavailable);
         await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);

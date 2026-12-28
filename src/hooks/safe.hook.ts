@@ -90,11 +90,11 @@ export interface UseSafeResult {
   fetchSwapInfo: (data: OrderFormData) => Promise<CustodyOrder>;
   fetchWithdrawInfo: (data: OrderFormData) => Promise<CustodyOrder>;
   fetchSendInfo: (data: SendOrderFormData) => Promise<CustodyOrder>;
-  confirmPayment: () => Promise<void>;
-  confirmReceive: () => Promise<void>;
-  confirmSwap: () => Promise<void>;
-  confirmWithdraw: () => Promise<void>;
-  confirmSend: () => Promise<void>;
+  confirmPayment: () => Promise<boolean>;
+  confirmReceive: () => Promise<boolean>;
+  confirmSwap: () => Promise<boolean>;
+  confirmWithdraw: () => Promise<boolean>;
+  confirmSend: () => Promise<boolean>;
   endOrderForm: () => void;
   reloadPortfolio: () => void;
   reloadOrderHistory: () => void;
@@ -139,6 +139,8 @@ export function useSafe(): UseSafeResult {
   const [selectedSourceAsset, setSelectedSourceAsset] = useState<string>();
   const [custodyAccounts, setCustodyAccounts] = useState<CustodyAccount[]>([]);
   const [isAccountsLoaded, setIsAccountsLoaded] = useState(false);
+  // Counts the orders confirmed after their form was gone: no completion follows them that would reload the Safe.
+  const [lateConfirmations, setLateConfirmations] = useState(0);
   // Keyed by a stable string, not by the account object: an object in an effect's dependency
   // list is a new reference on every render and would re-fetch forever. The legacy Safe has a
   // null id, so it needs a key of its own rather than being addressed by id.
@@ -265,7 +267,7 @@ export function useSafe(): UseSafeResult {
   useEffect(() => {
     if (!user || !isLoggedIn || !isAccountsLoaded) return;
     return reloadPortfolio();
-  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, runLatest]);
+  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, lateConfirmations, runLatest]);
 
   useEffect(() => {
     if (!user || !isLoggedIn || !isAccountsLoaded) return;
@@ -282,7 +284,7 @@ export function useSafe(): UseSafeResult {
     if (!user || !isLoggedIn || !isAccountsLoaded) return;
     setIsLoadingOrderHistory(true);
     return runLatest('orders', getOrderHistory(selectedAccount), setOrderHistory);
-  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, runLatest]);
+  }, [user, isLoggedIn, isAccountsLoaded, selectedAccountKey, custodyAccounts, lateConfirmations, runLatest]);
 
   // ---- Available Deposit Pairs ----
 
@@ -476,28 +478,37 @@ export function useSafe(): UseSafeResult {
     });
   }
 
-  async function confirmPayment(): Promise<void> {
+  /**
+   * Confirms the order of the open form. Answers whether that form is still open afterwards: the completion of a form
+   * that is gone must not replace the form the customer works on now.
+   */
+  async function confirmPayment(): Promise<boolean> {
+    const form = orderForm.current;
     const orderId = currentOrderId.current;
-    if (!orderId) return;
+    if (!orderId) return true;
 
     await custody.confirmOrder(orderId, custodyToken());
-    // another form may have placed its own order meanwhile
+    // the form may have placed a newer order meanwhile, as may another form
     if (currentOrderId.current === orderId) currentOrderId.current = undefined;
+
+    const isFormOpen = form === orderForm.current;
+    if (!isFormOpen) setLateConfirmations((count) => count + 1);
+    return isFormOpen;
   }
 
-  async function confirmReceive(): Promise<void> {
+  async function confirmReceive(): Promise<boolean> {
     return confirmPayment();
   }
 
-  async function confirmSwap(): Promise<void> {
+  async function confirmSwap(): Promise<boolean> {
     return confirmPayment();
   }
 
-  async function confirmWithdraw(): Promise<void> {
+  async function confirmWithdraw(): Promise<boolean> {
     return confirmPayment();
   }
 
-  async function confirmSend(): Promise<void> {
+  async function confirmSend(): Promise<boolean> {
     return confirmPayment();
   }
 

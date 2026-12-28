@@ -13,7 +13,7 @@
  * Write/decision routes live in compliance-cases.spec.ts.
  */
 
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { ethers } from 'ethers';
@@ -455,6 +455,66 @@ test.describe('Compliance area (overview)', () => {
     await expect(page.getByText(issue.uid, { exact: true })).toBeVisible();
     await expect(page.getByText('E2E compliance support issue', { exact: true })).toBeVisible();
     await expect(page.getByText('GenericIssue', { exact: true }).first()).toBeVisible();
+  });
+
+  // The clerk moves from one customer to the next inside the page (the referrer's link), so the page stays the same one:
+  // the API's answer for the first customer is held back until the second one is open, and then it is lost.
+  test('/compliance/user/:id keeps the files download of a customer apart from the next customer', async ({ page }) => {
+    const { jwt, userId } = await loginAs('Compliance');
+    await ensureStaffKycComplete(userId);
+    const newCustomer = (tag: string) => createUser({ tag, kycLevel: 30, completePersonalData: true, language: 'EN' });
+    const customer = await newCustomer('cmp-download');
+    const referrer = await newCustomer('cmp-download-ref');
+    const refCode = `${String(referrer.userId).padStart(6, '9').slice(-6, -3)}-${String(referrer.userId).slice(-3)}`;
+    await queryRows(`UPDATE "user" SET ref = $1 WHERE id = $2`, [refCode, referrer.userId]);
+    await queryRows(`UPDATE "user" SET "usedRef" = $1 WHERE id = $2`, [refCode, customer.userId]);
+
+    let lose: () => void = () => undefined;
+    const lost = new Promise<void>((resolve) => (lose = resolve));
+    await page.route(
+      (url) => url.pathname === '/v1/userData/download',
+      async (route) => {
+        const body = route.request().postDataJSON() as { userDataIds?: number[] } | null;
+        if (body?.userDataIds?.[0] !== customer.userDataId) return route.fallback();
+        await lost;
+        return route.abort();
+      },
+    );
+    const isDownloadOf = (request: Request, userDataId: number): boolean =>
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname === '/v1/userData/download' &&
+      (request.postDataJSON() as { userDataIds: number[] }).userDataIds[0] === userDataId;
+    const downloadButton = page
+      .getByRole('button', { name: 'KYC', exact: true })
+      .locator('xpath=following-sibling::*[1]');
+    const failure = page.getByText(
+      'Something went wrong. Please try again. If the issue persists please reach out to our support.',
+      { exact: true },
+    );
+
+    await openScreen(page, `/compliance/user/${customer.userDataId}`, jwt);
+    const heldRequest = page.waitForRequest((request) => isDownloadOf(request, customer.userDataId));
+    await downloadButton.click();
+    await heldRequest;
+
+    await page.getByRole('button', { name: new RegExp(`#${referrer.userDataId} \\(${refCode}\\)$`) }).click();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${referrer.userDataId}(\\?|$)`));
+    const answer = page.waitForResponse((response) => isDownloadOf(response.request(), referrer.userDataId));
+    const download = page.waitForEvent('download');
+    await downloadButton.click();
+    expect((await answer).ok()).toBe(true);
+    expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+
+    const lostRequest = page.waitForEvent('requestfailed', (request) => isDownloadOf(request, customer.userDataId));
+    lose();
+    await lostRequest;
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${customer.userDataId}(\\?|$)`));
+    await expect(failure).toBeVisible({ timeout: 15000 });
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`/compliance/user/${referrer.userDataId}(\\?|$)`));
+    await expect(downloadButton).toBeVisible();
+    await expect(failure).toHaveCount(0);
   });
 
   // A route id that is no number (a link built from an undefined id) used to reach the API as GET /v1/support/NaN.

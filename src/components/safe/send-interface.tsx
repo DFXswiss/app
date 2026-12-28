@@ -100,7 +100,8 @@ export const SendInterface = () => {
   );
 
   async function onConfirmSend(): Promise<void> {
-    await confirmSend();
+    if (!(await confirmSend())) return;
+
     setCompletionType(SafeOperationType.SEND);
     setQuote(undefined);
   }

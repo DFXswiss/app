@@ -8,7 +8,7 @@ import {
   useApi,
   usePaymentRoutes,
 } from '@dfx.swiss/react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ExtendedPaymentLinkStatus, NoPaymentLinkPaymentStatus } from 'src/dto/payment-link.dto';
 import { Lnurl } from 'src/util/lnurl';
@@ -52,7 +52,7 @@ export default function PaymentLinkPosContext({ children }: { children: React.Re
 
   // the number of the newest wait: a newer wait and the end of the page end every older one
   const waitRun = useRef(0);
-  const waitTimer = useRef<ReturnType<typeof setTimeout>>();
+  const waitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const endWait = () => {
     waitRun.current += 1;

@@ -728,9 +728,11 @@ Four cases of `kyc-tax-residence.spec.ts` need more than this stack supplies and
 gave; a skipped case checks nothing. The hint on `/swap` needs the feature flag `swap` and `!Swap`. The three order
 forms of the Safe need the feature flag `custody` (the custody routes), the feature flag `custodyWalletLogin` and
 `!CustodyWalletLogin` (the token of the custody user the Safe sends its orders with), and the swap of the Safe `swap`
-and `!Swap` as well. The flags are the backend's (`src/config/feature-flags.ts`, `src/config/environments/`); a flag
-that is off keeps its processes off whatever `DISABLED_PROCESSES` says. They are not switched on here: other specs
-assert the unmounted swap and custody routes (`sell-swap.spec.ts`, `account.spec.ts`).
+and `!Swap` as well. The case of `account.spec.ts` that books an order on the selected Safe needs the two custody flags
+and `!CustodyWalletLogin` too and is skipped the same way (`specs/fixtures/custody.ts`). The flags are the backend's
+(`src/config/feature-flags.ts`, `src/config/environments/`); a flag that is off keeps its processes off whatever
+`DISABLED_PROCESSES` says. They are not switched on here: `sell-swap.spec.ts` asserts the unmounted swap routes, and
+the case of `account.spec.ts` that checks `/safe` without the custody routes runs only while they are not mounted.
 
 ### Switches
 
