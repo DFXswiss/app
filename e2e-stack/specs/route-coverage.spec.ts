@@ -124,6 +124,8 @@ test('every spec file of the harness loads and lists its tests', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
+        // The cases of the test switch set: a run of another set declares some cases not at all, in single files none.
+        E2E_SWITCH_SET: 'test',
         TEST_IBAN: process.env.TEST_IBAN || 'CH0900000000000000001',
         TEST_COUNTERPARTY_IBAN: process.env.TEST_COUNTERPARTY_IBAN || 'CH7900000000000000002',
       },

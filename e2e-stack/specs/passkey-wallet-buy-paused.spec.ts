@@ -8,10 +8,14 @@
  * Planted starting state: a new PRF wallet whose DFX account is made ready for a purchase (makeBuyReady: KYC level 50,
  * complete personal data, a deposit limit and an IBAN) and the API's `disabledProcess` setting for the length of the
  * case. Against the real API; no answer is intercepted.
+ *
+ * Declared only for the test switch set: a build of another set refuses the loc app's regtest chain and with it the bank
+ * purchase, as a hosted build does (CONTRIBUTING.md, "The switch set of a run"); passkey-wallet.spec.ts proves that.
  */
 
 import type { Page } from '@playwright/test';
 import { cleanupCreatedData, expect, test, waitForRow } from './fixtures';
+import { runSwitchSet } from './fixtures/feature-switches';
 import {
   backToDesk,
   chooseDeskAction,
@@ -66,7 +70,10 @@ test.describe('Passkey wallet: own bank purchase while buying is paused', () => 
     return { address, openTile };
   }
 
-  test('the wallet buy whose confirmation meets a paused buy shows the failure with the API message, not an unknown result', async ({
+  const it: (title: string, body: Parameters<typeof test>[2]) => void =
+    runSwitchSet() === 'test' ? test : () => undefined;
+
+  it('the wallet buy whose confirmation meets a paused buy shows the failure with the API message, not an unknown result', async ({
     page,
   }) => {
     test.setTimeout(420_000);
