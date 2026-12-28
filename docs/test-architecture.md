@@ -2293,7 +2293,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   planted in wallet-api's outbox (`btc_outgoing_transaction.sale`, as the Sell page names it at prepare), because the
   Sell page needs the DFX API's sell flow (`passkey-wallet.spec.ts`), which the speed-up specs do not drive; every state of a sale's speed-up is in Jest (`passkey-speed-up.test.tsx`) and one in the visual gate
   (`tx-sped-up-sale`). Desk lookups expand the history
-  («Show more», then the next pages) before they look for a row, since the desk shows five entries. Jest only, with
+  («Show all» with `walletGlassDesign`, «Show more» without it, then the next pages) before they look for a row, since
+  the desk shows only a preview of two or five entries. Jest only, with
   the reason: `PaymentSpentOnward` for a payment on the change that is only prepared (one tab holds the wallet, and
   leaving Send releases its prepare, so no page can show the payment while the prepare lives); `ParentIsOutgoingPayment`
   (it needs a transfer of the wallet to itself older than the account answer's window, which a test cannot age);

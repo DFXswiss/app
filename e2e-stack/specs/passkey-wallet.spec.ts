@@ -4276,7 +4276,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/send(\?|$)/, { timeout: 30_000 });
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 30_000 });
-    await expect(keptOrder).toHaveText(order, { timeout: 60_000 });
+    // Read as `order` was: the row's label and value are blocks of their own, which innerText separates by a line break
+    // and textContent, the default of toHaveText, does not.
+    await expect(keptOrder).toHaveText(order, { timeout: 60_000, useInnerText: true });
     await expect(page.getByTestId('wallet-sell-form')).toHaveCount(0);
 
     // Try again submits the kept payment: exactly one transaction leaves the wallet, to the quoted deposit.
