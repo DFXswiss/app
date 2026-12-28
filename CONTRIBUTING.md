@@ -733,9 +733,9 @@ build with the switch off has it.
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
-  stack runs it on the DEV build against wallet-api in DEV (`e2e-stack/specs/passkey-tx-links.spec.ts`,
-  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the test switch set
-  `src/config/features/test.json` that the DEV build uses and follow them, with the merged history or the Bitcoin history, whichever the build shows.
+  stack runs it on the isolated loc build against wallet-api of DEV's profile (`e2e-stack/specs/passkey-tx-links.spec.ts`,
+  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the switch set of the run and follow them,
+  with the merged history or the Bitcoin history, whichever the build shows.
   The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
 - `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
   is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of
@@ -942,7 +942,7 @@ build with the switch off has it.
   (`featureRoute` in `src/App.tsx`), the settings show no row, and no request goes to `GET /v2/user/ref` or the
   `recommendation` routes from the wallet. `src/__tests__/app-routes.test.tsx`, `src/__tests__/passkey-desk.test.tsx`
   and `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, and `e2e-stack/specs/passkey-referral.spec.ts`
-  runs the page with it on.
+  follows it in the switch set of the run.
 - `walletGlassDesign` (standalone `/wallet` and its subpages, including sign-in): the home dock has Receive, Scan and Send.
   Scan opens Send directly. Send shows the camera on networks that support sending and a notice otherwise.
   Where offered, Receive and Send show Buy or Sell in a sheet. Receive Bitcoin opens Receive with Bitcoin selected.
@@ -3000,7 +3000,8 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
   and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps
   with answers of its own, the config included) and `e2e-stack/specs/passkey-email.spec.ts` (the account against
-  wallet-api in DEV; the spec needs the feature on in that wallet-api and fails while it is off).
+  wallet-api of DEV's profile; the spec follows the app's `passwordWallet` and that wallet-api's `emailPasswordLogin` and,
+  while either is off, proves that the login offers no e-mail account).
 
 ## Installable app
 

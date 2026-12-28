@@ -104,7 +104,7 @@ test.describe('wallet login metrics', () => {
     const recorded = metricsOn();
 
     const wallet = testWallet(8600005);
-    await injectWallet(
+    const calls = await injectWallet(
       page,
       walletAnswers(wallet, {
         connected: () => false,
@@ -112,12 +112,16 @@ test.describe('wallet login metrics', () => {
       }),
     );
     if (!recorded) {
-      // One switch off: the cancelled login sends no record.
+      // One switch off: the wallet is asked and refuses, the wallet selection is back, and no record is sent.
       const sent = recordMetrics(page);
       await page.goto('/login?blockchain=Ethereum');
       await page.waitForLoadState('networkidle');
       await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
       await page.locator('[data-dfx-tile="metamask"]').click();
+      await expect
+        .poll(() => calls.filter((method) => method === 'eth_requestAccounts').length, { timeout: 20000 })
+        .toBe(1);
+      await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
       await page.waitForTimeout(3000);
       expect(sent).toEqual([]);
       expect(normPath(new URL(page.url()).pathname)).not.toBe('/buy');

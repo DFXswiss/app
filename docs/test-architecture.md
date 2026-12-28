@@ -1928,9 +1928,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   on the screen, in the clipboard and in the `recommendation` table. The password case runs on the build of the password
   pair, reads the hint of the unverified account, goes Back and finds Settings focused. A green run does not prove how an
   account reaches KYC level 50, its trade approval or its trade history (they are written), the other refusals of
-  `POST /v1/recommendation` (Jest shows each known message), the invitation mail, the page while the DFX API does not
-  answer, or the page with the switch `walletReferral` off (the harness builds with every switch on; Jest covers that
-  position).
+  `POST /v1/recommendation` (Jest shows each known message), the invitation mail or the page while the DFX API does not
+  answer. Both cases follow the switch `walletReferral` in the switch set of the run. While it is off they prove on the
+  open wallet that Settings has no Recommendations row, that `/wallet/referral` shows what the app shows for an unknown
+  path and that the page sent nothing to `GET /v2/user/ref` or the recommendation routes, and end there.
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: the link case accepts notSynced or the balances; skipped while
   wallet-api does not offer them.**
   The cases register a new DFX Web Wallet through the screen and plant nothing. The first two run on the local build:
@@ -2528,14 +2529,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   the other mode's networks against `networks` of the config answer the app loads; its loc counterpart
   `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet, and its isolated cases are described
   under "Isolated wallet-api network profiles".
-  `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
-  way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
-  `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The cases read the
-  app's switches from the test switch set `src/config/features/test.json` (`e2e-stack/specs/fixtures/feature-switches.ts`)
-  and follow them, asserting no position: the link case runs while `walletOpaqueTxIds` is on and is skipped while it
-  is off. It opens a received payment from the history the build shows - while `walletBusinessHistory` is on the
-  merged history (row and page titled «Received», the txid under «Chain transactions»), while it is off the Bitcoin
-  history («Received Bitcoin») - under its opaque id, finds that id in `wallet_history_id`, and opens the old txid link
+  `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) on
+  the isolated loc build against wallet-api of DEV's profile; its first case records `opaqueHistoryIds` of that
+  wallet-api and of the loc app's as each answers it. The link case follows the app's switches in the switch set of the
+  run and wallet-api's features (`e2e-stack/specs/fixtures/history-form.ts`) and never skips. It opens a received
+  payment from the history the build shows. A row of the merged history (titled «Received», the txid under «Chain
+  transactions») opens under wallet-api's id of the entry: `h-…` while `opaqueHistoryIds` is on,
+  `c-<network id>-<txid>` while it is off, whatever `walletOpaqueTxIds` says. A row of the Bitcoin history («Received
+  Bitcoin») opens under `h-…` only while both are on, else under its txid. With an opaque id the case finds that id in
+  `wallet_history_id`. While `walletOpaqueTxIds` is on as well, it opens the old txid link
   in the running app (a history entry, not a page load): the merged history does not hold it (`HistoryEntryNotFound`),
   the Bitcoin page does not look it up, and the wallet home replaces it; the opaque link opens the entry again.
   `e2e-stack/specs/passkey-cancel.spec.ts` follows the same switches: its pages open under the payment's opaque id
@@ -2695,8 +2697,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   real one whose end of validity the test moves into the past in the DFX database; the launched account gets its
   referrer by SQL, as in `auth.spec.ts`. The app has no switch of its own for invitations: every case follows the DFX
   API's switches `invitation` and `pendingInvite` as its public `GET /v1/auth/invite/config` reports them, the answer
-  the app follows too (`src/util/invite-switches.ts`), recorded as `dfx-api:invitation=on|off` and
-  `dfx-api:pendingInvite=on|off`, and checks the position it finds: `invitation` off (the app reads no invite, sends
+  the app follows too (`src/util/invite-switches.ts`), recorded as `api:invitation=on|off` and
+  `api:pendingInvite=on|off`, and checks the position it finds: `invitation` off (the app reads no invite, sends
   nothing to `/v1/auth/invite`, keeps nothing and the new wallet does not sign in on its own), `invitation` on without
   `pendingInvite` (the device keeps the invite itself and the sign-in sends it as `wallet`), or both on (the DFX API
   keeps the invite and the sign-in sends its key). Outside the last position each case first asks the DFX API's invite
