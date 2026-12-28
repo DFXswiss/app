@@ -8,7 +8,9 @@
  * - the display currency: another currency, then the one before (POST /v1/wallet/settings, twice), each answered with a
  *   2xx naming the chosen currency, so the one before is the stored one at the end. The app shows a choice before
  *   wallet-api answers, so the screen alone proves no save. Where the switch walletDataCentral is off (the currency
- *   stays in the browser) or wallet-api answers WalletFeatureDisabled, the test is skipped with that reason;
+ *   stays in the browser) or wallet-api answers WalletFeatureDisabled, the test is skipped with that reason. To learn
+ *   the second before any choice, the test first reloads the page (switch walletReload; no passkey, no sign-in) and
+ *   takes the answer to the desk's read of the settings (GET /v1/wallet/settings);
  * - Expert mode: on, then off again (POST /v1/wallet/settings, twice; each choice shows only once wallet-api stored it).
  *   Where wallet-api cannot store it (the line "Expert mode cannot be saved for this wallet yet") the test is skipped
  *   with that reason, read from the screen;
@@ -26,7 +28,7 @@
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the tests plant: nothing.
  */
 
-import type { Locator, Page, Response } from '@playwright/test';
+import type { Locator, Page, Request, Response } from '@playwright/test';
 import { expect, featureSwitch, test } from '../fixtures/environment';
 
 /** Opens Settings from the desk; returns the sheet. */
@@ -69,6 +71,49 @@ function nextSettingsSave(page: Page): Promise<Response | null> {
     .catch(() => null);
 }
 
+/** The body of an answer of wallet-api's settings route, or null where it has none in JSON. */
+async function settingsBody(answer: Response): Promise<{ code?: unknown; error?: unknown; currency?: unknown } | null> {
+  return (await answer.json().catch(() => null)) as { code?: unknown; error?: unknown; currency?: unknown } | null;
+}
+
+/** Whether wallet-api answered that it stores no settings (its switch walletSettings off: 403 SETTINGS_OFF). */
+async function settingsOff(answer: Response): Promise<boolean> {
+  const body = await settingsBody(answer);
+  return body !== null && (body.code === SETTINGS_OFF || body.error === SETTINGS_OFF);
+}
+
+/**
+ * Reloads the page of the run's wallet and returns the answer to the desk's read of the settings
+ * (GET /v1/wallet/settings, once per session), or null where none came in time. The desk reads them only when its
+ * session opens, and where wallet-api refuses that read with SETTINGS_OFF the app sends no save of the currency
+ * afterwards (passkey-desk.tsx, settingsOff): only a new read tells. The reload (switch walletReload) opens the wallet
+ * again with the secret it stored at wallet-api, without the passkey: the test checks that it sent no sign-in and that
+ * the desk is back.
+ */
+async function reloadReadingSettings(page: Page): Promise<Response | null> {
+  const signIns: string[] = [];
+  const watchSignIn = (request: Request): void => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\/wallet\/authenticate\/(begin|finish)$/.test(pathname)) signIns.push(`${request.method()} ${pathname}`);
+  };
+  const read = page
+    .waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v1/wallet/settings'),
+      { timeout: 60_000 },
+    )
+    .catch(() => null);
+  page.on('request', watchSignIn);
+  try {
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
+  } finally {
+    page.off('request', watchSignIn);
+  }
+  expect(signIns, 'the reload signed in again instead of keeping the wallet open').toEqual([]);
+  return read;
+}
+
 /**
  * Checks the answer to a save of the display currency: a 2xx whose stored currency is `currency`. The app shows a
  * choice at once, before wallet-api answers (passkey-desk.tsx, chooseCurrency), so only the answer proves the save.
@@ -80,12 +125,8 @@ async function currencySaved(answer: Response | null, currency: string): Promise
       `The app sent no POST /v1/wallet/settings for ${currency}, or it was not answered within ${SAVE_MS} ms: wallet-api stored nothing.`,
     );
   }
-  const body = (await answer.json().catch(() => null)) as {
-    code?: unknown;
-    error?: unknown;
-    currency?: unknown;
-  } | null;
-  if (body !== null && (body.code === SETTINGS_OFF || body.error === SETTINGS_OFF)) return false;
+  if (await settingsOff(answer)) return false;
+  const body = await settingsBody(answer);
   expect(answer.ok(), `POST /v1/wallet/settings for ${currency} answered ${answer.status()}`).toBe(true);
   expect(body?.currency, `the currency wallet-api stored for ${currency}`).toBe(currency);
   return true;
@@ -136,6 +177,15 @@ test.describe('DFX Web Wallet: settings', () => {
         'walletDataCentral is off in this environment: the display currency is kept in this browser, wallet-api stores none',
       );
       const { page } = runWallet;
+      // Whether wallet-api refused the settings read of the session: then the app saves no choice. Without the switch
+      // walletReload a reload would lock the wallet: the test goes on, and a missing save fails it below.
+      if (featureSwitch('walletReload')) {
+        const read = await reloadReadingSettings(page);
+        expect(read, 'the desk read no settings (GET /v1/wallet/settings) after the reload').not.toBeNull();
+        if (read !== null && (await settingsOff(read))) {
+          test.skip(true, `this environment's wallet-api answers ${SETTINGS_OFF}: it stores no display currency`);
+        }
+      }
       const sheet = await openSettings(page);
       const currencies = sheet.getByRole('group', { name: 'Currency' });
       const before = (await currencies.locator('button[aria-pressed="true"]').innerText()).trim();
@@ -146,7 +196,7 @@ test.describe('DFX Web Wallet: settings', () => {
       let answer = nextSettingsSave(page);
       await otherButton.click();
       const stored = await currencySaved(await answer, other);
-      // Shown once stored: the app shows the currency wallet-api answered.
+      // Shown at once; the answer above proved the save.
       await expect(otherButton).toHaveAttribute('aria-pressed', 'true');
       if (!stored) {
         // Shown in this tab only: back to the currency before, then the reason.

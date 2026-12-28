@@ -320,7 +320,7 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/auth/challenge')).toHaveLength(7);
   });
 
-  test('an allowed but unchecked request line after the last test fails the run, though it names no violation', async () => {
+  test('an allowed but unchecked request line after the last test fails the run, and each request is named once', async () => {
     const result = await runStandIn({ standIn, specs: { 'unchecked-after-tests.check.ts': true } });
     // The only test passed, and the guard named no violation: the line alone must fail the run.
     expect(
@@ -332,7 +332,9 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     ]);
     const run = result.lines.find((line) => line.type === 'run');
     expect(run).toMatchObject({ result: 'failed', tests: { passed: 1 } });
+    // The unfinished request has a line and a violation that says it in other words: named once, by its violation.
     expect(run?.problems).toEqual([
+      `after the last test: between two tests, on the page of the run's wallet: unfinished GET ${standIn.url}/v1/delayed: still running when the context closed, no answer after 1234 ms`,
       `after the last test: unchecked GET ${standIn.url}/v1/read: the browser sent it without the guard's route`,
     ]);
     expect(result.status, result.stderr).toBe(1);

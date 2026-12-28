@@ -102,6 +102,35 @@ function requestProblem(record: LogRecord): string | null {
     : `${String(record.outcome)} ${String(record.method)} ${String(record.url)}: ${String(record.reason)}`;
 }
 
+/** Whether `text` contains `part` followed by the end, a space, a colon or a comma (so `/v1/read` is not `/v1/read?a`). */
+function containsWhole(text: string, part: string): boolean {
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+    const next = text.charAt(at + part.length);
+    if (next === '' || next === ' ' || next === ':' || next === ',') return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a violation's text names the request of a line: its method and address (a violation between two tests has a
+ * prefix, one of an unfinished request adds the time it waited), or, for a blocked line, its reason (a blocked redirect
+ * is a violation of its first address, its line one of the hop; a line of the Node guard has no method).
+ */
+function namesRequest(text: string, record: LogRecord): boolean {
+  if (
+    record.method !== null &&
+    record.url !== null &&
+    containsWhole(text, `${String(record.method)} ${String(record.url)}`)
+  )
+    return true;
+  return (
+    record.outcome === 'blocked' &&
+    typeof record.reason === 'string' &&
+    record.reason !== '' &&
+    text.includes(record.reason)
+  );
+}
+
 export default class EnvironmentReporter implements Reporter {
   private readonly run: EnvironmentRun = resolveEnvironmentRun(process.env);
   private readonly guard = claimRunnerGuard(this.run);
@@ -298,12 +327,14 @@ export default class EnvironmentReporter implements Reporter {
     const records = Array.isArray(parsed.records) ? (parsed.records as LogRecord[]) : [];
     const violations = Array.isArray(parsed.violations) ? parsed.violations : [];
     for (const record of records) this.emit({ test: null, ...record });
-    const found = new Set<string>();
-    for (const violation of violations) found.add(`after the last test: ${redactText(String(violation))}`);
-    // A refused request is usually both a violation and a line: named once.
+    const texts = violations.map((violation) => redactText(String(violation)));
+    const found = new Set<string>(texts.map((text) => `after the last test: ${text}`));
+    // A refused request is usually both a violation and a line, in other words (a prefix, the time it waited, the first
+    // address of a redirect): its line is named only where no violation names that request.
     for (const record of records) {
       const problem = requestProblem(record);
-      if (problem !== null) found.add(`after the last test: ${problem}`);
+      if (problem !== null && !texts.some((text) => namesRequest(text, record)))
+        found.add(`after the last test: ${problem}`);
     }
     this.problems.push(...found);
     if (violations.length === 0 && records.length === 0)
