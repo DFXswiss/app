@@ -14,14 +14,16 @@
  * the environment the run tests (fixtures/environment.ts, featureSwitch): without both the wallet has no sale of its
  * own, and the test is skipped before it creates a wallet - no sale was checked, so it does not pass.
  *
- * Its line is `ci` false: a passkey belongs to its relying party, and the test stack's wallet-api takes passkeys of
- * http://localhost:3001 only (compose.yml, PASSKEY_ORIGIN), not of the address the shared files open. In the stack the
- * passkey wallet and its sale run in the ci-only passkey specs. Owns no route: it runs in no project of the test stack.
+ * A passkey belongs to its relying party, so the wallet opens at the address whose passkeys the wallet-api of the run
+ * takes (runEnvironment().passkeyAppUrl): the app itself on dev, http://localhost:3001 in the test stack (compose.yml,
+ * PASSKEY_ORIGIN; global.setup.ts forwards it to the stack's app), where the wallet's network is the stack's Bitcoin
+ * regtest and the new wallet holds nothing either. Owns no route: /wallet and its pages belong to the ci-only passkey
+ * specs, which walk the sale itself with a balance and a bank account.
  *
  * What the test plants: nothing. No database, no test data; the wallet is created through the screens.
  */
 
-import { expect, featureSwitch, test } from '../fixtures/environment';
+import { expect, featureSwitch, runEnvironment, test } from '../fixtures/environment';
 
 test.describe('Passkey wallet: the sale for a new customer', () => {
   test(
@@ -42,7 +44,8 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       test.skip(!tradePages || !sellFlow, 'walletTradePages or walletSellFlow is off in this environment: no sale');
       test.setTimeout(150_000);
 
-      await page.goto('/wallet?lang=en');
+      const app = runEnvironment().passkeyAppUrl;
+      await page.goto(`${app}/wallet?lang=en`);
 
       // /wallet asks for the passkey by itself; a device without a passkey of this site has none, so the choice shows.
       await expect(page.getByText('Do you already have a DFX Web Wallet?')).toBeVisible({ timeout: 30_000 });
@@ -82,7 +85,7 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
 
       // The wallet keeps asking for news while it is open: the page leaves it, so no request is running at the end.
-      await page.goto('/version.json');
+      await page.goto(`${app}/version.json`);
     },
   );
 });

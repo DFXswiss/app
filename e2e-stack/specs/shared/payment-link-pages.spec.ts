@@ -9,7 +9,7 @@
  * of wallet apps (GET /v1/paymentLink/walletApp, usePaymentLinkWallets on mount), and navigate away; /pl/result reads
  * only its query. The
  * switch rootLoginRedirect is read from the switch set of the environment the run tests (fixtures/environment.ts,
- * featureSwitch): test.json in `ci`, as payment-links.spec.ts read it. (A link to a foreign host stays in
+ * featureSwitch): the switch set of the run in `ci`, as payment-links.spec.ts read it. (A link to a foreign host stays in
  * payment-links.spec.ts, ci only: the page shows "Invalid payment link" with ErrorHint, which reports it to the API, a
  * write.)
  *
@@ -27,7 +27,10 @@ import { expect, featureSwitch, test } from '../fixtures/environment';
 import { trackRequests, waitForNetworkQuiet } from '../fixtures/network-quiet';
 import { normPath } from '../fixtures/routes';
 
-const ROOT_LOGIN_REDIRECT = featureSwitch('rootLoginRedirect');
+/** The switch rootLoginRedirect of the app the run tests, read inside the case that follows it. */
+function rootLoginRedirect(): boolean {
+  return featureSwitch('rootLoginRedirect');
+}
 
 // waitForPublicPath of payment-links.spec.ts, copied: a spec of a real environment may import only the reviewed
 // fixture modules (fixtures/test-environments.ts, ALLOWED_LOCAL_MODULES). Its wait for a quiet page is the one of
@@ -90,7 +93,7 @@ test.describe('Payment link pages without a session', () => {
     async ({ page }) => {
       await page.goto('/pl');
       // Each poll waits for the redirect itself.
-      if (ROOT_LOGIN_REDIRECT) {
+      if (rootLoginRedirect()) {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
             message: 'PaymentLinkProvider without lightning/invoice/session should lead to /login',
@@ -123,7 +126,7 @@ test.describe('Payment link pages without a session', () => {
       // bookmarked or hand-typed /pl/assign URL) and exercises that guard without any backend state.
       await page.goto('/pl/assign');
       // Each poll waits for the redirect itself.
-      if (ROOT_LOGIN_REDIRECT) {
+      if (rootLoginRedirect()) {
         await expect
           .poll(() => normPath(new URL(page.url()).pathname), {
             message: '/pl/assign with no payRequest in context should lead to /login',
