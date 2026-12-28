@@ -3,13 +3,17 @@ import { storageSet } from './safe-storage';
 // The key of `useStore().darkMode` (hooks/store.hook.ts), written here before React and its hooks exist.
 const DARK_MODE_KEY = 'dfx.srv.darkMode';
 
-const THEME_VALUES: Record<string, Record<string, boolean>> = {
-  dark: { '1': true, true: true, '0': false, false: false },
-  theme: { dark: true, light: false },
-};
+const THEME_CHOICES = new Map([
+  ['dark=1', true],
+  ['dark=true', true],
+  ['dark=0', false],
+  ['dark=false', false],
+  ['theme=dark', true],
+  ['theme=light', false],
+]);
 
 function themeChoice(name: string, value: string): boolean | undefined {
-  return THEME_VALUES[name]?.[value.toLowerCase()];
+  return THEME_CHOICES.get(`${name}=${value.toLowerCase()}`);
 }
 
 /**
@@ -23,7 +27,7 @@ function themeChoice(name: string, value: string): boolean | undefined {
 export function consumeThemeUrl(): void {
   const { pathname, search, hash } = window.location;
   const params = new URLSearchParams(search);
-  const choices = Object.keys(THEME_VALUES).map((name) => themeChoice(name, params.get(name) ?? ''));
+  const choices = ['dark', 'theme'].map((name) => themeChoice(name, params.get(name) ?? ''));
   const dark = choices.find((choice) => choice !== undefined);
   if (dark === undefined) return;
 
