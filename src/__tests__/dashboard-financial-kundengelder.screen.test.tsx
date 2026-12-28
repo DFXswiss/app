@@ -717,6 +717,8 @@ describe('DashboardFinancialKundengelderScreen', () => {
     };
     const internal = 'rgb(255, 242, 204)';
     expect(row('Internal').style.backgroundColor).toBe(internal);
+    // the fills of the template are light in both themes, so the text on them is always dark
+    expect(row('Internal')).toHaveStyle({ color: '#111827' });
     expect(row('Internal von CH2100000000000000002').style.backgroundColor).toBe(internal);
     expect(row('Internal an CH2100000000000000002').style.backgroundColor).toBe(internal);
   });

@@ -6,9 +6,10 @@ import {
   StyledButtonWidth,
   StyledLoadingSpinner,
 } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, type JSX, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
+import { useThemeContext } from 'src/contexts/theme.context';
 import {
   KundengelderExtract,
   KundengelderSheet,
@@ -231,6 +232,11 @@ function amountFill(label: string | undefined): string | undefined {
   return undefined;
 }
 
+/** A fill of the Kontenblatt template is light in every theme, so the text on it stays dark. */
+function filled(fill: string | undefined): CSSProperties | undefined {
+  return fill ? { backgroundColor: fill, color: '#111827' } : undefined;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Unknown error';
 }
@@ -243,6 +249,7 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
   const [searchParams] = useSearchParams();
   const { isLoggedIn } = useSessionContext();
   const { getKundengelderExtract } = useDashboard();
+  const { tokens } = useThemeContext();
 
   const [year, setYear] = useState(() => initialYear(searchParams));
   const [accountKey, setAccountKey] = useState(() => searchParams.get('sheet') ?? '');
@@ -392,7 +399,7 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
   const selectedKey = sheets.some((sheet) => sheet.key === accountKey) ? accountKey : (sheets[0]?.key ?? '');
 
   return (
-    <div className="space-y-4 p-4 w-full self-stretch" style={{ color: '#111827' }}>
+    <div className="space-y-4 p-4 w-full self-stretch" style={{ color: tokens.textPrimary }}>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-lg font-semibold">Kundengelder</h1>
         <div className="flex flex-wrap items-center gap-4">
@@ -403,7 +410,7 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
             id="kundengelder-account"
             value={selectedKey}
             onChange={(event) => setAccountKey(event.target.value)}
-            className="border border-gray-300 rounded px-2 py-1"
+            className="border border-gray-300 dark:border-dfxGray-800 dark:bg-dfxBlue-700 rounded px-2 py-1"
           >
             {sheets.map((sheet) => (
               <option key={sheet.key} value={sheet.key}>
@@ -418,7 +425,7 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
             id="kundengelder-year"
             value={year}
             onChange={(event) => onYearChange(event.target.value)}
-            className="border border-gray-300 rounded px-2 py-1"
+            className="border border-gray-300 dark:border-dfxGray-800 dark:bg-dfxBlue-700 rounded px-2 py-1"
           >
             {years.map((option) => (
               <option key={option} value={option}>
@@ -456,15 +463,15 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
 
       {!showSheets &&
         extract?.accounts.map((account) => (
-          <div key={account.key} className="bg-white rounded-lg shadow p-4">
+          <div key={account.key} className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
             <h2 className="text-lg font-semibold">{account.name}</h2>
-            <div className="text-sm mb-3" style={{ color: '#6b7280' }}>
+            <div className="text-sm mb-3" style={{ color: tokens.textMuted }}>
               {account.iban ?? account.key}
             </div>
             <div className="overflow-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-gray-200">
+                  <tr className="border-b border-gray-200 dark:border-dfxBlue-500">
                     <th className="text-left py-2 px-3 font-semibold">Bezeichnung</th>
                     <th className="text-right py-2 px-3 font-semibold">Anzahl</th>
                     <th className="text-right py-2 px-3 font-semibold">Betrag</th>
@@ -482,7 +489,7 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
                   {account.lines.map((line) => (
                     <tr
                       key={line.key}
-                      className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer"
+                      className="border-b border-gray-100 dark:border-dfxBlue-500 hover:bg-gray-50 dark:hover:bg-dfxBlue-600 cursor-pointer"
                       onClick={() =>
                         onLineClick(
                           account.key,
@@ -507,12 +514,12 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
         ))}
 
       {extract !== undefined && (
-        <div className="bg-white rounded-lg shadow p-4">
+        <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
           <h2 className="text-lg font-semibold mb-3">Abweichung zur Buchhaltung</h2>
           <div className="overflow-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-gray-200">
+                <tr className="border-b border-gray-200 dark:border-dfxBlue-500">
                   <th className="text-left py-2 px-3 font-semibold">Konto</th>
                   <th className="text-left py-2 px-3 font-semibold">Position</th>
                   <th className="text-right py-2 px-3 font-semibold">Live</th>
@@ -525,7 +532,7 @@ export default function DashboardFinancialKundengelderScreen(): JSX.Element {
                   const deltaClass = diff.delta !== 0 ? 'text-dfxRed-100' : '';
                   // the server names the account and position of the key; an older API without them shows the key
                   return (
-                    <tr key={diff.key} className="border-b border-gray-100">
+                    <tr key={diff.key} className="border-b border-gray-100 dark:border-dfxBlue-500">
                       <td className="py-1.5 px-3">{diff.account ?? diff.key}</td>
                       <td className="py-1.5 px-3">{diff.position ?? ''}</td>
                       <td className="py-1.5 px-3 text-right">{formatAmount(diff.live)}</td>
@@ -551,7 +558,7 @@ function KontenblattCard({
   onLine: (line: SheetLineWithKey) => void;
 }): JSX.Element {
   return (
-    <div data-sheet={sheet.key} className="bg-white rounded-lg shadow p-4">
+    <div data-sheet={sheet.key} className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
       <SheetDocument sheet={sheet} onLine={onLine} />
       {sheet.openingCheck && <OpeningCheck sheet={sheet} />}
     </div>
@@ -561,8 +568,8 @@ function KontenblattCard({
 function MetaRow({ label, value }: { label: string; value: string }): JSX.Element {
   return (
     <tr>
-      <td className="border border-black px-2 py-1">{label}</td>
-      <td className="border border-black px-2 py-1 text-right">{value}</td>
+      <td className="border border-black dark:border-dfxGray-800 px-2 py-1">{label}</td>
+      <td className="border border-black dark:border-dfxGray-800 px-2 py-1 text-right">{value}</td>
     </tr>
   );
 }
@@ -579,7 +586,7 @@ function SheetDocument({
       <table className="w-full border-collapse text-sm">
         <tbody>
           <tr>
-            <td className="border border-black px-2 py-1" colSpan={2}>
+            <td className="border border-black dark:border-dfxGray-800 px-2 py-1" colSpan={2}>
               <h2 className="text-base font-bold">{sheet.name}</h2>
             </td>
           </tr>
@@ -594,7 +601,7 @@ function SheetDocument({
   );
 }
 
-const LEDGER_CELL = 'border border-black px-2 py-1 align-top break-words';
+const LEDGER_CELL = 'border border-black dark:border-dfxGray-800 px-2 py-1 align-top break-words';
 
 function SheetTable({
   sheet,
@@ -655,9 +662,8 @@ function SheetRowView({
   row: KundengelderSheetRow;
   onLine: (line: SheetLineWithKey) => void;
 }): JSX.Element {
-  const band = rowBand(row);
   return (
-    <tr className={row.section ? 'font-semibold' : undefined} style={{ backgroundColor: band }}>
+    <tr className={row.section ? 'font-semibold' : undefined} style={filled(rowBand(row))}>
       <AmountCell
         label={row.sollLabel}
         amount={row.sollAmount}
@@ -700,7 +706,7 @@ function AmountCell({
       </td>
       <td
         className={`${LEDGER_CELL} text-right tabular-nums ${click}`}
-        style={amountFill(label) ? { backgroundColor: amountFill(label) } : undefined}
+        style={filled(amountFill(label))}
         onClick={() => clickable && onClick()}
       >
         {label ? sideAmount(label, amount) : ''}
@@ -721,6 +727,7 @@ export function DashboardFinancialKundengelderLinesScreen(): JSX.Element {
   const query = useMemo(() => readLinesQuery(new URLSearchParams(search)), [search]);
   const { isLoggedIn } = useSessionContext();
   const { getKundengelderLines } = useDashboard();
+  const { tokens } = useThemeContext();
   const [list, setList] = useState<KundengelderTxList>();
   const [error, setError] = useState<string>();
   const [isLoading, setIsLoading] = useState(true);
@@ -769,7 +776,7 @@ export function DashboardFinancialKundengelderLinesScreen(): JSX.Element {
 
   if (!query) {
     return (
-      <div className="space-y-4 p-4 w-full self-stretch" style={{ color: '#111827' }}>
+      <div className="space-y-4 p-4 w-full self-stretch" style={{ color: tokens.textPrimary }}>
         <h1 className="text-lg font-semibold">Buchungen</h1>
         <ErrorHint message="Die Buchung fehlt." />
       </div>
@@ -777,8 +784,8 @@ export function DashboardFinancialKundengelderLinesScreen(): JSX.Element {
   }
 
   return (
-    <div className="space-y-4 p-4 w-full self-stretch" style={{ color: '#111827' }}>
-      <div className="bg-white rounded-lg shadow p-4">
+    <div className="space-y-4 p-4 w-full self-stretch" style={{ color: tokens.textPrimary }}>
+      <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
         <h1 className="mb-2 text-lg font-semibold">Buchungen · {query.label}</h1>
         {error && <ErrorHint message={error} />}
         {list && <TxTable list={list} />}
@@ -803,7 +810,7 @@ function TxTable({ list }: { list: KundengelderTxList }): JSX.Element {
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b border-gray-200">
+        <tr className="border-b border-gray-200 dark:border-dfxBlue-500">
           <th className="text-left py-1 px-2 font-semibold">ID</th>
           <th className="text-left py-1 px-2 font-semibold">Buchungsdatum</th>
           <th className="text-left py-1 px-2 font-semibold">Art</th>
@@ -814,7 +821,7 @@ function TxTable({ list }: { list: KundengelderTxList }): JSX.Element {
       </thead>
       <tbody>
         {list.rows.map((tx) => (
-          <tr key={tx.id} className="border-b border-gray-100">
+          <tr key={tx.id} className="border-b border-gray-100 dark:border-dfxBlue-500">
             <td className="py-1 px-2">{tx.id}</td>
             <td className="py-1 px-2">{tx.bookingDate ?? ''}</td>
             <td className="py-1 px-2">{tx.type}</td>

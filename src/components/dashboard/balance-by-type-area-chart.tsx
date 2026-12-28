@@ -1,5 +1,6 @@
 import { ApexOptions } from 'apexcharts';
 import { useMemo } from 'react';
+import { chartTheme } from 'src/components/dashboard/chart-theme';
 import Chart from 'src/components/dashboard/lazy-chart';
 import { FinancialLogEntryWithBalancesByType } from 'src/dto/dashboard.dto';
 import { TimeRange } from 'src/util/chart';
@@ -7,6 +8,7 @@ import { TimeRange } from 'src/util/chart';
 interface Props {
   entries: FinancialLogEntryWithBalancesByType[];
   timeRange?: TimeRange;
+  dark?: boolean;
 }
 
 const TYPE_COLORS: Record<string, string> = {
@@ -31,7 +33,7 @@ function useFinancialTypes(entries: FinancialLogEntryWithBalancesByType[]) {
   }, [entries]);
 }
 
-function makeOptions(financialTypes: string[], timeRange?: TimeRange): ApexOptions {
+function makeOptions(financialTypes: string[], timeRange?: TimeRange, dark?: boolean): ApexOptions {
   return {
     chart: {
       type: 'area',
@@ -40,10 +42,10 @@ function makeOptions(financialTypes: string[], timeRange?: TimeRange): ApexOptio
       zoom: { enabled: true },
       background: '0',
     },
+    ...chartTheme(dark),
     stroke: { width: 1, curve: 'smooth' },
     colors: financialTypes.map((t) => TYPE_COLORS[t] ?? DEFAULT_COLOR),
     dataLabels: { enabled: false },
-    grid: { borderColor: '#e5e7eb' },
     xaxis: {
       type: 'datetime',
       labels: { datetimeUTC: false, format: 'dd MMM yy' },
@@ -64,9 +66,9 @@ function makeOptions(financialTypes: string[], timeRange?: TimeRange): ApexOptio
   };
 }
 
-export function BalanceByTypePlusChart({ entries, timeRange }: Props) {
+export function BalanceByTypePlusChart({ entries, timeRange, dark }: Props) {
   const financialTypes = useFinancialTypes(entries);
-  const options = useMemo(() => makeOptions(financialTypes, timeRange), [financialTypes, timeRange]);
+  const options = useMemo(() => makeOptions(financialTypes, timeRange, dark), [financialTypes, timeRange, dark]);
 
   const series = useMemo(() => financialTypes.map((type) => ({
     name: type,
@@ -81,9 +83,9 @@ export function BalanceByTypePlusChart({ entries, timeRange }: Props) {
   );
 }
 
-export function BalanceByTypeMinusChart({ entries, timeRange }: Props) {
+export function BalanceByTypeMinusChart({ entries, timeRange, dark }: Props) {
   const financialTypes = useFinancialTypes(entries);
-  const options = useMemo(() => makeOptions(financialTypes, timeRange), [financialTypes, timeRange]);
+  const options = useMemo(() => makeOptions(financialTypes, timeRange, dark), [financialTypes, timeRange, dark]);
 
   const series = useMemo(() => financialTypes.map((type) => ({
     name: type,
@@ -98,9 +100,9 @@ export function BalanceByTypeMinusChart({ entries, timeRange }: Props) {
   );
 }
 
-export function BalanceByTypeTotalChart({ entries, timeRange }: Props) {
+export function BalanceByTypeTotalChart({ entries, timeRange, dark }: Props) {
   const financialTypes = useFinancialTypes(entries);
-  const options = useMemo(() => makeOptions(financialTypes, timeRange), [financialTypes, timeRange]);
+  const options = useMemo(() => makeOptions(financialTypes, timeRange, dark), [financialTypes, timeRange, dark]);
 
   const series = useMemo(() => financialTypes.map((type) => ({
     name: type,
