@@ -81,9 +81,6 @@ import {
 // local API http://localhost:3015.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
-/** Why the cases of the further wallets have no branch for walletDataCentral off. */
-const DATA_CENTRAL_WITH_WALLETS = 'walletDataCentral is on in every switch set that has walletManagement on';
-
 /** The name wallet-api stores for one wallet (`account_wallet.name`, feature walletNames). */
 async function storedName(walletId: string): Promise<string | null> {
   const [row] = await walletDb<{ name: string | null }>(
@@ -194,9 +191,14 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     );
     expect(stored).toMatchObject({ kind: 'address', blockchain: 'BitcoinRegtest', descriptor: null });
     expect((await walletAddresses(stored.id)).sort()).toEqual([first, second].sort());
-    expect(followSwitch('walletDataCentral'), DATA_CENTRAL_WITH_WALLETS).toBe(true);
-    expect(await storedName(stored.id)).toBe('Savings watch');
-    expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    // Its name lies on wallet-api while walletDataCentral is on, else on the device, keyed by the wallet's id.
+    if (followSwitch('walletDataCentral')) {
+      expect(await storedName(stored.id)).toBe('Savings watch');
+      expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    } else {
+      expect(await storedName(stored.id)).toBeNull();
+      expect(JSON.parse((await deviceWalletData(page)).labels ?? '{}')).toEqual({ [stored.id]: 'Savings watch' });
+    }
 
     // A payment to the first address shows up as the balance of the wallet, read by the sync service.
     await payTo(first, 30_000);
@@ -400,9 +402,9 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
   test('a watch-only wallet is renamed and its name cleared on wallet-api, never on the device', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, on } = await newWallet(page, 'E2E wallets rename');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E wallets rename');
     if (!on) return;
-    expect(followSwitch('walletDataCentral'), DATA_CENTRAL_WITH_WALLETS).toBe(true);
+    const dataCentral = followSwitch('walletDataCentral');
     await openWallets(page);
     await fillAdd(page, /^Addresses/, 'Till', await receiverAddress());
     await submitAdd(page);
@@ -411,6 +413,15 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       () => accountWallets(walletAccountId),
       (r) => r.length === 1,
     );
+    // Switch walletDataCentral off: the name stays on the device, keyed by the wallet's id; wallet-api stores none and gets
+    // no request for its name route.
+    if (!dataCentral) {
+      await expect(walletRow(page, 'Till')).toBeVisible({ timeout: 30_000 });
+      expect(await storedName(stored.id)).toBeNull();
+      expect(JSON.parse((await deviceWalletData(page)).labels ?? '{}')).toEqual({ [stored.id]: 'Till' });
+      expect(sent.filter((request) => /\/v1\/wallet\/wallets\/[^/\s]+\/name/.test(request))).toEqual([]);
+      return;
+    }
     await waitFor(
       'the name on wallet-api',
       () => storedName(stored.id),
