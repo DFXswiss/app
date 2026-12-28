@@ -2425,7 +2425,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Copy puts exactly the shown descriptor on the clipboard.
     await sheet.getByRole('button', { name: 'Copy: Descriptor', exact: true }).click();
-    await expect(page.getByRole('status')).toHaveText('Copied');
+    // The desk behind the sheet has status lines of its own (the history that still loads), so the toast is named by its text.
+    await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(multipath);
 
     // Bitcoin Core accepts the descriptor with its checksum and derives the same first address from it.
