@@ -47,7 +47,7 @@
     {
       "workflow": ".github/workflows/pr.yml",
       "job": "report",
-      "reason": "Sets the commit statuses of the light checks on the head of a dispatch into develop to the results of the two light jobs. Checks out nothing; not a code or test suite."
+      "reason": "Sets the commit statuses of the light checks on the head of a dispatch into develop to the results of the two light jobs, and heavy test rows, no light check, to the verdict of the job lint on the rows of the touched test runs. Checks out nothing; not a code or test suite."
     },
     {
       "workflow": ".github/workflows/full-stack-e2e.yml",

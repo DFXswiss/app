@@ -50,24 +50,28 @@ async function expectNoEmailLogin(page: Page, env: BuildPair): Promise<void> {
   });
   // The screen loads wallet-api's config on mount and would show the e-mail sign-in once it is in: the absence below
   // says something only after the page's own GET /v1/wallet/config answered 200 (recorded from the page's start).
-  let configAnswered = false;
-  page.on('response', (response) => {
-    if (
-      response.request().method() === 'GET' &&
-      new URL(response.url()).pathname.endsWith('/v1/wallet/config') &&
-      response.status() === 200
-    ) {
-      configAnswered = true;
-    }
-  });
   await allowHostedNames(page);
   await refusePromptBeforeClick(page);
-  await openWalletAt(page, await ensureLocalBuildPage(env));
-  await expect
-    .poll(() => configAnswered, { message: "the page's own GET /v1/wallet/config answered 200", timeout: 60_000 })
-    .toBe(true);
-  // The app renders from the config a moment after the answer; the choice then has had the time to show the button.
-  await page.waitForTimeout(2_000);
+  const buildPage = await ensureLocalBuildPage(env);
+  const [config] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname.endsWith('/v1/wallet/config') &&
+        response.status() === 200,
+      { timeout: 60_000 },
+    ),
+    openWalletAt(page, buildPage),
+  ]);
+  // The page has the whole answer once its own resource timing lists it, and has painted what the app made of it two
+  // frames later: the choice would then hold the button.
+  await page.waitForFunction(
+    (url) => performance.getEntriesByName(url).some((entry) => (entry as PerformanceResourceTiming).responseEnd > 0),
+    config.url(),
+  );
+  await page.evaluate(
+    () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
   await expect(page.getByText(SIGN_IN)).toBeVisible();
   await expect(page.getByRole('button', { name: USE_EMAIL })).toHaveCount(0);
   expect(emailRequests, 'requests to the e-mail routes of wallet-api').toEqual([]);

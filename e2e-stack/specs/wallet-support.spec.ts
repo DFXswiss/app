@@ -937,14 +937,8 @@ test.describe('Passkey wallet support', () => {
       await page.unroute(createRequest);
       await form.getByRole('button', { name: 'Back' }).click();
       await expect(page).toHaveURL(/\/wallet\/support(\?|$)/);
-      if (followSwitch('walletOfflineView')) {
-        await expect(offlineView).toBeVisible({ timeout: 30_000 });
-      } else {
-        // Without the offline view the list stays on the page while the browser is offline.
-        await page.waitForTimeout(2_000);
-        await expect(offlineView).toHaveCount(0);
-        await expect(walletPage(page, 'Support')).toBeVisible();
-      }
+      // passkey-offline-read-only.spec.ts proves the switch walletOfflineView off.
+      if (followSwitch('walletOfflineView')) await expect(offlineView).toBeVisible({ timeout: 30_000 });
     } finally {
       await context.setOffline(false);
     }
@@ -1425,7 +1419,7 @@ test.describe('Passkey wallet support', () => {
   });
 
   // The support pages hold DFX account data, not the wallet's chain, so they show in every mode of the wallet: with Expert
-  // mode on Testnet (while the set of the run has the switch walletExpertMode on), the support of the settings signs in
+  // mode on Testnet (the switch walletExpertMode; off, the settings offer no Expert mode), the support of the settings signs in
   // with the wallet's login address and shows the list. It runs on the DEV build (https://dev-app.dfx.swiss) against
   // wallet-api-dev, as passkey-wallet-networks-dev.spec.ts does: the loc wallet-api refuses Expert mode (403
   // WalletFeatureDisabled). The DEV build's DFX API is api-dev-login behind front-api-dev, on the database of the api
@@ -1439,12 +1433,13 @@ test.describe('Passkey wallet support', () => {
     await installPrfAuthenticator(page);
     await openWalletAt(page, `https://${HOSTED.dev.appHost}`);
     await registerWallet(page, 'E2E support testnet');
-    if (!(await supportOn(page, sent, `https://${HOSTED.dev.appHost}`))) return;
+    // With walletExpertMode off the settings offer no Expert mode, so no wallet is on Testnet and the case ends with the
+    // proofs of the switches that are off.
+    const expertMode = followSwitch('walletExpertMode');
+    if (!expertMode) await expectNoExpertMode(page);
+    if (!(await supportOn(page, sent, `https://${HOSTED.dev.appHost}`)) || !expertMode) return;
     // Settings › Expert mode › On, Network › Testnet, as a visitor chooses them (each shows once wallet-api stored it).
-    // With walletExpertMode off the settings offer no Expert mode, so the wallet stays on Mainnet and the support shows
-    // there on the same build.
-    if (followSwitch('walletExpertMode')) await enterTestnet(page);
-    else await expectNoExpertMode(page);
+    await enterTestnet(page);
 
     await openSupport(page);
     const support = walletPage(page, 'Support');

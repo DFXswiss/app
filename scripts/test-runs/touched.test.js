@@ -304,6 +304,39 @@ test('refuses a call without one base', () => {
   assert.equal(main(['--list'], { log: () => {} }), 2);
 });
 
+test('a crash of the program is no red row: exit code 2, with its reason', (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-crash-'));
+  t.after(() => fs.rmSync(folder, { recursive: true }));
+  const scripts = path.join(folder, 'scripts/test-runs');
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const file of ['check.js', 'entries.js', 'list.js', 'touched.js']) {
+    fs.copyFileSync(path.join(__dirname, file), path.join(scripts, file));
+  }
+  const git = (...args) =>
+    execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@example.com', ...args], { cwd: folder });
+  const start = (base) => spawnSync(process.execPath, [path.join(scripts, 'touched.js'), base], { encoding: 'utf8' });
+  git('init', '-q', '-b', 'develop');
+  git('add', '-A');
+  git('commit', '-q', '--no-gpg-sign', '-m', 'x');
+
+  // A base git does not know.
+  const unknown = start('gone');
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /merge-base/);
+
+  // A run definition that is no JSON.
+  fs.writeFileSync(path.join(scripts, 'runs.json'), '{');
+  const malformed = start('develop');
+  assert.equal(malformed.status, 2);
+  assert.match(malformed.stderr, /SyntaxError/);
+
+  // A script it needs is gone.
+  fs.rmSync(path.join(scripts, 'entries.js'));
+  const missing = start('develop');
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /Cannot find module/);
+});
+
 test('an ignored run is named and holds nothing back, a wrong or expired time does not help', (t) => {
   const rows = { codeql: OLD, 'e2e/buy': OLD, 'jest/buy': OLD, 'jest/buy info': OLD, 'visual/buy': OLD };
   const { write, writeRows, commit, run } = repository(t, { rows });
