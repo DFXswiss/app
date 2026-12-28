@@ -118,7 +118,7 @@
       "method": "POST",
       "host": "dev.api.dfx.swiss",
       "path": "/v1/wallet/authenticate/begin",
-      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the passkey prompt that /wallet opens by itself, which finds no wallet on the fresh device of the fixture and of shared/wallet-signed-out.spec.ts, and that Log in of shared/wallet-unlock.spec.ts opens for the run's wallet; stores a challenge only"
+      "why": "passkey wallet (the run's one wallet of the fixture runWallet, fixtures/environment.ts, for shared/wallet-*.spec.ts), a write (owner decision of 2026-12-27, dev only): the passkey prompt that /wallet opens by itself, which finds no wallet on the fresh device of the fixture and of shared/wallet-signed-out.spec.ts; and a write (owner order of 2026-12-28, dev only): the prompt that Log in of shared/wallet-unlock.spec.ts opens for the run's wallet; stores a challenge only"
     },
     {
       "method": "POST",

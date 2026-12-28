@@ -817,6 +817,7 @@ test.describe('allowed-requests.json', () => {
       ['POST', '/v1/wallet/revoke/finish'],
       ['POST', '/v1/wallet/imported-seeds'],
       ['POST', '/v1/wallet/wallets/xpub'],
+      ['POST', '/v1/wallet/wallets/1/name'],
       ['POST', '/v1/wallet/wallets/addresses'],
       ['POST', '/v1/wallet/wallets/private-key'],
       ['POST', '/v1/wallet/seed'],

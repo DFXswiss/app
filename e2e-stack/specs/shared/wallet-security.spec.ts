@@ -71,12 +71,18 @@ test.describe('DFX Web Wallet: security and export', () => {
       await expect(show).toBeDisabled();
       for (const box of await warnings.all()) await box.check();
       await expect(show).toBeEnabled();
-      // The passkey confirms the export on the device; the words are counted, never read out.
+      // The passkey confirms the export on the device; the words are counted, never read out. They are hidden again
+      // right after the count, also when it fails, so no later step and no screenshot of a failure shows them.
       await show.click();
-      await expect(sheet.getByTestId('passkey-recovery-words').getByRole('listitem')).toHaveCount(12, {
-        timeout: 30_000,
-      });
-      await sheet.getByRole('button', { name: 'Done', exact: true }).click();
+      try {
+        await expect(sheet.getByTestId('passkey-recovery-words').getByRole('listitem')).toHaveCount(12, {
+          timeout: 30_000,
+        });
+      } finally {
+        const done = sheet.getByRole('button', { name: 'Done', exact: true });
+        if (await done.isVisible()) await done.click();
+        else await page.keyboard.press('Escape');
+      }
       await expect(sheet).toHaveCount(0);
       // Done closes the words; the settings behind them close with Escape.
       if (await page.getByRole('dialog', { name: 'Settings' }).isVisible()) {
