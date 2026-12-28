@@ -1485,11 +1485,14 @@ test.describe('Buy flow', () => {
     page,
   }) => {
     test.setTimeout(120000);
+    // Only the quotes of /buy/info opened below. /buy, opened first for the session, asks a quote of its own default
+    // (300 in the account's currency, EUR) after a debounce of 500 ms: whether it leaves before /buy/info opens is a
+    // matter of timing, and in EUR it rightly names no provider, because the Yapeal row is for CHF.
     const requests: Record<string, unknown>[] = [];
     page.on('request', (request) => {
-      if (new URL(request.url()).pathname === '/v1/buy/paymentInfos' && request.method() === 'PUT') {
-        requests.push(request.postDataJSON() as Record<string, unknown>);
-      }
+      if (new URL(request.url()).pathname !== '/v1/buy/paymentInfos' || request.method() !== 'PUT') return;
+      const body = request.postDataJSON() as Record<string, unknown>;
+      if (matchesQuoteRequest(body, chfEthQuoteRequest(100))) requests.push(body);
     });
 
     for (const kycLevel of [50, 30] as const) {
