@@ -31,7 +31,9 @@ export function isLoginReturnAnchor(path: unknown): boolean {
 }
 
 // sessionStorage: the target belongs to this tab only. A mail link opened in another tab carries the target in its own
-// callback path (loginCallbackPath), and a launch with login credentials clears the store anyway.
+// callback path (loginCallbackPath), and a launch with login credentials clears the store anyway. It keeps a page of
+// LOGIN_RETURN_PATHS or a section of LOGIN_RETURN_ANCHORS, each only as the list's own constant, for 30 minutes; the
+// section is used once (a sign-in that opens it sets the target to none, which removes it here as well).
 export const LOGIN_RETURN_KEY = 'dfx.login.return';
 
 // A target older than this is stale: the visitor left the sign-in long ago, and a later sign-in starts as a plain one.
@@ -50,14 +52,21 @@ export function loginReturnPath(path: unknown): string | undefined {
   return LOGIN_RETURN_PATHS.find((allowed) => allowed === route);
 }
 
+// A target the store may keep across a page load: an allowlisted page (loginReturnPath), or exactly one of
+// LOGIN_RETURN_ANCHORS, returned as the list's constant. Another value of the anchor, another parameter (code=, user=,
+// session=, ...), another spelling of the page, a fragment or another origin never matches.
+function storableLoginReturn(path: unknown): string | undefined {
+  return loginReturnPath(path) ?? LOGIN_RETURN_ANCHORS.find((allowed) => allowed === path);
+}
+
 export function forgetLoginReturn(): void {
   storageRemove('sessionStorage', LOGIN_RETURN_KEY);
 }
 
-// Keeps the target of the next sign-in when it is an allowlisted page; any other target (another page's own redirect,
-// none at all) replaces it, so an older target never outlives a newer one.
+// Keeps the target of the next sign-in when it is an allowlisted page or section; any other target (another page's own
+// redirect, none at all) replaces it, so an older target never outlives a newer one.
 export function rememberLoginReturn(path: string | undefined, now = Date.now()): string | undefined {
-  const target = loginReturnPath(path);
+  const target = storableLoginReturn(path);
   if (!target) {
     forgetLoginReturn();
     return undefined;
@@ -74,12 +83,19 @@ export function freshRedirectPath(path: string | undefined, now = Date.now()): s
   return target === pendingLoginReturn(now) ? target : undefined;
 }
 
-// The target a sign-in of this tab returns to, while it is fresh; a stale or invalid entry is removed.
+// The page of LOGIN_RETURN_PATHS a sign-in of this tab returns to, while it is fresh; a stale or invalid entry is
+// removed. A fresh section of LOGIN_RETURN_ANCHORS is no such page: it is not handed out here and stays stored.
 export function pendingLoginReturn(now = Date.now()): string | undefined {
+  return loginReturnPath(pendingLoginReturnTarget(now));
+}
+
+// The target a page load of this tab restores (a page of LOGIN_RETURN_PATHS or a section of LOGIN_RETURN_ANCHORS), while
+// it is fresh; a stale or invalid entry is removed.
+export function pendingLoginReturnTarget(now = Date.now()): string | undefined {
   const stored = storageGetJson<StoredLoginReturn | null>('sessionStorage', LOGIN_RETURN_KEY);
   if (stored === undefined) return undefined;
   const entry: StoredLoginReturn = stored != null && typeof stored === 'object' ? stored : {};
-  const target = loginReturnPath(entry.path);
+  const target = storableLoginReturn(entry.path);
   const at = entry.at;
   if (!target || typeof at !== 'number' || !Number.isFinite(at) || at > now || now - at > LOGIN_RETURN_TTL_MS) {
     forgetLoginReturn();

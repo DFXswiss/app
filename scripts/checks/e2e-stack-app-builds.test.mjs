@@ -37,8 +37,9 @@ const host = (cores, gib) => `${cores} ${Math.round(gib * 1024 ** 3)}`;
 
 // Runs build_app_images of lib.sh with a stand-in `docker info` that prints `info`, or fails without it, and a stand-in
 // `compose` that records each call and fails the call that names `fail`. Returns the exit status and the recorded
-// calls, one array per call.
-function runBuild({ info = host(16, 32), fail = '' } = {}) {
+// calls, one array per call. `actions` is the value of GITHUB_ACTIONS; without it the variable is not set, also when the
+// tests themselves run on GitHub.
+function runBuild({ info = host(16, 32), fail = '', actions } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-app-builds-'));
   const log = path.join(dir, 'calls');
   const script = [
@@ -50,7 +51,14 @@ function runBuild({ info = host(16, 32), fail = '' } = {}) {
   let status = 0;
   try {
     execFileSync('bash', ['-c', script], {
-      env: { PATH: process.env.PATH, LIB, LOG: log, INFO: info, FAIL: fail },
+      env: {
+        PATH: process.env.PATH,
+        LIB,
+        LOG: log,
+        INFO: info,
+        FAIL: fail,
+        ...(actions && { GITHUB_ACTIONS: actions }),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch (error) {
@@ -74,10 +82,14 @@ test('compose.yml has the four app builds of the hosted names and the isolated l
 });
 
 // The memory Docker names is a little less than that of the machine.
-for (const { machine, info, atOnce } of [
-  // What the CI runner reports is not measured, so both ends are here: 16 GiB, and 16 GB (14.9 GiB) less 4 percent.
-  { machine: 'the CI runner (4 cores, 16 GB) that reports much', info: host(4, 15.6), atOnce: 2 },
-  { machine: 'the CI runner (4 cores, 16 GB) that reports little', info: host(4, 14.3), atOnce: 2 },
+for (const { machine, info, atOnce, actions } of [
+  // What Docker reports on the CI runner is not known, so the count there must not depend on it.
+  { machine: 'the CI runner that reports 16 GiB', info: host(4, 16), atOnce: 2, actions: 'true' },
+  { machine: 'the CI runner that reports too little for two', info: host(4, 8), atOnce: 2, actions: 'true' },
+  { machine: 'the CI runner whose Docker does not answer', info: '', atOnce: 2, actions: 'true' },
+  { machine: 'a machine with GITHUB_ACTIONS=false, too small for two', info: host(4, 8), atOnce: 1, actions: 'false' },
+  { machine: 'a machine of 4 cores and 16 GiB', info: host(4, 15.6), atOnce: 2 },
+  { machine: 'a machine of 4 cores and 16 GB that reports little', info: host(4, 14.3), atOnce: 2 },
   { machine: 'a machine of 4 cores and 14 GiB, too small for two', info: host(4, 14), atOnce: 1 },
   { machine: 'a test VM of 8 cores and 16 GiB', info: host(8, 15.6), atOnce: 1 },
   { machine: 'a machine of 8 cores and 20 GiB, too small for two', info: host(8, 20), atOnce: 1 },
@@ -89,7 +101,7 @@ for (const { machine, info, atOnce } of [
   { machine: 'a Docker that does not answer', info: '', atOnce: 1 },
 ]) {
   test(`build_app_images builds every app image once, ${atOnce} at once, on ${machine}`, () => {
-    const { status, calls } = runBuild({ info });
+    const { status, calls } = runBuild({ info, actions });
     assert.equal(status, 0);
     assert.deepEqual(
       calls.map(([command, ...services]) => [command, services.length]),

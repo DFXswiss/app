@@ -124,6 +124,21 @@ test('started as a program it judges the list of the repository and refuses an u
   }
 });
 
+test('a crash of the program is no verdict: exit code 2, with its reason', (t) => {
+  // No list, so the runs are due and the base is read, which git does not know.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'test-runs-crash-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  fs.mkdirSync(path.dirname(path.join(root, DEFINITION)), { recursive: true });
+  fs.writeFileSync(path.join(root, DEFINITION), JSON.stringify({ runs: [{ name: 'a' }] }));
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const start = (...args) =>
+    spawnSync(process.execPath, [path.join(__dirname, 'check.js'), '--root', root, ...args], { encoding: 'utf8' });
+  assert.equal(start().status, 1);
+  const crashed = start('--base-ref', 'gone');
+  assert.equal(crashed.status, 2);
+  assert.match(crashed.stderr, /gone/);
+});
+
 test('the entries count with the file, and one that cannot be read is no verdict', (t) => {
   const list = rows(`a,${passed(1)}`, `jest/b c,${passed(80)}`);
   const entered = `${at(1).replace(/[-:]/g, '')}-0a1b2c3d.csv`;

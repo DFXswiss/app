@@ -84,6 +84,11 @@ export { expect };
 
 /** The address of the API the app's bundle calls in the test stack (the tests container forwards it to front-api). */
 const CI_API_URL = 'http://localhost:3000';
+/**
+ * The stack's app at the address of the passkey relying party of the stack's wallet-api (PASSKEY_PAGE_ORIGIN of
+ * specs/passkey-virtual-authenticator.ts, which this file may not import: it starts a process).
+ */
+const CI_PASSKEY_APP_URL = 'http://localhost:3001';
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export interface RunEnvironment {
@@ -92,6 +97,12 @@ export interface RunEnvironment {
   /** True in the test stack (playwright.config.ts). */
   ci: boolean;
   appUrl: string;
+  /**
+   * Where a test with a passkey opens the app: the address whose passkeys the wallet-api of the run takes. On dev, stg
+   * and prd that is the app itself; the test stack's wallet-api takes passkeys of http://localhost:3001 only
+   * (compose.yml, PASSKEY_ORIGIN), where global.setup.ts forwards to the stack's app.
+   */
+  passkeyAppUrl: string;
   apiUrl: string;
   /** The switch set of src/config/features the app of this environment is built with. */
   switchSet: string;
@@ -105,6 +116,7 @@ function currentEnvironment(): { info: RunEnvironment; run?: EnvironmentRun } {
         name: 'ci',
         ci: true,
         appUrl: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
+        passkeyAppUrl: CI_PASSKEY_APP_URL,
         apiUrl: CI_API_URL,
         // Read at each use: a run with E2E_SWITCH_SET=prd follows prd.json (feature-switches.ts).
         get switchSet() {
@@ -118,7 +130,14 @@ function currentEnvironment(): { info: RunEnvironment; run?: EnvironmentRun } {
   }
   const run = resolveEnvironmentRun(process.env);
   return {
-    info: { name: run.name, ci: false, appUrl: run.appUrl, apiUrl: run.apiUrl, switchSet: run.switchSet },
+    info: {
+      name: run.name,
+      ci: false,
+      appUrl: run.appUrl,
+      passkeyAppUrl: run.appUrl,
+      apiUrl: run.apiUrl,
+      switchSet: run.switchSet,
+    },
     run,
   };
 }
@@ -171,11 +190,13 @@ export function runEnvironment(): RunEnvironment {
 
 /**
  * One feature switch of the app this run tests: the switch set of the run in the test stack (E2E_SWITCH_SET), the
- * environment's own file on dev, stg and prd.
+ * environment's own file on dev, stg and prd. Call it only inside a running case or hook: in the test stack it records
+ * the position on the case (annotation `switch`), as followSwitch of follow-switch.ts does.
  */
 export function featureSwitch(name: string): boolean {
   const value = switchSet(CURRENT.info.switchSet)[name];
   if (value === undefined) throw new Error(`The switch set ${CURRENT.info.switchSet} holds no switch ${name}`);
+  if (CURRENT.info.ci) base.info().annotations.push({ type: 'switch', description: `${name}=${value ? 'on' : 'off'}` });
   return value;
 }
 
@@ -668,8 +689,12 @@ async function guardContext(context: BrowserContext, run: EnvironmentRun, log: T
  * fixtures/passkey-wallet.ts gives the ci-only passkey specs; here it is all a spec gets (no session, no handle).
  */
 async function installVirtualPasskey(page: Page): Promise<void> {
-  // The page of the fixture is a page of a guarded context, so the guard kept its way to a DevTools session.
-  const open = devToolsOf.get(page.context()) as (page: Page) => Promise<CDPSession>;
+  // On dev, stg and prd the page of the fixture is a page of a guarded context, so the guard kept its way to a DevTools
+  // session. The test stack has no guard: its context opens the session itself.
+  const context = page.context();
+  const open = CURRENT.run
+    ? (devToolsOf.get(context) as (page: Page) => Promise<CDPSession>)
+    : context.newCDPSession.bind(context);
   const session = await open(page);
   await session.send('WebAuthn.enable');
   await session.send('WebAuthn.addVirtualAuthenticator', {

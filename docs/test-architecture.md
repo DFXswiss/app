@@ -320,10 +320,15 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
 - **The reply-suggestion tests follow the position of the API of the stack.**
   `e2e-stack/specs/support-dashboard.spec.ts` (`/support/dashboard/issue/:id … a suggested reply …`) reads
   `capabilities.canHandleReplySuggestions` from the real `GET /v2/user`, records it (annotation `switch`,
-  `dfx-api:replySuggestions=on|off`) and submits the suggestion through the real
+  `api:replySuggestions=on|off`) and submits the suggestion through the real
   `POST /v1/support/issue/:id/suggestion`. While the API does not send the capability, a green run proves that the
-  screen shows no stored suggestion and never asks for one, and the cases Accept and Discard are skipped with that
-  reason: it does not prove that a decision reaches the API.
+  screen shows no stored suggestion and never asks for one, and that the cases Accept and Discard find nothing to
+  decide: it does not prove that a decision reaches the API.
+- **The proof that the login offers no e-mail account is tested with a late, changed config answer.** Two cases of
+  `e2e-stack/specs/passkey-email.spec.ts` (`the proof that the login offers no e-mail account …`) hold the real
+  `GET /v1/wallet/config` answer of wallet-api back for three seconds; one hands it on with the feature
+  `emailPasswordLogin` off, although that wallet-api has it on. A green run proves that the login follows that answer
+  and that the proof waits for it. It does not prove that a wallet-api with the feature off sends this answer.
 - **The CSV export test writes the KYC file, the verified name, the AML list dates and a completed transaction
   itself.** `e2e-stack/specs/compliance.spec.ts`
   (`compliance CSV exports write a formula-like customer name as text`) sets `user_data.kycFileId`,
@@ -1521,8 +1526,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   with the published SPAR shop locations, which hold one Liechtenstein shop (SPAR Triesen), plus a
   synthetic Liechtenstein SPAR pin (SPAR Vaduz) and a synthetic Volg pin. The page must plot none of these three.
   Names, addresses and coordinates of the published shops are that published list.
-  This spec and the payment-link stack spec below run with the switch `sparPlaceDetails` on, as in
-  the test switch set; the unit test below covers it off.
+  This spec tests the switch `sparPlaceDetails` (`src/config/features/`) on; the unit test below covers it off.
+  The payment-link stack spec below follows the switch set of the run (on: `shopType=SPAR` with the address and the
+  description; off: `shopName=SPAR` without them).
   Country is on each fixture row; the page draws a pin only when country is CH.
   The map does not list shop names. Any other place URL, including `/map/filters`, is answered
   with HTTP 500. It also fulfils `**/v1/**`, `**/v2/**` and `**/paymentLink/**` so `/pl?merchant=SPAR`
@@ -3967,6 +3973,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   that address instead of following a verification-call mail of the API, reads the sign-in link from the
   `notification` row and opens it in the same page. A green run does not prove that the API's verification-call
   mails carry `/settings?a=call`, that a mail reaches a mailbox, nor how a mail client opens the link.
+- **The verification-call reload case stands a reload of `/login` in for the return of an external wallet.** The case
+  in `e2e-stack/specs/account.spec.ts` that reloads `/login` before the command-line wallet login proves that a page
+  load of the tab keeps `/settings?a=call` (the `dfx.login.return` entry of `sessionStorage`) and that the sign-in
+  removes it. A green run does not prove how a real wallet app returns to the browser, nor that it returns to the same
+  tab; a return in another tab starts without the entry, as every new tab does.
+- **The verification-call passkey case signs in with the virtual authenticator on the loc relying party.** The case in
+  `e2e-stack/specs/account.spec.ts` for `/login/passkey` opens the app on `PASSKEY_PAGE_ORIGIN` with a PRF passkey of
+  Chromium's virtual authenticator (`e2e-stack/specs/fixtures/passkey-wallet.ts`). A green run does not prove the
+  passkey dialogs of a real device or browser.
 - **The payment-link result redirect full-stack case answers the redirect itself and names the status in the
   URL.** The case in `e2e-stack/specs/payment-links.spec.ts` opens `/pl/result` with `status=Completed` and
   `PARTNER_RETURN_URI` as `redirect-uri`, without a payment; the harness answers the partner host

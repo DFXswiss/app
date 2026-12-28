@@ -14,8 +14,8 @@
 #
 # The CI start rule is in the A38 method
 # (https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#start-and-budget-of-the-checks);
-# in this repository the release pull requests are its only exception
-# (CONTRIBUTING.md, "CI start rule"). The job therefore runs only
+# of its exceptions, the workflows of this repository keep the one for release
+# pull requests (CONTRIBUTING.md, "CI start rule"). The job therefore runs only
 # for a release pull request (head develop into staging, or staging into main,
 # from this repository); any other pull request into staging or main gets a
 # skipped job (no runner), and GitHub counts a skipped check as passing. Such a

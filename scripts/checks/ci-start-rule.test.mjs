@@ -60,7 +60,7 @@ export const LIGHT = {
 export const STATUS_JOBS = {
   'pr.yml': {
     announce: 'bef178b6e9cd8d830427517328d1e55d8a17b1e13fb5324b05d38ade6c03b89f',
-    report: '3f0c82f8b133822e7c2fe105ae8936ee3f72b79486fc123acdd5194498a7b58d',
+    report: 'bb03364841ddb49080b9c00b1067ead6b7b6c8e5a2bb5841e13328d1c5c38ebe',
   },
 };
 export const jobSha256 = (job) => createHash('sha256').update(sortedJson(job)).digest('hex');
@@ -439,7 +439,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual-update.yml': '8bd5e68e84db457934493e3ae6488a6a2d66d8faf4c6e5076ab94fc282c9f933',
   'heavy-cancel-visual.yml': '369c1f3f6dd42203065f5ba0adb3feda309839e7860345d5287662225a5ce7be',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
-  'release-source-branch.yml': 'ad51983cf15edc0b08e648481360fff447372848da9edeb15a1ee4b50f80cfb9',
+  'release-source-branch.yml': '0884401d926e8b2b023fb3d94b99a55b228446f91a393957683291b6cfbecd7a',
   'release-gate-main.yml': 'f4408bdf60f76b4188efcff5cb26e83d48e96f2b5f2e510ae6ab17a5f7639b9c',
 };
 export const normaliseFile = (text) =>
@@ -4162,6 +4162,8 @@ function runStatusJob(id, env, failures = 0) {
 }
 const LINT_STATUS = 'PR CI / Lint and Markdown format (workflow_dispatch)';
 const BUILD_STATUS = 'PR CI / Build and test (workflow_dispatch)';
+// The Hub knows this status by its name and does not count it as a light check.
+const ROWS_STATUS = 'heavy test rows';
 
 test('the status jobs of PR CI name its required checks, check nothing out and run for a dispatch into develop', () => {
   const { announce, report, lint, build } = statusJobs();
@@ -4199,15 +4201,112 @@ test('the status jobs of PR CI set pending first and the result last, and nothin
     ['skipped', 'error'],
     ['', 'error'],
   ]) {
-    assert.deepEqual(runStatusJob('report', { LINT: 'success', BUILD: result }), {
+    assert.deepEqual(runStatusJob('report', { LINT: 'success', ROWS: 'success', BUILD: result }), {
       status: 0,
-      sent: [`${LINT_STATUS}: success`, `${BUILD_STATUS}: ${state}`],
+      sent: [`${ROWS_STATUS}: success`, `${LINT_STATUS}: success`, `${BUILD_STATUS}: ${state}`],
     });
   }
   // The second status is sent also when the first could not be.
   const { status, sent } = runStatusJob('report', { LINT: 'failure', BUILD: 'success' }, 3);
   assert.equal(status, 1);
   assert.equal(sent.at(-1), `${BUILD_STATUS}: success`);
+});
+
+test('the rows of the touched test runs are a status of their own, sent first, and never a red light check', () => {
+  const { lint, report } = statusJobs();
+  assert.deepEqual(lint.outputs, { rows: '${{ steps.rows.outputs.verdict }}' });
+  assert.equal(report.steps[0].env.ROWS, '${{ needs.lint.outputs.rows }}');
+  for (const [LINT, ROWS, sent] of [
+    ['success', 'success', [`${ROWS_STATUS}: success`, `${LINT_STATUS}: success`]],
+    ['success', 'failure', [`${ROWS_STATUS}: failure`, `${LINT_STATUS}: success`]],
+    ['failure', 'failure', [`${ROWS_STATUS}: failure`, `${LINT_STATUS}: failure`]],
+    // A green lint without a verdict, or with one nobody knows, is no green row.
+    ['success', '', [`${ROWS_STATUS}: failure`, `${LINT_STATUS}: success`]],
+    ['success', 'other', [`${ROWS_STATUS}: failure`, `${LINT_STATUS}: success`]],
+    // Lint ended before it judged the rows.
+    ['failure', '', [`${LINT_STATUS}: failure`]],
+  ]) {
+    assert.deepEqual(
+      runStatusJob('report', { LINT, ROWS, BUILD: 'success' }),
+      { status: 0, sent: [...sent, `${BUILD_STATUS}: success`] },
+      `${LINT} ${ROWS}`,
+    );
+  }
+  // Not sent: the result of lint stays pending, so a green one always comes with the status of the rows.
+  assert.deepEqual(runStatusJob('report', { LINT: 'success', ROWS: 'failure', BUILD: 'success' }, 3), {
+    status: 1,
+    sent: [...Array(3).fill(`${ROWS_STATUS}: failure`), `${BUILD_STATUS}: success`],
+  });
+});
+
+// Runs a step of the job lint that judges the lists, as GitHub does, with stand-ins for `git` and `node`; `codes` holds
+// the exit code of each script. Returns its status, its output and the scripts it called.
+function runRowsStep(name, env, codes = {}) {
+  const step = statusJobs().lint.steps.find((item) => item.name === name);
+  const dir = fs.mkdtempSync(`${os.tmpdir()}/rows-step-`);
+  const [calls, output] = [`${dir}/calls`, `${dir}/output`];
+  fs.writeFileSync(calls, '');
+  fs.writeFileSync(output, '');
+  const cases = Object.entries(codes).map(([script, code]) => `${script}) exit ${code} ;;`);
+  fs.writeFileSync(`${dir}/git`, '#!/bin/bash\necho fork\n', { mode: 0o755 });
+  fs.writeFileSync(
+    `${dir}/node`,
+    `#!/bin/bash\necho "$*" >> '${calls}'\ncase "$1" in\n${cases.join('\n')}\n*) exit 0 ;;\nesac\n`,
+    { mode: 0o755 },
+  );
+  const { status } = spawnSync('bash', ['-e', '-c', step.run], {
+    env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: output, ...env },
+  });
+  const result = {
+    status,
+    output: fs.readFileSync(output, 'utf8'),
+    called: fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean),
+  };
+  fs.rmSync(dir, { recursive: true });
+  return result;
+}
+const TOUCHED = 'scripts/test-runs/touched.js';
+const RUNS_CHECK = 'scripts/test-runs/check.js';
+const TIMES_CHECK = 'scripts/response-times/check.js';
+
+test('a missing or red row of a touched test run is the verdict of the job lint; rows nobody could judge fail it', () => {
+  const name = 'Judge the rows of the touched test runs';
+  const steps = statusJobs().lint.steps.filter((step) => step.id === 'rows');
+  assert.deepEqual(
+    steps.map((step) => [step.name, step.if]),
+    [[name, "inputs.base == 'develop'"]],
+  );
+  for (const [touched, brought, verdict] of [
+    [0, 0, 'success'],
+    [1, 0, 'failure'],
+    [0, 1, 'failure'],
+    [1, 1, 'failure'],
+    [2, 0, ''],
+    [0, 2, ''],
+    [1, 2, ''],
+  ]) {
+    assert.deepEqual(
+      runRowsStep(name, { BASE: 'develop' }, { [TOUCHED]: touched, [RUNS_CHECK]: brought }),
+      {
+        status: verdict ? 0 : 1,
+        output: verdict ? `verdict=${verdict}\n` : '',
+        called: [`${TOUCHED} refs/remotes/origin/develop`, `${RUNS_CHECK} --base-ref fork`],
+      },
+      `${touched} ${brought}`,
+    );
+  }
+});
+
+test('the lists of the release gate: both on develop, on a pull request the load times alone', () => {
+  const name = 'Check the lists of the release gate';
+  const onDevelop = [RUNS_CHECK, TIMES_CHECK];
+  assert.deepEqual(runRowsStep(name, { BASE: '' }), { status: 0, output: '', called: onDevelop });
+  for (const script of onDevelop) {
+    assert.deepEqual(runRowsStep(name, { BASE: '' }, { [script]: 1 }), { status: 1, output: '', called: onDevelop });
+  }
+  const called = [`${TIMES_CHECK} --base-ref fork`];
+  assert.deepEqual(runRowsStep(name, { BASE: 'develop' }), { status: 0, output: '', called });
+  assert.equal(runRowsStep(name, { BASE: 'develop' }, { [TIMES_CHECK]: 1 }).status, 1);
 });
 
 test('(l) a status job of PR CI that differs from its pin fails', () => {
