@@ -18,11 +18,30 @@ import {
 } from './passkey-wallet';
 import { runSwitchSet, testSwitch } from './feature-switches';
 import { followSwitch } from './follow-switch';
-import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
+import { setWalletApiReachable, waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
-/** The cases need a kept wallet: the switch `walletReload` of the switch set of the run, which every set has on. */
-export function requireReload(): void {
-  expect(testSwitch('walletReload'), 'walletReload is on in every switch set').toBe(true);
+/**
+ * The cases need a kept wallet, so they follow `walletReload` where they are declared. While the switch set of the run has
+ * it off, this declares one case in place of all others of the group and returns true: the browser keeps nothing, and a
+ * reload of the open tab shows the sign-in.
+ */
+export function declareWithoutReload(kind: Kind): boolean {
+  if (testSwitch('walletReload')) return false;
+  test('with walletReload off a reload of the open tab keeps nothing and shows the sign-in', async ({ page }) => {
+    test.setTimeout(240_000);
+    followSwitch('walletReload');
+    await setWalletApiReachable(true, ENV);
+    await deviceOn(page, kind);
+    await openWalletAt(page, await ensureLocalBuildPage(ENV));
+    if (kind.prf) await registerWallet(page, 'E2E open no reload');
+    else await registerPasswordWallet(page, 'E2E open no reload', PASSWORD, kind.keepUnlocked);
+    await expectDesk(page);
+    expect(await keptToken(page)).toBeUndefined();
+    await page.reload();
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  });
+  return true;
 }
 
 /** The position of the switch `walletPasskeyOnOpen` a case runs in. */

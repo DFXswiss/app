@@ -82,6 +82,7 @@ import { chromium, devices, type BrowserContext, type Page } from '@playwright/t
 import { expect, isolateContextFromExternalHosts, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  declareWithoutReload,
   deviceOn,
   endedLater,
   ENV,
@@ -97,7 +98,6 @@ import {
   PASSWORD_NOT_KEPT,
   PRF,
   RELOAD_MARKER,
-  requireReload,
   setOnOpen,
   signInWithPasskey,
 } from './fixtures/passkey-open';
@@ -108,6 +108,7 @@ import {
   type StoredPasskey,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
 import { setWalletApiReachable, walletApiGet, walletDb } from './fixtures/wallet-api';
 import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
@@ -227,7 +228,7 @@ async function nextPage(context: BrowserContext, kind: Kind, passkey: StoredPass
 
 for (const kind of [PRF, PASSWORD_KEPT]) {
   test.describe(`Passkey on every opening, ${kind.name}`, () => {
-    test.beforeAll(requireReload);
+    if (declareWithoutReload(kind)) return;
 
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);
@@ -555,9 +556,15 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       context,
     }) => {
       test.setTimeout(300_000);
-      expect(followSwitch('pwaAppShell'), 'pwaAppShell is on in every switch set').toBe(true);
+      const appShell = followSwitch('pwaAppShell');
       await setOnOpen(page.context(), 'on');
       const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open offline app');
+      if (!appShell) {
+        // Without the app shell the page registers no worker, so there is no offline start; the case ends there.
+        await page.waitForTimeout(3_000);
+        expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+        return;
+      }
       if (followSwitch('walletOfflineView'))
         await expect.poll(() => keptDisplayCopies(page), { timeout: 30_000 }).toBe(1);
       // The first load registered the worker; a reload of the open tab (which keeps the wallet) runs under it, so the
@@ -631,8 +638,6 @@ async function openNewEmailWallet(page: Page): Promise<OpenedEmail> {
 }
 
 test.describe('Passkey on every opening, an e-mail account kept unlocked', () => {
-  test.beforeAll(requireReload);
-
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
   });
@@ -641,6 +646,9 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
     const config = await walletApiGet('/v1/wallet/config', ENV);
     expect((config.body as { features?: { emailPasswordLogin?: unknown } }).features?.emailPasswordLogin).toBe(true);
   });
+
+  // The case needs a kept wallet; the cases of the passkey wallets above prove walletReload off (declareWithoutReload).
+  if (!testSwitch('walletReload')) return;
 
   // With the switch off the reopened tab opens the kept wallet as before; the case follows the switch set of the run.
   test('a reload keeps the open wallet; a closed and reopened tab asks for the e-mail login with the password', async ({
@@ -705,7 +713,7 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
 });
 
 test.describe(`Passkey on every opening, ${PASSWORD_NOT_KEPT.name}`, () => {
-  test.beforeAll(requireReload);
+  if (declareWithoutReload(PASSWORD_NOT_KEPT)) return;
 
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);

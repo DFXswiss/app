@@ -13,13 +13,13 @@ import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  declareWithoutReload,
   ENV,
   expectAsksForPasskey,
   onOpenPositions,
   openNewWallet,
   PASSWORD_KEPT,
   PRF,
-  requireReload,
   setOnOpen,
   signInWithPasskey,
 } from './fixtures/passkey-open';
@@ -96,7 +96,7 @@ async function notRestored(page: Page): Promise<string> {
 // passkey-open.spec.ts.
 for (const kind of onOpenPositions().includes('on') ? [PRF, PASSWORD_KEPT] : []) {
   test.describe(`Passkey on every opening, the back/forward cache, ${kind.name}`, () => {
-    test.beforeAll(requireReload);
+    if (declareWithoutReload(kind)) return;
 
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);
