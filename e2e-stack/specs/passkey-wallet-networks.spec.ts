@@ -128,7 +128,7 @@ test.describe('Passkey wallet: the networks wallet-api offers, one on Mainnet', 
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings).toBeVisible();
-    await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+    await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
 

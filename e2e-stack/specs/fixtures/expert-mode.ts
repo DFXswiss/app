@@ -34,12 +34,10 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 export async function enterTestnet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
-  const expert = sheet.getByRole('group', { name: 'Expert mode' });
+  const expert = sheet.getByRole('switch', { name: 'Expert mode' });
   await expert.scrollIntoViewIfNeeded();
-  await expert.getByRole('button', { name: 'On', exact: true }).click();
-  await expect(expert.getByRole('button', { name: 'On', exact: true })).toHaveAttribute('aria-pressed', 'true', {
-    timeout: 60_000,
-  });
+  await expert.click();
+  await expect(expert).toBeChecked({ timeout: 60_000 });
   const network = sheet.getByRole('group', { name: 'Network' });
   await network.getByRole('button', { name: 'Testnet', exact: true }).click();
   await expect(network.getByRole('button', { name: 'Testnet', exact: true })).toHaveAttribute('aria-pressed', 'true', {

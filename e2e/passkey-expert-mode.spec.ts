@@ -265,12 +265,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
       await openSettings(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
-      const expert = sheet.getByRole('group', { name: 'Expert mode' });
-      await expect(expert.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+      const expert = sheet.getByRole('switch', { name: 'Expert mode' });
+      await expect(expert).not.toBeChecked();
       await expert.scrollIntoViewIfNeeded();
       await shot(page, `passkey-expert-${size}-settings-off.png`);
 
-      await expert.getByRole('button', { name: 'On' }).click();
+      await expert.click();
       const network = sheet.getByRole('group', { name: 'Network' });
       await expect(network.getByRole('button', { name: 'Mainnet' })).toHaveAttribute('aria-pressed', 'true');
       await network.getByRole('button', { name: 'Testnet' }).click();
@@ -616,12 +616,12 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await openExpert(page, size, { currency: 'CHF' });
       await openSettings(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
-      const expert = sheet.getByRole('group', { name: 'Expert mode' });
+      const expert = sheet.getByRole('switch', { name: 'Expert mode' });
       await expect(sheet.getByTestId('passkey-settings-expert-unavailable')).toHaveText(
         'Expert mode cannot be saved for this wallet yet, so it stays off.',
       );
-      await expect(expert.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
-      await expect(expert.getByRole('button', { name: 'On' })).toBeDisabled();
+      await expect(expert).not.toBeChecked();
+      await expect(expert).toBeDisabled();
       await expert.scrollIntoViewIfNeeded();
       await shot(page, `passkey-expert-${size}-settings-unavailable.png`);
     });
@@ -643,7 +643,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       const expert = sheet.getByTestId('passkey-settings-expert');
       await expect(expert.getByRole('alert')).toHaveText('Your network setting could not be loaded.');
       await expect(expert.getByRole('button', { name: 'Try again' })).toBeVisible();
-      await expect(expert.getByRole('button', { name: 'On' })).toBeDisabled();
+      await expect(expert.getByRole('switch', { name: 'Expert mode' })).toBeDisabled();
       await expert.scrollIntoViewIfNeeded();
       await shot(page, `passkey-expert-${size}-settings-read-failed.png`);
     });
@@ -663,9 +663,9 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await openSettings(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByTestId('passkey-settings-expert');
-      await expert.getByRole('button', { name: 'On' }).click();
+      await expert.getByRole('switch', { name: 'Expert mode' }).click();
       await expect(expert.getByRole('alert')).toHaveText('Your choice could not be saved. Please try again.');
-      await expect(expert.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(expert.getByRole('switch', { name: 'Expert mode' })).not.toBeChecked();
       await expert.scrollIntoViewIfNeeded();
       await shot(page, `passkey-expert-${size}-settings-save-failed.png`);
     });

@@ -724,7 +724,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       if (!(await createDeskWallet(page, 'Display wallet'))) return;
       const glass = switchOn('walletGlassDesign');
       const scan = page.getByRole('navigation', { name: 'Actions' }).getByRole('button', { name: 'Scan' });
-      const effect = page.getByRole('switch', { name: 'Glass effect' });
+      const effect = page.getByRole('group', { name: 'Glass effect' });
+      const off = effect.getByRole('button', { name: 'Off' });
+      const on = effect.getByRole('button', { name: 'On' });
       const settings = page.getByRole('button', { name: 'Settings' });
       if (!glass) {
         await expect(scan).toHaveCount(0);
@@ -739,14 +741,14 @@ test.describe('Passkey wallet with wallet-api', () => {
       await backToDesk(page, 'Send');
       await expect(scan).toBeFocused();
       await settings.click();
-      await expect(effect).toBeChecked();
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
       const root = page.locator('#app-root');
       await page.emulateMedia({ contrast: 'more' });
-      await expect(effect).not.toBeChecked();
-      await expect(effect).toBeEnabled();
+      await expect(off).toHaveAttribute('aria-pressed', 'true');
+      await expect(off).toBeEnabled();
       await expect(root).toHaveClass(/dfx-wallet-opaque/);
       await page.emulateMedia({ contrast: 'no-preference' });
-      await expect(effect).toBeChecked();
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
       await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
 
       const tab = await page.context().newPage();
@@ -762,16 +764,16 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(otherRoot).not.toHaveClass(/dfx-wallet-opaque/);
       const openedAt = await tab.evaluate(() => performance.timeOrigin);
 
-      await effect.click();
-      await expect(effect).not.toBeChecked();
+      await off.click();
+      await expect(off).toHaveAttribute('aria-pressed', 'true');
       await expect(root).toHaveClass(/dfx-wallet-opaque/);
       await expect(otherRoot).toHaveClass(/dfx-wallet-opaque/);
-      await effect.click();
-      await expect(effect).toBeChecked();
+      await on.click();
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
       await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
       await expect(otherRoot).not.toHaveClass(/dfx-wallet-opaque/);
-      await effect.click();
-      await expect(effect).not.toBeChecked();
+      await off.click();
+      await expect(off).toHaveAttribute('aria-pressed', 'true');
       await expect(root).toHaveClass(/dfx-wallet-opaque/);
       await expect(otherRoot).toHaveClass(/dfx-wallet-opaque/);
       expect(await tab.evaluate(() => performance.timeOrigin)).toBe(openedAt);
@@ -785,23 +787,23 @@ test.describe('Passkey wallet with wallet-api', () => {
       if (session === 'password') await loginWithPassword(page);
       else await loginWallet(page);
       await settings.click();
-      await expect(effect).not.toBeChecked();
-      await effect.click();
-      await expect(effect).toBeChecked();
+      await expect(off).toHaveAttribute('aria-pressed', 'true');
+      await on.click();
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
       await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
       await expect(page.locator('[data-glass-filters]')).toHaveCount(1);
 
       await page.emulateMedia({ contrast: 'more' });
-      await expect(effect).toBeChecked();
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
       await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
       await page.emulateMedia({ contrast: 'more', forcedColors: 'active' });
-      await expect(effect).not.toBeChecked();
-      await expect(effect).toBeDisabled();
+      await expect(off).toHaveAttribute('aria-pressed', 'true');
+      await expect(off).toBeDisabled();
       await expect(root).toHaveClass(/dfx-wallet-opaque/);
       await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
       await page.emulateMedia({ contrast: 'more', forcedColors: 'none' });
-      await expect(effect).toBeChecked();
-      await expect(effect).toBeEnabled();
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
+      await expect(on).toBeEnabled();
       await expect(root).not.toHaveClass(/dfx-wallet-opaque/);
       await expect(page.locator('[data-glass-filters]')).toHaveCount(1);
       await page.emulateMedia({ contrast: 'no-preference' });

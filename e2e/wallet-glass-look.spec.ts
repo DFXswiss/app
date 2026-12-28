@@ -122,22 +122,24 @@ for (const engine of ['chromium', 'webkit'] as const) {
       await openDesk(page, 'unlocked', true);
       await registerThroughGuidance(page);
       await page.getByRole('button', { name: 'Settings' }).click();
-      const effect = page.getByRole('dialog', { name: 'Settings' }).getByRole('switch', { name: 'Glass effect' });
-      await expect(effect).toBeChecked();
-      await effect.click();
-      await expect(effect).not.toBeChecked();
-      await expect(effect).toHaveCSS('outline-style', 'none');
-      await effect.tap();
-      await expect(effect).toBeChecked();
-      await expect(effect).toHaveCSS('outline-style', 'none');
-      await effect.tap();
-      await expect(effect).not.toBeChecked();
-      await expect(effect).toHaveCSS('outline-style', 'none');
+      const effect = page.getByRole('group', { name: 'Glass effect' });
+      const off = effect.getByRole('button', { name: 'Off' });
+      const on = effect.getByRole('button', { name: 'On' });
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
+      await off.click();
+      await expect(off).toHaveAttribute('aria-pressed', 'true');
+      await expect(off).toHaveCSS('outline-style', 'none');
+      await on.tap();
+      await expect(on).toHaveAttribute('aria-pressed', 'true');
+      await expect(on).toHaveCSS('outline-style', 'none');
+      await off.tap();
+      await expect(off).toHaveAttribute('aria-pressed', 'true');
+      await expect(off).toHaveCSS('outline-style', 'none');
       // With the keyboard the ring is there.
-      await effect.blur();
+      await off.blur();
       await page.keyboard.press('Tab');
-      await effect.focus();
-      await expect(effect).not.toHaveCSS('outline-style', 'none');
+      await off.focus();
+      await expect(off).not.toHaveCSS('outline-style', 'none');
     } finally {
       await browser.close();
     }

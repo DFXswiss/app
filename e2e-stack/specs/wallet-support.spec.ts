@@ -173,7 +173,7 @@ async function expectNoExpertMode(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+  await expect(sheet.getByTestId('passkey-settings-expert')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 }

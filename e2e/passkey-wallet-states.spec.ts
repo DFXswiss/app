@@ -1037,29 +1037,25 @@ test.describe('Passkey sheet states', () => {
     await shot(page, 'passkey-glass-home-dfx-error-desk.png');
   });
 
-  test('shows the display switch in both positions and the opaque desk', async ({ page }) => {
+  test('shows the display choice in both positions and the opaque desk', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openLoadedWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const sheet = page.getByRole('dialog', { name: 'Settings' });
-    const effect = sheet.getByRole('switch', { name: 'Glass effect' });
-    const off = effect.getByText('Off', { exact: true });
-    const on = effect.getByText('On', { exact: true });
-    await expect(effect).toBeChecked();
-    await expect(off).toHaveCSS('color', 'rgb(86, 98, 120)');
-    await expect(on).toHaveCSS('color', 'rgb(7, 36, 64)');
-    await effect.focus();
+    const effect = sheet.getByRole('group', { name: 'Glass effect' });
+    const off = effect.getByRole('button', { name: 'Off' });
+    const on = effect.getByRole('button', { name: 'On' });
+    await expect(on).toHaveAttribute('aria-pressed', 'true');
+    await off.focus();
     await shot(page, 'passkey-glass-settings-on.png');
-    await effect.press('Space');
-    await expect(effect).not.toBeChecked();
-    await expect(off).toHaveCSS('color', 'rgb(7, 36, 64)');
-    await expect(on).toHaveCSS('color', 'rgb(86, 98, 120)');
+    await off.press('Space');
+    await expect(off).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('[data-glass-filters]')).toHaveCount(0);
     // The ring of the keyboard focus belongs to the picture above only: these show the sheet at rest.
-    await effect.blur();
+    await off.blur();
     await shot(page, 'passkey-glass-settings-off.png');
     await page.setViewportSize(DESKTOP);
-    await expect(effect).not.toBeChecked();
+    await expect(off).toHaveAttribute('aria-pressed', 'true');
     await shot(page, 'passkey-glass-settings-off-desk.png');
     await page.setViewportSize(MOBILE);
     await sheet.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1071,14 +1067,14 @@ test.describe('Passkey sheet states', () => {
     await shot(page, 'passkey-glass-home-off-desk.png');
   });
 
-  test('shows the disabled display switch and the desk in forced colours', async ({ page }) => {
+  test('shows the disabled display choice and the desk in forced colours', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce', forcedColors: 'active' });
     await openLoadedWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const sheet = page.getByRole('dialog', { name: 'Settings' });
-    const effect = sheet.getByRole('switch', { name: 'Glass effect' });
-    await expect(effect).toBeDisabled();
-    await expect(effect).not.toBeChecked();
+    const off = sheet.getByRole('group', { name: 'Glass effect' }).getByRole('button', { name: 'Off' });
+    await expect(off).toBeDisabled();
+    await expect(off).toHaveAttribute('aria-pressed', 'true');
     await shot(page, 'passkey-glass-settings-forced.png');
     await page.setViewportSize(DESKTOP);
     await shot(page, 'passkey-glass-settings-forced-desk.png');
@@ -2059,7 +2055,7 @@ test.describe('Passkey business history', () => {
     business.mode.getCoinTrackingExport = 'hold';
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
-    await expect(settings.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
     await openSettingsGroup(page, 'Export');
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
     await expect(settings.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
@@ -3439,7 +3435,7 @@ test.describe('Passkey wallet list', () => {
     await openLoadedWallet(page, { slotKey: true });
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
-    await expect(settings.getByRole('heading', { name: 'Wallets' })).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Wallet and support' })).toBeVisible();
     await expect(settings.getByRole('button', { name: /Manage wallets/ })).toBeEnabled();
     await shot(page, 'passkey-wallets-settings-entry.png');
   });

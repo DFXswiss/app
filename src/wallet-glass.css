@@ -1849,7 +1849,7 @@
   }
 
   .dfx-wallet-glass [role='group'][aria-labelledby^='passkey-settings-'] {
-    margin: var(--glass-hit-outset) clamp(6px, 3vw, var(--glass-gutter)) 12px;
+    margin: var(--glass-hit-outset) clamp(6px, 15vw - 42px, var(--glass-gutter)) 12px;
     flex-wrap: nowrap;
 
     & > button[aria-pressed] {
@@ -2051,86 +2051,115 @@
     }
   }
 
-  .dfx-wallet-glass [role='switch']:has(.passkey-glass-toggle) {
-    background: transparent;
-    color: var(--glass-ink);
-    text-align: start;
+  /* The settings: the line above a row starts at its text, and the entries of a group that opens in place stand below
+     its text, without icons. */
+  .dfx-wallet-glass .passkey-settings-row {
+    --glass-secondary: var(--glass-label);
 
-    &[aria-checked='true'] .passkey-glass-off,
-    &[aria-checked='false'] .passkey-glass-on {
-      color: var(--glass-secondary);
+    &:not(:first-child)::before,
+    .passkey-settings-panel > &::before,
+    .passkey-settings-panel > div > &::before {
+      position: absolute;
+      inset: 0 var(--glass-gutter) auto var(--glass-row-indent);
+      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+      content: '';
     }
 
-    &:focus-visible {
-      outline: 2px solid currentColor;
-      outline-offset: -3px;
+    &[aria-controls='passkey-settings-danger'] > span.grid.bg-white {
+      background: rgb(174 68 95 / 12%);
     }
   }
 
-  .dfx-wallet-glass .passkey-glass-toggle {
-    display: block;
-    width: 52px;
-    height: 32px;
-    background: #65728a;
-    border-radius: var(--glass-pill);
-    flex-shrink: 0;
-    position: relative;
+  .dfx-wallet-glass .passkey-settings-panel {
+    & .passkey-settings-row {
+      padding-inline-start: var(--glass-row-indent);
 
-    &::before {
-      position: absolute;
-      inset: 4px auto auto 4px;
-      width: 24px;
-      height: 24px;
-      border-radius: inherit;
-      box-sizing: border-box;
+      & > span.grid {
+        display: none;
+      }
+    }
+
+    & > div:not(:has(> .passkey-settings-row)) {
+      padding-inline-start: var(--glass-row-indent);
+    }
+  }
+
+  .dfx-wallet-glass p:has(+ [role='group'][aria-labelledby^='passkey-settings-']) {
+    margin-inline: var(--glass-gutter);
+    padding: 12px 0 8px;
+    font-weight: 600;
+
+    &:not(:first-child) {
+      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+    }
+  }
+
+  .dfx-wallet-glass .passkey-settings-network {
+    & > [role='group'][aria-labelledby] {
+      inline-size: min(100%, 168px);
+      flex: none;
+      margin-inline: auto 0;
+      margin-block: var(--glass-hit-outset);
+    }
+
+    & > small {
+      flex-basis: 100%;
+      padding-inline-start: 52px;
+    }
+  }
+
+  .dfx-wallet-glass .passkey-settings-signout {
+    background: var(--glass-track);
+    border-radius: var(--glass-pill);
+
+    &:enabled:active {
+      background: var(--glass-choice-press);
+    }
+  }
+
+  /* The switch of the expert mode: a dark track and the sign of code on its thumb, unlike every other choice. */
+  .dfx-wallet-glass .passkey-expert-toggle {
+    flex-shrink: 0;
+    inline-size: 52px;
+    block-size: 32px;
+    padding: 4px;
+    background: #7a859c;
+    border-radius: var(--glass-pill);
+    transition: background-color 200ms cubic-bezier(0.28, 0.72, 0.28, 1);
+
+    & > span {
+      display: grid;
+      place-items: center;
+      inline-size: 24px;
+      block-size: 24px;
       background: var(--glass-surface);
-      content: '';
+      border-radius: inherit;
+      color: var(--glass-ink);
       transition: transform 200ms cubic-bezier(0.28, 0.72, 0.28, 1);
     }
-  }
 
-  .dfx-wallet-glass [role='switch'][aria-checked='true'] .passkey-glass-toggle {
-    background: var(--wallet-accent, #1e6ef7);
+    & svg {
+      inline-size: 16px;
+      block-size: 16px;
+    }
 
-    &::before {
+    [aria-checked='true'] > & {
+      background: var(--glass-ink);
+    }
+
+    [aria-checked='true'] > & > span {
       transform: translateX(20px);
     }
-  }
 
-  .dfx-wallet-opaque [role='switch'][aria-checked='true'] .passkey-glass-toggle::before {
-    animation: wallet-glass-lift 530ms both;
-  }
-
-  @keyframes wallet-glass-lift {
-    0%,
-    52.83% {
-      width: 44px;
-      height: 38px;
-      margin: -7px -10px;
-      -webkit-backdrop-filter: blur(4px) saturate(180%);
-      backdrop-filter: blur(4px) saturate(180%);
-      background: rgb(255 255 255 / 28%);
-      box-shadow:
-        inset 0 1px 0 rgb(255 255 255 / 85%),
-        0 0 0 0.5px rgb(7 36 64 / 10%),
-        0 4px 12px rgb(0 0 0 / 20%);
+    :disabled > & {
+      opacity: 0.6;
     }
 
-    100% {
-      width: 24px;
-      height: 24px;
-      margin: 0;
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-      background: var(--glass-surface);
-      box-shadow: none;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .dfx-wallet-glass [role='switch'] .passkey-glass-toggle::before {
-      transition: none;
-      animation: none;
+    @media (prefers-reduced-motion: reduce) {
+      &,
+      & > span {
+        transition: none;
+      }
     }
   }
 
@@ -2702,11 +2731,17 @@
       --glass-track-outline: 1px solid ButtonText;
     }
 
-    .dfx-wallet-glass .passkey-glass-toggle {
+    .dfx-wallet-glass .passkey-expert-toggle {
       outline: 1px solid ButtonText;
 
-      &::before {
-        background: ButtonText;
+      & > span {
+        background: ButtonFace;
+        outline: 1px solid ButtonText;
+      }
+
+      [aria-checked='true'] > & {
+        forced-color-adjust: none;
+        background: Highlight;
       }
     }
 
