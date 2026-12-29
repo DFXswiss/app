@@ -1548,7 +1548,11 @@ describe('PasskeySparkSend: a failed payment', () => {
     expect(actions.retrySend).not.toHaveBeenCalled();
   });
 
-  it('does not cancel that earlier send when it is continued and left while it is prepared', async () => {
+  // The request a continued payment runs with is the one the device stored for it: of another scan, or of a lookup.
+  it.each([
+    ['another scanned text', { destination: INVOICE, scanned: 'another scanned text' }],
+    ['a lookup', { lookupId: 'lookup-1', scanned: 'scanned text' }],
+  ])('neither cancels nor closes that earlier send when it is continued with %s', async (_name, request) => {
     const open = sendsView([listed()]);
     const view = await show(spark(), invoice);
     expect(actions.sendDestination).toHaveBeenCalledTimes(1);
@@ -1558,9 +1562,18 @@ describe('PasskeySparkSend: a failed payment', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue this payment' }));
     expect(actions.resumeSend).toHaveBeenCalledWith('send-1');
 
-    const continued = { stage: 'preparing', request: { destination: INVOICE } } as Sending;
-    rerender(view, spark(continued, 'running', open), invoice);
+    // Left while it is prepared: nothing is cancelled.
+    rerender(view, spark({ stage: 'preparing', request } as Sending, 'running', open), invoice);
     pressHeaderBack();
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+
+    // Its offer is shown, and only its Back declines it.
+    rerender(view, spark({ ...confirming(), request } as Sending, 'running', open), invoice);
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
+    expect(screen.queryByText(SPARK_SEND_EARLIER)).not.toBeInTheDocument();
+    expect(actions.declineSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(actions.declineSend).toHaveBeenCalledTimes(1);
     view.unmount();
     await act(async () => undefined);
     expect(actions.cancelSend).not.toHaveBeenCalled();

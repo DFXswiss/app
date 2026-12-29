@@ -48,6 +48,7 @@ import {
   sparkStatusText,
   usePasskeySpark,
   type PasskeySpark,
+  type SparkDestinationCheck,
   type SparkSendAhead,
 } from '../components/home/wallet/passkey-spark';
 
@@ -388,6 +389,47 @@ describe('PasskeySparkScope', () => {
     view.rerender(ahead(passkey({ keys: undefined })));
     await settle();
     expect(ref.current).toBeUndefined();
+  });
+
+  it.each([
+    ['still waits: before the session is disconnected', false, ['cancel', 'disconnect', 'failed']],
+    ['was answered: not at all, the send page decides', true, ['disconnect']],
+  ])('cancels the payment beside a check when the wallet locks and the check %s', async (_name, answered, order) => {
+    const calls: string[] = [];
+    const session = device();
+    session.disconnect.mockImplementation(async () => void calls.push('disconnect'));
+    mockSparkSession.mockReturnValue(session);
+    const invoice =
+      'lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh';
+    const walletWith = (patch: Partial<Wallet>) => ({
+      ...walletState(patch),
+      send: jest.fn(() => Promise.resolve()),
+      cancelSend: () => void calls.push('cancel'),
+      resetSend: jest.fn(),
+      sending: { stage: 'idle' },
+    });
+    mockUseSparkWallet.mockReturnValue(walletWith({}));
+    const checkRef: { current: SparkDestinationCheck | undefined } = { current: undefined };
+    const aheadRef: { current: SparkSendAhead | undefined } = { current: undefined };
+    const view = (open: OpenPasskey) => (
+      <PasskeySparkScope open={open} config={SPARK_ON} checkRef={checkRef} aheadRef={aheadRef}>
+        <Probe />
+      </PasskeySparkScope>
+    );
+    const { rerender } = render(view(passkey()));
+    await settle();
+    expect(aheadRef.current?.(invoice, SPARK_ON.networks)).toBeDefined();
+    void checkRef.current?.(invoice).catch(() => calls.push('failed'));
+    if (answered) {
+      const destination = { status: 'ready', input: invoice, destination: { kind: 'bolt11' } };
+      mockUseSparkWallet.mockReturnValue(walletWith({ destination } as never));
+      rerender(view(passkey()));
+      await settle();
+    }
+
+    rerender(view(passkey({ keys: undefined })));
+    await settle();
+    expect(calls).toEqual(order);
   });
 
   it('closes the session when the desk unmounts', async () => {

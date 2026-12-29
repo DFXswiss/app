@@ -7,6 +7,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type JSX,
@@ -164,6 +165,12 @@ function SparkLink({
   // confirmation of its sends, see sparkSession of wallet-client.ts).
   const { token, accountId, keys } = open;
 
+  // Cancels the payment started beside a check that still waits; empty once the check ended or the page cancelled.
+  const cancelAhead = useRef<(() => void) | undefined>(undefined);
+  // The cleanup of a layout effect runs before those of all effects below: the payment is cancelled while its wallet
+  // and the device session still run, before that session is disconnected.
+  useLayoutEffect(() => () => cancelAhead.current?.(), [token, accountId, keys, sparkNetwork]);
+
   useEffect(() => {
     const shown = handbookSession();
     if (shown) {
@@ -216,7 +223,7 @@ function SparkLink({
     return () => {
       checkRef.current = undefined;
       // This wallet answers no more (Lightning went off, the wallet locked or got a new session): a check that still
-      // waits fails, so the send page ends it and cancels the payment it started beside it.
+      // waits fails, so the send page ends it (the payment beside it is cancelled already, `cancelAhead`).
       waiting.current?.reject({ code: 'spark-wallet-closed' });
       waiting.current = undefined;
     };
@@ -226,6 +233,8 @@ function SparkLink({
     if (!asked || destination.status === 'idle' || destination.status === 'checking') return;
     if (destination.input !== asked.input) return;
     waiting.current = undefined;
+    // From here on the send page alone decides about the payment beside the check.
+    cancelAhead.current = undefined;
     // A failure carries wallet-api's sentence for the user where it sent one, never an error of this device.
     if (destination.status === 'ready') asked.resolve(destination.destination);
     else asked.reject(destination);
@@ -236,7 +245,15 @@ function SparkLink({
   latestWallet.current = wallet;
   useEffect(() => {
     if (!aheadRef) return undefined;
-    aheadRef.current = (scanned, networks) => startSparkSendAhead(latestWallet.current, scanned, networks);
+    aheadRef.current = (scanned, networks) => {
+      const cancel = startSparkSendAhead(latestWallet.current, scanned, networks);
+      if (cancel === undefined) return undefined;
+      cancelAhead.current = () => {
+        cancelAhead.current = undefined;
+        cancel();
+      };
+      return cancelAhead.current;
+    };
     return () => {
       aheadRef.current = undefined;
     };

@@ -2120,10 +2120,11 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
-  // What cancels the payment prepared beside the running check (prepareAhead), and the invoices and Spark addresses whose
-  // check did not end well: a camera that still sees such codes prepares nothing for them again and again.
+  // What cancels the payment prepared beside the running check (prepareAhead), and how often the check of an invoice or
+  // Spark address did not end well since its last matching answer. Its next scan prepares it beside the check once more;
+  // after a second such end only the answer does, so a camera that still sees the code does not prepare it for ever.
   const cancelAheadRef = useRef<(() => void) | undefined>(undefined);
-  const refusedScansRef = useRef(new Set<string>());
+  const refusedScansRef = useRef(new Map<string, number>());
   // A refused destination mounts a new recipient field, which starts its camera again.
   const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -2662,10 +2663,14 @@ export function PasskeySendPanel({
     return ++destinationGenRef.current;
   }
 
+  function refusalsOf(fixed: string): number {
+    return refusedScansRef.current.get(fixed) ?? 0;
+  }
+
   // The check did not name what was scanned as something this page pays: the payment prepared beside it is cancelled, and
   // the recipient field comes back (a new mount, which starts the camera again) with the reason as a notice.
   function refuseDestination(fixed: string | undefined, reason: string): void {
-    if (fixed !== undefined) refusedScansRef.current.add(fixed);
+    if (fixed !== undefined) refusedScansRef.current.set(fixed, refusalsOf(fixed) + 1);
     dropCheck();
     setDestinationError(reason);
     setCaptureKey((key) => key + 1);
@@ -2682,9 +2687,7 @@ export function PasskeySendPanel({
     setDestinationError(undefined);
     setChecking(true);
     const fixed = readScannedFixedPayment(value)?.request.destination;
-    if (fixed !== undefined && !refusedScansRef.current.has(fixed)) {
-      cancelAheadRef.current = prepareAhead?.(value);
-    }
+    if (fixed !== undefined && refusalsOf(fixed) < 2) cancelAheadRef.current = prepareAhead?.(value);
     let answer: WalletDestination;
     try {
       answer = await check(value);
@@ -2707,10 +2710,10 @@ export function PasskeySendPanel({
       refuseDestination(fixed, DESTINATION_NOT_SCANNED);
       return;
     }
-    if (fixed !== undefined) refusedScansRef.current.delete(fixed);
     if (bound.paid.kind === 'bitcoinAddress') {
       acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
     } else if (answer.family === 'spark' && lightning) {
+      if (fixed !== undefined) refusedScansRef.current.delete(fixed);
       // The view takes the payment prepared beside the check over (the effect below).
       if (cancelAheadRef.current) markSparkSendAhead(answer);
       setHandover(answer);

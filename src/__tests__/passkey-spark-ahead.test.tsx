@@ -306,48 +306,53 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     },
   );
 
-  it('prepares a refused text again only after its next answer, so a camera that still sees it starts nothing', async () => {
+  it('prepares a refused text beside its next check once more, then only after an answer, so a camera that still sees it does not go on', async () => {
     const { runs, checks } = setup();
     await enter(SCANNED);
     await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
+    // The retry: both requests are out, the check is not answered yet.
     await enter(SCANNED);
     expect(checks).toHaveLength(2);
-    expect(runs).toHaveLength(1);
+    expect(runs).toHaveLength(2);
+    await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
+    expect(runs.map((run) => run.cancelled)).toEqual([true, true]);
+
+    await enter(SCANNED);
+    expect(checks).toHaveLength(3);
+    expect(runs).toHaveLength(2);
 
     // The view of the matching answer then starts it by itself, as for every other fixed amount.
-    await settle(() => checks[1].answer(ANSWER));
-    expect(runs).toHaveLength(2);
+    await settle(() => checks[2].answer(ANSWER));
+    expect(runs).toHaveLength(3);
     expect(screen.getByTestId('passkey-spark-send-payment')).toBeInTheDocument();
   });
 
   it('remembers every refused invoice, not only the last one, however its code is written', async () => {
     const { runs, checks } = setup();
-    await enter(SCANNED);
-    await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
-    await enter(OTHER_INVOICE);
-    await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
-    expect(runs).toHaveLength(2);
-
-    await enter(INVOICE);
-    await settle(() => checks[2].refuse(new TypeError('Failed to fetch')));
-    await enter(OTHER_INVOICE);
-    await settle(() => checks[3].refuse(new TypeError('Failed to fetch')));
-    expect(checks).toHaveLength(4);
-    expect(runs).toHaveLength(2);
+    // Each one twice in turn, prepared every time; from then on neither is.
+    const texts = [SCANNED, OTHER_INVOICE, INVOICE, OTHER_INVOICE, SCANNED, OTHER_INVOICE];
+    for (const [index, text] of texts.entries()) {
+      await enter(text);
+      await settle(() => checks[index].refuse(new TypeError('Failed to fetch')));
+    }
+    expect(checks).toHaveLength(6);
+    expect(runs).toHaveLength(4);
   });
 
   it('prepares an invoice beside its check again once an answer matched it', async () => {
     const { runs, checks } = setup();
+    for (const index of [0, 1]) {
+      await enter(SCANNED);
+      await settle(() => checks[index].refuse(new TypeError('Failed to fetch')));
+    }
     await enter(SCANNED);
-    await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
-    await enter(SCANNED);
-    await settle(() => checks[1].answer(ANSWER));
-    await settle(() => runs[1].prepare());
+    await settle(() => checks[2].answer(ANSWER));
+    await settle(() => runs[2].prepare());
     await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
 
     await enter(SCANNED);
-    expect(checks).toHaveLength(3);
-    expect(runs).toHaveLength(3);
+    expect(checks).toHaveLength(4);
+    expect(runs).toHaveLength(4);
   });
 
   it('is cancelled when Lightning is no longer offered as the answer arrives, and starts anew once it is again', async () => {
@@ -480,7 +485,8 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     const scan = await refusedByPage(prepareAhead);
     await scan();
     await scan();
-    expect(prepareAhead).toHaveBeenCalledTimes(1);
+    await scan();
+    expect(prepareAhead).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -1081,8 +1081,9 @@ darauf nicht, solange wallet-api das Netzwerk anbietet, die Spark-Wallet läuft
 und an keiner anderen Zahlung ist (sonst beginnt das Vorbereiten nach der Zielprüfung): Das Gerät liest Ziel und
 Betrag selbst aus dem gescannten Text (`readSparkScannedDestination`), und das Vorbereiten beginnt gleichzeitig mit der Zielprüfung; das Paket prüft den
 gescannten Text noch einmal, bevor es etwas anlegt. Scheitert die Zielprüfung, lehnt sie ab oder nennt sie etwas anderes
-als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst; jedes so abgelehnte Ziel
-bereitet sie, solange die Seite offen ist, erst nach einer passenden Antwort wieder vor. Geht Lightning während der
+als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst; beim nächsten
+Scan desselben Ziels beginnt beides noch einmal gleichzeitig, und nach einer zweiten solchen Prüfung bereitet sie es,
+solange die Seite offen ist, erst nach einer passenden Antwort wieder vor. Geht Lightning während der
 Zielprüfung aus, endet sie ebenso, und ist es
 beim Eintreffen der Antwort nicht mehr verfügbar, bricht die App die Zahlung ebenfalls ab. Bestätigen kannst du erst, wenn
 beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg und
