@@ -39,9 +39,14 @@
  * regtest chain to the address the wallet shows, and the blocks the test mines. Outcomes are checked on the screen
  * first, then where the sync service left them: the portfolio tables of wallet-api. Two cases take wallet-api away: an
  * outage (wallet-link cut, front-api's 503), which the desk answers with the last synced state read-only (switch
- * `walletOfflineView`, on in test.json), and a refusal of wallet-api itself (the account's budget of portfolio requests
- * used up with the page's own request, 429 PortfolioRateLimited), which the desk answers with "Chart not available"
- * and "Assets not available".
+ * `walletOfflineView`), and a refusal of wallet-api itself (the account's budget of portfolio requests used up with the
+ * page's own request, 429 PortfolioRateLimited), which the desk answers with "Chart not available" and "Assets not
+ * available".
+ *
+ * The three cases that pay a wallet of the loc pair are declared only for the test switch set, which holds every switch
+ * on: a build of another set refuses the regtest chain on the loc app as a hosted build does (CONTRIBUTING.md, "The
+ * switch set of a run"). The case of wallet-api's routes and the Spark case, on the isolated loc build, run with every
+ * set.
  *
  * Not covered here: the syncing state of a new account (it lasts until the next run of the `portfolio` job, at most
  * 30 seconds, so a screen check of it would race the job), a stale answer (it needs the job or the chain tip to stop
@@ -59,6 +64,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { runSwitchSet } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -212,6 +218,11 @@ async function totalCaseSwitches(): Promise<void> {
   );
 }
 
+/** Declares a case whose wallet is paid on the loc app: only a build of the test switch set serves its regtest chain
+ * (CONTRIBUTING.md, "The switch set of a run"); elsewhere none. */
+const it: (title: string, body: Parameters<typeof test>[2]) => void =
+  runSwitchSet() === 'test' ? test : () => undefined;
+
 test.describe('Passkey wallet portfolio with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable may not have reached its finally; every test starts
   // with wallet-api reachable and the price source answering.
@@ -236,9 +247,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     }
   });
 
-  test('a paid wallet shows its total balance chart and its assets from the pre-computed portfolio', async ({
-    page,
-  }) => {
+  it('a paid wallet shows its total balance chart and its assets from the pre-computed portfolio', async ({ page }) => {
     test.setTimeout(600_000);
     await totalCaseSwitches();
     const { accountId } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
@@ -310,10 +319,10 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible();
   });
 
-  // walletOfflineView (test.json; CONTRIBUTING.md, "Feature configuration"): a load that cannot reach wallet-api (front-api's
-  // 503 `wallet-api unavailable`) shows the last synced state read-only instead of the desk, so an outage never shows
+  // walletOfflineView (CONTRIBUTING.md, "Feature configuration"; on in the test switch set, the only one this case is
+  // declared for): a load that cannot reach wallet-api (front-api's 503 `wallet-api unavailable`) shows the last synced state read-only instead of the desk, so an outage never shows
   // "Chart not available"; that sentence is the answer to a refusal of wallet-api itself (next case).
-  test('while wallet-api is unreachable the desk shows the last synced portfolio read-only, and Try again brings chart and assets back', async ({
+  it('while wallet-api is unreachable the desk shows the last synced portfolio read-only, and Try again brings chart and assets back', async ({
     page,
   }) => {
     test.setTimeout(600_000);
@@ -363,7 +372,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(assetList(page).getByTestId('passkey-assets-error')).toHaveCount(0);
   });
 
-  test('chart and asset list say they are not available while wallet-api refuses the portfolio, and come back on a reload', async ({
+  it('chart and asset list say they are not available while wallet-api refuses the portfolio, and come back on a reload', async ({
     page,
   }) => {
     // The waits of the outage case plus up to 61 s until the page's own portfolio requests left wallet-api's window.
