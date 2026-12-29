@@ -3930,16 +3930,18 @@ test.describe('Passkey wallet list', () => {
     const add = await openScan(page);
     await expect(add.getByRole('status')).toHaveText('QR scanning is not available in this browser.');
     await shot(page, 'passkey-wallets-add-unavailable.png');
-    await add.getByRole('button', { name: 'Paste' }).click();
-    await expect(add.getByRole('alert')).toContainText('Nothing to paste');
     const stage = add.locator('.passkey-camera-stage');
     await expect(stage).toHaveCSS('border-radius', '26px');
     const stageBox = await stage.boundingBox();
     const noticeBox = await add.getByTestId('passkey-send-scan-notice').boundingBox();
-    const toolsBox = await add.locator('.passkey-send-tiles').boundingBox();
-    if (!stageBox || !noticeBox || !toolsBox) throw new Error('Missing Add wallet geometry');
+    if (!stageBox || !noticeBox) throw new Error('Missing Scan QR code geometry');
     expect(noticeBox.y - stageBox.y - stageBox.height).toBeCloseTo(8, 0);
-    expect(toolsBox.y - noticeBox.y - noticeBox.height).toBeCloseTo(8, 0);
+    // Paste stands on the choice, one step back.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await add.getByRole('button', { name: /^Paste/ }).click();
+    await expect(add.getByTestId('passkey-add-wallet-error')).toContainText(
+      'Copy an address, a key or recovery words first, or enter it by hand.',
+    );
     await shot(page, 'passkey-wallets-add-paste-empty.png');
   });
 });

@@ -2525,9 +2525,10 @@
 
   /* The rows are lower than the hit area of their button, so a phone shows every detail at once in a readable size. */
   .dfx-wallet-glass .wtk-fit:has(.wtk-recipient):not([data-density='4']) .wtk-copy {
+    --reach: min(6px, var(--wtk-row)); /* up to the edge of its row, never beyond the card */
     inline-size: var(--glass-circle);
-    block-size: var(--glass-circle);
-    margin-block: -6px;
+    block-size: calc(32px + 2 * var(--reach));
+    margin-block: calc(-1 * var(--reach));
   }
 
   .dfx-wallet-glass .wtk-fit[data-density='3']:has(.wtk-recipient) {
@@ -2556,9 +2557,10 @@
     }
   }
 
-  /* 325px: the inside of the card on a 390px wide phone, less the rounding of its width. */
+  /* 325px: the inside of the card on a 390px wide phone, less the rounding of its width. The densest step keeps one
+     line per detail in every card, so the details fit the smallest phones without scrolling. */
   @container (inline-size < 325px) {
-    .dfx-wallet-glass .wtk-fit:has(.wtk-recipient) .wtk-list-text {
+    .dfx-wallet-glass .wtk-fit:has(.wtk-recipient):not([data-density='4']) .wtk-list-text {
       display: block;
 
       & > dd {
