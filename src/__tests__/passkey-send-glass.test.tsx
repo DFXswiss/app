@@ -26,7 +26,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { ReactNode } from 'react';
 import type { SendFiat } from '../components/home/wallet/passkey-fiat-value';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import { CLIPBOARD_EMPTY, CLIPBOARD_REFUSED } from '../components/home/wallet/passkey-send-glass';
+import { CLIPBOARD_EMPTY, CLIPBOARD_REFUSED, PasskeySendForm } from '../components/home/wallet/passkey-send-glass';
 import {
   AMOUNT_FROM_CODE,
   PasskeySendPanel,
@@ -39,6 +39,7 @@ import { FeatureFlags } from '../config/feature-flags';
 type Panel = Parameters<typeof PasskeySendPanel>[0];
 
 const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
+const OTHER = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 const TXID = 'ab'.repeat(32);
 const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 282, feeRate: 2, change: 1 };
 const PRICES: Record<string, string> = { chf: '80000', eur: '74000', usd: '90000' };
@@ -193,6 +194,8 @@ describe('the form', () => {
     expect(screen.queryByRole('textbox', { name: 'Bitcoin address' })).toBeNull();
     expect(screen.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', ADDR);
     expect(screen.getByRole('img', { name: 'Address recognised' })).toBeInTheDocument();
+    // The line that names it announces itself; the focus stays where it is.
+    expect(within(screen.getByRole('status')).getByTestId('passkey-send-recipient')).toBeInTheDocument();
     await press('Change');
     expect(address()).toHaveValue('');
     expect(address()).toHaveFocus();
@@ -239,6 +242,55 @@ describe('the form', () => {
     unmount();
     await act(async () => answer(ADDR));
     expect(screen.queryByTestId('passkey-send-recipient')).toBeNull();
+  });
+
+  it('keeps the newer address when an older clipboard answer arrives late', async () => {
+    let answer: (text: string) => void = () => undefined;
+    setClipboard({ readText: () => new Promise<string>((resolve) => (answer = resolve)) });
+    await open();
+    await press('Paste');
+    await type(address(), ADDR);
+    expect(screen.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', ADDR);
+    await act(async () => answer(`bitcoin:${OTHER}?amount=0.0007`));
+    expect(screen.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', ADDR);
+    expect(amount()).toHaveValue('');
+  });
+
+  it.each([
+    ['another address', (resolve: (text: string) => void) => resolve(OTHER)],
+    ['an empty text', (resolve: (text: string) => void) => resolve(' ')],
+    ['a refusal', (_: (text: string) => void, reject: (error: Error) => void) => reject(new Error('refused'))],
+  ])('leaves the field alone when the clipboard answers with %s after it was changed', async (_, settle) => {
+    let end = () => undefined as void;
+    setClipboard({ readText: () => new Promise<string>((resolve, reject) => (end = () => settle(resolve, reject))) });
+    await open();
+    await press('Paste');
+    await type(address(), 'bcrt1');
+    await act(async () => end());
+    expect(address()).toHaveValue('bcrt1');
+    expect(addressNote()).toBeEmptyDOMElement();
+  });
+
+  it.each(['checking', 'busy'])('takes no clipboard answer while the form is %s', async (state) => {
+    const onEnter = jest.fn();
+    let answer: (text: string) => void = () => undefined;
+    setClipboard({ readText: () => new Promise<string>((resolve) => (answer = resolve)) });
+    const form = (on: boolean) => (
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <PasskeySendForm
+          amount={{ label: 'Amount', value: '', unit: 'BTC', units: [], missing: true, max: false } as never}
+          address={{ label: 'Bitcoin address', recognised: '', checking: on && state === 'checking', onEnter } as never}
+          busy={on && state === 'busy'}
+          onContinue={jest.fn()}
+        />
+      </GlassDesignContext.Provider>
+    );
+    const view = render(form(false));
+    await press('Paste');
+    view.rerender(form(true));
+    await act(async () => answer(OTHER));
+    expect(onEnter).not.toHaveBeenCalled();
+    expect(address()).toHaveValue('');
   });
 
   it('sends the amount and the address typed into the form', async () => {

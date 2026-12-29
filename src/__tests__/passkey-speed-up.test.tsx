@@ -9889,6 +9889,21 @@ describe('the review as a page of its own (glass design)', () => {
     expect(screen.getByText('≈ CHF 1.02')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-review-sum')).toHaveTextContent('≈ CHF 29.01');
     expect(document.body).not.toHaveTextContent('≈ ≈');
+    expect(document.body).not.toHaveTextContent(PRICES_NOT_CURRENT);
+  });
+
+  it('marks the value of the amount and that of the fee while the prices are not current', async () => {
+    flags.walletFiatValues = true;
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, sourceTime: 't', stale: true } }),
+    );
+    await openPage();
+    const mark = within(screen.getByTestId('passkey-review-sum')).getByTestId('passkey-review-sum-stale');
+    expect(mark).toHaveTextContent(PRICES_NOT_CURRENT);
+    expect(mark.previousSibling).toHaveTextContent('≈ CHF 29.01');
+    expect(screen.getAllByText(PRICES_NOT_CURRENT)).toHaveLength(2);
   });
 
   it('keeps the payment with Back, and leaves the page with Back while it is sent', async () => {

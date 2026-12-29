@@ -1116,6 +1116,7 @@ function reviewedTx(
   return {
     amount: formatBtc(prepared.amount.toString()),
     value: fiat && formatFiatValue(fiat.amount, currency as WalletCurrency, locale),
+    stale: fiat?.stale,
     recipient: sale ? undefined : prepared.destination,
   };
 }

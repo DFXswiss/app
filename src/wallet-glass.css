@@ -3323,7 +3323,16 @@
         border-color: currentColor;
       }
 
-      & :is([data-glass='card-control'], [data-glass='back'], [data-glass='close'], .passkey-words-cover) {
+      &
+        :is(
+          [data-glass='card-control'],
+          [data-glass='back'],
+          [data-glass='close'],
+          .passkey-words-cover,
+          .passkey-step-button,
+          .passkey-send-small,
+          .passkey-settings-signout
+        ) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
 

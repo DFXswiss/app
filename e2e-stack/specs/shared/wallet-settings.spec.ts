@@ -259,18 +259,23 @@ test.describe('DFX Web Wallet: settings', () => {
       test.skip(!featureSwitch('walletGlassDesign'), 'walletGlassDesign is off in this environment: no glass effect');
       const { page } = runWallet;
       const sheet = await openSettings(page);
-      const glass = sheet.getByRole('switch', { name: 'Glass effect' });
-      await expect(glass).toBeVisible();
-      if (await glass.isDisabled()) {
+      const glass = sheet.getByRole('group', { name: 'Glass effect' });
+      const off = glass.getByRole('button', { name: 'Off', exact: true });
+      const on = glass.getByRole('button', { name: 'On', exact: true });
+      await expect(on).toBeVisible();
+      if (await on.isDisabled()) {
         await closeSettings(page, sheet);
-        test.skip(true, 'this browser cannot show the glass effect, so its switch is disabled');
+        test.skip(true, 'this browser cannot show the glass effect, so its choice is disabled');
       }
-      const before = await glass.getAttribute('aria-checked');
-      const flipped = before === 'true' ? 'false' : 'true';
-      await glass.click();
-      await expect(glass).toHaveAttribute('aria-checked', flipped);
-      await glass.click();
-      await expect(glass).toHaveAttribute('aria-checked', before ?? 'false');
+      // The other choice, then the one the wallet had.
+      const [before, other] = (await on.getAttribute('aria-pressed')) === 'true' ? [on, off] : [off, on];
+      await expect(before).toHaveAttribute('aria-pressed', 'true');
+      await other.click();
+      await expect(other).toHaveAttribute('aria-pressed', 'true');
+      await expect(before).toHaveAttribute('aria-pressed', 'false');
+      await before.click();
+      await expect(before).toHaveAttribute('aria-pressed', 'true');
+      await expect(other).toHaveAttribute('aria-pressed', 'false');
       await closeSettings(page, sheet);
     },
   );

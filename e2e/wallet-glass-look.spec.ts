@@ -178,7 +178,10 @@ test.describe('where more contrast is asked for', () => {
       await expect(page.locator(home[0])).toBeVisible();
       expect(await outlines(page, home)).toEqual(home.map((selector) => `${selector} 1px solid`));
       await page.getByRole('button', { name: 'Settings' }).click();
-      const sheet = ['[role="dialog"] [data-glass="segment"], [aria-labelledby="passkey-settings-currency"]'];
+      const sheet = [
+        '[role="dialog"] [data-glass="segment"], [aria-labelledby="passkey-settings-currency"]',
+        '.passkey-settings-signout',
+      ];
       await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
       expect(await outlines(page, sheet)).toEqual(sheet.map((selector) => `${selector} 1px solid`));
     });
@@ -192,7 +195,7 @@ test.describe('where more contrast is asked for', () => {
         'recovery words covered': ['.passkey-words-cover'],
         'recovery words shown': ['.passkey-word'],
         'open in another app': ['[data-testid="passkey-exit-steps"]', '[data-testid="passkey-exit-steps"] + *', back],
-        'Block passkey': ['label:has(input[type="checkbox"])', back],
+        'Block passkey': ['label:has(input[type="checkbox"])', '.passkey-step-button', back],
       },
       'the wallets': { wallets: ['ul[aria-label="Wallets"]', back] },
       'the hardware wallets': {
@@ -455,6 +458,7 @@ test.describe('Fields and quiet buttons', () => {
     const field = form.getByRole('textbox', { name: 'Bitcoin address' });
     await expect(field).toHaveCSS('border-top-width', '1px');
     await expect(field).toHaveCSS('border-top-color', INK);
+    expect(await outlines(page, ['.passkey-send-small'])).toEqual(['.passkey-send-small 1px solid']);
     await enterSendAddress(form, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
     await expect(field).toHaveCSS('border-top-color', 'rgb(174, 68, 95)');
     await enterSendAddress(form, SEND_DESTINATION);

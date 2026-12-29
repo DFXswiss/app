@@ -6,10 +6,12 @@ import { GLASS_EYE_ICON } from './passkey-wallet-icons';
 // The recovery words on their page (glass design). What they mean is confirmed point by point in five short lines, each
 // with a longer explanation for those who want to read it; the same rules as WARNINGS of the sheet, whose point about
 // the paper stands with "I never enter them online".
-export const WORDS_POINTS: { label: string; detail: string }[] = [
+// `password`: the explanation for a wallet that opens with a password instead of a passkey.
+export const WORDS_POINTS: { label: string; detail: string; password?: string }[] = [
   {
     label: 'Who has them has my Bitcoin',
     detail: 'With the 12 words, anyone can take everything in this wallet, even without your passkey.',
+    password: 'With the 12 words, anyone can take everything in this wallet, even without your password.',
   },
   {
     label: 'I give them to nobody',
@@ -28,6 +30,8 @@ export const WORDS_POINTS: { label: string; detail: string }[] = [
     label: 'DFX cannot replace them',
     detail:
       'The passkey and the 12 words are the only two ways into this wallet. If both are gone, your Bitcoin is lost.',
+    password:
+      'The password and the 12 words are the only two ways into this wallet. If both are gone, your Bitcoin is lost.',
   },
 ];
 
@@ -83,18 +87,21 @@ function WordsPoint({
 export function WordsPoints({
   confirmed,
   disabled,
+  askPassword,
   onConfirm,
 }: {
   confirmed: boolean[];
   disabled: boolean;
+  askPassword: boolean;
   onConfirm: (index: number, value: boolean) => void;
 }): JSX.Element {
   return (
     <ul data-testid="passkey-recovery-warnings" className="passkey-step-card">
-      {WORDS_POINTS.map((point, index) => (
+      {WORDS_POINTS.map(({ label, detail, password }, index) => (
         <WordsPoint
-          key={point.label}
-          {...point}
+          key={label}
+          label={label}
+          detail={(askPassword && password) || detail}
           checked={confirmed[index]}
           disabled={disabled}
           onChange={(value) => onConfirm(index, value)}

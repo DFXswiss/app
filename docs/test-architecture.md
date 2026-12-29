@@ -2618,7 +2618,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   builds.** Owner decision of 2026-12-20: the STG and DEV builds run Bitcoin mainnet as deployed (DFXswiss/packages#393)
   and no hosted wallet-api answers BitcoinRegtest (DFXswiss/wallet-api#232). No chain of the sandbox serves mainnet, so
   the hosted builds keep their non-onchain cases and assert the network honestly (a mainnet receive and registered
-  address, no Regtest on the page, Send's "Fee estimates are not available." without mainnet fee estimates), and the
+  address, no Regtest on the page, a Send that opens and works without mainnet fee estimates), and the
   cases that ran on the DEV build only for wallet-api's switches in DEV run with the same assertions on
   `frontend-locdev` (the app built for a local API, BitcoinRegtest, `http://localhost:3005`) against `wallet-api-locdev`
   (`ENVIRONMENT=loc`, profile `dev`, DEV's database and sync service); the one onchain case with STG's switches runs on

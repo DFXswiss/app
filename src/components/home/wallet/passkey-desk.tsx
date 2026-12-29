@@ -2101,14 +2101,17 @@ export default function PasskeyDesk({
     supportFromSettings = getOpenPasskey()?.token;
   };
 
-  // `fromChoice`: from a selection of the glass design, whose Send opens the form with the amount and the address.
+  // `fromChoice`: from a selection or the welcome view of the glass design, whose Send opens the form with the amount and
+  // the address and whose Receive names Bitcoin. Testnet has its own networks: its pages open as from the dock.
   function onAction(action: WalletAction, fromChoice?: boolean): void {
     if (getDeskSend()?.operation) return;
     const openNow = getOpenPasskey();
     if (!openNow || !canUseKeys(openNow)) return;
+    const bitcoin = fromChoice && mainnetShown;
     if (action === 'Send') clearDeskSendProgress(openNow);
-    if (action === 'Send') openPage(fromChoice ? 'send-address' : 'send', fromChoice);
-    else openPage('receive', fromChoice);
+    // The camera of the glass design leaves the linked network of the desk behind as well.
+    if (action === 'Send') openPage(bitcoin ? 'send-address' : 'send', glass !== null && mainnetShown);
+    else openPage('receive', bitcoin);
   }
 
   // Saves one field of the account's mode (passkey-network-mode.ts) for the open session. The settings disable the
@@ -3099,7 +3102,7 @@ export default function PasskeyDesk({
               addresses={assetAddresses}
             />
           )}
-          {!welcome && fiatOffered && (
+          {fiatOffered && (
             <PasskeyFiatBalances
               balances={fiat}
               busy={busy || submissionPending}

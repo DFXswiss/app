@@ -4,7 +4,7 @@ import {
   RECOVERY_CHALLENGE_SIZE,
   recoveryWordOptions,
 } from '@dfx.swiss/wallet';
-import { Fragment, useCallback, useContext, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyPasswordUsername } from './passkey-password';
 import PasskeySheet, { SheetPageContext } from './passkey-sheet';
@@ -104,6 +104,11 @@ export default function PasskeyWordsSheet({
   const [password, setPassword] = useState('');
   const allConfirmed = confirmed.every(Boolean);
   const passwordMissing = askPassword && password === '';
+  // The font of the words is asked for before they are there: from the reveal on, this page requests nothing for them.
+  useEffect(() => {
+    const fonts = document.fonts as FontFaceSet | undefined;
+    if (page) fonts?.load("16px 'Source Code Pro'").catch(() => undefined);
+  }, [page]);
   // Words that arrive without a confirmed reveal on this sheet are never shown.
   const shown = revealed ? words : undefined;
   // Return from the checklist's scroll position before focusing the words below the sticky header.
@@ -324,7 +329,12 @@ export default function PasskeyWordsSheet({
               <p className="mb-4 text-base leading-[1.5]">
                 {t('These 12 words are the master key to your wallet. Confirm each point.')}
               </p>
-              <WordsPoints confirmed={confirmed} disabled={busy || revealed} onConfirm={confirm} />
+              <WordsPoints
+                confirmed={confirmed}
+                disabled={busy || revealed}
+                askPassword={askPassword}
+                onConfirm={confirm}
+              />
             </>
           ) : (
             <>

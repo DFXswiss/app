@@ -10008,6 +10008,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       getBitcoinFees: mockGetFees,
       getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
       getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+      getFiatBalances: () => mockGetFiatBalances(),
     }));
     mockClient.walletSettings.mockImplementation((session: OpenPasskey) => mockGetWalletSettings(session.token));
     mockClient.saveWalletMode.mockImplementation((_session: OpenPasskey, patch: unknown) => mockSaveWalletMode(patch));
@@ -11608,6 +11609,12 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await act(async () => answer(config));
       expect(within(page('Receive')).getByRole('button', { name: /^Receive / })).toBeEnabled();
       expect(screen.queryByRole('button', { name: /^Buy / })).toBeNull();
+      // Testnet has its own networks: neither page is forced to Bitcoin, as from the dock.
+      await click(/^Receive /, page('Receive'));
+      expect(pathname() + routerLocation.search).toBe('/wallet/receive');
+      await browse('/wallet/send/choice');
+      await click(/^Send Enter/, page('Send'));
+      expect(pathname() + routerLocation.search).toBe('/wallet/send');
     });
 
     describe('the welcome view of an empty wallet', () => {
@@ -11632,11 +11639,33 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         await act(async () => undefined);
       }
 
+      it('offers the first cash deposit below it where wallet-api has cash balances', async () => {
+        offer('Bitcoin');
+        const config = (await mockGetConfig()) as { features: object };
+        mockGetConfig.mockResolvedValue({ ...config, features: { ...config.features, fiatBalances: true } });
+        mockGetFiatBalances.mockResolvedValue({ state: 'notLinked', balances: [] });
+        mockGetWalletSettings.mockResolvedValue(MAINNET);
+        mockGetAccount.mockImplementation(empty());
+        open(ring(), { bitcoinNetwork: 'mainnet' });
+        await renderDesk({}, '/wallet', true);
+        await waitFor(() => expect(welcome()).toBeVisible());
+        const section = screen.getByRole('region', { name: 'Cash balances' });
+        expect(
+          (welcome() as HTMLElement).compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        await click('Deposit CHF', section);
+        expect(mockNavigate).toHaveBeenLastCalledWith({
+          pathname: '/wallet/fiat-balance',
+          search: '?action=deposit&currency=CHF',
+        });
+      });
+
       it('greets with a zero balance and no history, without the bottom bar and with the settings', async () => {
         await openHome(empty());
         expect(welcome()).toBeVisible();
         expect(dock()).toBeNull();
-        for (const name of ['History', 'Your assets']) expect(screen.queryByRole('region', { name })).toBeNull();
+        for (const name of ['History', 'Your assets', 'Cash balances'])
+          expect(screen.queryByRole('region', { name })).toBeNull();
         expect(screen.queryByText(/^Total balance/)).toBeNull();
         await click('Transfer to your wallet From another wallet or an exchange');
         expect(pathname()).toBe('/wallet/receive');
@@ -11767,8 +11796,6 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
 
     it.each([
       ['Receive', '/wallet/receive', true],
-      ['Send', '/wallet/send', true],
-      ['Scan', '/wallet/send', true],
       ['Receive', '/wallet/receive', false],
       ['Send', '/wallet/send', false],
     ] as const)('keeps the network on direct %s to %s with glass %s', async (action, path, glass) => {
@@ -11779,6 +11806,37 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       await click(action);
       await waitFor(() => expect(pathname()).toBe(path), { timeout: 2000 });
       expect(mockNavigate).toHaveBeenLastCalledWith(path, { state: { walletParent: '/wallet' } });
+    });
+
+    it.each([
+      ['Scan of the dock', 'Scan', 'Bitcoin', '/wallet'],
+      ['Scan QR code of the selection', 'Scan QR code With the camera', 'Bitcoin', '/wallet/send/choice'],
+      ['Send of a dock without a sale', 'Send', 'Ethereum', '/wallet'],
+    ])('opens the camera from %s without the linked network', async (_way, name, offered, from) => {
+      offer(offered);
+      mockGetWalletSettings.mockResolvedValue(MAINNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet?network=lightning&source=desk', true);
+      if (from !== '/wallet') await click('Send or sell');
+      await click(name);
+      expect(pathname()).toBe('/wallet/send');
+      // `source` stays: only the network is named.
+      expect(mockNavigate).toHaveBeenLastCalledWith(
+        { pathname: '/wallet/send' },
+        { state: { walletParent: from }, clearParams: ['network'] },
+      );
+      // A link to a network the wallet does not have says so as before.
+      await browse('/wallet/send?network=lightning');
+      expect(screen.getByText('Lightning is not available for this wallet right now.')).toBeInTheDocument();
+    });
+
+    it('keeps the linked network when the camera opens on Testnet', async () => {
+      offer('Bitcoin', 'Waystone');
+      mockGetWalletSettings.mockResolvedValue(TESTNET);
+      open(ring(), { bitcoinNetwork: 'mainnet' });
+      await renderDesk({}, '/wallet?network=waystone', true);
+      await click('Scan');
+      expect(mockNavigate).toHaveBeenLastCalledWith('/wallet/send', { state: { walletParent: '/wallet' } });
     });
 
     it('focuses Scan after the camera and Send after the selection', async () => {

@@ -318,14 +318,23 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(sends.map((send) => send.status)).toEqual(Array(3).fill('published'));
     expect(sends.map((send) => send.amount_sat)).toEqual(['1000', '1300', '1500']);
 
-    // A plain Bitcoin address: the on-chain send of the wallet, labelled as not Lightning.
+    // A plain Bitcoin address: the on-chain send of the wallet, labelled as not Lightning; the form of the glass design
+    // names the Bitcoin address it recognised.
     await showOnCamera(MAINNET_ADDRESS);
     await scan(page);
-    const label = page.getByTestId('passkey-send-on-chain');
-    await expect(label).toBeVisible({ timeout: 60_000 });
-    expect(flat(await label.innerText())).toBe(
-      'Bitcoin (on-chain) This payment goes to the Bitcoin network, not over Lightning.',
-    );
+    if (glassOn()) {
+      await expect(sendAmountStep(page).getByTestId('passkey-send-recipient')).toHaveAttribute(
+        'aria-label',
+        MAINNET_ADDRESS,
+        { timeout: 60_000 },
+      );
+    } else {
+      const label = page.getByTestId('passkey-send-on-chain');
+      await expect(label).toBeVisible({ timeout: 60_000 });
+      expect(flat(await label.innerText())).toBe(
+        'Bitcoin (on-chain) This payment goes to the Bitcoin network, not over Lightning.',
+      );
+    }
     await expect(sendAmountStep(page)).toBeVisible();
     expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(3);
     await backToDesk(page);

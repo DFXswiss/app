@@ -1,6 +1,7 @@
 import type { JSX, PropsWithChildren, RefObject } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { addressGroups } from './passkey-bitcoin';
+import { PRICES_NOT_CURRENT } from './passkey-fiat-value';
 import { GlassIcon } from './passkey-glass/page-parts';
 
 // The buttons of a review, at the lower edge of its page.
@@ -12,6 +13,8 @@ export interface ReviewedTx {
   amount?: string;
   // The value in the display currency, where wallet-api sent one.
   value?: string;
+  // The price of `value` is not current (wallet-api's `stale`).
+  stale?: boolean;
   recipient?: string;
 }
 
@@ -59,6 +62,7 @@ export default function TxReviewPage({
         <div className="passkey-review-sum" data-testid="passkey-review-sum">
           <p className="text-3xl font-bold">{tx.amount}</p>
           {tx.value && <p>{tx.value}</p>}
+          {tx.stale && <p data-testid="passkey-review-sum-stale">{translate('screens/home', PRICES_NOT_CURRENT)}</p>}
           {tx.recipient && (
             <p className="text-sm">
               {translate('screens/home', 'Recipient')}{' '}

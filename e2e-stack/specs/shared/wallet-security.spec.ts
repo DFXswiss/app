@@ -273,6 +273,8 @@ test.describe('DFX Web Wallet: security and export', () => {
       await expect(sheet.getByTestId('passkey-exit-restore')).toContainText('Native SegWit (BIP84)');
       // The account key: xpub on Bitcoin mainnet (dev), tpub on the stack's regtest (ci).
       await expect(sheet.getByTestId('passkey-exit-xpub')).toHaveText(/^\s*[xt]pub/);
+      // The sheet shows the QR code of the descriptor at once, the page with a tap.
+      if (glass) await sheet.getByRole('button', { name: 'Show QR code: Descriptor', exact: true }).click();
       await expect(sheet.getByTestId('passkey-exit-qr')).toBeVisible();
       await leaveStep(page, sheet);
     },

@@ -327,8 +327,8 @@ and DEV ones take that environment's relying parties and switches through wallet
 so:
 
 - the hosted builds keep their non-onchain cases and show the network honestly: `specs/passkey-wallet-hosted.spec.ts`
-  (a mainnet receive address, no Regtest anywhere, and Send's "Fee estimates are not available." without a mainnet
-  chain), `specs/passkey-spark-identity-proof.spec.ts` (the PRF cases, a mainnet Bitcoin address) and
+  (a mainnet receive address, no Regtest anywhere, and Send, which opens without a mainnet chain and its fee
+  estimates), `specs/passkey-spark-identity-proof.spec.ts` (the PRF cases, a mainnet Bitcoin address) and
   `specs/passkey-waystone-registration.spec.ts`;
 - the cases that ran on the DEV build only for wallet-api's switches in DEV, most of them funding or paying on the
   regtest chain, run with the same assertions on the **isolated loc build** of DEV's profile (`frontend-locdev`, the

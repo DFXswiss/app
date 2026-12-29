@@ -84,6 +84,10 @@ export function PasskeySendForm({
   // "Change" took the address away: its field comes back and gets the focus.
   const changing = useRef(false);
   const alive = useRef(true);
+  // Raised by everything that changes the field: a clipboard answer still awaited then no longer counts.
+  const turn = useRef(0);
+  const held = useRef(false);
+  held.current = address.checking || busy;
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -92,6 +96,7 @@ export function PasskeySendForm({
   }, []);
 
   function enter(value: string): void {
+    turn.current += 1;
     const text = value.trim();
     setEntry(text);
     setClipboard(undefined);
@@ -101,10 +106,11 @@ export function PasskeySendForm({
   }
 
   async function paste(): Promise<void> {
+    const mine = ++turn.current;
     const text = await Promise.resolve()
       .then(() => navigator.clipboard.readText())
       .catch(() => undefined);
-    if (!alive.current) return;
+    if (!alive.current || mine !== turn.current || held.current) return;
     if (text !== undefined && text.trim() !== '') {
       enter(text);
       return;
@@ -223,6 +229,7 @@ export function PasskeySendForm({
                   disabled={address.checking || busy}
                   value={entry}
                   onChange={(event) => {
+                    turn.current += 1;
                     setClipboard(undefined);
                     setAsked(undefined);
                     setEntry(event.target.value);
@@ -266,7 +273,7 @@ export function PasskeySendForm({
                 </div>
               </>
             ) : (
-              <div className="passkey-send-recognised">
+              <div className="passkey-send-recognised" role="status">
                 <span role="img" aria-label={t('Address recognised')}>
                   <CheckIcon />
                 </span>

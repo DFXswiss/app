@@ -95,7 +95,11 @@ import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
+  blockButton,
+  blockStep,
   chooseDeskAction,
+  closeReopenedSettings,
+  backToAmount,
   backToDesk,
   cameraTitle,
   confirmWordsPoints,
@@ -123,6 +127,7 @@ import {
   registerWallet,
   reloadUntilShown,
   reopenSell,
+  sendContinue,
   settingsStep,
   showChoice,
   shownWords,
@@ -133,6 +138,7 @@ import {
   wordsEntry,
   wordsStep,
 } from './fixtures/passkey-wallet';
+import { fiatOf, switchAmountUnit } from './fixtures/passkey-send-flow';
 import {
   bankPurchaseFromReceive,
   deskAfterReload,
@@ -1356,14 +1362,25 @@ test.describe('Passkey wallet with wallet-api', () => {
     await waitForChainTip(height);
     await reloadUntilShown(page, received.filter({ hasNotText: 'Unconfirmed' }));
     // The transaction page of the payment, opened from the history again: the same page, now confirmed in its block.
+    const glass = glassOn();
     const expectConfirmedTxPage = async () => {
       await received.click();
       await expect(page).toHaveURL(txPage);
       await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
-      await expect(facts.getByText(/^Confirmed \(1 confirmation\)$/)).toBeVisible();
+      if (glass) {
+        // The glass design has a row for the status and one for the confirmations.
+        const value = (label: string) =>
+          facts.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+        await expect(value('Status')).toHaveText('Confirmed');
+        await expect(value('Confirmations')).toHaveText('1');
+      } else {
+        await expect(facts.getByText(/^Confirmed \(1 confirmation\)$/)).toBeVisible();
+      }
       await expect(facts.getByText('Not yet in a block', { exact: true })).toHaveCount(0);
       await expect(facts.getByText('+0.001 BTC', { exact: true })).toBeVisible();
-      await expect(facts.getByText(String(height), { exact: true })).toBeVisible();
+      await expect(
+        facts.getByText(glass ? height.toLocaleString('en') : String(height), { exact: true }),
+      ).toBeVisible();
       await expect(facts.getByText(txid, { exact: true })).toBeVisible();
     };
     if (!portfolio) {
@@ -1535,15 +1552,21 @@ test.describe('Passkey wallet with wallet-api', () => {
     if (btc) {
       await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
       await amount.getByLabel('Amount (BTC)').fill('0.00015');
-      // The unit button converts the typed text exactly, to sats and back.
-      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-      await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
-      await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
-      // walletFiatAmount (an app switch of the same switch set): where wallet-api answers a price of one bitcoin, the
-      // chip offers the currencies before BTC again; the way back gives the same sats.
-      const chip = amount.locator('.passkey-amount-unit');
-      for (let step = 0; step < 4 && !(await chip.getAttribute('aria-label'))?.startsWith('BTC,'); step += 1) {
-        await chip.click();
+      if (!glassOn()) {
+        // The unit button converts the typed text exactly, to sats and back.
+        await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+        await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
+        await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
+        // walletFiatAmount (an app switch of the same switch set): where wallet-api answers a price of one bitcoin, the
+        // chip offers the currencies before BTC again; the way back gives the same sats.
+        const chip = amount.locator('.passkey-amount-unit');
+        for (let step = 0; step < 4 && !(await chip.getAttribute('aria-label'))?.startsWith('BTC,'); step += 1) {
+          await chip.click();
+        }
+      } else if (switchOn('walletFiatAmount') && (await walletApiFeature('fiatValues'))) {
+        // The glass design offers no sats but the display currency; the way back gives the same sats.
+        await expect(await switchAmountUnit(amount, 'Amount (CHF)')).toHaveValue(fiatOf(15_000));
+        await switchAmountUnit(amount, 'Amount (BTC)');
       }
       await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     } else {
@@ -1552,7 +1575,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(amount.getByRole('button', { name: /, switch to / })).toHaveCount(0);
       await amount.getByLabel('Amount (sats)').fill('15000');
     }
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     await expect(review.getByText(shownAmount, { exact: true })).toBeVisible();
@@ -1662,24 +1685,34 @@ test.describe('Passkey wallet with wallet-api', () => {
     // the code never shows and nothing can be confirmed.
     // (The wallet's sell page checks the amount against the balance without the fee, a declared deviation of app#2017;
     // see "a sell above the wallet balance" below.)
-    // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
+    // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact. The glass design
+    // offers no sats: the same amounts in BTC there.
+    const glass = glassOn();
+    const [tooMuch, noRoomForFee, payable] = glass ? ['0.009', '0.0004999', '0.0003'] : ['900000', '49990', '30000'];
     const amount = await openSendAmount(page, await receiverAddress(), 'loc');
+    const entry = amount.getByLabel(glass ? 'Amount (BTC)' : 'Amount (sats)');
+    const note = amount.getByTestId('passkey-send-amount-note');
     await amount.getByLabel('Amount (BTC)').fill('0.009');
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
+    if (!glass) await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(entry).toHaveValue(tooMuch);
     // The amount the visitor asks wallet-api for, which Change amount keeps below.
-    let requested = '900000';
+    let requested = tooMuch;
     if (followSwitch('walletFiatAmount')) {
-      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
-        'Your balance is not enough for this (including the network fee).',
+      const overBalance = glass ? note : amount.getByTestId('passkey-amount-over-balance');
+      await expect(overBalance).toHaveText(
+        glass
+          ? "You don't have that much available"
+          : 'Your balance is not enough for this (including the network fee).',
       );
-      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await expect(sendContinue(amount)).toBeDisabled();
       // 49 990 of the 50 000 sats: within the balance, so the device lets it through, but no fee fits beside it.
-      await amount.getByLabel('Amount (sats)').fill('49990');
-      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
-      requested = '49990';
+      await entry.fill(noRoomForFee);
+      // The note of the glass design keeps its place without a text.
+      if (glass) await expect(overBalance).toHaveText('');
+      else await expect(overBalance).toHaveCount(0);
+      requested = noRoomForFee;
     }
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const refused = page.getByTestId('passkey-send-review-error');
     await expect(refused).toContainText('The payment could not be prepared', { timeout: 30_000 });
     await expect(refused).toContainText('Your balance is not enough for this amount and the network fee.');
@@ -1701,21 +1734,29 @@ test.describe('Passkey wallet with wallet-api', () => {
     // Change amount leads to the amount step with the amount kept; an amount the balance pays is prepared by
     // wallet-api and can be confirmed.
     await refusedReview.getByRole('button', { name: 'Change amount' }).click();
-    await expect(amount.getByLabel('Amount (sats)')).toHaveValue(requested);
-    await amount.getByLabel('Amount (sats)').fill('30000');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(entry).toHaveValue(requested);
+    await entry.fill(payable);
+    await sendContinue(amount).click();
     await expect(page.getByRole('button', { name: 'Confirm and send' })).toBeEnabled({ timeout: 30_000 });
-    await expect(refusedReview.getByText('30000 sats', { exact: true })).toBeVisible();
+    await expect(refusedReview.getByText(`${payable} ${glass ? 'BTC' : 'sats'}`, { exact: true })).toBeVisible();
 
     // An amount of 0 is below the dust limit of the P2WPKH receiver (294 sats): the app refuses it at the amount field
     // and nothing goes to wallet-api.
-    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back' }).click();
+    await backToAmount(page, refusedReview);
     await expect(amount).toBeVisible();
-    await amount.getByLabel('Amount (sats)').fill('0');
-    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
-      'This amount is too small to send. The minimum is 294 sats.',
-    );
-    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    await entry.fill('0');
+    if (glass) {
+      // 0 is no amount yet in the glass design; an amount above it and below the limit gets the sentence.
+      await expect(note).toHaveText('Enter an amount');
+      await expect(sendContinue(amount)).toBeDisabled();
+      await entry.fill('0.00000293');
+      await expect(note).toHaveText('This amount is too small to send. The minimum is 0.00000294 BTC.');
+    } else {
+      await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+        'This amount is too small to send. The minimum is 294 sats.',
+      );
+    }
+    await expect(sendContinue(amount)).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
 
     expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
@@ -1738,7 +1779,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination, 'loc');
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
 
@@ -1790,7 +1831,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const amount = await openSendAmount(page, await receiverAddress(), 'loc');
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
 
@@ -1949,13 +1990,16 @@ test.describe('Passkey wallet with wallet-api', () => {
       'bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.0001',
     ]) {
       await field.fill(entered);
-      await expect(dialog.getByTestId('passkey-send-address-error')).toHaveText(
-        'This address belongs to another Bitcoin network.',
-      );
+      // The form of the glass design checks a text that is no whole address of this network with Enter.
+      if (glassOn()) await field.press('Enter');
+      await expect(
+        dialog.getByTestId(glassOn() ? 'passkey-send-address-note' : 'passkey-send-address-error'),
+      ).toHaveText('This address belongs to another Bitcoin network.');
       await expect(field).toHaveAttribute('aria-invalid', 'true');
-      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await expect(sendContinue(dialog)).toBeDisabled();
     }
-    await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
+    // The glass design has the amount on the same form: there no recipient was taken over.
+    await expect(page.getByTestId(glassOn() ? 'passkey-send-recipient' : 'passkey-send-amount')).toHaveCount(0);
     await expect(page.getByText(/DestinationWrongNetwork|statusCode/)).toHaveCount(0);
 
     expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
@@ -1979,31 +2023,48 @@ test.describe('Passkey wallet with wallet-api', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     const destination = await receiverAddress();
-    const shown = `${destination.slice(0, 10)}…${destination.slice(-8)}`;
+    const glass = glassOn();
     const amount = await openSendAmount(page, `bitcoin:${destination}?amount=0.000001&label=E2E%20shop`, 'loc');
-    await expect(amount.getByText(shown, { exact: true })).toBeVisible();
+    const expectRecipient = async () => {
+      if (glass) {
+        await expect(amount.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', destination);
+        return;
+      }
+      const shown = `${destination.slice(0, 10)}…${destination.slice(-8)}`;
+      await expect(amount.getByText(shown, { exact: true })).toBeVisible();
+    };
+    const dust = amount.getByTestId(glass ? 'passkey-send-amount-note' : 'passkey-send-dust');
+    await expectRecipient();
     await expect(amount.getByText(/bitcoin:/)).toHaveCount(0);
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.000001');
-    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
-      'This amount is too small to send. The minimum is 0.00000294 BTC.',
-    );
-    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('100');
-    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
-      'This amount is too small to send. The minimum is 294 sats.',
-    );
-    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    await expect(dust).toHaveText('This amount is too small to send. The minimum is 0.00000294 BTC.');
+    await expect(sendContinue(amount)).toBeDisabled();
+    // The glass design offers no sats.
+    if (!glass) {
+      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      await expect(amount.getByLabel('Amount (sats)')).toHaveValue('100');
+      await expect(dust).toHaveText('This amount is too small to send. The minimum is 294 sats.');
+      await expect(sendContinue(amount)).toBeDisabled();
+    }
 
     // The same receiver as a URI without an amount, in the capitals of a QR code: the amount the user types is sent.
     await amount.getByRole('button', { name: 'Change', exact: true }).click();
-    const { dialog, field } = await openManualRecipient(page, 'loc');
-    await field.fill(`BITCOIN:${destination.toUpperCase()}`);
-    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(amount.getByText(shown, { exact: true })).toBeVisible();
-    await amount.getByLabel('Amount (sats)').fill('15000');
-    await expect(amount.getByTestId('passkey-send-dust')).toHaveCount(0);
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const uri = `BITCOIN:${destination.toUpperCase()}`;
+    if (glass) {
+      // The field comes back on the same form, which takes a payment link over with Enter.
+      const field = amount.getByTestId('passkey-send-to').getByRole('textbox');
+      await field.fill(uri);
+      await field.press('Enter');
+    } else {
+      const { dialog, field } = await openManualRecipient(page, 'loc');
+      await field.fill(uri);
+      await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    }
+    await expectRecipient();
+    await amount.getByLabel(glass ? 'Amount (BTC)' : 'Amount (sats)').fill(glass ? '0.00015' : '15000');
+    if (glass) await expect(dust).toHaveText('');
+    else await expect(dust).toHaveCount(0);
+    await sendContinue(amount).click();
 
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -2631,6 +2692,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await ultra.getByRole('button', { name: 'Back' }).click();
     await expect(ultra.getByTestId('passkey-ultra-intro')).toBeVisible();
     await ultra.getByRole('button', { name: 'Back' }).click();
+    // The glass design opens the settings again; closed, they give the focus back to their button.
+    await closeReopenedSettings(page);
     await expectDesk(page);
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
     await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
@@ -2647,7 +2710,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await page.getByLabel('I understand that this cannot be undone.').check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
+    await blockButton(blockStep(page)).click();
     await expect(page.getByText('The DFX Web Wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(SIGN_IN)).toBeVisible();
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();

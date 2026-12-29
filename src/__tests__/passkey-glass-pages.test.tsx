@@ -16,7 +16,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import type { ExitDetails } from '../components/home/wallet/passkey-exit';
 import PasskeyExitSheet, { WATCH_ITEMS, WATCH_LABELS } from '../components/home/wallet/passkey-exit-sheet';
@@ -84,6 +84,29 @@ describe('the recovery words on their page', () => {
     expect(props.onReveal).toHaveBeenCalledTimes(1);
   });
 
+  it('asks for the font of the words when it opens, not when they appear, and goes on without it', async () => {
+    const load = jest.fn().mockRejectedValue(new Error('offline'));
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { load } });
+    try {
+      const { again } = renderWords();
+      expect(load.mock.calls).toEqual([["16px 'Source Code Pro'"]]);
+      expect(screen.getByRole('button', { name: 'Show words' })).toBeDisabled();
+      screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+      press('Show words');
+      again({ words: WORDS });
+      await act(async () => undefined);
+      press('Tap to show');
+      expect(screen.getByTestId('passkey-recovery-words')).toBeVisible();
+      expect(load).toHaveBeenCalledTimes(1);
+      load.mockClear();
+      // The sheet of the old design is not on a page and asks for nothing.
+      render(<PasskeyWordsSheet busy={false} onReveal={jest.fn()} onDone={jest.fn()} onClose={jest.fn()} />);
+      expect(load).not.toHaveBeenCalled();
+    } finally {
+      delete (document as { fonts?: unknown }).fonts;
+    }
+  });
+
   const confirmAll = () => screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
 
   it('keeps the words out of the page until they are uncovered', () => {
@@ -119,6 +142,11 @@ describe('the recovery words on their page', () => {
     renderWords({ askPassword: true });
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show words' })).toHaveAccessibleDescription(/password/i);
+    // The explanations name what opens this wallet.
+    const points = screen.getByTestId('passkey-recovery-warnings');
+    expect(points).toHaveTextContent('take everything in this wallet, even without your password.');
+    expect(points).toHaveTextContent('The password and the 12 words are the only two ways into this wallet.');
+    expect(points).not.toHaveTextContent(/passkey/i);
   });
 });
 
