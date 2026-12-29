@@ -1,7 +1,7 @@
 /**
  * The session of the run's open DFX Web Wallet (fixture `runWallet`, fixtures/environment.ts), against the
  * environment's own services: a reload of the page keeps the wallet open, and Sign out locks it, after which its
- * passkey opens it again; then the total balance of the new wallet is zero.
+ * passkey opens it again.
  *
  * - The reload (switch walletReload) opens the wallet again with the secret it stored at wallet-api when it opened
  *   (POST /v1/wallet/session/reload-secret), without the passkey; the page is the same, so this is no new opening.
@@ -15,15 +15,11 @@
  *   and wallet-api opens a new session (POST /v1/wallet/authenticate/begin and /finish). Both writes of the dev list by
  *   owner order of 2026-12-28 (docs/test-environments.md, "The DFX Web Wallet on dev"); the test leaves the wallet open
  *   on its desk as it found it.
- * - Last, the total balance of the new wallet is zero (a check of the desk, kept here for the order below): Reload data
- *   (Settings › Help, a read) asks wallet-api again, and the test fails unless GET /v1/wallet/portfolio answers a 2xx
- *   and the card then shows zero in the display currency; a 503 PricesNotSynced is asked again for up to 30 s, then
- *   fails naming it (wallet-api has no price). Only a desk that says it shows no total (no network on Mainnet, a test
- *   chain) skips it.
  *
- * Its name sorts after the other files of the area Wallet, so a run that takes the files by name checks them before
- * these three and a wallet lost here takes none of their checks with it; the fixture skips every later test of the run's
- * wallet where the wallet was lost.
+ * Its name sorts after the other files of the area Wallet but those that depend on more than wallet-api and come last
+ * (`wallet-z-*.spec.ts`, such as the total balance of wallet-z-total.spec.ts), so a run that takes the files by name
+ * checks them before these two and a wallet lost here takes only those last checks with it; the fixture skips every
+ * later test of the run's wallet where the wallet was lost.
  *
  * Not covered: the idle lock after 15 minutes, one open wallet per browser across tabs, the offline view and a new
  * opening by address (each a ci-only case of passkey-wallet-lock.spec.ts, passkey-open.spec.ts and passkey-offline*.spec.ts).
@@ -32,11 +28,8 @@
  * e2e-stack/test-environments.json says where it runs. Owns no route. What the tests plant: nothing.
  */
 
-import type { Page, Request, Response } from '@playwright/test';
+import type { Request, Response } from '@playwright/test';
 import { expect, featureSwitch, test, walletApiFeature } from '../fixtures/environment';
-
-/** How long an answer 503 PricesNotSynced of wallet-api's portfolio is asked again. */
-const PRICES_MS = 30_000;
 
 test.describe('DFX Web Wallet: the session', () => {
   test(
@@ -180,74 +173,4 @@ test.describe('DFX Web Wallet: the session', () => {
       await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeVisible();
     },
   );
-
-  test(
-    'the total balance of the new wallet is zero',
-    {
-      annotation: [
-        { type: 'topic-group', description: 'Wallet / Desk' },
-        { type: 'topic-label', description: 'Total balance of a new wallet is zero' },
-      ],
-    },
-    async ({ runWallet }) => {
-      const { page } = runWallet;
-      const total = page.getByRole('button', { name: /^Total balance\b/ });
-      await expect(total).toBeVisible({ timeout: 30_000 });
-      // The two states of the desk in which the card never shows a total, each said on the page: Mainnet without a
-      // network offered by wallet-api, and a hosted build on a test chain (passkey-desk.tsx, balanceShown).
-      test.skip(
-        (await page.getByTestId('passkey-no-network').count()) > 0,
-        "this environment's wallet-api offers no network on Mainnet, so the desk shows no total",
-      );
-      test.skip(
-        (await page.getByTestId('passkey-mainnet-unavailable').count()) > 0,
-        'this build runs on a test chain under Mainnet, so the desk shows no total',
-      );
-      // The app asks wallet-api for the total only when the desk loads, so a wait on the screen proves nothing: Reload
-      // data (a read) asks again, and the answer to GET /v1/wallet/portfolio decides. wallet-api answers 503
-      // PricesNotSynced until its price source stored a price, so that answer is asked again for up to PRICES_MS.
-      const started = Date.now();
-      let answer = await reloadPortfolio(page);
-      while (answer.status === 503 && answer.code === 'PricesNotSynced' && Date.now() - started < PRICES_MS) {
-        await new Promise((resolve) => setTimeout(resolve, 5_000));
-        answer = await reloadPortfolio(page);
-      }
-      if (answer.status < 200 || answer.status >= 300) {
-        throw new Error(
-          answer.code === 'PricesNotSynced'
-            ? `GET /v1/wallet/portfolio still answered 503 PricesNotSynced after ${PRICES_MS} ms: this environment's wallet-api has no price, so the desk shows no total.`
-            : `GET /v1/wallet/portfolio answered ${answer.status} ${String(answer.code)}: the desk got no total from wallet-api.`,
-        );
-      }
-      // The amount with two decimals and the symbol of the display currency (CHF, € or $): zero for the new wallet.
-      await expect(total).toHaveText(/^\s*Total balance\s+0\s*[.,]\s*00\s*(CHF|€|\$)/, { timeout: 30_000 });
-    },
-  );
 });
-
-/**
- * Settings › Help › Reload data, then the sheet closed again: the status and code of wallet-api's answer to the
- * GET /v1/wallet/portfolio the reload sends (status 0 where it sent none within 30 s or got no answer).
- */
-async function reloadPortfolio(page: Page): Promise<{ status: number; code: unknown }> {
-  await page.getByRole('button', { name: 'Settings' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await expect(sheet).toBeVisible({ timeout: 30_000 });
-  // Help opens in place where the switch walletSettingsGroups is on; otherwise it is open already.
-  const help = sheet.getByRole('button', { name: 'Help', exact: true });
-  if ((await help.count()) > 0 && (await help.getAttribute('aria-expanded')) !== 'true') await help.click();
-  const portfolio = page
-    .waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname.endsWith('/v1/wallet/portfolio'),
-      { timeout: 30_000 },
-    )
-    .catch(() => null);
-  await sheet.getByRole('button', { name: 'Reload data', exact: true }).click();
-  const response = await portfolio;
-  await page.keyboard.press('Escape');
-  await expect(sheet).toHaveCount(0);
-  if (response === null) return { status: 0, code: 'no GET /v1/wallet/portfolio answered within 30 s' };
-  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
-  return { status: response.status(), code: body?.code ?? null };
-}

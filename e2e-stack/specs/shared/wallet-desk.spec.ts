@@ -4,8 +4,8 @@
  * history, which is empty, and the EUR and CHF cash balances where wallet-api offers them.
  *
  * The total: the first test only reads that the card shows one of its states (an amount, 'Syncing…' or 'Not available
- * yet'). That the new wallet's total is zero is the last test of the run, in wallet-unlock.spec.ts, whose name sorts
- * last, so a failure there takes no other check of the run's wallet with it.
+ * yet'). That the new wallet's total is zero is checked in wallet-z-total.spec.ts, whose name sorts after every other
+ * file of the run's wallet, so a failure there takes no other check of the run's wallet with it.
  *
  * The wallet is the one the run created through the screens (a new customer: no balance, no bank account, no KYC);
  * every test starts and ends on its desk and only reads what the desk loads (GET /v1/wallet/*). Nothing is sent and
@@ -46,7 +46,7 @@ test.describe('DFX Web Wallet: the desk', () => {
       await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeEnabled();
       // The total is the button of the card (passkey-wallet-card.tsx): 'Total balance', then the amount in the display
       // currency, 'Syncing…' while wallet-api computes it, or 'Not available yet' while the desk has none. Only the state
-      // is read here; that the new wallet's total is zero is the last test of the run (wallet-unlock.spec.ts).
+      // is read here; that the new wallet's total is zero is checked last (wallet-z-total.spec.ts).
       const total = page.getByRole('button', { name: /^Total balance\b/ });
       await expect(total).toBeVisible({ timeout: 30_000 });
       await expect(total).toHaveText(TOTAL_STATE);
