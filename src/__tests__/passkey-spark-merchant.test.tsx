@@ -330,4 +330,52 @@ describe('SparkMerchantPending', () => {
     render(<SparkMerchantPending testId="pending" progress={{ text: 'x', testId: 'progress', nothingSent: true }} />);
     expect(terms()).toEqual(['Amount (sats)', 'Network fee', 'Total']);
   });
+
+  it('shows the amount of an invoice the device checked itself, the rest as grey bars', () => {
+    render(
+      <SparkMerchantPending
+        testId="pending"
+        amountSat={1200}
+        progress={{ text: 'x', testId: 'progress', nothingSent: true }}
+      />,
+    );
+    expect(row('Amount (sats)')).toHaveTextContent('1200 sats');
+    expect(within(row('Total')).getByTestId('passkey-spark-unknown')).toBeInTheDocument();
+  });
+});
+
+// The progress and the button keep their place from the lookup to the end: after the rows the same two lines, the
+// countdown (or its empty place) and the sentence about the checked invoice.
+describe('the place of the progress and the button of a scan to pay', () => {
+  // The two elements after the rows: their tag and text classes, and whether they are shown to screen readers.
+  function linesAfterRows(): string[] {
+    const after: string[] = [];
+    let next = (document.querySelector('dl') as HTMLElement).nextElementSibling;
+    for (let i = 0; i < 2 && next; i++, next = next.nextElementSibling) {
+      after.push(`${next.tagName} ${next.className.replace(/\b(invisible|text-dfx\w+-\d+)\b/g, '').trim()}`);
+    }
+    return after;
+  }
+
+  it('keeps the same two lines between the rows and the progress or the button in every stage', () => {
+    const pending = render(
+      <SparkMerchantPending testId="pending" progress={{ text: 'x', testId: 'progress', nothingSent: true }} />,
+    );
+    const before = linesAfterRows();
+    const [countdownPlace, boundPlace] = Array.from(document.querySelectorAll('dl ~ p')) as HTMLElement[];
+    // Nothing of it is shown or read before the invoice is checked.
+    expect(countdownPlace).toHaveAttribute('aria-hidden', 'true');
+    expect(countdownPlace.className).toContain('invisible');
+    expect(boundPlace).toHaveAttribute('aria-hidden', 'true');
+    pending.unmount();
+
+    const confirm = show();
+    expect(linesAfterRows()).toEqual(before);
+    confirm.unmount();
+
+    render(<SparkMerchantStatus shown={shown} paid={false} amountSat={21000} feeSat={12} totalSat={21012} />);
+    expect(linesAfterRows()).toEqual(before);
+    expect(screen.getByText(SPARK_MERCHANT_BOUND)).toBeVisible();
+    expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+  });
 });

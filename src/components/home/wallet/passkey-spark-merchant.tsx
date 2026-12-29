@@ -93,24 +93,38 @@ function merchantHeadline(t: Translate, totalSat: number | null | undefined, pen
   return pending ? null : undefined;
 }
 
+// The place of the countdown of the confirmation on the screens before and after it, at the same height, so that the
+// progress and the button keep their place; it shows nothing and is hidden from screen readers.
+function CountdownPlace({ t }: { t: Translate }): JSX.Element {
+  return (
+    <p aria-hidden="true" className="invisible text-center text-sm font-semibold tabular-nums">
+      {t(SPARK_MERCHANT_VALID, { time: sparkCountdown(0) })}
+    </p>
+  );
+}
+
 // The steady screen of a scan to pay before the device has checked an invoice: while the payment request is looked
 // up, while the device fetches the invoice itself and while the payment of that invoice is prepared. The receiver and
-// the figures are not known yet; the progress stands where the confirm button will be.
+// the figures are not known yet, except the amount of an invoice the device fetched and checked itself (`amountSat`);
+// the progress stands where the confirm button will be, below the place of the countdown and of the sentence about
+// the checked invoice, which the confirmation shows there.
 export function SparkMerchantPending({
   progress,
   receiver,
+  amountSat,
   testId,
   actions,
 }: {
   progress: SparkProgressProps;
   // The receiver as the device read it from the scanned text (the Lightning address or the link), if known.
   receiver?: string;
+  amountSat?: number;
   testId: string;
   actions?: ReactNode;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t: Translate = (key, values) => translate('screens/home', key, values);
-  const rows = merchantRows(t, locale, undefined, {}, true);
+  const rows = merchantRows(t, locale, undefined, { amountSat }, true);
   if (receiver) rows.push([t('To'), receiver]);
   return (
     <div className="grid gap-3" data-testid={testId}>
@@ -119,6 +133,10 @@ export function SparkMerchantPending({
         <SparkPaymentHeadline text={null} />
       </div>
       <SparkPaymentRows rows={rows} />
+      <CountdownPlace t={t} />
+      <p aria-hidden="true" className="invisible text-sm leading-[1.43]">
+        {t(SPARK_MERCHANT_BOUND)}
+      </p>
       <SparkProgress {...progress} />
       {actions}
     </div>
@@ -242,6 +260,8 @@ export function SparkMerchantStatus({
         <SparkPaymentHeadline text={merchantHeadline(t, totalSat, pending)} />
       </div>
       {rows.length > 0 ? <SparkPaymentRows rows={rows} /> : null}
+      <CountdownPlace t={t} />
+      <p className="text-sm leading-[1.43] text-dfxGray-800">{t(SPARK_MERCHANT_BOUND)}</p>
       {details}
       {paid ? (
         <p className="flex min-h-[52px] items-center justify-center text-center text-base font-semibold text-dfxBlue-800">

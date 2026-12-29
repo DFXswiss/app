@@ -61,12 +61,13 @@ export function SparkPaymentRows({ rows }: { rows: [string, SparkFact][] }): JSX
   );
 }
 
-// The headline of the payment, its total, or the bar while it is not known yet; `undefined` shows none.
+// The headline of the payment, its total, or the bar while it is not known yet; `undefined` shows none. The box is one
+// line of the total high plus its padding in both cases, so the rows below keep their place when the total arrives.
 export function SparkPaymentHeadline({ text }: { text: SparkFact | undefined }): JSX.Element | null {
   if (text === undefined) return null;
   return (
     <p
-      className="flex min-h-[1.1em] items-center justify-center pt-2 text-center text-[32px] font-bold leading-[1.1] tabular-nums text-dfxBlue-800"
+      className="flex min-h-[calc(1.1em+0.5rem)] items-center justify-center pt-2 text-center text-[32px] font-bold leading-[1.1] tabular-nums text-dfxBlue-800"
       data-testid="passkey-spark-payment-total"
     >
       {text === null ? <Unknown className="h-[28px] w-40 bg-dfxGray-300" /> : text}

@@ -3405,6 +3405,18 @@
       "description": "Scan to pay: the device could not ask the server of the payment request itself (owner decision D1), nothing signed"
     },
     {
+      "id": "scan-address-fetching",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching",
+      "description": "Scan to pay: a Lightning address of a third-party server while the device fetches its pay request itself (owner decision D2), on the screen of the merchant confirmation with receiver and figures as grey bars"
+    },
+    {
+      "id": "scan-address-fetching-long",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-long",
+      "description": "Scan to pay: the same after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
       "id": "scan-address-amount",
       "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-amount",

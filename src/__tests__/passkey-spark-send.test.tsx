@@ -153,7 +153,7 @@ import {
   PASSKEY_ERROR_SWAP_INTERRUPTED,
   PASSKEY_ERROR_SWAP_NOT_MINIMAL,
 } from '../components/home/wallet/passkey-error-text';
-import type { SendFiat } from '../components/home/wallet/passkey-fiat-value';
+import { FIAT_VALUE_DEBOUNCE_MS, type SendFiat } from '../components/home/wallet/passkey-fiat-value';
 import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
@@ -2355,7 +2355,7 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('names an entered amount as not known yet while it prepares: the app converts nothing', async () => {
+  it('shows a fiat amount as it was entered while it prepares, its sats and the price as not known yet: the app converts nothing', async () => {
     await show(
       spark({
         stage: 'checking',
@@ -2372,9 +2372,29 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
       'Price of 1 BTC',
       'Offer valid until',
     ]);
+    expect(row('Amount you entered')).toHaveTextContent('10.50 CHF');
     unknown('Amount');
-    unknown('Amount you entered');
     unknown('Price of 1 BTC');
+  });
+
+  it('shows an amount entered in sats while it prepares a payment whose code names none', async () => {
+    await show(
+      spark({ stage: 'preparing', request: { destination: SPARK_ADDRESS, amountSats: 5000 } } as Sending),
+      address,
+    );
+    expect(row('Amount')).toHaveTextContent('5000 sats');
+    unknown('Network fee');
+    unknown('Total');
+  });
+
+  it('shows the amount of the invoice the device fetched and checked while its payment is prepared', async () => {
+    await show(
+      spark({ stage: 'preparing', request: { lnurlInvoice: { bolt11: INVOICE, amountSats: 1200 } } } as Sending),
+    );
+    expect(row('Amount (sats)')).toHaveTextContent('1200 sats');
+    unknown('Network fee');
+    unknown('Total');
+    expect(screen.getByTestId('passkey-spark-merchant-unknown')).toBeInTheDocument();
   });
 
   it('names the receiver the device read from the scanned code while the request names none yet', async () => {
@@ -2405,6 +2425,35 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(row('Exchanged first')).toHaveTextContent('5000 sats');
     expect(screen.getByTestId('passkey-spark-send-swap-limit')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-spark-send-swapping').textContent).toBe(SPARK_SWAPPING);
+  });
+
+  it('keeps the value of the leaf swap the user saw after the yes, without asking wallet-api again', async () => {
+    const load = jest.fn().mockResolvedValue({ value: '4.00', testValue: false });
+    const fiat: SendFiat = { currency: 'CHF', load };
+    const sending = confirming({ swapSats: 5000 });
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice, fiat);
+    later(FIAT_VALUE_DEBOUNCE_MS);
+    await act(async () => undefined);
+    expect(screen.getByTestId('passkey-spark-send-swap-fiat')).toHaveTextContent('4.00');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    mockUsePasskeySpark.mockReturnValue(
+      holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
+    );
+    view.rerender(
+      <PasskeySparkSend
+        destination={invoice}
+        currency="CHF"
+        fiat={fiat}
+        networks={networks}
+        onBack={onBack}
+        onDone={onDone}
+      />,
+    );
+    expect(screen.getByTestId('passkey-spark-send-swap-fiat')).toHaveTextContent('4.00');
+    later(FIAT_VALUE_DEBOUNCE_MS);
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('says after about ten seconds of preparing that it takes longer than usual and that nothing has been sent', async () => {

@@ -3925,8 +3925,8 @@ interface SparkFixture {
       };
   // The device's own requests of a third-party Lightning address (owner decision D2, window.__dfxHandbookSparkLnurl):
   // the pay request answers and the invoice of the entered amount follows ('answers'), or the server cannot be asked
-  // from the browser ('unreachable').
-  lnurl?: 'answers' | 'unreachable';
+  // from the browser ('unreachable'), or the pay request does not answer while the case runs ('hold').
+  lnurl?: 'answers' | 'unreachable' | 'hold';
   // A followed send reads as not signed yet ('open'); absent, following it never ends.
   follow?: 'open';
   // The sends wallet-api lists as not final (GET /v1/wallet/spark/sends), as it answers them.
@@ -4257,13 +4257,15 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
       };
       (window as unknown as { __dfxHandbookSparkLnurl?: unknown }).__dfxHandbookSparkLnurl = {
         payRequest: () =>
-          spark.lnurl === 'unreachable'
-            ? Promise.reject(
-                Object.assign(new Error('The device could not ask the server of the payment request itself'), {
-                  code: 'spark-lnurl-unreachable',
-                }),
-              )
-            : Promise.resolve(payRequest),
+          spark.lnurl === 'hold'
+            ? new Promise(() => undefined)
+            : spark.lnurl === 'unreachable'
+              ? Promise.reject(
+                  Object.assign(new Error('The device could not ask the server of the payment request itself'), {
+                    code: 'spark-lnurl-unreachable',
+                  }),
+                )
+              : Promise.resolve(payRequest),
         invoice: (asked: typeof payRequest, amountSats: number) =>
           Promise.resolve({
             kind: asked.kind,
@@ -5468,6 +5470,29 @@ test.describe('Passkey scan to pay states', () => {
   // Owner decision D2, reversed flow: a Lightning address of a third-party server. wallet-api only classifies it; the
   // device fetches the pay request and the invoice of the entered amount itself (here scripted), and the send pays
   // exactly that invoice. The confirmation names the server; there is no fiat amount and no given name.
+  test('shows the screen of the confirmation while the device fetches the pay request itself', async ({ page }) => {
+    const view = await openLightning(page, { ...SPARK_RUNNING, lnurl: 'hold' }, SCAN_ADDRESS);
+    const fetching = view.getByTestId('passkey-spark-device-fetching');
+    await expect(fetching.getByRole('status')).toHaveText('Looking up the payment request…');
+    await expect(fetching.getByTestId('passkey-spark-merchant-unknown')).toBeVisible();
+    await expect(fetching.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-scan-address-fetching.png');
+  });
+
+  test('says after about ten seconds of the device fetching that it takes longer and that nothing has been sent', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const view = await openLightning(page, { ...SPARK_RUNNING, lnurl: 'hold' }, SCAN_ADDRESS);
+    const fetching = view.getByTestId('passkey-spark-device-fetching');
+    await expect(fetching.getByRole('status')).toContainText('Looking up the payment request…');
+    await page.clock.runFor(10_000);
+    await expect(fetching.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await shot(page, 'passkey-scan-address-fetching-long.png');
+  });
+
   test('shows the pay request the device fetched from a third-party server and asks the amount', async ({ page }) => {
     const view = await openLightning(page, { ...SPARK_RUNNING, lnurl: 'answers' }, SCAN_ADDRESS);
     const amount = view.getByTestId('passkey-spark-device-amount');

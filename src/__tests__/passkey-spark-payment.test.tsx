@@ -52,6 +52,20 @@ describe('useLongWait', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('clears the pending timer of a stage it leaves early and of a view that is gone before the time is up', () => {
+    const { result, rerender, unmount } = renderHook(({ key }) => useLongWait(key), { initialProps: { key: 'a' } });
+    wait(SPARK_WAIT_LONG_MS - 1);
+    rerender({ key: 'b' });
+    // Only the timer of the new stage runs: the old one would make stage b long at once.
+    expect(jest.getTimerCount()).toBe(1);
+    wait(1);
+    expect(result.current).toBe(false);
+    wait(SPARK_WAIT_LONG_MS - 2);
+    expect(result.current).toBe(false);
+    unmount();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('is ten seconds by default', () => {
     expect(SPARK_WAIT_LONG_MS).toBe(10_000);
   });
@@ -131,6 +145,9 @@ describe('the facts of the payment', () => {
     expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent(SPARK_NOT_KNOWN);
     // The same line, so nothing below it moves when the total comes.
     expect(screen.getByTestId('passkey-spark-payment-total').className).toBe(known);
+    // One line of the total plus the padding, also around the lower bar.
+    expect(known).toContain('min-h-[calc(1.1em+0.5rem)]');
+    expect(known).toContain('pt-2');
     view.rerender(<SparkPaymentHeadline text={undefined} />);
     expect(screen.queryByTestId('passkey-spark-payment-total')).not.toBeInTheDocument();
   });

@@ -61,7 +61,7 @@ import type { Browser, Locator, Page, Route } from '@playwright/test';
 import jsQR from 'jsqr';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
-import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
+import { allowHostedNames, HOSTED, pageApiFetch } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
 import { chooseDeskAction, expectDesk, loginWallet, reloadUntilShown } from './fixtures/passkey-wallet';
 import {
@@ -416,7 +416,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const since = requests.length;
     await showOnCamera(invoice.invoice);
     await scan(page);
-    await scannedOffer(page);
+    const offer = await scannedOffer(page);
     // The confirming click asks the wallet password; the device checks it and signs the challenge bound to the send.
     await page
       .getByTestId(/^passkey-spark-(send|merchant)-confirm$/)
@@ -424,10 +424,22 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       .click();
     const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
     await expect(prompt).toBeVisible({ timeout: 30_000 });
+    // The same steady payment screen as a passkey account's: behind the prompt the confirmed total stays, and the
+    // password step is the progress in the place of the button, in the words of the password.
+    const payment = page.getByTestId('passkey-spark-send-payment');
+    await expect(payment.getByTestId('passkey-spark-payment-total')).toHaveText(`${offer.total} sats`);
+    await expect(payment.getByTestId('passkey-spark-unknown')).toHaveCount(0);
+    await expect(page.getByTestId('passkey-spark-send-verifying')).toContainText(
+      'Enter the password of your wallet to confirm this payment.',
+    );
+    await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
     await prompt.getByLabel('Password', { exact: true }).fill(password);
     await prompt.getByRole('button', { name: 'Confirm', exact: true }).click();
     const end = await sparkSendEnd(page);
     expect(end.outcome).toBe('published');
+    const done = page.getByTestId('passkey-spark-send-done');
+    await expect(done.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(done.getByTestId('passkey-spark-unknown')).toHaveCount(0);
     // The confirmation of the send is the account's password proof, checked by wallet-api before the device signs.
     expect(statuses(requests, since, CONFIRM).filter((status) => status < 300)).toHaveLength(1);
     expect(statuses(requests, since, SIGNATURE).filter((status) => status < 300)).toHaveLength(1);
@@ -720,7 +732,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
 
 /**
  * Holds the real answer of the first `method` request to the API path `path`: the request reaches the real API
- * unchanged (route.fetch), only its answer reaches the page once the case releases it, so the case sees the stage that
+ * unchanged (route.fetch with pageApiFetch), only its answer reaches the page once the case releases it, so the case sees the stage that
  * waits for it (the same intervention as fixtures/wallet-buy.ts). `reached` says whether the request was sent.
  */
 async function holdAnswer(
@@ -731,19 +743,25 @@ async function holdAnswer(
   let open!: () => void;
   const released = new Promise<void>((resolve) => (open = resolve));
   let taken = false;
+  let fulfilled: Promise<void> = Promise.resolve();
   const matcher = (url: URL) => path.test(url.pathname);
   const handler = async (route: Route) => {
     if (taken || route.request().method() !== method) return route.fallback();
     taken = true;
-    const response = await route.fetch();
-    await released;
-    await route.fulfill({ response });
+    fulfilled = (async () => {
+      // This process does not resolve the hosted API names: pageApiFetch sends the request where tls-edge would.
+      const response = await route.fetch(pageApiFetch(route.request()));
+      await released;
+      await route.fulfill({ response });
+    })();
+    await fulfilled;
   };
   await page.route(matcher, handler);
   return {
     reached: () => taken,
     release: async () => {
       open();
+      await fulfilled;
       await page.unroute(matcher, handler);
     },
   };

@@ -1090,12 +1090,16 @@ und Vorbereiten, bei der Bestätigung, bei Passkey oder Passwort, beim Tausch, b
 Endstatus. Was noch nicht bekannt ist (während der Vorbereitung Gebühr, Gesamtbetrag und Angebotsdauer), steht als
 grauer Balken in der Höhe des Werts, ohne Ziffer; ein Screenreader liest **Not known yet**. Gezeigt wird nur, was das
 Gerät gelesen oder wallet-api geantwortet hat: während der Vorbereitung der Empfänger der Anfrage (sonst der, den das
-Gerät im gescannten Text las) und der Betrag einer Rechnung, die ihn nennt; nach der Bestätigung die bestätigten
+Gerät im gescannten Text las), der Betrag einer Rechnung, die ihn nennt, oder der in Sats eingegebene Betrag, und ein
+in Fiat eingegebener Betrag unter **Amount you entered** so, wie du ihn eingegeben hast (seine Sats und **Price of 1
+BTC** bleiben graue Balken, bis wallet-api sie nennt); nach der Bestätigung die bestätigten
 Werte, die das Gerät genau so signiert; im Endstatus Betrag und Gebühr, wie wallet-api sie zur Zahlung gespeichert
 hat, und den bestätigten Gesamtbetrag nur, solange beide gleich den bestätigten sind. Die App rechnet nichts um. Den
 Fortschritt zeigt die Seite an der Stelle von **Confirm and send**: ein Drehsymbol mit dem Text der Stufe
 (**Preparing the payment…**, **Confirm with your passkey…**, **Exchanging sats with the service provider…**,
-**Sending…**), als Status angesagt. Die Schaltfläche selbst erscheint im Schritt der Bestätigung und bleibt deaktiviert,
+**Sending…**), als Status angesagt. Ein E-Mail-Konto bekommt dieselbe Seite; an der Stelle von **Confirm with your
+passkey…** steht dort **Enter the password of your wallet to confirm this payment.**, während der Passwortdialog
+offen ist. Die Schaltfläche selbst erscheint im Schritt der Bestätigung und bleibt deaktiviert,
 solange Betrag, Gebühr oder Gesamtbetrag fehlt oder, bei einer Abfrage oder einer vom Gerät geholten Rechnung, das Gerät
 sie nicht geprüft hat. Dauert eine Stufe etwa 10 Sekunden, steht darunter **This is taking longer than usual.**, vor
 deiner Bestätigung zusätzlich **Nothing has been sent.**; nach der Bestätigung nie. Endet die Zahlung, steht an
@@ -1112,7 +1116,10 @@ derselben Stelle **Payment sent** (nur für den Endstatus `published`) oder der 
 Bei Scan to pay gilt dasselbe auf der Seite der Händlerbestätigung: Während wallet-api oder das Gerät die
 Zahlungsanforderung abfragt (**Looking up the payment request…**) und die Zahlung vorbereitet wird, stehen Empfänger,
 Gesamtbetrag, **Amount (sats)**, **Network fee** und **Total** als graue Balken und **To** mit dem Link oder der
-Lightning-Adresse, wie das Gerät sie las; nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
+Lightning-Adresse, wie das Gerät sie las; wird die Zahlung einer Rechnung vorbereitet, die das Gerät selbst geholt und
+geprüft hat, steht unter **Amount (sats)** schon deren Betrag. Zwischen den Zeilen und dem Fortschritt bleibt der Platz
+von **Valid for …** und des Satzes zur geprüften Rechnung frei, damit Fortschritt und Schaltfläche an derselben Stelle
+stehen; nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
 der Fiat-Betrag des Rechnungstexts und der Server an ihrem Platz, mit **Paying …** an der Stelle der Schaltfläche und
 am Ende **Paid to …**. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
 earlier payment is being closed.**) oder endet (**The earlier payment is on its way.**), steht das als Karte mit
@@ -1120,6 +1127,8 @@ Fortschritt und dem Satz, wie es weitergeht (**Then you can go on with this paym
 first. Then you can go on with this payment.**).
 
 ![Scan to pay während der Abfrage: Empfänger und Werte als graue Balken, der Link wie gescannt, der Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-looking-chromium-linux.png)
+
+![Scan to pay einer Lightning-Adresse eines fremden Servers, während das Gerät die Zahlungsanforderung selbst holt: dieselbe Seite mit grauen Balken und dem Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-address-fetching-chromium-linux.png)
 
 ![Scan to pay nach der Bestätigung: die geprüfte Beschreibung und die bestätigten Werte an ihrem Platz, «Paying …» an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-scan-paying-chromium-linux.png)
 
