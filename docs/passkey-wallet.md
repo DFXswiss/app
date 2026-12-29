@@ -1118,7 +1118,8 @@ Zahlungsanforderung abfragt (**Looking up the payment request…**) und die Zahl
 Gesamtbetrag, **Amount (sats)**, **Network fee** und **Total** als graue Balken und **To** mit dem Link oder der
 Lightning-Adresse, wie das Gerät sie las; wird die Zahlung einer Rechnung vorbereitet, die das Gerät selbst geholt und
 geprüft hat, steht unter **Amount (sats)** schon deren Betrag; nach der Eingabe eines Betrags steht dort während der
-Abfrage der eingegebene Betrag. Zwischen den Zeilen und dem Fortschritt bleibt der Platz von **Valid for …** und des
+Abfrage der eingegebene Betrag, und holt das Gerät die Rechnung einer Zahlungsanforderung mit genau einem Betrag, steht
+dort dieser Betrag schon vor der Prüfung der Rechnung. Zwischen den Zeilen und dem Fortschritt bleibt der Platz von **Valid for …** und des
 Satzes zur geprüften Rechnung frei; Zeilen, die erst die geprüfte Rechnung nennt (Fiat-Betrag des Rechnungstexts,
 Server), und die Sätze unter der Bestätigung können den Fortschritt noch verschieben. Nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
 der Fiat-Betrag des Rechnungstexts und der Server an ihrem Platz, mit **Paying …** an der Stelle der Schaltfläche und

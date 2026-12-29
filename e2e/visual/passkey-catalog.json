@@ -3333,6 +3333,12 @@
       "description": "Scan to pay: the same after about ten seconds: This is taking longer than usual. Nothing has been sent."
     },
     {
+      "id": "scan-looking-amount",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking-amount",
+      "description": "Scan to pay: after Continue, while wallet-api's lookup asks for the invoice of the entered amount: the entered sats under Amount (sats), receiver, fee and total as grey bars"
+    },
+    {
       "id": "scan-slow",
       "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-slow",
@@ -3427,6 +3433,18 @@
       "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-long",
       "description": "Scan to pay: the same after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
+      "id": "scan-address-fetching-amount",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-amount",
+      "description": "Scan to pay: a Lightning address of a third-party server after Continue, while the device fetches the invoice of the entered amount: the entered sats under Amount (sats), receiver, fee and total as grey bars"
+    },
+    {
+      "id": "scan-address-fetching-single",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-single",
+      "description": "Scan to pay: a pay request of exactly one amount while the device fetches its invoice, without an entry: that amount under Amount (sats), receiver, fee and total as grey bars"
     },
     {
       "id": "scan-address-amount",

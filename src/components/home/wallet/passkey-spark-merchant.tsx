@@ -105,8 +105,9 @@ function CountdownPlace({ t }: { t: Translate }): JSX.Element {
 
 // The steady screen of a scan to pay before the device has checked an invoice: while the payment request is looked
 // up, while the device fetches the invoice itself and while the payment of that invoice is prepared. The receiver and
-// the figures are not known yet, except the amount of an invoice the device fetched and checked itself (`amountSat`);
-// the progress stands where the confirm button will be, below the place of the countdown and of the sentence about
+// the figures are not known yet, except `amountSat`: the sats the current lookup or device fetch requests (an entered
+// amount, or the one amount of a pay request with a single amount) and, while preparing, the amount of the invoice the
+// device checked itself; the progress stands where the confirm button will be, below the place of the countdown and of the sentence about
 // the checked invoice, which the confirmation shows there.
 export function SparkMerchantPending({
   progress,
