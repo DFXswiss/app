@@ -2,8 +2,8 @@
  * The total balance of the run's new DFX Web Wallet (fixture `runWallet`, fixtures/environment.ts), against the
  * environment's own services: Reload data (Settings › Help, a read) asks wallet-api again, and the test fails unless
  * GET /v1/wallet/portfolio answers a 2xx and the card then shows zero in the display currency. wallet-api answers 503
- * PricesNotSynced until its price source stored a price; that answer is asked again for up to 30 s, then the test
- * fails naming it (wallet-api has no price). Only a desk that says it shows no total (no network on Mainnet, a test
+ * PricesNotSynced until its price source stored a price; after that answer the test listens for up to 30 s to the
+ * app's own repeats, then fails naming it (wallet-api has no price). Only a desk that says it shows no total (no network on Mainnet, a test
  * chain) skips it. wallet-desk.spec.ts checks the state of the total on the desk (an amount, Syncing… or Not available
  * yet); this file checks the amount.
  *
@@ -46,15 +46,16 @@ test.describe('DFX Web Wallet: the total balance', () => {
         'this build runs on a test chain under Mainnet, so the desk shows no total',
       );
       // The app asks wallet-api for the total only when the desk loads, so a wait on the screen proves nothing: Reload
-      // data (a read) asks again, and the answer to GET /v1/wallet/portfolio decides. A 503 PricesNotSynced is asked
-      // again for up to PRICES_MS. One reload runs until the app's own repeats of a 503 end (up to 30 s,
-      // reloadPortfolio), so the test may take longer than the 60 s of the run's other tests.
+      // data (a read) asks again, and the answer to GET /v1/wallet/portfolio decides. After a 503 PricesNotSynced the
+      // app asks again by itself, with a growing pause; the test only listens to those answers for up to PRICES_MS
+      // and clicks no second reload: each reload starts the app's repeats anew, and a dev trial with repeated reloads
+      // ran into wallet-api's 429 PortfolioRateLimited. The reload may take up to 30 s (reloadPortfolio), so the test
+      // may take longer than the 60 s of the run's other tests.
       test.setTimeout(90_000);
       const started = Date.now();
       let answer = await reloadPortfolio(page);
-      while (answer.status === 503 && answer.code === 'PricesNotSynced' && Date.now() - started < PRICES_MS) {
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
-        answer = await reloadPortfolio(page);
+      if (answer.status === 503 && answer.code === 'PricesNotSynced') {
+        answer = await laterPortfolioAnswer(page, answer, started + PRICES_MS);
       }
       if (answer.status < 200 || answer.status >= 300) {
         throw new Error(
@@ -68,6 +69,36 @@ test.describe('DFX Web Wallet: the total balance', () => {
     },
   );
 });
+
+/** The status and code of an answer of wallet-api's portfolio. */
+async function portfolioAnswer(response: Response): Promise<{ status: number; code: unknown }> {
+  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+  return { status: response.status(), code: body?.code ?? null };
+}
+
+/**
+ * The answers of GET /v1/wallet/portfolio the app sends by itself after a 503 PricesNotSynced, until one is no longer
+ * that 503 or `until` (a time) passed: the last answer, or `last` where none came.
+ */
+async function laterPortfolioAnswer(
+  page: Page,
+  last: { status: number; code: unknown },
+  until: number,
+): Promise<{ status: number; code: unknown }> {
+  let answer = last;
+  while (answer.status === 503 && answer.code === 'PricesNotSynced' && Date.now() < until) {
+    const response = await page
+      .waitForResponse(
+        (candidate) =>
+          candidate.request().method() === 'GET' && new URL(candidate.url()).pathname.endsWith('/v1/wallet/portfolio'),
+        { timeout: Math.max(1, until - Date.now()) },
+      )
+      .catch(() => null);
+    if (response === null) break;
+    answer = await portfolioAnswer(response);
+  }
+  return answer;
+}
 
 /**
  * Settings › Help › Reload data, then the sheet closed again: the status and code of wallet-api's last answer to
@@ -105,6 +136,5 @@ async function reloadPortfolio(page: Page): Promise<{ status: number; code: unkn
   await expect(sheet).toHaveCount(0);
   const [response] = answers.slice(-1);
   if (response === undefined) return { status: 0, code: 'no GET /v1/wallet/portfolio answered within 30 s' };
-  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
-  return { status: response.status(), code: body?.code ?? null };
+  return portfolioAnswer(response);
 }
