@@ -1327,9 +1327,8 @@ sign-in, and to /buy once that target expired`) sets the role `VipPartner` of th
   meanwhile and lets the request go on unchanged. A green run does not prove how an account becomes a VipPartner or a
   real wait of 30 minutes; it proves that the page reads the target again after the DFX sign-in.
 - **The partner onboarding-fee full-stack cases write the role, the ref and the starting status
-  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the VipPartner wallet's role (and, for the refusal
-  case, the legacy `Partner` wallet's role) by SQL (via `loginAs`), writes the VipPartner's `ref` by SQL and restores
-  it afterwards, sets the customer's status to `NA` by SQL, for the conflict case and the customer-overview case
+  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the VipPartner wallet's role
+  by SQL (via `loginAs`), writes the VipPartner's `ref` by SQL and restores it afterwards, sets the customer's status to `NA` by SQL, for the conflict case and the customer-overview case
   writes a customer's `usedRef` to another ref by SQL, and for the names cases writes the customers' `firstname`,
   `surname` and `organizationName` and, for the staff names cases, a `ref` of the Admin and SuperAdmin wallets
   (restored afterwards) by SQL. A green run does not prove how an account becomes a VipPartner, how a

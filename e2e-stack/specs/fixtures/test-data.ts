@@ -20,10 +20,10 @@ export const ROLE_WALLET_INDEX = {
   Support: 4,
   Marketing: 5,
   RealUnit: 6,
-  Partner: 7,
+  // 7 is free: it belonged to a role the API no longer has (DFXswiss/backend#7348).
   Debug: 8,
   SuperAdmin: 9,
-  // The role of the onboarding-fee dashboard; `Partner` above is the legacy role value, which the API refuses there.
+  // The role of the onboarding-fee dashboard.
   VipPartner: 10,
 } as const;
 
