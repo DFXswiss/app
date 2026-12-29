@@ -13,6 +13,8 @@ import './e2e-stack-app-builds.test.mjs';
 import './e2e-stack-no-deps-starts.test.mjs';
 // The build of the same harness with one switch off (images/frontend-pages/switch-off.mjs), run by the same step.
 import './e2e-stack-switch-off.test.mjs';
+// The report of the switches and the skipped cases of a whole run of the same harness, run by the same step.
+import './e2e-stack-switch-report.test.mjs';
 // The switch set of a run of the same harness, refused where it cannot be built, run by the same step.
 import './e2e-stack-switch-set.test.mjs';
 

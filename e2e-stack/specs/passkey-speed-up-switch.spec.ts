@@ -12,16 +12,16 @@
  * - Off (STG's profile: the isolated loc build of STG's profile, `frontend-locstg` against `wallet-api-locstg`, whose
  *   switches are those of `wallet-api-stg`, where `bitcoinSpeedUp` is off in wallet-api `develop`, with BitcoinRegtest
  *   and its own sync service, as passkey-transaction-confirmation.spec.ts uses it; the STG build itself runs Bitcoin
- *   mainnet, which no chain of the sandbox serves). The case needs the merged history: the app switch
- *   `walletBusinessHistory`, on in the test switch set, and wallet-api's `dfxHistory` on and `opaqueHistoryIds` off in
- *   STG's profile.
+ *   mainnet, which no chain of the sandbox serves). The pages of the
+ *   incoming payment follow wallet-api's `dfxHistory` in STG's profile with the app switch `walletBusinessHistory` (both
+ *   on: the merged history), and its `opaqueHistoryIds` with the app switch `walletOpaqueTxIds` (both on: opaque links).
  *   A real unconfirmed outgoing payment: its history row reads «Sent, waiting for confirmation», never «Speeding up…»,
  *   and opens its Bitcoin page (the hand-off of a payment wallet-api still sends), which shows its transaction ID and
  *   nothing of a speed-up, also after a reload with a history state and stored values that name one and after a link
- *   with such parameters. A real unconfirmed incoming one: its pending entry opens the merged history's own page
- *   («Received», the txid under «Chain transactions»), because with the switch off nothing is handed to the Bitcoin
- *   page; and its txid route falls back to the Bitcoin page («Received Bitcoin», that transaction ID). Neither page
- *   shows Speed up, a reason, a state, a pair of transactions, a review or the incoming hint, nothing of a speed-up is
+ *   with such parameters. A real unconfirmed incoming one: with the merged history its pending entry opens that
+ *   history's own page («Received», the txid under «Chain transactions»), because with the switch off nothing is handed
+ *   to the Bitcoin page, and without it the Bitcoin page; its txid route shows the Bitcoin page («Received Bitcoin»,
+ *   that transaction ID), or with opaque links the wallet home in its place. None of these pages shows Speed up, a reason, a state, a pair of transactions, a review or the incoming hint, nothing of a speed-up is
  *   stored, and no request goes to wallet-api's speed-up routes (`.../outgoing/:txid/speed-up`,
  *   `.../incoming/:txid/speed-up`). It skips, saying so, when that wallet-api has the switch on.
  *   It is declared only for the test switch set: STG's profile offers one network, BitcoinRegtest, which a build of
@@ -37,7 +37,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { runSwitchSet } from './fixtures/feature-switches';
-import { followWalletApiFeature } from './fixtures/follow-switch';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { ensureConfirmedCoins, inMempool, keepOutOfBlocks, payAtRate } from './fixtures/mempool';
 import {
@@ -298,32 +298,52 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
           sessionStorage.removeItem('speedUp');
         });
 
-        // The incoming payment, opened as on develop. The isolated loc build of STG's profile has the merged history on
-        // (walletBusinessHistory of the test switch set, wallet-api's dfxHistory in STG's profile): with bitcoinSpeedUp
-        // off its pending entry hands nothing to the Bitcoin page (pendingBitcoinRow, passkey-desk.tsx openHistoryRow) and opens the merged history's own page
-        // of the entry (passkey-business-detail.tsx): «Received», the parent under «Chain transactions».
+        // The incoming payment. With the merged history (the app switch walletBusinessHistory and wallet-api's dfxHistory)
+        // and bitcoinSpeedUp off, its pending entry hands nothing to the Bitcoin page (pendingBitcoinRow,
+        // passkey-desk.tsx openHistoryRow) and opens the merged history's own page of the entry
+        // (passkey-business-detail.tsx): «Received», the parent under «Chain transactions». Without the merged history
+        // the row opens the Bitcoin page.
+        const businessHistory = followSwitch('walletBusinessHistory');
+        const merged = followWalletApiFeature(stg, 'dfxHistory') && businessHistory;
         await page.getByRole('button', { name: 'Back', exact: true }).click();
         await expectDesk(page);
         const incoming = incomingRow(page);
         await showHistoryRow(page, incoming, 180_000);
         await incoming.first().click();
-        await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
-          timeout: 30_000,
-        });
-        await expect(
-          page.getByRole('region', { name: 'Chain transactions' }).getByText(parent, { exact: true }),
-        ).toBeVisible({ timeout: 30_000 });
-        await expectNothingOfSpeedUp(page, speedUpRequests);
+        if (merged) {
+          await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
+            timeout: 30_000,
+          });
+          await expect(
+            page.getByRole('region', { name: 'Chain transactions' }).getByText(parent, { exact: true }),
+          ).toBeVisible({ timeout: 30_000 });
+          await expectNothingOfSpeedUp(page, speedUpRequests);
+        } else {
+          await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({
+            timeout: 30_000,
+          });
+          await expectNoSpeedUp(page, speedUpRequests, parent);
+        }
 
-        // Its txid route: the merged history holds no such id (its chain entries are `c-<network>-<txid>`), and the
-        // isolated loc build of STG's profile has no opaque links (wallet-api's opaqueHistoryIds off in STG's profile), so the page falls back to the Bitcoin page
-        // of the incoming payment (connect-passkey.tsx): there, too, nothing of a speed-up.
+        // Its txid route (connect-passkey.tsx). Without opaque links (the app switch walletOpaqueTxIds or wallet-api's
+        // opaqueHistoryIds off) it shows the Bitcoin page of the incoming payment, also with the merged history, which
+        // holds no such id (its chain entries are `c-<network>-<txid>`): there, too, nothing of a speed-up. With opaque
+        // links the Bitcoin page does not look the txid up, and the wallet home replaces the old link.
+        const opaqueSwitch = followSwitch('walletOpaqueTxIds');
+        const opaque = followWalletApiFeature(stg, 'opaqueHistoryIds') && opaqueSwitch;
         await page.goto(`${url.origin}/wallet/tx/${parent}`);
         await signInAfterOpening(page);
-        await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({
-          timeout: 60_000,
-        });
-        await expectNoSpeedUp(page, speedUpRequests, parent);
+        if (opaque) {
+          await expect(page).toHaveURL(/\/wallet\/?(\?.*)?$/, { timeout: 60_000 });
+          await expectDesk(page);
+          await expect(page.getByRole('heading', { level: 1, name: /^Received( Bitcoin)?$/ })).toHaveCount(0);
+          await expectNothingOfSpeedUp(page, speedUpRequests);
+        } else {
+          await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({
+            timeout: 60_000,
+          });
+          await expectNoSpeedUp(page, speedUpRequests, parent);
+        }
 
         // No key of localStorage or sessionStorage names a speed-up.
         const stored = await page.evaluate(() =>

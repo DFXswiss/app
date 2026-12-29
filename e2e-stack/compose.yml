@@ -57,9 +57,11 @@ services:
       # Overrides DISABLED_PROCESSES of env/api.env as a whole (environment wins over env_file), so it carries the full
       # list: Scorechain, UserDataRiskStatus, Buy, Sell, SupportDebug, which opens POST /v1/support/debug for the staff
       # page /support/debug (support-debug.spec.ts switches it off once on purpose through the disabledProcess
-      # setting), and three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
-      # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
-      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
+      # setting), and four for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
+      # switch of the Lightning chain, PaymentAddressPool the minute job that fills
+      # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy), and
+      # BuyFiatOutput the payout step of a sale: a link on a sell route has a quote only while it is on (backend
+      # PaymentQuoteService.getSaleDecision). It runs no job here: its steps belong to the jobs of BuyFiat, which stays off.
       # RealUnitCustomerExport is no payment-link process: it is the request gate of the RealUnit customer export
       # (GET /v1/realunit/compliance/customers/export). FiatBalance is the request gate of the fiat balance routes
       # under /v1/fiatBalance (fiat-balance.spec.ts; it needs the DFX API's feature fiatBalance)
@@ -70,7 +72,7 @@ services:
       # kyc-tax-residence.spec.ts takes it out of that setting for its own cases and writes it back. Its hourly job
       # (KycTaxResidenceInvitation), its review job (Kyc) and its mails (KycMail) stay off.
       # env/api.env carries the same list; change both together.
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the
@@ -114,7 +116,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:
@@ -149,7 +151,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:
@@ -188,7 +190,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:
@@ -226,7 +228,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence"
     networks:
       - sandbox
     depends_on:

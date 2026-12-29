@@ -506,7 +506,7 @@ the harness" there).
 ### The wallet networks wallet-api offers
 
 `specs/passkey-wallet-networks.spec.ts` (loc build, wallet-api's `loc` profile: one network on Mainnet) and
-`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: several networks per mode) read `networks` of
+`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: the networks of each mode) read `networks` of
 GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
 a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
 
@@ -704,9 +704,12 @@ The API's `loc` configuration switches `paymentLinks` and `lightning` on, as pro
 Lightning stays off in its `sellBlockchains`, so `GET /v1/route` lists a payment link's Lightning route only under
 its payment links, not as a sell route), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
 `DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
-instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
-needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
-payment addresses. No payment is settled: the jobs that confirm and forward payments stay off. The public
+instead of passing on it. The `Lightning` process is on as well, and `PaymentAddressPool` fills the pool of per-quote EVM
+payment addresses. The API offers a method only when the payment can be settled (DFXswiss/backend#7310): a link on a
+sell route needs the payout step of a sale, the process `BuyFiatOutput`, and offers only the chains of
+`sellBlockchains`, so its quote has no Lightning method in `loc`. Without `!BuyFiatOutput` it has no quote at all and
+`/pl` shows no payment details. No payment is settled: the jobs that confirm and forward payments stay off, and so do
+those of `BuyFiat`, the only ones that run the steps of `BuyFiatOutput`. The public
 screens `/invoice` and `/stickers` find a route, and `/pl` with invoice parameters gets its payment
 (`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
 `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
@@ -751,8 +754,8 @@ without the custody routes runs only while they are not mounted. The flags are t
   risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
-  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
+  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning`,
+  `PaymentAddressPool` and `BuyFiatOutput` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
   `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`) and `KycTaxResidence`
   for the request side of the tax self-certification, which `scripts/up.sh` switches off again at runtime (section
   above; the comment there names each with its reason). When you change it,
@@ -1132,8 +1135,9 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
    (`--shard=<n>/<total>`).
 4. `Full-stack E2E` merges the shard reports into one HTML report (artifact `full-stack-e2e-report`), runs the
-   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), writes the commit table into the job
-   summary and passes only when every part passed.
+   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), runs the switch report over the merged JSON
+   report (`scripts/switch-report.mjs`), writes the commit table into the job summary and passes only when every part
+   passed.
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.
 
