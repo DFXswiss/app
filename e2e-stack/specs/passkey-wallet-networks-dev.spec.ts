@@ -193,7 +193,8 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
     // The stored mode Mainnet (no Expert mode yet): its offered networks, as the pages of the networks while
     // walletExpertMode is on or Mainnet has at most one and no Ethereum address, else as the choice of their families
     // (networkPages of passkey-desk.tsx).
-    const bitcoin = switchOn('walletGlassDesign') && networks.Bitcoin === true;
+    const bitcoinOn = families.bitcoin === true && networks.Bitcoin === true;
+    const bitcoin = switchOn('walletGlassDesign') && bitcoinOn;
     const ethereum = families.evm === true && networks.Ethereum === true;
     if (mainnet.length === 0 && !ethereum) {
       // Mainnet offers nothing: the wallet shows the networks of Testnet, or that there is none.
@@ -224,7 +225,7 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
       await expect(sendNetworks).toHaveAttribute('data-mode', 'mainnet', { timeout: 30_000 });
       await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
       await expect(page.getByTestId('passkey-link-unavailable')).toHaveCount(0);
-      if (networks.Bitcoin === true) {
+      if (bitcoinOn) {
         await expect(sendNetworks).toHaveAttribute('data-network', 'bitcoin');
       } else {
         await expect(page.getByTestId('passkey-send-unavailable')).toHaveText(
