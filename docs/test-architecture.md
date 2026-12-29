@@ -2526,8 +2526,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
   `e2e-stack/specs/passkey-wallet-networks-dev.spec.ts` runs on the DEV build against wallet-api with its `dev`
-  profile, where several networks per mode are offered, and checks the network choice, the stored mode and links to
-  the other mode's networks against `networks` of the config answer the app loads. It follows the switch
+  profile and checks the network choice, the stored mode and links to the other mode's networks against `networks` of
+  the config answer the app loads: a choice for several networks of a mode, the deposit view at once for one. It follows the switch
   `walletExpertMode` of the switch set of the run: while that is off, Receive offers the families of the same networks,
   the settings offer no mode, and the case ends on Mainnet. Its loc counterpart
   `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet: a build of the test switch set serves
@@ -2588,7 +2588,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
   `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
   only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. They follow
-  wallet-api's `waystoneWelcomeGrant` (off: the same registration, no grant in the database or the history) and the app
+  wallet-api's `waystoneWelcomeGrant` (off: the same registration, no new grant and none in the history; the earlier
+  grant of the hard cut stays in the database), its features `waystoneRegtest` and `walletSettings` and its network
+  `Waystone` (one off: wallet-api refuses the route, and the case proves that Waystone is out of reach) and the app
   switch `walletReload` (off: nothing is restored, and the visitor signs in again, the e-mail account with its address
   and password). Any other run
   declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet

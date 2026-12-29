@@ -78,7 +78,14 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { openInApp } from './fixtures/business-history';
-import { depositAddress, enterTestnet, historyRows, switchExpertModeOn, testnetRow } from './fixtures/expert-mode';
+import {
+  depositAddress,
+  enterTestnet,
+  historyRows,
+  switchExpertModeOn,
+  testnetNetworks,
+  testnetRow,
+} from './fixtures/expert-mode';
 import { emailLoginOn, USE_EMAIL } from './fixtures/email-login';
 import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
@@ -107,6 +114,7 @@ import { expectWalletFeatureDisabled } from './fixtures/switch-off';
 import {
   resetWalletLink,
   walletAccountOfCredential,
+  walletApiAsk,
   walletApiFeatures,
   waystoneAddresses,
   waystoneGrants,
@@ -289,8 +297,8 @@ async function accountOffered(page: Page, kind: Kind, name: string): Promise<boo
 
 /**
  * Whether wallet-api in DEV serves what the registration needs, followed and recorded: its live Waystone routes
- * (waystoneRegtest) and the stored mode Testnet (walletSettings). A feature that is off refuses its route, which this
- * proves; the case ends there.
+ * (waystoneRegtest), its network Waystone (a switch of its own) and the stored mode Testnet (walletSettings). What is off
+ * refuses its route, which this proves; the case then proves that Waystone is out of reach (expectWaystoneOutOfReach).
  */
 async function waystoneServed(): Promise<boolean> {
   const features = await walletApiFeatures('dev');
@@ -298,7 +306,69 @@ async function waystoneServed(): Promise<boolean> {
   const settings = followWalletApiFeature(features, 'walletSettings');
   if (!waystone) await expectWalletFeatureDisabled([{ method: 'GET', path: `${LIVE}account` }], 'dev');
   if (!settings) await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
-  return waystone && settings;
+  const network = (await testnetNetworks()).includes('waystone');
+  test.info().annotations.push({ type: 'wallet-api network', description: `Waystone=${network ? 'on' : 'off'}` });
+  if (waystone && !network) {
+    expect(await walletApiAsk('GET', `${LIVE}account`, 'dev')).toEqual({ status: 403, code: 'WalletNetworkDisabled' });
+  }
+  return network && settings;
+}
+
+/**
+ * A new wallet of `kind` where Waystone is out of reach, because the build or its switch set offers none or because
+ * wallet-api does not serve what it needs: the wallet names it nowhere as available, asks wallet-api's live Waystone
+ * routes for nothing, and wallet-api holds no address and no grant of it.
+ */
+async function expectWaystoneOutOfReach(page: Page, kind: Kind): Promise<void> {
+  await allowHostedNames(page);
+  const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
+  const live = recordLive(page);
+
+  // The network is up: only the app or a switch of wallet-api keeps Waystone away.
+  await whileWalletApiDevWaystone(() =>
+    withWaystoneNetworkUp(async () => {
+      await openWalletAt(page, ORIGIN);
+      const { accountId } = await createWallet(page, kind, device, `E2E Waystone not offered ${kind}`);
+
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await expect(settings).toBeVisible();
+      await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(
+        testSwitch('walletExpertMode') ? 1 : 0,
+      );
+      await page.keyboard.press('Escape');
+      await expect(settings).toHaveCount(0);
+
+      // A link to Waystone inside the app: the page has read wallet-api's networks, names Waystone and refuses it.
+      await openInApp(page, '/wallet/receive?network=waystone');
+      await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
+        'Waystone is not available for this wallet right now.',
+        { timeout: 60_000 },
+      );
+      await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
+      await openInApp(page, '/wallet');
+      await expectDesk(page);
+      await expect(testnetRow(page, 'waystone')).toHaveCount(0);
+      if (testSwitch('walletExpertMode')) {
+        if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
+          // Expert mode in a build that allows no Waystone: where wallet-api offers it, Testnet names it, unavailable,
+          // and starts nothing of it; where wallet-api does not, there is no row of it (enterTestnet).
+          const offered = await enterTestnet(page);
+          if (offered.includes('waystone')) {
+            await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+          }
+        } else {
+          // wallet-api refuses the settings that store the mode, so the account cannot choose Testnet.
+          await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
+        }
+      }
+
+      expect(live.map((call) => `${call.method} ${call.path}`)).toEqual([]);
+      expect(await waystoneAddresses(accountId)).toEqual([]);
+      expect(await waystoneGrants(accountId)).toEqual([]);
+      expect(await waystoneRetiredAddresses(accountId)).toEqual([]);
+    }),
+  );
 }
 
 test.describe('Passkey wallet: the stable Waystone address registers on the first opening, also after a refusal', () => {
@@ -316,67 +386,23 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     }) => {
       test.setTimeout(300_000);
       if (!(await accountOffered(page, kind, 'E2E Waystone not offered switched off'))) return;
-      await allowHostedNames(page);
-      const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
-      const live = recordLive(page);
-
-      // The network is up and wallet-api would take a registration: only the app keeps Waystone away.
-      await whileWalletApiDevWaystone(() =>
-        withWaystoneNetworkUp(async () => {
-          await openWalletAt(page, ORIGIN);
-          const { accountId } = await createWallet(page, kind, device, `E2E Waystone not offered ${kind}`);
-
-          await page.getByRole('button', { name: 'Settings' }).click();
-          const settings = page.getByRole('dialog', { name: 'Settings' });
-          await expect(settings).toBeVisible();
-          await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(
-            testSwitch('walletExpertMode') ? 1 : 0,
-          );
-          await page.keyboard.press('Escape');
-          await expect(settings).toHaveCount(0);
-
-          // A link to Waystone inside the app: the page has read wallet-api's networks, names Waystone and refuses it.
-          await openInApp(page, '/wallet/receive?network=waystone');
-          await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
-            'Waystone is not available for this wallet right now.',
-            { timeout: 60_000 },
-          );
-          await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
-          await openInApp(page, '/wallet');
-          await expectDesk(page);
-          await expect(testnetRow(page, 'waystone')).toHaveCount(0);
-          if (testSwitch('walletExpertMode')) {
-            if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
-              // Expert mode in a build that allows no Waystone: where wallet-api offers it, Testnet names it, unavailable,
-              // and starts nothing of it; where wallet-api does not, there is no row of it (enterTestnet).
-              const offered = await enterTestnet(page);
-              if (offered.includes('waystone')) {
-                await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
-              }
-            } else {
-              // wallet-api refuses the settings that store the mode, so the account cannot choose Testnet.
-              await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
-            }
-          }
-
-          expect(live.map((call) => `${call.method} ${call.path}`)).toEqual([]);
-          expect(await waystoneAddresses(accountId)).toEqual([]);
-          expect(await waystoneGrants(accountId)).toEqual([]);
-          expect(await waystoneRetiredAddresses(accountId)).toEqual([]);
-        }),
-      );
+      await expectWaystoneOutOfReach(page, kind);
     });
   }
 
   for (const kind of WAYSTONE_OFFERED ? KINDS : []) {
-    test(`a refused first registration is repeated by itself until wallet-api stores one stable address and one grant (${kind})`, async ({
+    test(`a refused first registration is repeated by itself until wallet-api stores one stable address and its one grant, if grants are on (${kind})`, async ({
       page,
     }) => {
       // The wallet repeats a refused start after 15 s, then 30 s (WAYSTONE_START_REPEAT_MS); the waits below allow for it.
       test.setTimeout(480_000);
-      if (!(await waystoneServed())) return;
+      const served = await waystoneServed();
       const granted = followWalletApiFeature(await walletApiFeatures('dev'), 'waystoneWelcomeGrant');
       if (!(await accountOffered(page, kind, 'E2E Waystone registration switched off'))) return;
+      if (!served) {
+        await expectWaystoneOutOfReach(page, kind);
+        return;
+      }
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
       const live = recordLive(page);
@@ -461,9 +487,13 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       page,
     }) => {
       test.setTimeout(300_000);
-      if (!(await waystoneServed())) return;
+      const served = await waystoneServed();
       const granted = followWalletApiFeature(await walletApiFeatures('dev'), 'waystoneWelcomeGrant');
       if (!(await accountOffered(page, kind, 'E2E Waystone hard cut switched off'))) return;
+      if (!served) {
+        await expectWaystoneOutOfReach(page, kind);
+        return;
+      }
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
       const live = recordLive(page);
