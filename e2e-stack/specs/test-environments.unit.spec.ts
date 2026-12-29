@@ -1141,7 +1141,7 @@ test.describe('the run and its log', () => {
 
   test("the guard's client gives each address time for two lost SYNs, far more than Node's own attempt time", () => {
     // The kernel sends a lost SYN again after 1 s and once more 2 s later (3 s after the first): an attempt that ends
-    // before that fails a connection a browser would get. Node's default attempt time (500 ms) did so on dev.
+    // before that fails a connection a browser would get. Node's default (250 ms on the checker) did so on dev.
     expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(3_000);
     expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(net.getDefaultAutoSelectFamilyAttemptTimeout());
     // Two IPv4 addresses (as dev's names have) cut at this time still fail within the guard's 30 s for a request.

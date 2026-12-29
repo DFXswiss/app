@@ -27,6 +27,7 @@ import type { FullResult, Reporter, Suite, TestCase, TestError, TestResult, Test
 import {
   allowedEntry,
   checkTestLog,
+  CONNECT_ATTEMPT_MS,
   ENVIRONMENT_LOG,
   isSharedSpec,
   redactText,
@@ -64,13 +65,22 @@ function claimRunnerGuard(run: EnvironmentRun): RunnerGuard {
 
 const READ_TIMEOUT_MS = 15_000;
 
-/** One GET on a new connection, which opens inside `allow`; never follows a redirect. */
+/**
+ * One GET on a new connection, which opens inside `allow`; never follows a redirect. Each address of the name gets
+ * CONNECT_ATTEMPT_MS to connect, as the guard's client does.
+ */
 function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const client = target.protocol === 'https:' ? https : http;
+    const options = {
+      method: 'GET',
+      agent: false,
+      timeout: READ_TIMEOUT_MS,
+      autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+    };
     const outgoing = guard.allow(() =>
-      client.request(target, { method: 'GET', agent: false, timeout: READ_TIMEOUT_MS }, (response) => {
+      client.request(target, options, (response) => {
         const chunks: Buffer[] = [];
         response.on('data', (chunk: Buffer) => chunks.push(chunk));
         response.on('error', reject);
