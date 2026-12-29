@@ -65,8 +65,8 @@ import {
 import PasskeySheet from './passkey-sheet';
 import { LightningBackContext } from './passkey-send-back';
 import {
-  dropUntakenSparkSendAhead,
   markSparkSendAhead,
+  releaseUntakenSparkSendAhead,
   type OfferedNetworks,
   type SparkAhead,
 } from './passkey-spark-ahead';
@@ -1552,7 +1552,7 @@ export const SEND_RECIPIENT_TEXTS_ANY: RecipientCaptureTexts = {
 // dialog above the sheet.
 //
 // `onScanned` takes the codes of the camera in place of `onSelect`, and `onInView` hears what the camera sees: the code
-// it read, or undefined once it read none for CODE_GONE_MS (a single frame often misses a code that is still there). A
+// it read, or undefined once the frames it read showed none for CODE_GONE_MS (a single one often misses a code). A
 // host that mounts the field again tells by the two a code that never left the camera from a new scan.
 export const CODE_GONE_MS = 1000;
 
@@ -1676,21 +1676,21 @@ export function PasskeyRecipientCapture({
       // Detection can still work when a test browser rejects assigning the stream.
     }
     let alive = true;
-    // Since when the camera reads no code in the pictures it shows; a time without a picture starts it anew.
+    // Since when the frames the camera reads show no code; one it cannot read (no picture, a failure) starts it anew.
     let noneSince: number | undefined;
     async function frame(): Promise<void> {
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      let found: string | undefined;
+      let found: string | undefined | null = null;
       try {
         found = await decode(video);
       } catch {
         // A failed frame does not close a camera that can recover on the next one.
       }
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      if (found !== undefined) {
+      if (typeof found === 'string') {
         noneSince = undefined;
         onInViewRef.current?.(found);
-      } else if (video.readyState < HAVE_CURRENT_DATA) {
+      } else if (found === null || video.readyState < HAVE_CURRENT_DATA) {
         noneSince = undefined;
       } else {
         noneSince ??= Date.now();
@@ -1698,7 +1698,7 @@ export function PasskeyRecipientCapture({
       }
       // A code `check` refuses shows its reason and the camera keeps reading. Such a code often stays in view: it is
       // checked once, and it leaves a paste in flight and its notices alone.
-      if (found !== undefined && !busyRef.current && found !== refusedCodeRef.current) {
+      if (typeof found === 'string' && !busyRef.current && found !== refusedCodeRef.current) {
         const reason = checkRef.current?.(found);
         if (reason === undefined) {
           select(found, onScannedRef);
@@ -2721,6 +2721,7 @@ export function PasskeySendPanel({
     const scanned = byCamera ? value : undefined;
     // Every scan, paste and entry, only not the camera's own next read of the code it was refused for (refusedScanRef).
     if (scanned === undefined || scanned !== refusedScanRef.current) aheadRef.current = prepareAhead?.(value);
+    const startedAhead = aheadRef.current !== undefined;
     let answer: WalletDestination;
     try {
       answer = await check(value);
@@ -2747,8 +2748,9 @@ export function PasskeySendPanel({
       acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
     } else if (answer.family === 'spark' && lightning) {
       refusedScanRef.current = undefined;
-      // The view takes the payment prepared beside the check over (the effect below).
-      if (aheadRef.current) markSparkSendAhead(answer);
+      // The view takes the payment prepared beside the check over (the effect below). One that was cancelled meanwhile
+      // counts as started as well: no view starts this scan's payment again by itself.
+      if (startedAhead) markSparkSendAhead(answer, aheadRef.current !== undefined);
       setHandover(answer);
       setStage('lightning');
     } else {
@@ -2756,8 +2758,18 @@ export function PasskeySendPanel({
     }
   }
 
+  // wallet-api switched its destination check off while one runs: its late answer opens nothing, the payment beside it is
+  // cancelled, and the recipient field comes back as without that check.
+  const checkOn = checkDestination !== undefined;
+  useEffect(() => {
+    if (checkOn || !checking) return;
+    dropCheck();
+    setChecking(false);
+    setCaptureKey((key) => key + 1);
+  }, [checkOn]);
+
   // wallet-api withdrew the network of the payment prepared beside the running check: it is cancelled at once. The check
-  // goes on, and if the network is back by its answer, the view starts the payment itself.
+  // goes on, and if the network is back by its answer, the view offers Continue.
   useEffect(() => {
     if (!aheadRef.current || aheadNetworks?.[aheadRef.current.network] === true) return;
     aheadRef.current.cancel();
@@ -2768,7 +2780,7 @@ export function PasskeySendPanel({
   // the view cancels it. When something else is shown in its place (Lightning went off meanwhile), it is cancelled here.
   useEffect(() => {
     if (!handover) return;
-    if (dropUntakenSparkSendAhead(handover)) dropCheck();
+    if (releaseUntakenSparkSendAhead(handover)) dropCheck();
     else aheadRef.current = undefined;
   }, [handover]);
 

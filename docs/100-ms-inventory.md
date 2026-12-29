@@ -198,8 +198,10 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   a Spark wallet that runs and is on no other payment. A check that fails, refuses or does not match cancels the
   payment, and it can be confirmed only once both answers are there. The view sends the call by itself after the
   answer of the check for a BIP-21 code with an address (wallet-api decides which part is paid), for a refused code the
-  camera reads again by itself because it never left the picture (every new scan, paste or entry sends both at once), and while the wallet did not run or was on another payment at the scan. When that other
-  payment was confirmed, the view first shows how it ended, and the call follows its Continue. Receiver and amount show
+  camera reads again by itself because it never left the picture (every new scan, paste or entry sends both at once), and while the wallet did not run at the scan. While it was on another payment
+  then, the call follows once that one is closed unsigned, or, when it was confirmed, after its end and its Continue; an
+  unfinished payment of the same code stays, its own offer shows, and no call is sent. After a network that was withdrawn
+  during the check is back, the call follows Continue. Receiver and amount show
   with the answer of the check; only the fee and the total wait for the
   preparation. Reason: the view needs a signed-in passkey wallet, a
   scanned code and wallet-api's Spark service, which the stack of `scripts/response-times/measure.js` does not have; at
@@ -212,7 +214,7 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   confirmation, the destination check fails, refuses or does not match, or wallet-api withdraws the network. No view
   waits for it. Reason: as for the entry above, only the full-stack harness has the signed-in wallet and wallet-api's
   Spark service. Run that delivers the figure: the same run of `full-stack-e2e.yml` on `develop` at a volume like
-  production's, once the owner releases the heavy runs; cases 11, 13, 14, 15 and 17 of
+  production's, once the owner releases the heavy runs; cases 11, 13, 14, 15, 17 and 18 of
   `e2e-stack/specs/spark-lightning.spec.ts` send the call. Entered by DFXswiss/app#2609.
 
 ## Open calls

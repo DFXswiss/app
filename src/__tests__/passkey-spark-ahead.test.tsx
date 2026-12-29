@@ -73,6 +73,8 @@ function setup() {
   // networks wallet-api offers.
   const offered = { current: true };
   let networks = OFFERED;
+  // Whether wallet-api has its destination check on.
+  let checkOn = true;
   const session = {
     sessionState: { status: 'running', attempt: 0 },
     on: () => () => undefined,
@@ -173,12 +175,16 @@ function setup() {
         onDone={jest.fn()}
         network="mainnet"
         // As the scope's check (passkey-spark.tsx): the answer is the object the wallet holds then.
-        checkDestination={async (input) => {
-          await store.checkDestination(input);
-          const { destination } = store.getSnapshot();
-          if (destination.status !== 'ready') throw destination;
-          return destination.destination;
-        }}
+        checkDestination={
+          checkOn
+            ? async (input) => {
+                await store.checkDestination(input);
+                const { destination } = store.getSnapshot();
+                if (destination.status !== 'ready') throw destination;
+                return destination.destination;
+              }
+            : undefined
+        }
         prepareAhead={(scanned) => startSparkSendAhead(latest.current, scanned, networks)}
         aheadNetworks={networks}
         lightning={(destination, back) =>
@@ -213,7 +219,11 @@ function setup() {
     networks = { ...OFFERED, Lightning: on };
     offerLightning(on);
   };
-  return { runs, checks, stage, view, cancelled, offerLightning, offerNetwork };
+  const withdrawCheck = (): void => {
+    checkOn = false;
+    view.rerender(<Page />);
+  };
+  return { runs, checks, stage, view, cancelled, offerLightning, offerNetwork, withdrawCheck };
 }
 
 async function settle(run: () => void = () => undefined): Promise<void> {
@@ -244,6 +254,8 @@ function withCamera() {
   const camera = {
     code: undefined as string | undefined,
     ready: true,
+    // Every read of a frame fails.
+    broken: false,
     pass: (ms: number): void => {
       passed += ms;
     },
@@ -260,7 +272,10 @@ function withCamera() {
   define(Date, 'now', { writable: true, value: () => start + passed });
   define(globalThis, 'BarcodeDetector', {
     value: class {
-      detect = () => Promise.resolve(camera.code === undefined ? [] : [{ rawValue: camera.code }]);
+      detect = () =>
+        camera.broken
+          ? Promise.reject(new Error('no read'))
+          : Promise.resolve(camera.code === undefined ? [] : [{ rawValue: camera.code }]);
     },
   });
   define(navigator, 'mediaDevices', {
@@ -402,6 +417,12 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       // The first picture after it may miss the code as well: only a second of pictures without it counts.
       camera.ready = true;
       await camera.frame();
+      // Neither do frames the reader fails on, though the camera shows its picture.
+      camera.broken = true;
+      camera.pass(CODE_GONE_MS);
+      await camera.frame();
+      camera.broken = false;
+      await camera.frame();
       camera.code = SCANNED;
       await camera.frame();
       expect([checks.length, runs.length]).toEqual([3, 1]);
@@ -446,7 +467,7 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     });
   });
 
-  it('is cancelled when Lightning is no longer offered as the answer arrives, and starts anew once it is again', async () => {
+  it('is cancelled when Lightning is no longer offered as the answer arrives, and waits for Continue once it is again', async () => {
     const { runs, checks, stage, offerLightning } = setup();
     await enter(SCANNED);
     await settle(() => offerLightning(false));
@@ -459,12 +480,14 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     expect(runs.map((run) => run.decision)).toEqual([false]);
 
     await settle(() => offerLightning(true));
+    expect(runs).toHaveLength(1);
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
     expect(runs).toHaveLength(2);
     await settle(() => runs[1].prepare());
     expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
   });
 
-  it('is cancelled once when wallet-api withdraws only Lightning while the check is open, and starts anew once it is back', async () => {
+  it('is cancelled once when wallet-api withdraws only Lightning while the check is open, and waits for Continue once it is back', async () => {
     const { runs, checks, stage, cancelled, offerNetwork } = setup();
     await enter(SCANNED);
     await settle(() => offerNetwork(false));
@@ -478,10 +501,33 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     expect(runs).toHaveLength(1);
 
     await settle(() => offerNetwork(true));
+    expect(runs).toHaveLength(1);
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
     expect(runs).toHaveLength(2);
     await settle(() => runs[1].prepare());
     expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
   });
+
+  it.each([
+    ['beside the check', SCANNED, 1],
+    ['only after it', `bitcoin:${BITCOIN}?amount=0.0025&lightning=${INVOICE}`, 0],
+  ])(
+    'starts and shows nothing after a check that was switched off meanwhile (prepared %s)',
+    async (_name, code, sent) => {
+      const { runs, checks, stage, cancelled, withdrawCheck } = setup();
+      await enter(code);
+      expect([checks.length, runs.length]).toEqual([1, sent]);
+      await settle(() => withdrawCheck());
+      expect(cancelled).toHaveBeenCalledTimes(sent);
+      expect(screen.queryByTestId('passkey-send-checking')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
+
+      await settle(() => checks[0].answer({ ...ANSWER, uriAmountSats: 250000 }));
+      expect(runs).toHaveLength(sent);
+      expect(stage()).toBe('idle');
+      expect(screen.queryByTestId(/^passkey-spark-send-/)).not.toBeInTheDocument();
+    },
+  );
 
   it('belongs to one view only: withdrawn and offered again under the open view, it is cancelled once and waits for Continue', async () => {
     const { runs, checks, cancelled, offerNetwork } = setup();

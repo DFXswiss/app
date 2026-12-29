@@ -12,8 +12,9 @@ export type BarcodeDetectorCtor = (new (options?: { formats?: string[] }) => Bar
   getSupportedFormats?: () => Promise<string[]>;
 };
 
-// Reads the text of a QR code in the current frame of a video, or undefined when the frame shows none.
-export type QrDecoder = (video: HTMLVideoElement) => Promise<string | undefined>;
+// Reads the text of a QR code in the current frame of a video: undefined when the frame shows none, null when no frame
+// could be read, which says nothing about a code.
+export type QrDecoder = (video: HTMLVideoElement) => Promise<string | undefined | null>;
 
 // jsQR reads at most one frame per interval, scaled down to this many pixels on its longer side: enough for a QR code
 // held in front of the camera, and light enough for a phone.
@@ -29,17 +30,20 @@ export function firstQrText(codes: DetectedBarcode[]): string | undefined {
 }
 
 // jsQR over the pixels of one frame, drawn on a canvas of this page. It decodes on this device and opens no connection.
+// Until the next frame is read, the answer of the last one holds.
 export function jsqrDecoder(
   createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
   now: () => number = () => Date.now(),
 ): QrDecoder {
   let canvas: HTMLCanvasElement | undefined;
   let last: number | undefined;
+  let seen: string | undefined | null = null;
   return async (video) => {
-    if (video.readyState < HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return undefined;
+    if (video.readyState < HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) return null;
     const time = now();
-    if (last !== undefined && time - last < JSQR_INTERVAL_MS) return undefined;
+    if (last !== undefined && time - last < JSQR_INTERVAL_MS) return seen;
     last = time;
+    seen = null;
     const scale = Math.min(1, JSQR_MAX_SIDE / Math.max(video.videoWidth, video.videoHeight));
     const width = Math.round(video.videoWidth * scale);
     const height = Math.round(video.videoHeight * scale);
@@ -47,10 +51,11 @@ export function jsqrDecoder(
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) return undefined;
+    if (!context) return null;
     context.drawImage(video, 0, 0, width, height);
     const code = jsQR(context.getImageData(0, 0, width, height).data, width, height);
-    return code ? firstQrText([{ rawValue: code.data }]) : undefined;
+    seen = code ? firstQrText([{ rawValue: code.data }]) : undefined;
+    return seen;
   };
 }
 

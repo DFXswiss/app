@@ -48,31 +48,35 @@ export function startSparkSendAhead(
   return { network: payment.network, cancel };
 }
 
-// The destination answers whose payment was started ahead, and whether a view has taken that payment over as its own:
-// from then on leaving that view cancels it, until then the send page does. The mark stays, so no view starts the
-// payment of that scan again; it is taken over once, so a later view of the same answer does not own it.
+// The destination answers whose payment was started ahead, and whether it still waits for the view that takes it over as
+// its own: from then on leaving that view cancels it, until then the send page does. The mark stays, also after a
+// cancel, so no view starts the payment of that scan again; it is taken over once, so a later view of the same answer
+// does not own it.
 const aheadAnswers = new WeakMap<WalletDestination, boolean>();
 
-export function markSparkSendAhead(answer: WalletDestination): void {
-  aheadAnswers.set(answer, false);
+/** `waiting`: false when the payment was cancelled before the answer, so there is nothing to take over. */
+export function markSparkSendAhead(answer: WalletDestination, waiting: boolean): void {
+  aheadAnswers.set(answer, waiting);
 }
 
 /** The mounted view of `answer` takes the payment started ahead over. */
 export function takeSparkSendAhead(answer: WalletDestination): void {
-  if (aheadAnswers.has(answer)) aheadAnswers.set(answer, true);
+  if (aheadAnswers.has(answer)) aheadAnswers.set(answer, false);
 }
 
 /** Whether the payment started ahead for `answer` still waits for the view that takes it over. */
 export function sparkSendAheadUntaken(answer: WalletDestination): boolean {
-  return aheadAnswers.get(answer) === false;
+  return aheadAnswers.get(answer) === true;
 }
 
 /**
- * Whether no view took the payment started ahead for `answer` over (Lightning went off while the check ran). Its mark is
- * then removed, so a view that opens later starts the payment itself.
+ * Whether no view took the payment started ahead for `answer` over (Lightning went off while the check ran). None does
+ * from then on: a view that opens later offers Continue.
  */
-export function dropUntakenSparkSendAhead(answer: WalletDestination): boolean {
-  return sparkSendAheadUntaken(answer) && aheadAnswers.delete(answer);
+export function releaseUntakenSparkSendAhead(answer: WalletDestination): boolean {
+  const untaken = sparkSendAheadUntaken(answer);
+  takeSparkSendAhead(answer);
+  return untaken;
 }
 
 export function sparkSendStartedAhead(answer: WalletDestination): boolean {

@@ -1376,7 +1376,10 @@ describe('PasskeySparkSend: a failed payment', () => {
   it.each(['spark-fee-increased', 'confirmed-payment-changed'])(
     'says that the fee changed and nothing was sent for %s, and prepares a new offer on request',
     async (code) => {
-      const view = await show(
+      const view = await show(spark(), invoice);
+      expect(actions.sendDestination).toHaveBeenCalledTimes(1);
+      rerender(
+        view,
         spark(
           failed({
             code,
@@ -1618,6 +1621,31 @@ describe('PasskeySparkSend: a failed payment', () => {
 
     // It stays that earlier payment: left while its new offer is prepared, nothing is cancelled.
     rerender(view, spark(preparing), scan);
+    pressHeaderBack();
+    view.unmount();
+    await act(async () => undefined);
+    expect(actions.cancelSend).not.toHaveBeenCalled();
+  });
+});
+
+describe('PasskeySparkSend: a payment taken up from the unfinished ones, left, and its code scanned', () => {
+  it('stays that earlier payment, also with a new offer: leaving never cancels it', async () => {
+    const request = { destination: INVOICE, scanned: 'scanned text' };
+    const preparing = { stage: 'preparing', request } as Sending;
+    const list = sendsView([listed()]);
+    const first = await show(spark({ stage: 'idle' }, 'running', list));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue this payment' }));
+    expect(actions.resumeSend).toHaveBeenCalledWith('send-1');
+    rerender(first, spark(preparing, 'running', list));
+    first.unmount();
+
+    const view = await show(spark(preparing), invoice);
+    rerender(view, spark({ ...confirming(), request } as Sending), invoice);
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
+    rerender(view, spark({ stage: 'failed', code: 'spark-fee-increased', request } as unknown as Sending), invoice);
+    fireEvent.click(screen.getByRole('button', { name: SPARK_NEW_OFFER }));
+    expect(actions.send).toHaveBeenCalledWith(request);
+    rerender(view, spark(preparing), invoice);
     pressHeaderBack();
     view.unmount();
     await act(async () => undefined);

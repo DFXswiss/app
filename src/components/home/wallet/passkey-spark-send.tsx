@@ -350,8 +350,8 @@ function cancelSendOfView(
   wallet: SparkWalletInterface,
   destination: WalletDestination | undefined,
   ownSend: MutableRefObject<boolean>,
-  // Set while the view is on a payment started before this scan ("Show the payment that is on its way"), also once that
-  // payment got a new offer here.
+  // Set while the view is on a payment started before this scan ("Show the payment that is on its way", or one that was
+  // under way when the view opened), also once that payment got a new offer here.
   followsOpen: MutableRefObject<boolean>,
 ): boolean {
   const { sending } = wallet;
@@ -1266,6 +1266,8 @@ function SparkSendFlow({
             onClick={() => {
               // A new payment intent: the same request without the id of the one that ended, started by this view.
               const { clientRequestId: _ended, ...request } = again;
+              // The new offer of a payment this view did not start (one taken up before the scan) stays that payment.
+              if (!ownSend.current) followsOpen.current = true;
               startSend(() => wallet.send(request));
             }}
           >

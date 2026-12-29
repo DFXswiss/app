@@ -1084,9 +1084,10 @@ gescannten Text noch einmal, bevor es etwas anlegt. Scheitert die Zielprüfung, 
 als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst. Jeder neue Scan und jedes Einfügen
 oder Eingeben beginnt wieder beides gleichzeitig. Nur solange der abgelehnte Code vor der Kamera bleibt, die ihn dann von
 selbst gleich wieder liest, bereitet die App die Zahlung erst nach einer passenden Antwort vor, damit sie nicht endlos neue
-anlegt; der Code gilt als weg, sobald die Kamera einen anderen oder eine Sekunde lang keinen liest; die Sekunde zählt nur, solange sie ein Bild zeigt. Geht Lightning während der
+anlegt; der Code gilt als weg, sobald die Kamera einen anderen oder eine Sekunde lang keinen liest; die Sekunde zählt nur, solange sie Bilder lesen kann. Geht Lightning während der
 Zielprüfung aus, endet sie ebenso. Nimmt wallet-api nur das Netzwerk der Zahlung weg, bricht die App sie sofort ab, und die
-Zielprüfung läuft weiter. Bestätigen kannst du erst, wenn
+Zielprüfung läuft weiter; bietet wallet-api das Netzwerk wieder an, beginnt das Vorbereiten erst mit **Continue**. Schaltet
+wallet-api die Zielprüfung selbst aus, bricht die App Prüfung und Zahlung ab, und die Kamera ist wieder da. Bestätigen kannst du erst, wenn
 beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg und
 bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail und Passwort ebenso, es bestätigt mit seinem
 Wallet-Passwort. Ein BIP-21-Code mit Bitcoin-Adresse, bei dem wallet-api entscheidet, welcher Teil
