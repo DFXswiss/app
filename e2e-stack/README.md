@@ -944,7 +944,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   after 2 s stays counted. A test whose page announced nothing waits not at all; one that waited writes a line
   `route-wait:` to stderr with the count and the time. The shared context of the run's wallet, whose page keeps
   polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
-  lost).
+  lost), after its page has stopped starting requests (script execution switched off through DevTools, then 250 ms for
+  the last requests to be announced).
 - Each browser of the run writes Chromium's network log (`netlog-<process id>.json`, capture mode Default: no cookies,
   no credentials) into the run's output directory, `environment-results/<environment>/`. A load the browser fails
   before any request event (on dev a script ended with `net::ERR_FAILED` and the guard's log had no line for it) is

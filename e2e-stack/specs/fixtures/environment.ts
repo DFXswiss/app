@@ -1810,16 +1810,40 @@ async function backToDesk(page: Page): Promise<boolean> {
   return deskShows(page, DESK_WAIT_MS);
 }
 
+/**
+ * How long the close of the run's wallet lets requests the page started before it went quiet be announced (the
+ * browser's `request` event reaches the guard a moment after the page's fetch), before it waits for them to be routed.
+ */
+const QUIET_SETTLE_MS = 250;
+
+/**
+ * Stops the run's wallet page from starting requests before its context closes: script execution is switched off for
+ * the page (DevTools Emulation.setScriptExecutionDisabled), so no timer, poll or reply of the app runs any more. Without
+ * it a page that had just opened the wallet again (the last test signs out and in) started its polls while the context
+ * closed, and each was announced too late to reach the route and counted unchecked (a dev trial: seven requests after
+ * the last test, no `route-wait:` line). Best effort: a page that is gone or refuses stays as it is.
+ */
+async function quietRunWalletPage(wallet: RunWalletState): Promise<void> {
+  const open = devToolsOf.get(wallet.context);
+  if (!open || wallet.page.isClosed()) return;
+  const session = await open(wallet.page).catch(() => undefined);
+  if (!session) return;
+  // The session stays attached: DevTools drops an emulation when its session detaches; the context's close ends it.
+  await session.send('Emulation.setScriptExecutionDisabled', { value: true }).catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, QUIET_SETTLE_MS));
+}
+
 /** Closes the run's wallet: at the end of the worker, or when it is lost. What its page still did goes to the logs. */
 async function closeRunWallet(): Promise<void> {
   const wallet = runWalletState;
   runWalletState = undefined;
   const run = CURRENT.run;
-  // Before the context closes: a request the wallet's page announced just now (it keeps polling between tests) reaches
-  // the route, instead of being counted unchecked, as at the end of a test's own context (untilRouted, at most
-  // ROUTE_WAIT_MS once per close).
+  // Before the context closes: the page starts nothing new (quietRunWalletPage), and a request it announced just now (it
+  // keeps polling between tests) reaches the route, instead of being counted unchecked, as at the end of a test's own
+  // context (untilRouted, at most ROUTE_WAIT_MS once per close).
   const watch = wallet ? routeWatches.get(wallet.context) : undefined;
   if (run && wallet && watch) {
+    await quietRunWalletPage(wallet);
     const { announced, left, waitedMs } = await untilRouted(watch);
     if (announced > 0) {
       process.stderr.write(
