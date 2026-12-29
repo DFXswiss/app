@@ -65,7 +65,9 @@ const GERMAN_RECIPIENT_LABEL: Readonly<Record<string, string>> = {
 };
 
 /** The visitor's way to another unit and back to BTC: sats, or CHF in the glass design, which offers no sats. */
-const OTHER_UNIT = glassOn() ? 'Amount (CHF)' : 'Amount (sats)';
+function otherUnit(): string {
+  return glassOn() ? 'Amount (CHF)' : 'Amount (sats)';
+}
 
 /** The note of the amount field below the dust limit. */
 function dustNote(step: Locator): Locator {
@@ -109,12 +111,12 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
       // The switch converts the digits exactly, both ways, and the balance follows the unit. Back to BTC the chip passes
       // the display currencies of walletFiatAmount while it is on and keeps the sats.
       const typed = glassOn() ? fiatOf(12_345) : '12345';
-      await expect(await switchAmountUnit(step, OTHER_UNIT)).toHaveValue(typed);
+      await expect(await switchAmountUnit(step, otherUnit())).toHaveValue(typed);
       await expect(
         step.getByText(glassOn() ? /^Available ≈ CHF\s145\.02$/ : 'Available 200000 sats', { exact: true }),
       ).toBeVisible();
       await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('0.00012345');
-      await switchAmountUnit(step, OTHER_UNIT);
+      await switchAmountUnit(step, otherUnit());
 
       // In the other unit: wallet-api prepared exactly 12 345 sats, and the review shows sats where they were typed.
       await sendContinue(step).click();
@@ -128,7 +130,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
 
       // Back keeps the amount in its unit; in BTC the review shows BTC and the result too.
       await backToAmount(page, review);
-      await expect(step.getByLabel(OTHER_UNIT)).toHaveValue(typed);
+      await expect(step.getByLabel(otherUnit())).toHaveValue(typed);
       await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('0.00012345');
       await sendContinue(step).click();
       review = await preparedReview(page, accountId);
@@ -161,12 +163,12 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
       await field.fill(text);
       await expect(proceed, `Continue for ${JSON.stringify(text)}`).toBeDisabled();
       // Switching the unit clears a text that names no amount instead of reading it as another one.
-      await expect(await switchAmountUnit(step, OTHER_UNIT)).toHaveValue('');
+      await expect(await switchAmountUnit(step, otherUnit())).toHaveValue('');
       await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('');
     }
     // A leading separator and trailing zeros name the same amount: '.00015000' is 15 000 sats.
     await field.fill('.00015000');
-    await expect(await switchAmountUnit(step, OTHER_UNIT)).toHaveValue(glassOn() ? fiatOf(15_000) : '15000');
+    await expect(await switchAmountUnit(step, otherUnit())).toHaveValue(glassOn() ? fiatOf(15_000) : '15000');
     await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('0.00015');
 
     // 293 sats are below the dust limit of the P2WPKH destination (294 sats): refused at the amount field in BTC, and

@@ -595,7 +595,7 @@
   },
   "/wallet/other-app": {
     "as": "wallet",
-    "text": "First receive address"
+    "text": "Compare the first address"
   },
   "/wallet/receive": {
     "as": "wallet",
@@ -652,5 +652,13 @@
   "/wallet/ultra": {
     "as": "wallet",
     "text": "Choose your setup"
+  },
+  "/wallet/wallets": {
+    "as": "wallet",
+    "text": "Add wallet"
+  },
+  "/wallet/words": {
+    "as": "wallet",
+    "text": "These 12 words are the master key to your wallet. Confirm each point."
   }
 }
