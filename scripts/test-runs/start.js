@@ -30,8 +30,9 @@
  * What only GitHub can run is not started here: its command is named, and the same call enters the newest run a person
  * started on the branch checked out here, once it ended (read with `gh`).
  *
- * A result comes only from a run that ended: its output must show that tests ran or could not be read, else the row
- * stays as it is. It is printed as one line, which --record reads again:
+ * A result comes only from a run that ended: its output must show that tests ran or could not be read, and a green one
+ * that a test of its own passed (a run whose tests are all skipped is none), else the row stays as it is. It is printed
+ * as one line, which --record reads again:
  *
  *   test-run <start of the run> <seconds> <cores of the machine> <pass or fail> <name>
  *
@@ -68,6 +69,15 @@ const RECORD = /^test-run (\S+) (\d+\.\d{3}) ([1-9]\d*) (pass|fail) (.+)$/gm;
 const PLAYWRIGHT_RAN = /^\s+[1-9]\d* (passed|failed|flaky)\b|^ {3}at \S+\.[cm]?[jt]sx?:\d+$/m;
 const JEST_RAN = /^(Tests|Test Suites): .*\b[1-9]\d* (passed|failed)\b/m;
 const RAN = { e2e: PLAYWRIGHT_RAN, visual: PLAYWRIGHT_RAN, jest: JEST_RAN };
+// What the output of a green run must show: a test of its own that passed. In an e2e run the tests of the projects
+// `setup` and `coverage-gate` pass even when every test of its spec files is skipped, so a line of the project `chromium`
+// counts there; a Jest file with nothing but `todo` tests is a passed suite without a passed test.
+const PASSED = {
+  e2e: /^ +\u2713 +\d+ \[chromium\] /m,
+  visual: PLAYWRIGHT_RAN,
+  jest: /^Tests: .*\b[1-9]\d* passed\b/m,
+};
+const hasRun = (group, isGreen, output) => (isGreen ? PASSED : RAN)[group]?.test(output) ?? true;
 // The run whose time is the setup of the stack the e2e runs of a call share.
 const SETUP = 'e2e/stack setup';
 // Takes the lock of e2e-stack/scripts/run.sh ($1) as it does, says `held`, and keeps it until its input ends. A wait for
@@ -195,7 +205,7 @@ async function startRun(run, { commands, prepare, shared }, { root, log, now }) 
     // The containers of the other two groups install their packages themselves.
     if (!['e2e', 'visual'].includes(group) && (await execute(prepare, context)).code !== 0) return null;
     const { code, output, start, seconds } = await execute(commandOf(run, commands, copy), context);
-    if (RAN[group] && !RAN[group].test(output)) return null;
+    if (!hasRun(group, code === 0, output)) return null;
     return lineOf(run, start, seconds, os.cpus().length, code === 0);
   } finally {
     removeCopy(copy, run.name, log);
@@ -283,7 +293,7 @@ async function runOnStack(runs, { stack }, { root, log, now, report }) {
         continue;
       }
       const { code, output, start, seconds } = await execute(commandOf(run, { e2e: stack.tests }, copy), context);
-      report(run, RAN.e2e.test(output) ? lineOf(run, start, seconds, cores, code === 0) : null);
+      report(run, hasRun('e2e', code === 0, output) ? lineOf(run, start, seconds, cores, code === 0) : null);
     }
   } finally {
     // Also after a stop, and also when the down itself fails or is stopped: the copy is removed (and the lock freed, in

@@ -30,6 +30,12 @@ case "$1" in
     if [ -e "$ROOT/down-fails" ]; then rm "$ROOT/down-fails"; exit 1; fi
     if [ -e "$ROOT/slow-down" ]; then pwd > "$ROOT/copy"; trap "exit 0" TERM; echo "going down"; sleep 60 & wait; fi ;;
 esac`;
+// What Playwright prints for a spec file with one test that passed (reporter list), and only for the tests around it:
+// the project `setup` and the route gate pass, the test of the spec file is skipped.
+const PASSED = 'echo "  ✓  2 [chromium] › a.spec.ts:1:1 › a (1ms)"; echo "  1 passed"';
+const SKIPPED = `echo "  ✓  1 [setup] › global.setup.ts:9:6 › signs in (1ms)"
+echo "  -  2 [chromium] › a.spec.ts:1:1 › a"; echo "  1 skipped"; echo "  1 passed (1s)"
+echo "  ✓  1 [coverage-gate] › route-coverage.spec.ts:5:5 › every route is opened (1ms)"; echo "  1 passed (1s)"`;
 // Whether this machine has flock (macOS has none): without it the stack takes no lock, as run.sh.
 const HAS_FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0;
 
@@ -60,7 +66,7 @@ function repository(t, runs, { rows = '', prepare = 'true', shared = {}, lock } 
   for (const file of ['.env', '.env.sample', 'e2e-stack/.env.generated']) fs.writeFileSync(path.join(root, file), '');
   fs.writeFileSync(path.join(root, 'src/buy.test.ts'), '');
   fs.writeFileSync(path.join(root, 'stack.sh'), STACK.replaceAll('$ROOT', root));
-  fs.writeFileSync(path.join(root, 'e2e.sh'), `echo "tests $*" >> ${root}/calls; echo "  1 passed"`);
+  fs.writeFileSync(path.join(root, 'e2e.sh'), `echo "tests $*" >> ${root}/calls; ${PASSED}`);
   const commands = { jest: 'echo "Tests:       1 passed, 1 total" # {files}', e2e: 'run.sh {files}' };
   const stack = {
     lock: lock ?? path.join(root, 'stack.lock'),
@@ -127,7 +133,7 @@ test('a run in which no test ran keeps its row', async (t) => {
     t,
     [
       { name: 'e2e/none', files: ['none.spec.ts'] },
-      { name: 'e2e/own', command: 'echo "  1 passed"' },
+      { name: 'e2e/own', command: PASSED },
       { name: 'e2e/own without tests', command: 'echo "Error: No tests found."; exit 1' },
       { name: 'jest/buy', tests: ['buy'] },
     ],
@@ -156,6 +162,29 @@ test('a run in which no test ran keeps its row', async (t) => {
   const failing = repository(t, [{ name: 'a', command: 'true' }], { prepare: 'false' });
   assert.equal(await failing.start('a'), 2);
   assert.equal(failing.lines[0], 'a: no test ran, its row stays as it is');
+});
+
+test('a green run whose own tests are all skipped keeps its row; a red one is entered', async (t) => {
+  const { root, start, lines, list } = repository(t, [
+    { name: 'e2e/a', files: ['a.spec.ts'] },
+    { name: 'e2e/own', command: SKIPPED },
+    { name: 'jest/buy', tests: ['buy'] },
+  ]);
+  const e2e = path.join(root, 'e2e.sh');
+  fs.writeFileSync(e2e, SKIPPED);
+  const definition = path.join(root, 'scripts/test-runs/runs.json');
+  const todo = 'echo \\"Test Suites: 1 passed, 1 total\\"; echo \\"Tests:       1 todo, 1 total\\" #';
+  const text = fs.readFileSync(definition, 'utf8');
+  fs.writeFileSync(definition, text.replace('echo \\"Tests:       1 passed, 1 total\\" #', todo));
+  assert.equal(await start('e2e/a', 'e2e/own', 'jest/buy'), 2);
+  for (const name of ['e2e/a', 'e2e/own', 'jest/buy']) {
+    assert.ok(lines.includes(`${name}: no test ran, its row stays as it is`), name);
+  }
+  assert.deepEqual(list(), ['e2e/a,0,0,0,,', 'e2e/own,0,0,0,,', 'jest/buy,0,0,0,,']);
+  // The route gate fails on routes the skipped tests did not open: a red run is a result.
+  fs.writeFileSync(e2e, `${SKIPPED}; exit 1`);
+  assert.equal(await start('e2e/a'), 1);
+  assert.match(list()[0], /^e2e\/a,2.*,fail,$/);
 });
 
 test('a run whose test files cannot be read is red', async (t) => {
@@ -342,7 +371,7 @@ test('the e2e runs of a call share one stack: up once, each run its tests alone,
   fs.writeFileSync(clock, '0');
   const began = Date.now();
   const now = () => began + Number(fs.readFileSync(clock, 'utf8'));
-  const tests = `echo "tests $*" >> ${root}/calls; pwd >> ${outside}/copies; echo "  1 passed"`;
+  const tests = `echo "tests $*" >> ${root}/calls; pwd >> ${outside}/copies; ${PASSED}`;
   fs.writeFileSync(
     path.join(root, 'e2e.sh'),
     `${tests}; case "$1" in *b.spec.ts) echo 7000 > ${clock}; exit 1 ;; *) echo 3000 > ${clock} ;; esac`,
@@ -389,10 +418,7 @@ test('a broken stack goes down and up again before the next run, as time of the 
     SETUP,
   ]);
   // The first run breaks the stack.
-  fs.writeFileSync(
-    path.join(root, 'e2e.sh'),
-    `echo "tests $*" >> ${root}/calls; touch ${root}/broken; echo "  1 passed"`,
-  );
+  fs.writeFileSync(path.join(root, 'e2e.sh'), `echo "tests $*" >> ${root}/calls; touch ${root}/broken; ${PASSED}`);
   assert.equal(await start('e2e/a', 'e2e/b'), 0);
   assert.deepEqual(calls(), [
     'up',
@@ -426,7 +452,7 @@ test('a stack that does not come up runs no test, its setup is red, and it still
 
   // Brought up again after a broken check, it may fail as well: the runs after it run no test either.
   fs.rmSync(path.join(root, 'up-fails'));
-  fs.writeFileSync(path.join(root, 'e2e.sh'), `touch ${root}/up-fails ${root}/broken; echo "  1 passed"`);
+  fs.writeFileSync(path.join(root, 'e2e.sh'), `touch ${root}/up-fails ${root}/broken; ${PASSED}`);
   assert.equal(await start('e2e/a', 'e2e/b'), 1);
   assert.match(list()[0], /^e2e\/a,2.*,pass,$/);
   assert.equal(list()[1], 'e2e/b,0,0,0,,');
@@ -434,7 +460,9 @@ test('a stack that does not come up runs no test, its setup is red, and it still
 });
 
 // The other run holds the lock with flock itself; without flock there is no lock to wait for ('without flock …' below).
-test('the wait for the lock of the stack is no part of any time', { skip: !HAS_FLOCK && 'no flock' }, async (t) => {
+// The timeout only ends a wait for a line that never comes.
+const LOCKED = { skip: !HAS_FLOCK && 'no flock', timeout: 60_000 };
+test('the wait for the lock of the stack is no part of any time', LOCKED, async (t) => {
   const { root, lines, list } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }, SETUP]);
   const lock = path.join(root, 'stack.lock');
   // Another run holds the lock until its input ends.
@@ -505,7 +533,7 @@ test('a broken stack that does not go down gets no up on top: no further run, th
   // The first run breaks the stack, and its down fails once.
   fs.writeFileSync(
     path.join(root, 'e2e.sh'),
-    `echo "tests $*" >> ${root}/calls; touch ${root}/broken ${root}/down-fails; echo "  1 passed"`,
+    `echo "tests $*" >> ${root}/calls; touch ${root}/broken ${root}/down-fails; ${PASSED}`,
   );
   assert.equal(await start('e2e/a', 'e2e/b'), 1);
   assert.deepEqual(calls(), ['up', 'healthy', 'reset', 'tests specs/a.spec.ts', 'healthy', 'down', 'down']);
@@ -519,10 +547,7 @@ test('a broken stack that does not go down gets no up on top: no further run, th
 test('a last down that fails makes the setup and the call red; the lock is freed, the copy removed', async (t) => {
   const { root, start, list, calls } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }, SETUP]);
   fs.writeFileSync(path.join(root, 'down-fails'), '');
-  fs.writeFileSync(
-    path.join(root, 'e2e.sh'),
-    `echo "tests $*" >> ${root}/calls; pwd > ${root}/copy; echo "  1 passed"`,
-  );
+  fs.writeFileSync(path.join(root, 'e2e.sh'), `echo "tests $*" >> ${root}/calls; pwd > ${root}/copy; ${PASSED}`);
   assert.equal(await start('e2e/a'), 1);
   assert.deepEqual(calls(), ['up', 'healthy', 'reset', 'tests specs/a.spec.ts', 'down']);
   assert.match(list()[0], /^e2e\/a,2.*,pass,$/);
