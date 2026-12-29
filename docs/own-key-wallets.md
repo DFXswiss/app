@@ -348,14 +348,13 @@ What the checks of the client do not find, and what does:
   that was replaced or dropped, replaces them the same way without that line. Without live updates the address changes
   when the view is opened and on "Reload data", the control both pages have (APP-1, APP-2). While `receiveMissing` is
   `scanning` the view loads the wallet again every five seconds by itself, also without live updates: an `xpub` wallet
-  that was used before advances by one window of addresses with each read. With live updates the event at the end of an
-  address sync brings the end of the first scan as well.
+  that was used before advances by one window of addresses with each read.
 - **RCV-5** "Check on BitBox02" shows the same address on the device: for A the address of the account, for B and C the
-  address of the registered multisig account. The page compares what the device returns with the address and the index
-  it asked the device for; a difference reads "The device shows another address. Do not use this address." A result for
-  an address that RCV-4 has replaced meanwhile is dropped, and the notice of RCV-6 stays for the new address. A
-  connected BitBox02 that does not hold the account (A) or is not a key of the set (B, C) shows nothing and reads the
-  sentence of HW-5 or of MS-6.
+  address of the registered multisig account. The page compares the address the device returns with the address of its
+  request, the one at the index it asked for, and not with the address the view shows by then; a difference reads "The
+  device shows another address. Do not use this address." A result for an address that RCV-4 has replaced meanwhile is
+  dropped, and the notice of RCV-6 stays for the new address. A connected BitBox02 that does not hold the account (A) or
+  is not a key of the set (B, C) shows nothing and reads the sentence of HW-5 or of MS-6.
 - **RCV-6** Until RCV-5 was done for the address that is shown, the Receive view says that only the check on the device
   of the account proves it; for an `xpub` wallet whose address no hardware signer can show (PKG-9), a key of another
   script type or without its BIP-84 origin, it says that the address cannot be checked on a device here. A new address
@@ -385,9 +384,9 @@ What the checks of the client do not find, and what does:
   has answered ends the send at once with the sentence of `sign-check-refused` and releases the payment: before the
   device is asked, by the check `BitcoinSend` makes today, and while the device holds the request, by PKG-8, which does
   not wait for the device. A payment that was prepared before a reload or a closed tab is released by the next prepare
-  of the account (API-6); the view starts a new payment. A second confirmation that the user declines or that fails
-  releases nothing: the signed payment stays, the view shows the wallet's sentence for it and offers the confirmation
-  again, and "Cancel" ends the send and releases the prepared payment.
+  of that device account (API-6); the view starts a new payment. A second confirmation that the user declines or that
+  fails releases nothing: the signed payment stays, the view shows the wallet's sentence for it and offers the
+  confirmation again, and "Cancel" ends the send and releases the prepared payment.
 - **HW-5 Send needs the device of the account.** A connected BitBox02 whose account key is not the wallet's reads
   "This BitBox02 does not belong to this account." and signs nothing.
 - **HW-6 Remove.** The wallet is removed with the wallet list's delete; wallet-api refuses it while a payment of the
@@ -762,8 +761,8 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
   telling the relay which instance is connected, as a person does with one cable, and the fixture then fires the
   `disconnect` event of `navigator.hid` and refuses to open a device that is open, as a browser does. On the test's
   order the relay holds the reports of a request back, which stands for a device that waits for its user (PW-HW-002,
-  PW-HW-004, PW-HW-008, PW-HW-016, PW-HW-019, PW-HW-029, PW-HW-030, PW-MS-009, PW-MS-031, PW-MS-036, PW-MS-042,
-  PW-MS-044; proof 9 of 8.2).
+  PW-HW-004, PW-HW-008, PW-HW-016, PW-HW-019, PW-HW-029, PW-HW-030, PW-HW-033, PW-MS-009, PW-MS-031, PW-MS-036,
+  PW-MS-042, PW-MS-044; proof 9 of 8.2).
 - **Stacks.** The cases run on the regtest chain of the harness, on its isolated loc builds (`frontend-locdev` with
   `wallet-api-locdev`, `frontend-locstg` with `wallet-api-locstg`) and on the loc pair, each in the position that stack
   has (6.1). The pending cases of `e2e-stack/specs/hardware-wallet.spec.ts` (a registered device account, a payment from
@@ -772,7 +771,8 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
   addresses of the regtest account at every chain and index (PW-HW-012).
 - **Time.** On these stacks the harness sets the three lifetimes that are settings of the deployment: the confirmation
   of a payment (API-15) to one minute, a proof challenge (POP-2) to two and a prepared multisig payment (API-8) to
-  three. PW-HW-016 and PW-MS-025 wait out the confirmation, PW-MS-043 the challenge and PW-MS-016 the prepared payment.
+  three. PW-HW-016, PW-HW-033, PW-MS-025 and PW-MS-051 wait out the confirmation, PW-MS-043 the challenge and PW-MS-016
+  the prepared payment.
 - **Stream.** For PW-HW-021 and PW-MS-040 the case cuts the event stream of the page in the browser and nothing else,
   which stands for a connection that drops the stream: the poll of RCV-4 is then the one thing that loads the wallet
   again by itself.
@@ -903,11 +903,11 @@ hardware wallet and activating DFX Ultra as gaps.
   `ownKeys`, it checks what PW-OFF-015 expects and is then skipped with that reason. Where the view answers `ownKeys`,
   it reads the wallet key from the take-over view, builds a descriptor from it and two public test keys with different
   fingerprints kept in the repository, takes it over (bound by the wallet key, no device), checks that the receive
-  address is the address of index 0, which it sees after the line of `scanning`: it presses "Reload data" until the
-  address shows and fails, naming the scan, where it does not come within the time of the test, opens the wallet sheet
-  and removes the wallet again in every outcome: what a test changes it changes back in the same test. The address it
-  compares with comes from `e2e-stack/specs/fixtures/multisig-address.ts`, a module of its own that derives the address
-  of a descriptor with built-in packages only, as `evm-signer.ts` does, has its unit spec against the vectors of 6.2 and
+  address is the address of index 0, for which it waits, with or without the line of `scanning` before it, and it fails,
+  naming the scan, where the address does not come within the time of the test, opens the wallet sheet and removes the
+  wallet again in every outcome: what a test changes it changes back in the same test. The address it compares with
+  comes from `e2e-stack/specs/fixtures/multisig-address.ts`, a module of its own that derives the address of a
+  descriptor with built-in packages only, as `evm-signer.ts` does, has its unit spec against the vectors of 6.2 and
   joins `ALLOWED_LOCAL_MODULES` in the same pull request.
 - **What a run stores.** While the test runs, the run's wallet holds one key set at wallet-api. After it nothing of the
   key set stays: the removal deletes the registration with its binding and its addresses (POP-6, API-10), and the
@@ -962,8 +962,11 @@ exactly.
 - A USB cable, the WebHID implementation of a browser and a hardware BitBox02: the simulator has none of them.
 - A firmware other than the pinned simulators: a release newer than the lowest supported version is proven only once its
   simulator is pinned (6.3).
-- The time a person takes at a device: the simulator answers at once, so only PW-HW-016, PW-HW-021, PW-MS-016,
-  PW-MS-025, PW-MS-040 and PW-MS-043 let time pass.
+- The time a person takes at a device: the simulator answers at once, so only PW-HW-016, PW-HW-021, PW-HW-033,
+  PW-MS-016, PW-MS-025, PW-MS-040, PW-MS-043 and PW-MS-051 let time pass.
+- A lock or an offline browser while the passkey prompt of the second confirmation is open: PW-HW-033 and PW-MS-051 hold
+  that prompt open with an e-mail session only, so for a passkey confirmation the unit tests of PKG-5 and PKG-8 prove
+  it.
 - A refusal typed on the device (of a signature, of the registration of MS-3, of the proof): the simulator confirms
   every prompt. This is an open gap that the unit tests of 6.2 do not close: proof 6 of section 8.2 has to close it. The
   scenarios PW-HW-020 and PW-MS-037 to 039 and the refusal of PW-HW-002 wait for it, and the functions that show such a
