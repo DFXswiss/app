@@ -33,6 +33,7 @@ import {
   testWallet,
 } from './fixtures';
 import { followSwitch } from './fixtures/follow-switch';
+import { IF_APP_SHELL } from './fixtures/switch-positions';
 import {
   deploy,
   ensurePagesHost,
@@ -169,7 +170,9 @@ test.describe('Installable app: the main app under the worker', () => {
     await deploy('a');
   });
 
-  test('every page of the main app loads from the network under the worker and renders', async ({ browser }) => {
+  test(`${IF_APP_SHELL}every page of the main app loads from the network under the worker and renders`, async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const context = await newProfile(browser);
     try {
@@ -209,7 +212,9 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('API calls and calls to other hosts pass the worker unanswered and are never kept', async ({ browser }) => {
+  test(`${IF_APP_SHELL}API calls and calls to other hosts pass the worker unanswered and are never kept`, async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const user = await createUser({ tag: 'pwa-api', language: 'EN' });
     const context = await newProfile(browser);
@@ -235,7 +240,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('sign-in with a session, a launch with address and signature, and sign-out work under the worker', async ({
+  test(`${IF_APP_SHELL}sign-in with a session, a launch with address and signature, and sign-out work under the worker`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
@@ -315,7 +320,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('a hard reload starts the app past the worker, the next start is under the worker again', async ({
+  test(`${IF_APP_SHELL}a hard reload starts the app past the worker, the next start is under the worker again`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
@@ -338,7 +343,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('the worker answers no file the build does not have, and its script is served no-cache', async ({
+  test(`${IF_APP_SHELL}the worker answers no file the build does not have, and its script is served no-cache`, async ({
     browser,
     request,
   }) => {
@@ -410,7 +415,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('offline, the start page starts from the shell; a screen no page loaded yet opens once the network is back', async ({
+  test(`${IF_APP_SHELL}offline, the start page starts from the shell; a screen no page loaded yet opens once the network is back`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
@@ -441,7 +446,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('the installed wallet app launches at /wallet under the worker, also offline', async () => {
+  test(`${IF_APP_SHELL}the installed wallet app launches at /wallet under the worker, also offline`, async () => {
     test.setTimeout(240000);
     await ensurePagesHost();
     // The full Chromium with a profile of its own on disk, as a customer's browser: the headless shell of the default
@@ -510,7 +515,7 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('on a phone the wallet fits the screen width under the worker', async ({ browser }) => {
+  test(`${IF_APP_SHELL}on a phone the wallet fits the screen width under the worker`, async ({ browser }) => {
     test.setTimeout(240000);
     await ensurePagesHost();
     const context = await browser.newContext({

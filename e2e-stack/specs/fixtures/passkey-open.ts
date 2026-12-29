@@ -17,6 +17,7 @@ import {
   registerWallet,
   type StoredPasskey,
 } from './passkey-wallet';
+import { passwordWalletOn } from './password-wallet';
 import { runSwitchSet, testSwitch } from './feature-switches';
 import { followSwitch } from './follow-switch';
 import { setWalletApiReachable, waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
@@ -32,6 +33,7 @@ export function declareWithoutReload(kind: Kind): boolean {
     test.setTimeout(240_000);
     followSwitch('walletReload');
     await setWalletApiReachable(true, ENV);
+    if (!kind.prf && !(await passwordWalletOn(page))) return;
     await deviceOn(page, kind);
     await openWalletAt(page, await ensureLocalBuildPage(ENV));
     if (kind.prf) await registerWallet(page, 'E2E open no reload');
@@ -171,8 +173,14 @@ export async function deviceOn(page: Page, kind: Kind, passkey?: StoredPasskey):
 
 export type Opened = { origin: string; accountId: string; passkey: StoredPasskey; end: string };
 
-/** A new wallet of `kind`, open on `page`, with its reload entry kept. */
-export async function openNewWallet(page: Page, kind: Kind, name: string): Promise<Opened> {
+/**
+ * A new wallet of `kind`, open on `page`, with its reload entry kept, which needs `walletReload` on (declareWithoutReload);
+ * its position is recorded. A password wallet follows the password wallet of the app and of wallet-api: while one is off,
+ * passwordWalletOn proves that a passkey without PRF holds no wallet, this answers undefined, and the case ends there.
+ */
+export async function openNewWallet(page: Page, kind: Kind, name: string): Promise<Opened | undefined> {
+  followSwitch('walletReload');
+  if (!kind.prf && !(await passwordWalletOn(page))) return undefined;
   const passkeyOf = await deviceOn(page, kind);
   const origin = await ensureLocalBuildPage(ENV);
   await openWalletAt(page, origin);

@@ -16,6 +16,7 @@
 // shared fixtures (which open the database on import): it runs against frontend-pages alone.
 import { expect, test, type Browser, type BrowserContext, type Page, type Response } from '@playwright/test';
 import { followSwitch } from './fixtures/follow-switch';
+import { IF_APP_SHELL } from './fixtures/switch-positions';
 import {
   BUILD_ID,
   BUY_CHUNK_MARK,
@@ -132,7 +133,9 @@ test.describe('Installable app: update path', () => {
     await deploy('a');
   });
 
-  test('a new deploy reaches a browser that holds the shell of the build before it', async ({ browser }) => {
+  test(`${IF_APP_SHELL}a new deploy reaches a browser that holds the shell of the build before it`, async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const [a, b] = await Promise.all([buildFiles('a'), buildFiles('b')]);
     const context = await newProfile(browser);
@@ -205,7 +208,7 @@ test.describe('Installable app: update path', () => {
     }
   });
 
-  test('an open page of the build before loads a screen the new deploy no longer has: it reloads into the new build', async ({
+  test(`${IF_APP_SHELL}an open page of the build before loads a screen the new deploy no longer has: it reloads into the new build`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
@@ -247,7 +250,7 @@ test.describe('Installable app: update path', () => {
     }
   });
 
-  test('with two pages open, the new worker waits for both and takes over after the last one closed', async ({
+  test(`${IF_APP_SHELL}with two pages open, the new worker waits for both and takes over after the last one closed`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
@@ -289,7 +292,9 @@ test.describe('Installable app: update path', () => {
     }
   });
 
-  test('a deploy while the browser is offline reaches it once it is online again', async ({ browser }) => {
+  test(`${IF_APP_SHELL}a deploy while the browser is offline reaches it once it is online again`, async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const [a, b] = await Promise.all([buildFiles('a'), buildFiles('b')]);
     const context = await newProfile(browser);
@@ -325,7 +330,9 @@ test.describe('Installable app: update path', () => {
     }
   });
 
-  test('a deploy whose worker cannot keep its shell leaves the worker before it working', async ({ browser }) => {
+  test(`${IF_APP_SHELL}a deploy whose worker cannot keep its shell leaves the worker before it working`, async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const [a, b] = await Promise.all([buildFiles('a'), buildFiles('b')]);
     const context = await newProfile(browser);
@@ -376,7 +383,7 @@ test.describe('Installable app: update path', () => {
     }
   });
 
-  test('a deploy with the switch off removes the worker and its caches, and the app keeps working', async ({
+  test(`${IF_APP_SHELL}a deploy with the switch off removes the worker and its caches, and the app keeps working`, async ({
     browser,
   }) => {
     test.setTimeout(240000);
