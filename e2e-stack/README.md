@@ -1132,8 +1132,9 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
    (`--shard=<n>/<total>`).
 4. `Full-stack E2E` merges the shard reports into one HTML report (artifact `full-stack-e2e-report`), runs the
-   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), writes the commit table into the job
-   summary and passes only when every part passed.
+   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), runs the switch report over the merged JSON
+   report (`scripts/switch-report.mjs`), writes the commit table into the job summary and passes only when every part
+   passed.
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.
 
