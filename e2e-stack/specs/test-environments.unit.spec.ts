@@ -39,12 +39,14 @@ import {
   errorDetail,
   fulfilOrAborted,
   GuardTimeout,
+  hasGlobalIpv6,
   loadAllowedRequests,
   loadRunTestEnvironments,
   loadTestEnvironments,
   MISSING_ENVIRONMENT,
   MISSING_LINE_PLACES,
   NOTHING_SWITCHED_ON_EXIT_CODE,
+  reachableAddresses,
   REAL_ENVIRONMENTS,
   redactText,
   redactUrl,
@@ -1139,14 +1141,41 @@ test.describe('the run and its log', () => {
     );
   });
 
-  test("the guard's client gives each address time for three lost SYNs, far more than Node's own attempt time", () => {
-    // The kernel sends a lost SYN again after 1 s and keeps resending it (Linux 6.8 at 1, 2, 3, 4, 5 and 7 s, older
-    // kernels at 1, 3 and 7 s): an attempt that ends before that fails a connection a browser would get. Node's default
-    // (250 ms on the checker) did so on dev.
-    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(7_000);
+  test("the guard's client gives an address time for one resent SYN, more than Node's own, and a dead one 2 s", () => {
+    // The kernel sends a lost SYN again after 1 s: an attempt that ends before that cuts a connection a browser would
+    // get, as Node's default (250 ms on the checker) did on dev. An address that does not answer costs this much before
+    // the next one is tried; the last address has no such limit.
+    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(1_000);
     expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(net.getDefaultAutoSelectFamilyAttemptTimeout());
-    // Two IPv4 addresses (as dev's names have) cut at this time still fail within the guard's 30 s for a request.
-    expect(2 * CONNECT_ATTEMPT_MS).toBeLessThan(30_000);
+    expect(CONNECT_ATTEMPT_MS).toBeLessThanOrEqual(2_000);
+  });
+
+  test('without a global IPv6 address the guard connects to the IPv4 addresses only, so the last of them waits', () => {
+    const lookup = [
+      { address: '188.114.96.12', family: 4 },
+      { address: '2a06:98c1:3121::c', family: 6 },
+      { address: '188.114.97.12', family: 4 },
+      { address: '2a06:98c1:3120::c', family: 6 },
+    ];
+    // dev's names on the checker: no IPv6 route, so an IPv6 address would be the last attempt and fail at once.
+    expect(reachableAddresses(lookup, false)).toEqual([lookup[0], lookup[2]]);
+    expect(reachableAddresses(lookup, true)).toEqual(lookup);
+    // The loopback stays (a stand-in on localhost), and a name with IPv6 addresses only keeps them.
+    const local = [
+      { address: '::1', family: 6 },
+      { address: '127.0.0.1', family: 4 },
+    ];
+    expect(reachableAddresses(local, false)).toEqual(local);
+    const onlyV6 = [{ address: '2001:db8::1', family: 6 }];
+    expect(reachableAddresses(onlyV6, false)).toEqual(onlyV6);
+
+    const lo = { address: '::1', family: 'IPv6', internal: true };
+    const linkLocal = { address: 'fe80::1', family: 'IPv6', internal: false };
+    const v4 = { address: '192.168.5.15', family: 'IPv4', internal: false };
+    const global = { address: '2001:db8::5', family: 'IPv6', internal: false };
+    expect(hasGlobalIpv6({ lo: [lo], eth0: [v4, linkLocal] })).toBe(false);
+    expect(hasGlobalIpv6({ eth0: [v4, global] })).toBe(true);
+    expect(hasGlobalIpv6({ eth0: [{ ...global, family: 6 }], none: undefined })).toBe(true);
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {

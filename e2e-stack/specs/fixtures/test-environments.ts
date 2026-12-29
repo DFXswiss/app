@@ -23,7 +23,9 @@
  * example.
  */
 
+import * as dns from 'dns';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as ts from 'typescript';
 
@@ -1041,19 +1043,72 @@ export interface UnansweredProgress {
 }
 
 /**
- * How long the guard's own client (passOn in fixtures/environment.ts) and the reporter's version reads give each
- * address of a name to connect before they try the next one (Node's `autoSelectFamilyAttemptTimeout`). Node's
- * default, 250 ms on the checker (500 ms in newer Node versions), ends an attempt before the kernel sends a lost SYN
- * again (after 1 s; Linux 6.8 resends at 1, 2, 3, 4, 5 and 7 s, older kernels at 1, 3 and 7 s): on dev, where
- * connections to Cloudflare lose their SYNs now and then for a few seconds (why is not proven), a load then failed
- * with `AggregateError (code ETIMEDOUT)` after about 510 ms with no connection open (one cut attempt per IPv4
- * address; the IPv6 ones fail at once without a route), where a browser keeps sending the SYN. 8 s takes every SYN
- * of the first 7 s of each address on either kernel (a test VM once lost them for more than 10 s, which 5 s per
- * address did not cover); dev's two IPv4 addresses then take at most 16 s, below the guard's 30 s for a request.
- * A connection that does not come still fails, and its line names the attempts (errorDetail). No request is sent
- * again.
+ * How long the guard's own client (passOn in fixtures/environment.ts) and the reporter's version reads give an address
+ * of a name before they try the next one (Node's `autoSelectFamilyAttemptTimeout`). Node puts no such limit on the
+ * last address: that one waits as a browser does, for the kernel's resent SYNs (Linux 6.8: at 1, 2, 3, 4, 5 and 7 s),
+ * until the request's own limit.
+ *
+ * On dev, connections to one of Cloudflare's two IPv4 addresses lose their SYNs now and then for seconds (why is not
+ * proven) while the other answers at once. Node's default, 250 ms on the checker, cut both IPv4 attempts and failed
+ * the request after about 510 ms (`AggregateError (code ETIMEDOUT)`, no connection open), because the last address
+ * was an IPv6 one, which fails at once on a host without IPv6. With 8 s per address (DFXswiss/app#2629) a dev trial
+ * had 20 connects of 8.03 s each: the first address cut at 8 s, the other answering at once. Now the IPv6 addresses
+ * are left out where the host has no global IPv6 address (reachableAddresses, as a browser leaves them out where its
+ * IPv6 probe fails), so dev's second IPv4 address is the last and waits, and the first gets 2 s: a single lost SYN is
+ * sent again after 1 s within it, and an address that does not answer costs 2 s, not 8 s. No request is sent again.
  */
-export const CONNECT_ATTEMPT_MS = 8_000;
+export const CONNECT_ATTEMPT_MS = 2_000;
+
+/** One address of a name lookup (dns.lookup with `all`). */
+export interface LookupAddress {
+  address: string;
+  family: number;
+}
+
+/** One address of a network interface (os.networkInterfaces). */
+export interface InterfaceAddress {
+  address: string;
+  family: string | number;
+  internal: boolean;
+}
+
+/** Whether the host has an IPv6 address it can reach the internet with: not internal, not link-local (fe80::/10). */
+export function hasGlobalIpv6(interfaces: Record<string, InterfaceAddress[] | undefined>): boolean {
+  const global = (entry: InterfaceAddress): boolean =>
+    (entry.family === 'IPv6' || entry.family === 6) && !entry.internal && !/^fe[89ab]/i.test(entry.address);
+  return Object.values(interfaces).some((list) => (list ?? []).some(global));
+}
+
+/**
+ * The addresses of a lookup the host can reach: without a global IPv6 address, the IPv6 ones are left out (the
+ * loopback ::1 stays), unless nothing else is left. The order of the lookup stays.
+ */
+export function reachableAddresses(addresses: LookupAddress[], globalIpv6: boolean): LookupAddress[] {
+  if (globalIpv6) return addresses;
+  const kept = addresses.filter((entry) => entry.family !== 6 || entry.address === '::1');
+  return kept.length > 0 ? kept : addresses;
+}
+
+let globalIpv6: boolean | undefined;
+
+/**
+ * The name lookup of the guard's own client and of the reporter's reads (the `lookup` option of http.request): Node's
+ * own, with the addresses the host cannot reach left out (reachableAddresses), read once per process.
+ */
+export function guardLookup(
+  hostname: string,
+  options: dns.LookupOptions,
+  callback: (error: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void,
+): void {
+  dns.lookup(hostname, options, (error, address, family) => {
+    if (error || !Array.isArray(address)) {
+      callback(error, address, family);
+      return;
+    }
+    globalIpv6 ??= hasGlobalIpv6(os.networkInterfaces());
+    callback(null, reachableAddresses(address, globalIpv6));
+  });
+}
 
 /** At most this many errors of a cause chain are named in a line. */
 const ERROR_CHAIN_LIMIT = 3;

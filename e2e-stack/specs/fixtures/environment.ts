@@ -91,6 +91,7 @@ import {
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
+  guardLookup,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
@@ -507,14 +508,16 @@ function passOn(
     let sent: number | null = null;
     const limit = requestLimitMs();
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
-    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass. Each
-    // address of the name gets CONNECT_ATTEMPT_MS to connect, so a lost SYN is sent again instead of the attempt ending.
+    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass. The
+    // addresses the host cannot reach are left out (guardLookup), every address but the last gets CONNECT_ATTEMPT_MS,
+    // and the last one waits for the kernel's resent SYNs until the request's limit, as a browser does.
     const options = {
       method,
       headers,
       agent: false,
       timeout: limit,
       autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+      lookup: guardLookup,
     };
     const outgoing = NODE_GUARD.allow(() =>
       client.request(target, options, (response) => {
