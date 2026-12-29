@@ -1055,9 +1055,76 @@ export interface UnansweredProgress {
  * had 20 connects of 8.03 s each: the first address cut at 8 s, the other answering at once. Now the IPv6 addresses
  * are left out where the host has no global IPv6 address (reachableAddresses, as a browser leaves them out where its
  * IPv6 probe fails), so dev's second IPv4 address is the last and waits, and the first gets 2 s: a single lost SYN is
- * sent again after 1 s within it, and an address that does not answer costs 2 s, not 8 s. No request is sent again.
+ * sent again after 1 s within it, and an address that does not answer costs 2 s, not 8 s. A connection that does not
+ * come never sends the request again.
  */
 export const CONNECT_ATTEMPT_MS = 2_000;
+
+/**
+ * At most this many connections the guard's own client (passOn in fixtures/environment.ts) keeps open to one host
+ * (host and port), as Chromium does over HTTP/1.1; a request beyond them waits for one of them to be free. With a new
+ * connection per request a dev run opened about 1530 connections, up to 34 at once, and 9 to 33 of them lost their
+ * SYNs for seconds.
+ */
+export const CONNECTIONS_PER_HOST = 6;
+
+/**
+ * How long a kept connection may stay unused before the guard's client closes it: shorter than the 5 s after which a
+ * Node server closes an idle connection by default, so mostly the client closes it first.
+ */
+export const IDLE_CONNECTION_MS = 4_000;
+
+/** The methods whose requests go out on a kept connection; every other request opens a new one (keepsConnection). */
+const KEPT_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+
+/**
+ * Whether the guard's client sends a request on a kept connection: a read (GET, HEAD, OPTIONS) that asks for no event
+ * stream. A write opens a connection of its own, so it is never sent twice (only a read is sent once more when the
+ * server had closed its kept connection, see passOn); an event stream opens one of its own, so it never holds a kept
+ * connection for the guard's window while the page's other reads wait.
+ */
+export function keepsConnection(method: string, headers: Record<string, string>): boolean {
+  if (!KEPT_METHODS.includes(method.toUpperCase())) return false;
+  const accept = Object.entries(headers).find(([name]) => name.toLowerCase() === 'accept')?.[1] ?? '';
+  return !accept.toLowerCase().includes('text/event-stream');
+}
+
+const usedSockets = new WeakSet<object>();
+
+/**
+ * Whether a request of the guard's client got a connection that an earlier request used, and marks it as used. Node's
+ * `reusedSocket` is true only for a connection a request takes while it is idle, not for one a queued request (more
+ * than CONNECTIONS_PER_HOST at once) gets as it is freed; this counts both.
+ */
+export function socketUsedBefore(socket: object): boolean {
+  if (usedSockets.has(socket)) return true;
+  usedSockets.add(socket);
+  return false;
+}
+
+/**
+ * Whether the answer to a request of the guard's client had begun: its headers were read (`status`), or any byte of
+ * the answer came on the connection since the request got it (`answerBytes`, what the connection's `data` events gave,
+ * after TLS), also part of a status line that never ended, as of a 503 the server closed in its headers. A request
+ * whose answer had begun is never sent again.
+ */
+export function answerBegun(status: number | null, answerBytes: number): boolean {
+  return status !== null || answerBytes > 0;
+}
+
+/** Node's codes of a connection the server closed. */
+const CLOSED_CODES = ['ECONNRESET', 'EPIPE', 'ECONNABORTED'];
+
+/**
+ * Why a request of the guard's client may be sent once more on a new connection, or undefined: only when it went out
+ * on a connection an earlier request used (`reused`, socketUsedBefore), no byte of an answer had come (answerBegun), and the error is the server's close of
+ * that connection (CLOSED_CODES). A request on a new connection, a timeout and every other error are never sent again.
+ */
+export function keptConnectionClosed(reused: boolean, answerBegun: boolean, error: unknown): string | undefined {
+  if (!reused || answerBegun) return undefined;
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return typeof code === 'string' && CLOSED_CODES.includes(code) ? `code ${code}` : undefined;
+}
 
 /** One address of a name lookup (dns.lookup with `all`). */
 export interface LookupAddress {

@@ -158,9 +158,17 @@ test.describe('Run mode in the browser (local stand-in)', () => {
 
     const page = byPath('/', 'guard');
     expect(page).toMatchObject({ method: 'GET', status: 200, outcome: 'finished' });
-    for (const key of ['connect_ms', 'wait_ms', 'download_ms', 'total_ms', 'size'])
-      expect(typeof page?.[key], key).toBe('number');
+    for (const key of ['wait_ms', 'download_ms', 'total_ms', 'size']) expect(typeof page?.[key], key).toBe('number');
     expect(typeof page?.start).toBe('string');
+    // The guard's client keeps its connections to a host open (CONNECTIONS_PER_HOST): a read on a new connection has
+    // its connect time, one on a kept connection opened none and has null; the stand-in's reads used both.
+    const reads = requests.filter((line) => line.timing === 'guard' && line.method === 'GET');
+    for (const read of reads) expect(['number', 'object'], String(read.url)).toContain(typeof read.connect_ms);
+    expect(
+      reads.filter((line) => typeof line.connect_ms === 'number').length,
+      'reads on a new connection',
+    ).toBeGreaterThan(0);
+    expect(reads.filter((line) => line.connect_ms === null).length, 'reads on a kept connection').toBeGreaterThan(0);
 
     // The page's own read, with its token removed (the images' redirects end at /v1/read too, in any order).
     expect(
@@ -177,7 +185,7 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       reason: `redirect to ${standIn.url}/redirect-in, followed by the guard`,
     });
     expect(byPath('/redirect-in', 'guard')).toMatchObject({ status: 302, outcome: 'finished' });
-    for (const key of ['connect_ms', 'wait_ms', 'download_ms', 'total_ms'])
+    for (const key of ['wait_ms', 'download_ms', 'total_ms'])
       expect(typeof byPath('/redirect-in', 'guard')?.[key], key).toBe('number');
     expect(
       requests.filter((line) => new URL(String(line.url)).pathname === '/v1/read' && line.status === 200).length,
