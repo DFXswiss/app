@@ -15,11 +15,14 @@
  *
  * Owns no route: everything happens on /wallet, which auth.spec.ts claims (registry/auth-account.ts).
  *
- * Two wallets, A and R, two devices with two accounts; case 3 adds a third for its wrong key. The cases, each from the
+ * Two wallets, A and R, two devices with two accounts; case 3 adds a third for its wrong key. In the glass design, which
+ * has no invoice form, R and the wallet that pays the others show the look without glass (fixtures/spark.ts); every
+ * wallet under test shows the glass design. The cases, each from the
  * screen a visitor sees, with the visitor's action, checked on the screen and then in what arrived (the receiver's screen, the third-party server,
  * wallet-api's rows):
  * 1. receive by a Lightning invoice in sats and one in CHF, which the simulator's faucet pays (the visitor describes
- *    them `faucet`), until the screen says paid by itself; the Lightning balance in sats and CHF and the history;
+ *    them `faucet`), until the screen says paid by itself; the Lightning balance in sats and CHF and the history (in the
+ *    glass design: two payments to the wallet's Spark address, and no invoice form on Receive);
  * 2. send by a QR code rendered as an image and played as the camera: a BOLT11 invoice of R, BIP-21 with
  *    `lightning=`, R's Spark address; a plain Bitcoin address is labelled on-chain;
  * 3. the passkey confirmation of a Lightning send (wallet-api feature `transactionPasskeyConfirmation`, the DFX
@@ -198,7 +201,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     browser = shared;
     a = await newSparkWallet(browser, 'Lightning A');
     await a.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: await sparkOrigin() });
-    r = await newSparkWallet(browser, 'Lightning R');
+    r = await newSparkWallet(browser, 'Lightning R', true);
     awake.push(keepWalletAwake(a.page), keepWalletAwake(r.page));
   });
 
@@ -213,46 +216,64 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const page = a.page;
     expect(await sparkBalance(page)).toBe(0);
 
-    // In sats: the QR code, the amount, the expiry, Copy puts exactly the invoice on the clipboard. The visitor
-    // describes the invoice `faucet`, so the simulator's external payer pays it at the wallet's next sync.
-    const sats = await createSparkInvoice(page, '3000', 'sats', FAUCET);
-    expect(sats.invoice).toMatch(/^lnbc30000n1/);
-    const ready = sats.receive.getByTestId('passkey-spark-receive-ready');
-    expect(await ready.locator('svg, canvas, img').count()).toBeGreaterThan(0);
-    await expect(sats.receive.getByTestId('passkey-spark-receive-amount')).toHaveText('3000 sats');
-    await expect(sats.receive.getByTestId('passkey-spark-receive-expiry')).toHaveText(/^Expires /);
-    await sats.receive.getByRole('button', { name: 'Copy invoice' }).click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sats.invoice);
-    await expectReceivePaid(sats.receive);
-    const paid = sats.receive.getByTestId('passkey-spark-receive-paid');
-    await expect(paid).toContainText('Payment received');
-    await expect(paid.getByTestId('passkey-spark-receive-paid-at')).toHaveText(/^Received /);
-    await expect(paid.getByTestId('passkey-spark-receive-amount')).toHaveText('3000 sats');
-    await leaveReceive(page);
-    await expectSparkBalance(page, 3000);
+    let secondSats = 1_700;
+    if (glassOn()) {
+      // The glass design has no invoice form on either network: the two payments arrive at the wallet's Spark address.
+      await openSparkAddress(page);
+      const networks = page.getByRole('group', { name: 'Network' });
+      for (const network of ['Spark', 'Lightning']) {
+        const button = networks.getByRole('button', { name: network, exact: true });
+        await button.click();
+        await expect(button).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('passkey-spark-invoice-form')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: /invoice/i })).toHaveCount(0);
+      }
+      await leaveReceive(page);
+      await receiveFromFaucet(a, 3000);
+      await expectSparkBalance(page, 3000);
+      await receiveFromFaucet(a, secondSats);
+    } else {
+      // In sats: the QR code, the amount, the expiry, Copy puts exactly the invoice on the clipboard. The visitor
+      // describes the invoice `faucet`, so the simulator's external payer pays it at the wallet's next sync.
+      const sats = await createSparkInvoice(page, '3000', 'sats', FAUCET);
+      expect(sats.invoice).toMatch(/^lnbc30000n1/);
+      const ready = sats.receive.getByTestId('passkey-spark-receive-ready');
+      expect(await ready.locator('svg, canvas, img').count()).toBeGreaterThan(0);
+      await expect(sats.receive.getByTestId('passkey-spark-receive-amount')).toHaveText('3000 sats');
+      await expect(sats.receive.getByTestId('passkey-spark-receive-expiry')).toHaveText(/^Expires /);
+      await sats.receive.getByRole('button', { name: 'Copy invoice' }).click();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sats.invoice);
+      await expectReceivePaid(sats.receive);
+      const paid = sats.receive.getByTestId('passkey-spark-receive-paid');
+      await expect(paid).toContainText('Payment received');
+      await expect(paid.getByTestId('passkey-spark-receive-paid-at')).toHaveText(/^Received /);
+      await expect(paid.getByTestId('passkey-spark-receive-amount')).toHaveText('3000 sats');
+      await leaveReceive(page);
+      await expectSparkBalance(page, 3000);
 
-    // In CHF: wallet-api converts at the price of the price mock and names the rate; the app converts nothing.
-    const fiat = await createSparkInvoice(page, '5', 'CHF', FAUCET);
-    await expect(fiat.receive.getByTestId('passkey-spark-receive-fiat')).toHaveText('5.00 CHF');
-    await expect(fiat.receive.getByTestId('passkey-spark-receive-rate')).toHaveText(/^1 BTC = [0-9.,'’]+ CHF$/);
-    const fiatSats = Number(
-      (await fiat.receive.getByTestId('passkey-spark-receive-amount').innerText()).replace(/[^0-9]/g, ''),
-    );
-    expect(fiatSats).toBeGreaterThan(0);
-    await expectReceivePaid(fiat.receive);
-    await leaveReceive(page);
+      // In CHF: wallet-api converts at the price of the price mock and names the rate; the app converts nothing.
+      const fiat = await createSparkInvoice(page, '5', 'CHF', FAUCET);
+      await expect(fiat.receive.getByTestId('passkey-spark-receive-fiat')).toHaveText('5.00 CHF');
+      await expect(fiat.receive.getByTestId('passkey-spark-receive-rate')).toHaveText(/^1 BTC = [0-9.,'’]+ CHF$/);
+      secondSats = Number(
+        (await fiat.receive.getByTestId('passkey-spark-receive-amount').innerText()).replace(/[^0-9]/g, ''),
+      );
+      expect(secondSats).toBeGreaterThan(0);
+      await expectReceivePaid(fiat.receive);
+      await leaveReceive(page);
+    }
 
     // The balance in sats and its value in CHF, as wallet-api holds them.
-    await expectSparkBalance(page, 3000 + fiatSats);
+    await expectSparkBalance(page, 3000 + secondSats);
     await expect(page.getByTestId('passkey-spark-fiat')).toHaveText(/^CHF [0-9.,'’]+$/, { timeout: 60_000 });
     // The two payments: stored by the sync service, and listed on the desk.
     const stored = await sparkPayments(a.accountId);
     expect(stored.filter((row) => row.direction === 'receive').map((row) => row.amount_sats)).toEqual(
-      expect.arrayContaining(['3000', String(fiatSats)]),
+      expect.arrayContaining(['3000', String(secondSats)]),
     );
     if (await followMergedHistory()) {
       // The merged history holds both, in BTC, once the sync service matched them; the desk then has no Lightning list.
-      for (const amount of [3000, fiatSats]) {
+      for (const amount of [3000, secondSats]) {
         const row = historyRegion(page)
           .getByRole('button')
           .filter({ hasText: 'Received' })
@@ -267,7 +288,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await expect(history.getByTestId('passkey-spark-payment')).toHaveCount(2, { timeout: 120_000 });
     const listed = flat(await history.innerText());
     expect(listed).toContain('3000');
-    expect(listed).toContain(String(fiatSats));
+    expect(listed).toContain(String(secondSats));
   });
 
   test('2. send by a scanned QR image: BOLT11, BIP-21 with lightning=, Spark address; a Bitcoin address is on-chain', async () => {
@@ -276,7 +297,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const page = a.page;
     const aStart = await sparkBalance(page);
     const rStart = await sparkBalance(r.page);
-    await receiveFromFaucet(page, 20_000);
+    await receiveFromFaucet(a, 20_000);
     const sendsBefore = (await sparkSends(a.accountId)).length;
 
     // A BOLT11 invoice of R, its amount named by the invoice; R's screen says paid once R's sync claimed it.
@@ -345,7 +366,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await followDestinationCheck();
     const page = a.page;
     await followFeature('transactionPasskeyConfirmation');
-    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
     const [passkeyA] = await a.device.passkeys();
     const assertions = async (): Promise<number> =>
       (await a.device.passkeys()).reduce((sum, passkey) => sum + passkey.signCount, 0);
@@ -369,7 +390,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     // when its passkeys are read, so a passkey that is removed and added again opens its wallet no more.
     const payer = await newSparkWallet(browser, 'Lightning wrong key');
     extra.push(payer.context);
-    await receiveFromFaucet(payer.page, 10_000);
+    await receiveFromFaucet(payer, 10_000);
     const [payerPasskey] = await payer.device.passkeys();
     await payer.device.clear();
     await payer.device.addPasskey({
@@ -421,7 +442,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const { accountId } = (await (await registered).json()) as { accountId: string };
     await expectDesk(page);
     await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
-    await receiveFromFaucet(page, 10_000);
+    await receiveFromFaucet({ page, accountId }, 10_000);
 
     const invoice = await invoiceOfR(1_000, 'e-mail account');
     const since = requests.length;
@@ -454,7 +475,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     test.setTimeout(600_000);
     await followDestinationCheck();
     const page = a.page;
-    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
 
     // Started up to the offer, then the page is loaded again: the hint of the desk leads to the row, which this
     // device takes up with its own record of the payment.
@@ -545,7 +566,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await followDestinationCheck();
     await followLookups();
     const page = a.page;
-    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(page, 10_000);
+    if ((await sparkBalance(page)) < 10_000) await receiveFromFaucet(a, 10_000);
     const sendsBefore = (await sparkSends(a.accountId)).length;
 
     // The Lightning address of a third-party server: the device asks it itself and pays exactly its invoice.

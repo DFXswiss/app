@@ -20,12 +20,22 @@ import { walletApiConfig, type WalletApiConfigEnv } from './wallet-api';
 
 export { PASSKEY_PAGE_ORIGIN, SIGN_IN };
 
+/** The pages a case opened in the look without glass (`sparkPage` of fixtures/spark.ts). */
+const WITHOUT_GLASS = new WeakSet<Page>();
+
+/** Has the helpers below walk `page` the way of the look without glass. */
+export function markWithoutGlass(page: Page): void {
+  WITHOUT_GLASS.add(page);
+}
+
 /**
  * Whether the builds of the run show /wallet in the glass design (switch walletGlassDesign, fixtures/feature-switches.ts),
  * recorded once on the running case. The helpers below walk the way of each position: in the glass design the entries of
  * the settings are pages of their own, an empty wallet greets with a welcome view, and Send is one form.
+ * With `page`, a page that shows the look without glass (`markWithoutGlass`) answers false whatever the builds show.
  */
-export function glassOn(): boolean {
+export function glassOn(page?: Page): boolean {
+  if (page && WITHOUT_GLASS.has(page)) return false;
   const on = testSwitch('walletGlassDesign');
   const description = `walletGlassDesign=${on ? 'on' : 'off'}`;
   const annotations = test.info().annotations;
@@ -201,8 +211,8 @@ export async function clickOfflineAction(page: Page, action: 'Receive' | 'Send')
 }
 
 /** The heading of Send's camera page: a page of its own name in the glass design. */
-export function cameraTitle(action: 'Send' | 'Senden' = 'Send'): string {
-  if (!glassOn()) return action;
+export function cameraTitle(action: 'Send' | 'Senden' = 'Send', page?: Page): string {
+  if (!glassOn(page)) return action;
   return action === 'Senden' ? 'Scannen' : 'Scan';
 }
 
@@ -232,8 +242,8 @@ async function openSendByAddress(page: Page, action: 'Send' | 'Senden'): Promise
  * alone, or no network at all).
  */
 export function sendPage(page: Page, action: 'Send' | 'Senden' = 'Send'): Locator {
-  const camera = walletPage(page, cameraTitle(action));
-  if (!glassOn()) return camera;
+  const camera = walletPage(page, cameraTitle(action, page));
+  if (!glassOn(page)) return camera;
   const inline = page.getByTestId('waystone-send-inline').or(page.getByTestId('passkey-no-network'));
   return camera.or(walletPage(page, action).filter({ has: inline }));
 }
@@ -249,7 +259,7 @@ export async function chooseDeskAction(page: Page, action: 'Receive' | 'Send' | 
   // Where Receive offers Buy or Send offers Sell, the action opens its selection first. Send then goes to the camera.
   const choice = walletPage(page, action).locator('.passkey-action-choice');
   const opened = action === 'Receive' ? walletPage(page, action) : sendPage(page, action);
-  if (glassOn()) {
+  if (glassOn(page)) {
     // Once the desk knows that the wallet is empty, the welcome view takes the place of the Actions.
     const welcome = page.getByTestId('passkey-welcome');
     let byAddress = false;
@@ -283,7 +293,7 @@ export async function expectDesk(page: Page): Promise<void> {
   const actions = page.getByRole('navigation', { name: 'Actions' });
   const receive = actions.getByRole('button', { name: /^Receive( or buy)?$/ });
   const send = actions.getByRole('button', { name: /^Send( or sell)?$/ });
-  if (!glassOn()) {
+  if (!glassOn(page)) {
     await expect(receive).toBeVisible();
     await expect(send).toBeVisible();
     return;
@@ -593,7 +603,7 @@ export async function openReceiveAddress(page: Page, network: 'regtest' | 'mainn
 /** Back of a wallet page to the desk: in the glass design over the selection of Receive or Send it was opened from. */
 export async function leaveToDesk(page: Page, region: Locator): Promise<void> {
   await region.getByRole('button', { name: 'Back' }).click();
-  if (glassOn()) {
+  if (glassOn(page)) {
     const choice = page.locator('.passkey-action-choice');
     await expect(page.getByRole('button', { name: 'Settings' }).or(choice).first()).toBeVisible({ timeout: 30_000 });
     if (await choice.isVisible()) await page.getByRole('button', { name: 'Back', exact: true }).click();

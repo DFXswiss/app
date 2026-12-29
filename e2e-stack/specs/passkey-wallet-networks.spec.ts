@@ -354,7 +354,7 @@ if (profile === 'lightning' || profile === 'spark') {
       const opened: SparkWalletPage[] = [];
       try {
         // R on the regular wallet-api in DEV (Spark and Lightning both offered): one invoice and its Spark address.
-        const r = await newSparkWallet(browser, `E2E profile ${profile} R`);
+        const r = await newSparkWallet(browser, `E2E profile ${profile} R`, true);
         opened.push(r);
         const { invoice } = await createSparkInvoice(r.page, '1000', 'sats', `profile ${profile}`);
         expect(invoice).toMatch(/^lnbc/);
@@ -382,11 +382,18 @@ if (profile === 'lightning' || profile === 'spark') {
           }
           await page.getByRole('button', { name: on, exact: true }).click();
           const receive = page.getByTestId('passkey-spark-receive');
-          await expect(receive).toBeVisible({ timeout: 60_000 });
+          if (!bitcoin) await expect(receive).toBeVisible({ timeout: 60_000 });
           for (const method of ['Lightning invoice', 'Spark address']) {
             await expect(receive.getByRole('button', { name: method, exact: true })).toHaveCount(0);
           }
-          if (profile === 'lightning') {
+          if (bitcoin) {
+            // The glass design has no invoice form: Lightning is the wallet's Lightning address, Spark its Spark address.
+            await expect(page.getByRole('button', { name: on, exact: true })).toHaveAttribute('aria-pressed', 'true');
+            if (profile === 'spark')
+              await expect(address).toHaveAttribute('aria-label', /^spark1/, { timeout: 120_000 });
+            else await expect(receive).toHaveCount(0);
+            await expect(page.getByTestId('passkey-spark-invoice-form')).toHaveCount(0);
+          } else if (profile === 'lightning') {
             // The invoice form at once, no Spark address; the invoice is made on Lightning.
             const form = receive.getByTestId('passkey-spark-invoice-form');
             await expect(form).toBeVisible();
@@ -472,7 +479,7 @@ if (profile === 'lightning' || profile === 'spark') {
       const opened: SparkWalletPage[] = [];
       try {
         // R and A on the regular wallet-api in DEV (both networks offered); A's play money from the simulator's faucet.
-        const r = await newSparkWallet(browser, `E2E profile ${profile} R2`);
+        const r = await newSparkWallet(browser, `E2E profile ${profile} R2`, true);
         opened.push(r);
         let destination: string;
         if (off === 'Lightning') {
@@ -485,7 +492,7 @@ if (profile === 'lightning' || profile === 'spark') {
         const a = await newSparkWallet(browser, `E2E profile ${profile} A2`);
         opened.push(a);
         const page = a.page;
-        await receiveFromFaucet(page, 5_000);
+        await receiveFromFaucet(a, 5_000);
 
         // Started up to the offer, never confirmed; the reload shows it as a payment this device may take up.
         const sendsBefore = (await sparkSends(a.accountId)).length;

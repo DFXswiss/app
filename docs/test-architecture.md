@@ -2097,7 +2097,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   play-money ledger of its own with the shapes of mainnet (`spark1…`, `lnbc…`), signs as three simulated operators,
   pays a Spark address or a BOLT11 invoice of another of its wallets inside that ledger, any other BOLT11 invoice at
   once to a simulated external sink, and an invoice the visitor describes `faucet` from a simulated external payer at
-  the wallet's next sync. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
+  the wallet's next sync. The glass design (switch `walletGlassDesign`) has no invoice form, and the simulator pays
+  neither a Spark address nor a Lightning address from outside. There the wallet whose invoices are paid and a wallet
+  that the faucet pays and that pays the wallets under test at their Spark address show the same build with that one
+  switch off: a route of their page changes its value in the served scripts and nothing else (`serveWithoutGlass` of
+  `fixtures/spark.ts`). The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
   `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
   sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV and is skipped with the
@@ -2105,13 +2109,15 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
   `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
   `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
-  sats and in CHF, paid by the faucet, shown paid by itself, with balance and history; payments started from a QR image
+  sats and in CHF, paid by the faucet, shown paid by itself, with balance and history (in the glass design instead: two
+  payments to the wallet's Spark address, with balance and history, and no invoice form on Receive); payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
   of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; and the refusal
   of an expired invoice and of an LNURL over plain http. It does not prove: real Spark leaves, leaf swaps and FROST
-  signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), a
+  signing rounds, the cryptographic check of the device's transfer signature (the simulator checks its shape only), an
+  invoice of a wallet's own Lightning address, a
   real Lightning network or service provider, Breez, mainnet, nor how the app ends when a real third-party server's
   CORS refuses the device's request (Chromium applies no CORS check to the answer of a route, so that case is not
   here; `src/__tests__/passkey-spark-device-lnurl.test.tsx` covers the sentence). A DFX payment link (OpenCryptoPay)
