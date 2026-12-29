@@ -196,12 +196,13 @@ What the checks of the client do not find, and what does:
 - **SWI-1** No switch is added, in no repository.
 - **SWI-2** The app offers a function only while its app switch is on, wallet-api reports its features as `true` in
   `features` of `GET /v1/wallet/config` (read with `isWalletFeatureEnabled`; absent, not loaded or `false` is off), and
-  the answer the page loads carries the signal of the function (API-13). `/wallet/hardware` loads the wallet list as
-  today. `/wallet/ultra` loads the Ultra account view once its app switch and wallet-api's `ultra` are on. A signal that
-  is missing, also the 404 of a wallet-api without API-1, means that this wallet-api does not offer the function: the
-  page then is today's page, without an error and without a request to a route that 5.1 adds. So no pull request of the
-  app waits for one of wallet-api (CONTRIBUTING.md, "No app pull request waits for the backend"); the pull request of
-  step 4 enters these field signals in the list "How the API signals availability today" there.
+  the answer the page loads carries the signal of the function (API-13). `/wallet/hardware` loads the wallet list once
+  its app switch is on and wallet-api reports `walletManagement`. `/wallet/ultra` loads the Ultra account view once its
+  app switch and wallet-api's `ultra` are on. A signal that is missing, also the 404 of a wallet-api without API-1,
+  means that this wallet-api does not offer the function: the page then is today's page, without an error and without a
+  request to a route that 5.1 adds. So no pull request of the app waits for one of wallet-api (CONTRIBUTING.md, "No app
+  pull request waits for the backend"); the pull request of step 4 enters these field signals in the list "How the API
+  signals availability today" there.
 - **SWI-3** Off stays what it is today: the route answers 404, the settings show no entry, no device SDK is loaded and
   no request is sent; the routes of wallet-api answer 403 `WalletFeatureDisabled`; a wallet registered while the feature
   was on stays synced and counted in the portfolio and the history. Two things change while wallet-api does not report
@@ -257,8 +258,8 @@ What the checks of the client do not find, and what does:
 - **KEY-5** A take-over accepts that descriptor as text, pasted, typed or scanned: with `<0;1>/*`, or with `/0/*` or
   `/1/*` (stored as `<0;1>/*`); with `h` or `'`; with its keys in any order; with or without its checksum, which is
   checked when present; white space is ignored. A descriptor of that form with a key that does not carry its origin with
-  the path of the table above is refused with "Each key of the wallet needs its origin, in the form
-  [fingerprint/48h/coin/account/2h]." Anything else is refused with "Only a 2-of-3 native segwit multisig can be added:
+  the path of the table above is refused with "Each key of the wallet needs its origin, for example
+  [fingerprint/48h/0h/0h/2h]." Anything else is refused with "Only a 2-of-3 native segwit multisig can be added:
   wsh(sortedmulti(2, …))."
 - **KEY-6** Two keys of one set with the same master fingerprint are refused, by `@dfx.swiss/wallet` before a
   registration and by wallet-api at it (API-3): "Two keys of this wallet belong to the same device."
@@ -364,8 +365,9 @@ What the checks of the client do not find, and what does:
   ends only when every BitBox02 of the set has registered: the last one read registers while it is still connected, the
   others are connected once more. A BitBox02 that already holds the account, for example from another coordinator, asks
   nothing (proof 8 of 8.2).
-- **MS-4 Bind.** The page registers the descriptor at wallet-api with the proof of POP-4, right after the last
-  BitBox02 of MS-3 has registered the account; in C that BitBox02 signs the proof first.
+- **MS-4 Bind.** Right after the last BitBox02 of MS-3 has registered the account, the page stores the key set at
+  wallet-api, unbound, and binds it with the proof of POP-4, as a take-over does (MS-6); in C that BitBox02 signs the
+  proof. A setup whose proof is not given leaves the key set unbound (MS-19).
 - **MS-5 Show the sheet.** KEY-7 ends the setup.
 - **MS-6 Take over.** The view shows the wallet key with its origin and Copy, so another coordinator can build a wallet
   that holds it. The user enters the descriptor (KEY-5). The page lists its three keys, marks the wallet key where it is
@@ -406,9 +408,10 @@ What the checks of the client do not find, and what does:
 - **MS-15 Submit.** With two signatures on every input the page submits with the confirmation of MS-12. When that
   confirmation has expired by then (API-15), the send asks for it once more and then submits. The result shows as the
   desk shows it.
-- **MS-16 Lifetime.** A prepared multisig payment can be signed for 60 minutes. After that, and after a reload, which
-  drops the signatures held in the tab, the page starts a new payment. A prepared payment that wallet-api still lists
-  for the wallet is shown with "Discard", which cancels it
+- **MS-16 Lifetime.** A prepared multisig payment can be signed for 60 minutes. After that the signing view shows the
+  sentence the wallet has for an expired payment today (`prepare-expired`, `PrepareExpired`). After it, and after a
+  reload, which drops the signatures held in the tab, the page starts a new payment. A prepared payment that wallet-api
+  still lists for the wallet is shown with "Discard", which cancels it
   (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/cancel`); the page prepares no second one beside it.
 - **MS-17 Remove.** "Remove from this account" deletes the registration at wallet-api, which refuses it while a
   payment of the wallet is prepared or queued. The coins stay where they are; adding the wallet again finds them.
@@ -427,22 +430,21 @@ Every refusal of wallet-api is read by its code and shown as the wallet shows re
 The device errors are those of `DEVICE_ERROR_TEXT` in `src/hardware/device-transport.ts`.
 New sentences:
 
-| Condition                                               | Sentence                                                                                |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Firmware below PLT-2                                    | Update the firmware of your BitBox02 in the BitBoxApp.                                  |
-| The BitBox02 is not a key of the wallet                 | This BitBox02 is not part of this wallet.                                               |
-| The BitBox02 is another account than the device account | This BitBox02 does not belong to this account.                                          |
-| The same BitBox02 again in a setup                      | This BitBox02 is already part of the wallet. Unplug it and connect another one.         |
-| The same BitBox02 again while signing                   | This BitBox02 has already signed. Unplug it and connect another one.                    |
-| Two keys of one device (`KeyFingerprintRepeated`)       | Two keys of this wallet belong to the same device.                                      |
-| Not a supported descriptor                              | Only a 2-of-3 native segwit multisig can be added: wsh(sortedmulti(2, …)).              |
-| A key of the descriptor without its origin (KEY-5)      | Each key of the wallet needs its origin, in the form [fingerprint/48h/coin/account/2h]. |
-| A second key is needed (`SecondProofRequired`)          | Another wallet account uses this wallet. Confirm with a second key to move it.          |
-| The proof message has not the form of POP-2             | This request could not be checked. Nothing was signed.                                  |
-| The prepared payment does not match the entry (PKG-4)   | This payment does not match what you entered. Nothing was signed.                       |
-| The prepared payment expired                            | The time to sign this payment is over. Nothing was sent.                                |
-| The address differs (RCV-3, RCV-5)                      | The texts of RCV-3 and RCV-5.                                                           |
-| No internet                                             | Your own-key wallets are not available offline.                                         |
+| Condition                                               | Sentence                                                                         |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Firmware below PLT-2                                    | Update the firmware of your BitBox02 in the BitBoxApp.                           |
+| The BitBox02 is not a key of the wallet                 | This BitBox02 is not part of this wallet.                                        |
+| The BitBox02 is another account than the device account | This BitBox02 does not belong to this account.                                   |
+| The same BitBox02 again in a setup                      | This BitBox02 is already part of the wallet. Unplug it and connect another one.  |
+| The same BitBox02 again while signing                   | This BitBox02 has already signed. Unplug it and connect another one.             |
+| Two keys of one device (`KeyFingerprintRepeated`)       | Two keys of this wallet belong to the same device.                               |
+| Not a supported descriptor                              | Only a 2-of-3 native segwit multisig can be added: wsh(sortedmulti(2, …)).       |
+| A key of the descriptor without its origin (KEY-5)      | Each key of the wallet needs its origin, for example [fingerprint/48h/0h/0h/2h]. |
+| A second key is needed (`SecondProofRequired`)          | Another wallet account uses this wallet. Confirm with a second key to move it.   |
+| The proof message has not the form of POP-2             | This request could not be checked. Nothing was signed.                           |
+| The prepared payment does not match the entry (PKG-4)   | This payment does not match what you entered. Nothing was signed.                |
+| The address differs (RCV-3, RCV-5)                      | The texts of RCV-3 and RCV-5.                                                    |
+| No internet                                             | Your own-key wallets are not available offline.                                  |
 
 The display cache of the offline view (CONTRIBUTING.md, "The device never stores wallet data", item 5) is not extended:
 it holds nothing of the wallets of this document (decision 11 of 8.1). Without internet `/wallet/hardware` shows no
@@ -478,11 +480,13 @@ registers a key set, prepares a payment of one or sends from an `xpub` wallet to
   `KeyFingerprintRepeated` (KEY-6). A key set stored before this item existed is unbound. The registration keeps the
   descriptor text of the request that bound or moved it.
 - **API-4 Proof for a device account.** `POST /v1/wallet/wallets/:id/device/challenge` and
-  `POST /v1/wallet/wallets/:id/device` `{ challengeId, signature }` do the same for an `xpub` wallet of script type
-  `wpkh` whose account key has its origin; one valid proof binds it, also when another account had bound the same
-  key. They need the features `walletManagement` and `hardwareWallets`. The `Wallet` then answers
-  `device: { bound: true }`, `watchOnly` false, `readOnlyReason` null and `spendableScriptTypes` `["wpkh"]`, and its
-  addresses no longer count toward the account's cap of requested addresses, as those of a registered descriptor.
+  `POST /v1/wallet/wallets/:id/device` `{ challengeId, signature }` do the same for an `xpub` wallet that can be a
+  device account: script type `wpkh`, an origin with the BIP-84 account path of its network (`84h/coinh/accounth`) and a
+  master fingerprint other than the placeholder `00000000` that wallet-api stores for a key without an origin. One valid
+  proof binds it, also when another account had bound the same key. They need the features `walletManagement` and
+  `hardwareWallets`. The `Wallet` then answers `device: { bound: true }`, `watchOnly` false, `readOnlyReason` null and
+  `spendableScriptTypes` `["wpkh"]`, and its addresses no longer count toward the account's cap of requested addresses,
+  as those of a registered descriptor.
 - **API-5 Move.** POP-5, in one database transaction.
 - **API-6 Payment of a device account.** `POST prepare` takes `importId` of a bound `xpub` wallet in place of
   `addresses` and `changeAddress`, with `bip32Derivation: true`. It spends the coins of that wallet only, chooses the
@@ -510,10 +514,9 @@ registers a key set, prepares a payment of one or sends from an `xpub` wallet to
   POP-6.
 - **API-13 Signals.** A wallet-api that has API-2 answers the keys `receive` and, in each address row, `used` in every
   `xpub` wallet. One that has API-2, API-4 to API-7, API-11, API-12 and API-14 for a device account answers the key
-  `device`, `{ bound }`, in every `xpub` wallet of script type `wpkh` whose account key has its origin. One that has
-  API-1, API-3, API-5, API-7 to API-11 and API-14 for a key set answers `ownKeys: true` beside `wallets` in the Ultra
-  account view, also for an account without a key set. The pull request that completes a group adds its signal, not an
-  earlier one.
+  `device`, `{ bound }`, in every `xpub` wallet that can be a device account (API-4). One that has API-1, API-3, API-5,
+  API-7 to API-11 and API-14 for a key set answers `ownKeys: true` beside `wallets` in the Ultra account view, also for
+  an account without a key set. The pull request that completes a group adds its signal, not an earlier one.
 - **API-14 Ownership.** POP-6: `prepare` spends and reserves the coins of a bound registration only for its account,
   whatever another account asked for or registered without a proof: such an account's `prepare` answers 409
   `AccountSyncPending` for these addresses, as today for an address it may not spend from.
@@ -642,7 +645,7 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
   above it is the product: `bitbox-api`, the signers, `src/hardware/`, the pages. The test plugs a device in and out by
   telling the relay which instance is connected, as a person does with one cable. On the test's order the relay holds
   the reports of a request back, which stands for a device that waits for its user (PW-HW-008, PW-HW-016, PW-HW-019,
-  PW-MS-031; proof 9 of 8.2).
+  PW-MS-031, PW-MS-042; proof 9 of 8.2).
 - **Stacks.** The cases run on the regtest chain of the harness, on its isolated loc builds (`frontend-locdev` with
   `wallet-api-locdev`, `frontend-locstg` with `wallet-api-locstg`) and on the loc pair, each in the position that
   stack has (6.1). The pending cases of `e2e-stack/specs/hardware-wallet.spec.ts` (a registered device account, a
@@ -666,73 +669,77 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
 
 The pull request that builds a scenario adds it to `docs/passkey-wallet-scenarios.md` under these IDs, with its case.
 
-| ID         | Configuration | Scenario                                                                                                 | Expected                                                                                                     |
-| ---------- | ------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| PW-HW-001  | A             | add a BitBox02 and confirm the proof                                                                     | the account is listed and can send                                                                           |
-| PW-HW-002  | A             | the proof is left open, and refused on the BitBox02 (the refusal needs proof 6)                          | the account is watch-only and offers the confirmation again                                                  |
-| PW-HW-003  | A             | receive on a new account                                                                                 | index 0; page, device and node agree; the notice of RCV-6 goes after the check                               |
-| PW-HW-004  | A             | pay the shown address while Receive is open, then check the new one                                      | the next address replaces it without a reload, with the line of RCV-4; device and node agree on it           |
-| PW-HW-005  | A             | pay the shown address while the page is closed, then open Receive                                        | the next address                                                                                             |
-| PW-HW-006  | A             | send an amount, and send all                                                                             | the device prints recipient, amount and fee; the node mines it; the change is the wallet's                   |
-| PW-HW-007  | A             | send with another BitBox02 connected                                                                     | the sentence of HW-5; nothing signed                                                                         |
-| PW-HW-008  | A             | unplug the device while it signs                                                                         | the device error; nothing sent; the payment is released                                                      |
-| PW-HW-009  | A             | remove the account, and remove it while a payment is queued                                              | removed; refused                                                                                             |
-| PW-HW-010  | A             | add the same BitBox02 in a second wallet account with its proof                                          | the binding moves; in the first wallet account the account is watch-only again                               |
-| PW-HW-011  | A             | a BitBox02 with a firmware below PLT-2                                                                   | the firmware sentence; nothing registered                                                                    |
-| PW-HW-012  | A             | pay the shown address of a Trezor account (Trezor Suite stand-in)                                        | the next address replaces it                                                                                 |
-| PW-HW-013  | A             | the overview after a payment in and a payment out                                                        | balance and history as the node has them                                                                     |
-| PW-HW-014  | A             | the confirmation of a payment: cancel it, confirm it                                                     | nothing signed; submitted with the confirmation; without a prompt where the stack has it off                 |
-| PW-HW-015  | A             | add, receive and send with a password session, send with an e-mail session                               | the same result; the password session confirms with its passkey, the e-mail session with its password        |
-| PW-HW-016  | A             | wait at the device until the confirmation has expired, with a passkey and an e-mail session              | the send asks for the confirmation once more and submits; the e-mail session after wallet-api's refusal      |
-| PW-HW-017  | A             | go offline on the page                                                                                   | the offline sentence of 4.9; no balance, history or address                                                  |
-| PW-HW-018  | A             | another wallet account watches the same account key and prepares its coins                               | that account is refused; the holder still sends                                                              |
-| PW-HW-019  | A             | lock the wallet while the payment waits for the device                                                   | nothing is sent; the sentence of `sign-check-refused`, no device error; the payment is released              |
-| PW-HW-020  | A             | refuse the payment on the BitBox02 (needs proof 6)                                                       | the device error of a cancelled prompt; nothing sent; the payment is released                                |
-| PW-HW-021  | A             | pay the shown address while the event stream is cut; pay the next one and press "Reload data"            | the next address shows after the poll of RCV-4, with its line; "Reload data" brings the one after it at once |
-| PW-MS-001  | C             | set up with three BitBox02 in an account without a key set                                               | every device printed the same three keys; bound; the sheet is shown                                          |
-| PW-MS-002  | B             | set up with two BitBox02 and the wallet                                                                  | both devices printed the same three keys; bound by the wallet key without a device prompt                    |
-| PW-MS-003  | B, C          | connect the same BitBox02 twice in a setup                                                               | the sentence of MS-2                                                                                         |
-| PW-MS-004  | C             | take over a wallet that the node watched and that was paid before                                        | the same addresses, balance and history as the node; nothing moved                                           |
-| PW-MS-005  | B             | take over a descriptor that holds the wallet key                                                         | bound at once                                                                                                |
-| PW-MS-006  | B, C          | take over with every form of KEY-5, every refusal of it, and KEY-6                                       | accepted; the two sentences of KEY-5; the sentence of KEY-6                                                  |
-| PW-MS-007  | C             | take over with a BitBox02 that is not in the set                                                         | the sentence of MS-6; the key set stays unbound                                                              |
-| PW-MS-008  | B, C          | receive on a new wallet and check on each BitBox02                                                       | index 0; page, each device and node agree                                                                    |
-| PW-MS-009  | B, C          | pay the shown address while Receive is open, three times, and check the last                             | each payment brings the next address without a reload; device and node agree on the last one                 |
-| PW-MS-010  | B, C          | pay an address beyond the receive index from the node                                                    | the receive address is the one after the highest used index                                                  |
-| PW-MS-011  | C             | send with each of the three pairs of BitBox02, and send all                                              | each device prints recipient, amount and fee; the node mines it; send all leaves no change output            |
-| PW-MS-012  | B             | send with the wallet and a BitBox02, and with both BitBox02                                              | one device prompt, and two; the node mines both                                                              |
-| PW-MS-013  | B, C          | sign twice with the same BitBox02                                                                        | the sentence of MS-14; one signature counted                                                                 |
-| PW-MS-014  | B, C          | sign with a BitBox02 that is not in the set                                                              | the sentence of MS-6; nothing signed                                                                         |
-| PW-MS-015  | B, C          | reload after the first signature                                                                         | the prepared payment is offered with Discard; a new payment signs and is mined                               |
-| PW-MS-016  | B, C          | let a prepared payment expire                                                                            | the expiry sentence; the coins are free again                                                                |
-| PW-MS-017  | B, C          | two payments one after the other                                                                         | the second uses another change address than the first                                                        |
-| PW-MS-018  | B, C          | send while a payment of the account is queued                                                            | the notice of the queued payment; nothing prepared                                                           |
-| PW-MS-019  | B, C          | the confirmation of a payment: cancel it, confirm it                                                     | nothing signed; submitted with the confirmation; without a prompt where the stack has it off                 |
-| PW-MS-020  | B, C          | the same flows with a password session and an e-mail session                                             | the same result; the password session confirms with its passkey, the e-mail session with its password        |
-| PW-MS-021  | B, C          | add a bound key set in a second wallet account with one proof, then two                                  | refused with one; with two it moves and the first account no longer lists it                                 |
-| PW-MS-022  | B, C          | another account stores the key set without a proof and prepares                                          | that account is refused; the holder still binds the key set, in a setup and in a take-over, and sends        |
-| PW-MS-023  | B, C          | remove the wallet, and remove it while a payment is prepared                                             | removed; refused                                                                                             |
-| PW-MS-024  | B             | spend the wallet's coins with the node from the sheet and two keys                                       | the node signs and mines without wallet-api                                                                  |
-| PW-MS-025  | B, C          | wait between the two signatures until the confirmation has expired, with a passkey and an e-mail session | the send asks for the confirmation once more and submits; the e-mail session after wallet-api's refusal      |
-| PW-MS-026  | B, C          | a sixth key set in one account                                                                           | wallet-api's refusal of MS-8                                                                                 |
-| PW-MS-027  | B, C          | a BitBox02 with a firmware below PLT-2 in a setup and while signing                                      | the firmware sentence; nothing registered or signed                                                          |
-| PW-MS-028  | B, C          | a BitBox02 that lost the account is connected for a check                                                | it registers again with the instruction of MS-3                                                              |
-| PW-MS-029  | C             | take over a set of two BitBox02 and a key of the node, and send                                          | bound by a BitBox02; the two BitBox02 sign and the node mines it                                             |
-| PW-MS-030  | B, C          | go offline on the page                                                                                   | the offline sentence of 4.9, or the offline view of the desk where the stack has `walletOfflineView` on      |
-| PW-MS-031  | B, C          | unplug a BitBox02 while it signs, before and after the first signature                                   | before: the payment is released; after: the signature stays and another BitBox02 completes                   |
-| PW-MS-032  | B, C          | the overview after a payment in and a payment out                                                        | balance, history and outgoing payments as the node has them                                                  |
-| PW-MS-033  | B, C          | remove the wallet after payments and add it in a second wallet account                                   | every address and the whole history show there                                                               |
-| PW-MS-034  | B, C          | send all from a wallet with more coins than one payment takes                                            | the page offers the highest amount one payment can send; that payment is mined                               |
-| PW-MS-035  | B, C          | lock the wallet between the two signatures                                                               | no further key signs; when the wallet is open again the payment is offered with Discard                      |
-| PW-MS-036  | B, C          | leave a take-over before its proof, then open the wallet                                                 | balance, history and receive address; no send; the proof of MS-19 binds it                                   |
-| PW-MS-037  | B, C          | refuse the first, and the second, signature on the BitBox02 (needs proof 6)                              | first: the payment is released; second: the first signature stays and another BitBox02 can sign              |
-| PW-MS-038  | B, C          | refuse the registration of MS-3 on a BitBox02 (needs proof 6)                                            | the setup does not end; the BitBox02 can be connected again                                                  |
-| PW-MS-039  | C             | refuse the proof on the BitBox02 (needs proof 6)                                                         | the key set stays unbound (MS-19)                                                                            |
-| PW-MS-040  | B, C          | pay the shown address while the event stream is cut; pay the next one and press "Reload data"            | the next address shows after the poll of RCV-4, with its line; "Reload data" brings the one after it at once |
-| PW-OFF-012 | A             | `walletManagement` of wallet-api off                                                                     | the sentence of SWI-3; the page offers no device and sends no request to the wallet routes                   |
-| PW-OFF-013 | A             | `hardwareWallets` of wallet-api off                                                                      | add, overview and receive as with it on; no proof and no send                                                |
-| PW-OFF-014 | A             | wallet-api answers no `receive` or no `device` (SWI-2)                                                   | today's page for that function; no error and no request to a route that 5.1 adds                             |
-| PW-OFF-015 | B, C          | `ultra` of wallet-api off, or its account view answers 404 or no `ownKeys`                               | the page offers no own-key configuration, shows no error and sends no request to a route that 5.1 adds       |
+| ID         | Configuration | Scenario                                                                                                                                             | Expected                                                                                                                                                                                        |
+| ---------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PW-HW-001  | A             | add a BitBox02 and confirm the proof                                                                                                                 | the account is listed and can send                                                                                                                                                              |
+| PW-HW-002  | A             | the proof is left open, and refused on the BitBox02 (the refusal needs proof 6)                                                                      | the account is watch-only and offers the confirmation again                                                                                                                                     |
+| PW-HW-003  | A             | receive on a new account                                                                                                                             | index 0; page, device and node agree; the notice of RCV-6 goes after the check                                                                                                                  |
+| PW-HW-004  | A             | pay the shown address while Receive is open, then check the new one                                                                                  | the next address replaces it without a reload, with the line of RCV-4; device and node agree on it                                                                                              |
+| PW-HW-005  | A             | pay the shown address while the page is closed, then open Receive                                                                                    | the next address                                                                                                                                                                                |
+| PW-HW-006  | A             | send an amount, and send all                                                                                                                         | the device prints recipient, amount and fee; the node mines it; the change is the wallet's                                                                                                      |
+| PW-HW-007  | A             | send with another BitBox02 connected                                                                                                                 | the sentence of HW-5; nothing signed                                                                                                                                                            |
+| PW-HW-008  | A             | unplug the device while it signs                                                                                                                     | the device error; nothing sent; the payment is released                                                                                                                                         |
+| PW-HW-009  | A             | remove the account, and remove it while a payment is queued                                                                                          | removed; refused                                                                                                                                                                                |
+| PW-HW-010  | A             | add the same BitBox02 in a second wallet account with its proof                                                                                      | the binding moves; in the first wallet account the account is watch-only again                                                                                                                  |
+| PW-HW-011  | A             | a BitBox02 with a firmware below PLT-2                                                                                                               | the firmware sentence; nothing registered                                                                                                                                                       |
+| PW-HW-012  | A             | pay the shown address of a Trezor account (Trezor Suite stand-in)                                                                                    | the next address replaces it                                                                                                                                                                    |
+| PW-HW-013  | A             | the overview after a payment in and a payment out                                                                                                    | balance and history as the node has them                                                                                                                                                        |
+| PW-HW-014  | A             | the confirmation of a payment: cancel it, confirm it                                                                                                 | nothing signed; submitted with the confirmation; without a prompt where the stack has it off                                                                                                    |
+| PW-HW-015  | A             | add, receive and send with a password session, send with an e-mail session                                                                           | the same result; the password session confirms with its passkey, the e-mail session with its password                                                                                           |
+| PW-HW-016  | A             | wait at the device until the confirmation has expired, with a passkey and an e-mail session                                                          | the send asks for the confirmation once more and submits; the e-mail session after wallet-api's refusal                                                                                         |
+| PW-HW-017  | A             | go offline on the page                                                                                                                               | the offline sentence of 4.9; no balance, history or address                                                                                                                                     |
+| PW-HW-018  | A             | another wallet account watches the same account key and prepares its coins                                                                           | that account is refused; the holder still sends                                                                                                                                                 |
+| PW-HW-019  | A             | lock the wallet while the payment waits for the device                                                                                               | nothing is sent; the sentence of `sign-check-refused`, no device error; the payment is released                                                                                                 |
+| PW-HW-020  | A             | refuse the payment on the BitBox02 (needs proof 6)                                                                                                   | the device error of a cancelled prompt; nothing sent; the payment is released                                                                                                                   |
+| PW-HW-021  | A             | pay the shown address while the event stream is cut; pay the next one and press "Reload data"                                                        | the next address shows after the poll of RCV-4, with its line; "Reload data" brings the one after it at once                                                                                    |
+| PW-HW-022  | A             | add a pasted account key of each other script type, and one without an origin, in the wallet list; open it on `/wallet/hardware` and pay its address | the receive address of index 0, then the next one; page and node agree                                                                                                                          |
+| PW-HW-023  | A             | the node replaces the unconfirmed payment to the shown address by one that pays elsewhere                                                            | the earlier address shows again, without the line of RCV-4                                                                                                                                      |
+| PW-MS-001  | C             | set up with three BitBox02 in an account without a key set                                                                                           | every device printed the same three keys; bound; the sheet is shown                                                                                                                             |
+| PW-MS-002  | B             | set up with two BitBox02 and the wallet                                                                                                              | both devices printed the same three keys; bound by the wallet key without a device prompt                                                                                                       |
+| PW-MS-003  | B, C          | connect the same BitBox02 twice in a setup                                                                                                           | the sentence of MS-2                                                                                                                                                                            |
+| PW-MS-004  | C             | take over a wallet that the node watched and that was paid before                                                                                    | the same addresses, balance and history as the node; nothing moved                                                                                                                              |
+| PW-MS-005  | B             | take over a descriptor that holds the wallet key                                                                                                     | bound at once                                                                                                                                                                                   |
+| PW-MS-006  | B, C          | take over with every form of KEY-5, every refusal of it, and KEY-6                                                                                   | accepted; the two sentences of KEY-5; the sentence of KEY-6                                                                                                                                     |
+| PW-MS-007  | C             | take over with a BitBox02 that is not in the set                                                                                                     | the sentence of MS-6; the key set stays unbound                                                                                                                                                 |
+| PW-MS-008  | B, C          | receive on a new wallet and check on each BitBox02                                                                                                   | index 0; page, each device and node agree                                                                                                                                                       |
+| PW-MS-009  | B, C          | pay the shown address while Receive is open, three times, and check the last                                                                         | each payment brings the next address without a reload; device and node agree on the last one                                                                                                    |
+| PW-MS-010  | B, C          | pay an address beyond the receive index from the node                                                                                                | the receive address is the one after the highest used index                                                                                                                                     |
+| PW-MS-011  | C             | send with each of the three pairs of BitBox02, and send all                                                                                          | each device prints recipient, amount and fee; the node mines it; send all leaves no change output                                                                                               |
+| PW-MS-012  | B             | send with the wallet and a BitBox02, and with both BitBox02                                                                                          | one device prompt, and two; the node mines both                                                                                                                                                 |
+| PW-MS-013  | B, C          | sign twice with the same BitBox02                                                                                                                    | the sentence of MS-14; one signature counted                                                                                                                                                    |
+| PW-MS-014  | B, C          | sign with a BitBox02 that is not in the set                                                                                                          | the sentence of MS-6; nothing signed                                                                                                                                                            |
+| PW-MS-015  | B, C          | reload after the first signature                                                                                                                     | the prepared payment is offered with Discard; a new payment signs and is mined                                                                                                                  |
+| PW-MS-016  | B, C          | let a prepared payment expire                                                                                                                        | the sentence of `prepare-expired`; the coins are free again                                                                                                                                     |
+| PW-MS-017  | B, C          | two payments one after the other                                                                                                                     | the second uses another change address than the first                                                                                                                                           |
+| PW-MS-018  | B, C          | send while a payment of the account is queued                                                                                                        | the notice of the queued payment; nothing prepared                                                                                                                                              |
+| PW-MS-019  | B, C          | the confirmation of a payment: cancel it, confirm it                                                                                                 | nothing signed; submitted with the confirmation; without a prompt where the stack has it off                                                                                                    |
+| PW-MS-020  | B, C          | the same flows with a password session and an e-mail session                                                                                         | the same result; the password session confirms with its passkey, the e-mail session with its password                                                                                           |
+| PW-MS-021  | B, C          | add a bound key set in a second wallet account with one proof, then two                                                                              | refused with one; with two it moves and the first account no longer lists it                                                                                                                    |
+| PW-MS-022  | B, C          | another account stores the key set without a proof and prepares                                                                                      | that account is refused; the holder still binds the key set, in a setup and in a take-over, and sends                                                                                           |
+| PW-MS-023  | B, C          | remove the wallet, and remove it while a payment is prepared                                                                                         | removed; refused                                                                                                                                                                                |
+| PW-MS-024  | B             | spend the wallet's coins with the node from the sheet and two keys                                                                                   | the node signs and mines without wallet-api                                                                                                                                                     |
+| PW-MS-025  | B, C          | wait between the two signatures until the confirmation has expired, with a passkey and an e-mail session                                             | the send asks for the confirmation once more and submits; the e-mail session after wallet-api's refusal                                                                                         |
+| PW-MS-026  | B, C          | a sixth key set in one account                                                                                                                       | wallet-api's refusal of MS-8                                                                                                                                                                    |
+| PW-MS-027  | B, C          | a BitBox02 with a firmware below PLT-2 in a setup and while signing                                                                                  | the firmware sentence; nothing registered or signed                                                                                                                                             |
+| PW-MS-028  | B, C          | a BitBox02 that lost the account is connected for a check                                                                                            | it registers again with the instruction of MS-3                                                                                                                                                 |
+| PW-MS-029  | C             | take over a set of two BitBox02 and a key of the node, and send                                                                                      | bound by a BitBox02; the two BitBox02 sign and the node mines it                                                                                                                                |
+| PW-MS-030  | B, C          | go offline on the page                                                                                                                               | the offline sentence of 4.9, or the offline view of the desk where the stack has `walletOfflineView` on                                                                                         |
+| PW-MS-031  | B, C          | unplug a BitBox02 while it signs, before and after the first signature                                                                               | before: the payment is released; after: the signature stays and another BitBox02 completes                                                                                                      |
+| PW-MS-032  | B, C          | the overview after a payment in and a payment out                                                                                                    | balance, history and outgoing payments as the node has them                                                                                                                                     |
+| PW-MS-033  | B, C          | remove the wallet after payments and add it in a second wallet account                                                                               | every address and the whole history show there                                                                                                                                                  |
+| PW-MS-034  | B, C          | send all from a wallet with more coins than one payment takes                                                                                        | the page offers the highest amount one payment can send; that payment is mined                                                                                                                  |
+| PW-MS-035  | B, C          | lock the wallet between the two signatures                                                                                                           | no further key signs; when the wallet is open again the payment is offered with Discard                                                                                                         |
+| PW-MS-036  | B, C          | leave a take-over before its proof, then open the wallet                                                                                             | balance, history and receive address; no send; the proof of MS-19 binds it                                                                                                                      |
+| PW-MS-037  | B, C          | refuse the first, and the second, signature on the BitBox02 (needs proof 6)                                                                          | first: the payment is released; second: the first signature stays and another BitBox02 can sign                                                                                                 |
+| PW-MS-038  | B, C          | refuse the registration of MS-3 on a BitBox02 (needs proof 6)                                                                                        | the setup does not end; the BitBox02 can be connected again                                                                                                                                     |
+| PW-MS-039  | C             | refuse the proof on the BitBox02 at the end of a setup (needs proof 6)                                                                               | the key set stays unbound and offers the proof again (MS-19)                                                                                                                                    |
+| PW-MS-040  | B, C          | pay the shown address while the event stream is cut; pay the next one and press "Reload data"                                                        | the next address shows after the poll of RCV-4, with its line; "Reload data" brings the one after it at once                                                                                    |
+| PW-MS-041  | B, C          | the node replaces the unconfirmed payment to the shown address by one that pays elsewhere                                                            | the earlier address shows again, without the line of RCV-4                                                                                                                                      |
+| PW-MS-042  | B, C          | lock the wallet while a BitBox02 holds the request, before and after the first signature                                                             | the sentence of `sign-check-refused`, no device error; before: the payment is released; after: the late answer is dropped and the payment is offered with Discard when the wallet is open again |
+| PW-OFF-012 | A             | `walletManagement` of wallet-api off                                                                                                                 | the sentence of SWI-3; the page offers no device and sends no request to the wallet routes                                                                                                      |
+| PW-OFF-013 | A             | `hardwareWallets` of wallet-api off                                                                                                                  | add, overview and receive as with it on; no proof and no send                                                                                                                                   |
+| PW-OFF-014 | A             | wallet-api answers no `receive` or no `device` (SWI-2)                                                                                               | today's page for that function; no error and no request to a route that 5.1 adds                                                                                                                |
+| PW-OFF-015 | B, C          | `ultra` of wallet-api off, or its account view answers 404 or no `ownKeys`                                                                           | the page offers no own-key configuration, shows no error and sends no request to a route that 5.1 adds                                                                                          |
 
 In PW-MS-024 the two keys are the wallet key, derived from the exported recovery words, and the key of the simulator's
 published test seed.
@@ -745,9 +752,11 @@ checks the DFX Web Wallet with the run's one wallet (fixture `runWallet`) in the
 hardware wallet and activating DFX Ultra as gaps.
 
 - **The two existing tiles** stay and follow their pages. The pull request of step 4 keeps "Hardware wallets page offers
-  the devices" true for the changed page, with the sentence of SWI-3 where wallet-api refuses the wallet list; for a
-  wallet without a device account that page sends nothing it does not send today. The pull request of step 7 changes
-  "DFX Ultra explains its setups", which counts the setups the page offers, with the configurations it adds.
+  the devices" true for the changed page: where wallet-api does not report `walletManagement`, the tile checks the
+  sentence of SWI-3 and that no device is offered and is then skipped with that reason. For a wallet without a device
+  account the page sends no request that the dev list does not allow today; it adds the read of the config and the event
+  stream. The pull request of step 7 changes "DFX Ultra explains its setups", which counts the setups the page offers,
+  with the configurations it adds.
 - **A new tile**, `shared/wallet-own-keys.spec.ts`, in the new group `Wallet / Own keys`, with the label "A multisig
   wallet is added and removed". It takes `runWallet`, starts and ends at the desk and moves by clicks only: Settings,
   Security, DFX Ultra. It is skipped with its reason where the app switch `ultra` is off (`featureSwitch()`). Where
@@ -789,11 +798,11 @@ a hardware wallet stays a gap of the inventory.
   `/wallet/ultra`; each answers within 50 ms at its server and starts as soon as the tab holds the config that reports
   its feature. Where a page has to wait for the config first, that order is measured and entered in
   `docs/100-ms-inventory.md`.
-- Every request the app adds to what it sends (the challenge and proof calls, `prepare` with `importId`, `combine`,
-  `submit` of a multisig payment, both removals and the cancel) is held to 100 ms end to end at front-api. The pull
-  requests of steps 4 and 7 measure each one at a volume like production's and enter it in `docs/100-ms-inventory.md`,
-  with its figures or, where only a held heavy run delivers them, under "Not measured while the heavy runs are held"
-  (CONTRIBUTING.md, "Every page and every API call within 100 ms").
+- Every request the app adds to what it sends (the challenge and proof calls, `prepare` of a multisig payment and with
+  `importId`, `combine`, `submit` of a multisig payment, both removals and the cancel) is held to 100 ms end to end at
+  front-api. The pull requests of steps 4 and 7 measure each one at a volume like production's and enter it in
+  `docs/100-ms-inventory.md`, with its figures or, where only a held heavy run delivers them, under "Not measured while
+  the heavy runs are held" (CONTRIBUTING.md, "Every page and every API call within 100 ms").
 - A prompt on a device is no request and has no bound.
 
 ### 6.7 What the tests do not prove
@@ -826,16 +835,16 @@ order is free: the app offers a function only where wallet-api signals it (SWI-2
 existing route does only where 5.1 names it. An app step needs the published packages of the step before it and names
 them as `Requires` in its pull request text.
 
-| Step | Repository          | Content                                                                                                    | Scenarios it makes runnable         |
-| ---- | ------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| 1    | DFXswiss/app        | harness: simulator instances, seeding, the relay with its hold, `navigator.hid` fixture, the proofs of 8.2 | the BitBox02 on today's page        |
-| 2    | DFXswiss/wallet-api | API-2, API-4 to API-7, API-11 to API-15 for a device account                                               |                                     |
-| 3    | DFXswiss/packages   | PKG-3 for the single-key signer, PKG-8 to PKG-10, their client types of PKG-6                              |                                     |
-| 4    | DFXswiss/app        | APP-1 and, for that page, APP-3 to APP-7                                                                   | PW-HW-001 to 021, PW-OFF-012 to 014 |
-| 5    | DFXswiss/wallet-api | API-1, API-3, API-5, API-7 to API-11 and API-13 to API-15 for a key set; the entry of KEY-3                |                                     |
-| 6    | DFXswiss/packages   | PKG-1 to PKG-6 and PKG-9 for a key set; the entry of KEY-3 with its vectors                                |                                     |
-| 7    | DFXswiss/app        | APP-2 to APP-7: C first, then B; the entry of KEY-3; the account view on the dev list (6.5)                | PW-MS-001 to 040, PW-OFF-015        |
-| 8    | DFXswiss/app        | the live tile of 6.5                                                                                       |                                     |
+| Step | Repository          | Content                                                                                                                | Scenarios it makes runnable         |
+| ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| 1    | DFXswiss/app        | harness: simulator instances, seeding, the relay with its hold, `navigator.hid` fixture, the proofs of 8.2             | the BitBox02 on today's page        |
+| 2    | DFXswiss/wallet-api | API-2, API-4 to API-7, API-11 to API-15 for a device account                                                           |                                     |
+| 3    | DFXswiss/packages   | PKG-3 for the single-key signer, PKG-8 to PKG-10, their client types of PKG-6                                          |                                     |
+| 4    | DFXswiss/app        | APP-1 and, for that page, APP-3 to APP-7; the entries of PLT-4 and SWI-2; the existing live tile (6.5)                 | PW-HW-001 to 023, PW-OFF-012 to 014 |
+| 5    | DFXswiss/wallet-api | API-1, API-3, API-5, API-7 to API-11 and API-13 to API-15 for a key set; the entry of KEY-3                            |                                     |
+| 6    | DFXswiss/packages   | PKG-1 to PKG-6 and PKG-9 for a key set; the entry of KEY-3 with its vectors                                            |                                     |
+| 7    | DFXswiss/app        | APP-2 to APP-7: C first, then B; the entry of KEY-3; the existing live tile and the account view on the dev list (6.5) | PW-MS-001 to 042, PW-OFF-015        |
+| 8    | DFXswiss/app        | the live tile of 6.5                                                                                                   |                                     |
 
 Switching a feature on in an environment is no part of the delivery: it is a pull request of its own that changes
 only its switch lines, on a person's order.
@@ -875,10 +884,11 @@ nothing is built on an assumption.
 | --- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | The `navigator.hid` fixture and the relay connect the page's `bitbox-api` to a simulator                           | today's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                   |
 | 2   | Three simulator instances hold three different seeds                                                               | their master fingerprints differ                                                                                                                            |
-| 3   | The firmware signs the message of POP-2 with the keys of POP-3, below `m/84'` and `m/48'`                          | a verification against the key derived from the account key accepts both                                                                                    |
+| 3   | The firmware shows the message of POP-2 and signs it with the keys of POP-3, below `m/84'` and `m/48'`             | the simulator printed the message, and a verification against the key derived from the account key accepts both signatures                                  |
 | 4   | The firmware registers the account of KEY-4, signs its payment on regtest and takes its change as the wallet's own | Bitcoin Core accepts a payment signed by two instances, and each instance printed the recipient, the amount and the fee and no screen for the change output |
 | 5   | The amd64 simulator runs under emulation on the arm64 runner within the time of a case                             | a full run of the device cases ends green there                                                                                                             |
 | 6   | The harness can make a simulator refuse a prompt                                                                   | a case sees the refusal of the device on the page                                                                                                           |
 | 7   | A registration shows the threshold and the three keys, and the simulator prints them                               | the printed keys equal the three keys of the wallet sheet, character for character                                                                          |
 | 8   | A BitBox02 holds an account that another coordinator registered, whatever its key order and its name               | the device answers that the key set is registered after a registration in another order under another name                                                  |
 | 9   | The relay holds the reports of a request back and passes them on later                                             | `bitbox-api` and the firmware complete a request that was held for longer than the confirmation lifetime of the harness                                     |
+| 10  | The firmware shows an address of the registered account of KEY-4 on regtest                                        | the simulator prints the address, and it equals the one Bitcoin Core derives from the descriptor                                                            |
