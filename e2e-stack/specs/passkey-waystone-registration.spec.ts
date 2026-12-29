@@ -74,7 +74,7 @@ import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { openInApp } from './fixtures/business-history';
 import { depositAddress, enterTestnet, historyRows, switchExpertModeOn, testnetRow } from './fixtures/expert-mode';
-import { expectEmailRoutesRefused, USE_EMAIL } from './fixtures/email-login';
+import { emailLoginOn, USE_EMAIL } from './fixtures/email-login';
 import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
@@ -173,7 +173,7 @@ async function createWallet(page: Page, kind: Kind, device: VirtualPasskeyDevice
     await expectDesk(page);
     return accountOfDevice(device, 'dev');
   }
-  await page.getByRole('button', { name: 'Use e-mail and password' }).click({ timeout: 30_000 });
+  await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('E-mail address').fill(newAddress());
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -237,27 +237,19 @@ async function reopen(page: Page, kind: Kind): Promise<void> {
  * Whether the DEV build and its wallet-api offer the account of `kind`, followed and recorded: a password account needs
  * the switch passwordWallet of the app and wallet-api's feature of the same name, an e-mail account the switch and
  * wallet-api's emailPasswordLogin. While one is off this proves that there is no such account (a passkey without PRF
- * holds no wallet; the login offers no e-mail) and answers false, and the case ends there.
+ * holds no wallet; the login offers no e-mail) and answers false, and the case ends there. The features are those of
+ * wallet-api-dev; wallet-api-dev-waystone, where the registration runs, has the same profile and so the same ones.
  */
 async function accountOffered(page: Page, kind: Kind, name: string): Promise<boolean> {
   if (kind === 'prf') return true;
+  if (kind === 'email') return emailLoginOn(page, 'dev');
   const app = switchOn('passwordWallet');
-  const feature = kind === 'password' ? 'passwordWallet' : 'emailPasswordLogin';
-  const walletApi = followWalletApiFeature(await walletApiFeatures('dev'), feature);
+  const walletApi = followWalletApiFeature(await walletApiFeatures('dev'), 'passwordWallet');
   if (app && walletApi) return true;
   await allowHostedNames(page);
-  const device = await installPrfAuthenticator(page, { prf: kind !== 'password' });
-  const config = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/config'), { timeout: 60_000 });
+  const device = await installPrfAuthenticator(page, { prf: false });
   await openWalletAt(page, ORIGIN);
-  await config;
-  if (kind === 'password') {
-    await expectNoPasswordWallet(page, device, name, walletApi, 'dev', WALLET_API_DEV);
-    return false;
-  }
-  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
-  await page.waitForTimeout(2_000);
-  await expect(page.getByRole('button', { name: USE_EMAIL })).toHaveCount(0);
-  if (!walletApi) await expectEmailRoutesRefused('dev');
+  await expectNoPasswordWallet(page, device, name, walletApi, 'dev', WALLET_API_DEV);
   return false;
 }
 
@@ -319,13 +311,15 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await openInApp(page, '/wallet');
           await expectDesk(page);
           await expect(testnetRow(page, 'waystone')).toHaveCount(0);
-          if (
-            testSwitch('walletExpertMode') &&
-            followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')
-          ) {
-            // Expert mode in a build that allows no Waystone: Testnet names it, unavailable, and starts nothing of it.
-            await enterTestnet(page);
-            await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+          if (testSwitch('walletExpertMode')) {
+            if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
+              // Expert mode in a build that allows no Waystone: Testnet names it, unavailable, and starts nothing of it.
+              await enterTestnet(page);
+              await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+            } else {
+              // wallet-api refuses the settings that store the mode, so the account cannot choose Testnet.
+              await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
+            }
           }
 
           expect(live.map((call) => `${call.method} ${call.path}`)).toEqual([]);

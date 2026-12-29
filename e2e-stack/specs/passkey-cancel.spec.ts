@@ -18,8 +18,8 @@
  * page, the only place of Cancel payment, opens as /wallet/tx/<historyId>, wallet-api's opaque id of the payment's
  * history entry, and the txid is in no URL (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves);
  * while either is off, it opens as /wallet/tx/<txid>. The home screen offers no Cancel payment. While
- * `walletBusinessHistory` is on (the merged history, wallet-api's `dfxHistory`), a tap on the history row of a payment
- * wallet-api still sends opens its Bitcoin page («Sent Bitcoin»); while it is off, the row of the Bitcoin history does.
+ * `walletBusinessHistory` and wallet-api's `dfxHistory` are on (the merged history), a tap on the history row of a payment
+ * wallet-api still sends opens its Bitcoin page («Sent Bitcoin»); while either is off, the row of the Bitcoin history does.
  * There is no list of outgoing payments of its own: the history row names wallet-api's status. The hand-off lives
  * only in the tab's memory: with the merged history and opaque links, a page reload of /wallet/tx/<historyId> shows the
  * merged history's entry of that id, not the Bitcoin page, which is accepted behaviour. So the cases reopen a payment

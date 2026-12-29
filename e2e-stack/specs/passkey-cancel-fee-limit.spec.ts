@@ -87,7 +87,7 @@ function rateOf(line: string): number {
 }
 
 /**
- * A funded wallet of the given kind on the isolated loc build that sent 15 000 sats, unconfirmed, at Normal or at the highest
+ * A funded wallet of the given kind on the isolated loc build that sent 15 000 sats, unconfirmed, at the preselected rate or at the highest
  * Custom rate wallet-api allows: its account and the payment's txid. The switches of the case are followed here: the
  * password wallet (passwordWalletOn), the unit of the amount (fillAmount), the Custom rate (customFeeOn) and Cancel
  * payment (cancelOn). While one the case needs is off, its helper proves that position and the result is undefined, so
