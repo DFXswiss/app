@@ -857,7 +857,8 @@ function SparkSendFlow({
   ) : null;
   const fixedAmount: [string, string][] = fixed ? [[t('Amount'), `${destination.amountSats} ${t('sats')}`]] : [];
   // The payment while it is prepared: receiver and amount at once, the fee and the total once wallet-api named them.
-  // The Back of the page header leaves it, which cancels it.
+  // The Back of the page header leaves it. With a package that has `cancelSend` that cancels the view's own payment, but
+  // none started before this scan (cancelSendOfView); a payment that is not cancelled stays unfinished.
   const preparing = (shown: WalletDestination, amounts: [string, string][]): JSX.Element => (
     <div className="grid gap-3" data-testid="passkey-spark-send-payment">
       <Rows
