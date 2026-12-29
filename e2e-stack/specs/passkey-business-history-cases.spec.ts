@@ -109,7 +109,7 @@ import { passwordWalletOn } from './fixtures/password-wallet';
 import { pdfText, pdfTexts } from './fixtures/pdf-text';
 import { blockCount, mineBlocks, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
-import { quoteInWallet, transferAndConfirm } from './fixtures/wallet-buy';
+import { quoteInWallet, toTheWallet, transferAndConfirm } from './fixtures/wallet-buy';
 import {
   outgoingTransactions,
   resetWalletLink,
@@ -373,7 +373,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     if (followAppSwitch('walletBuyFlow')) {
       const offer = await quoteInWallet(page, { open: openTile });
       await transferAndConfirm(page, offer, address);
-      leave = () => buy.getByRole('button', { name: 'To the wallet' }).click();
+      leave = () => buy.getByRole('button', { name: toTheWallet() }).click();
     } else {
       await openTile();
       await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });

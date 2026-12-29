@@ -144,6 +144,7 @@ import {
   deskAfterReload,
   makeBuyReady,
   quoteInWallet,
+  toTheWallet,
   transferAndConfirm,
   WALLET_BUY_FLOW_OFF,
   walletBuyCases,
@@ -284,6 +285,8 @@ const absent: HeaderRule = (value) => value === undefined;
 interface QuietRequest {
   method: 'GET' | 'POST';
   path: string;
+  /** The origin; wallet-api's without one. */
+  origin?: string;
   headers: Record<string, HeaderRule>;
   query?: Record<string, (value: string) => boolean>;
   body?: Record<string, (value: unknown) => boolean>;
@@ -346,6 +349,10 @@ function quietRequests(known: ReadonlySet<string>): QuietRequest[] {
       body: { addresses: knownAddresses(), currency, period },
     },
     { method: 'POST', path: `${wallet}/session/activity`, headers: session },
+    // The picture of the app behind the card of the glass design, which the wallet shows again after Done.
+    ...(glassOn()
+      ? [{ method: 'GET' as const, path: '/images/berge.jpg', origin: PASSKEY_PAGE_ORIGIN, headers: {} }]
+      : []),
   ];
 }
 
@@ -492,7 +499,8 @@ async function requestsOutsideTheWallet(
     const body = jsonBody(request);
     const postData = request.postData();
 
-    if (url.origin !== PAGE_WALLET_API_ORIGIN) problems.push(`origin ${url.origin} is not ${PAGE_WALLET_API_ORIGIN}`);
+    const origin = shape?.origin ?? PAGE_WALLET_API_ORIGIN;
+    if (url.origin !== origin) problems.push(`origin ${url.origin} is not ${origin}`);
     if (url.username !== '' || url.password !== '' || url.hash !== '') {
       problems.push('credentials or a fragment in the URL');
     }
@@ -1349,7 +1357,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
     const facts = page.locator('dl');
     await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
-    await expect(facts.getByText('Not yet in a block', { exact: true })).toBeVisible();
+    // Its date; the glass design says so at its block height as well.
+    await expect(facts.getByText('Not yet in a block', { exact: true })).toHaveCount(glassOn() ? 2 : 1);
     await expect(facts.getByText(txid, { exact: true })).toBeVisible();
     const txPage = page.url();
     await page.getByRole('button', { name: 'Back' }).click();
@@ -3423,7 +3432,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       expect(await shownAddresses(page)).toEqual([]);
       const done = walletPage(page, 'Buy');
       // "To the wallet" of the confirmation returns into the wallet.
-      await done.getByRole('button', { name: 'To the wallet' }).click();
+      await done.getByRole('button', { name: toTheWallet() }).click();
       await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     } else {
       await backToDesk(page, 'Receive');
@@ -3641,7 +3650,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       await transferAndConfirm(page, offer, address, async () => {
         expect(await shownAddresses(page)).toEqual([]);
       });
-      await quoted.getByRole('button', { name: 'To the wallet' }).click();
+      await quoted.getByRole('button', { name: toTheWallet() }).click();
     } else {
       const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
       await openTile();
@@ -4009,7 +4018,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // "To the wallet" of the confirmation, or Close of the app's completion, returns to the wallet, not to the app's
     // account page.
-    await page.getByRole('button', { name: flow === 'own' ? 'To the wallet' : 'Close' }).click();
+    await page.getByRole('button', { name: flow === 'own' ? toTheWallet() : 'Close' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
     await expectDesk(page);
 

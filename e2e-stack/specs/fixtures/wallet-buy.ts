@@ -111,6 +111,11 @@ function purchaseConfirmed(): string {
   return glassOn() ? 'Transfer on its way' : 'Purchase confirmed';
 }
 
+/** The button of the confirmation of a purchase or a sale that returns to the wallet. */
+export function toTheWallet(): string {
+  return glassOn() ? 'Done' : 'To the wallet';
+}
+
 /** Opens /wallet/buy from the open Receive page as a visitor does (openBankPurchase). */
 export async function bankPurchaseFromReceive(page: Page): Promise<void> {
   await openBankPurchase(page);
@@ -289,13 +294,15 @@ export async function expectCopies(page: Page, offer: WalletOffer): Promise<void
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
   const transfer = walletPage(page, 'Transfer');
   const value = (text: string | undefined) => (text ?? '').trim();
+  // The glass design puts "Recipient" over the lines and names each of them.
+  const recipient = glassOn() ? 'Name' : 'Recipient';
   const lines: [string, string][] = [
     [`Amount in ${offer.currency.name}`, offer.requested.toFixed(2)],
     ['Remittance info', value(offer.remittanceInfo)],
     ['IBAN', value(offer.iban)],
     ['BIC', value(offer.bic)],
-    ['Recipient', value(offer.name)],
-    ['Address', `${offer.street ?? ''} ${offer.number ?? ''}`.trim()],
+    [recipient, value(offer.name)],
+    [glassOn() ? 'Street' : 'Address', `${offer.street ?? ''} ${offer.number ?? ''}`.trim()],
     ['Postal code', value(offer.zip)],
     ['City', value(offer.city)],
     ['Country', value(offer.country)],
@@ -309,7 +316,7 @@ export async function expectCopies(page: Page, offer: WalletOffer): Promise<void
     copied.push(label);
   }
   // At least the four bank details and the recipient: a quote of the API always names them.
-  expect(copied).toEqual(expect.arrayContaining(['IBAN', 'BIC', 'Recipient', `Amount in ${offer.currency.name}`]));
+  expect(copied).toEqual(expect.arrayContaining(['IBAN', 'BIC', recipient, `Amount in ${offer.currency.name}`]));
 }
 
 /**
@@ -532,13 +539,13 @@ export async function walletAmountLimitCases(page: Page): Promise<void> {
   };
   page.on('request', recordQuote);
   await field.fill('1,000.50');
-  await expect(buy.getByTestId('wallet-buy-limit')).toHaveText(
+  await expectAmountRefused(
+    page,
     'Enter the amount without sign and thousands separator, with at most two decimals.',
+    'Digits only, for example 1000.50',
   );
-  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
-  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
   await page.waitForTimeout(3_000);
-  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+  if (!glassOn()) await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
   page.off('request', recordQuote);
   expect(invalidQuotes, 'no quote request for an amount the buy does not take').toEqual([]);
 
@@ -562,12 +569,12 @@ export async function walletAmountLimitCases(page: Page): Promise<void> {
   await field.fill(String(low));
   const tooLow = await lowAnswer;
   expect(tooLow.error, `the API's answer to ${low} CHF`).toBe('AmountTooLow');
-  await expect(buy.getByTestId('wallet-buy-limit')).toHaveText(
-    new RegExp(`^Minimum amount: ${shownFiatPattern(Number(tooLow.minVolume))} CHF$`),
-    { timeout: 30_000 },
+  const minimum = shownFiatPattern(Number(tooLow.minVolume));
+  await expectAmountRefused(
+    page,
+    new RegExp(`^Minimum amount: ${minimum} CHF$`),
+    new RegExp(`^At least ${minimum} CHF$`),
   );
-  await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
-  await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
 
   // Above the maximum the API names: its account limit, which it checks before the amount (see above).
   const high = Math.floor(Number(maxVolume)) + 1;
@@ -582,6 +589,21 @@ export async function walletAmountLimitCases(page: Page): Promise<void> {
   await expect(notice.getByRole('button')).toHaveCount(0);
   await expect(buy.getByTestId('wallet-buy-primary')).toHaveText('Continue to transfer');
   await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
+}
+
+/**
+ * Step 1 names why it does not take the amount and does not go on: with `line` under the amount and "Continue to
+ * transfer" off, or in the glass design with `note` beside the label and the button leading back to the amount.
+ */
+async function expectAmountRefused(page: Page, line: string | RegExp, note: string | RegExp): Promise<void> {
+  const buy = walletPage(page, 'Buy');
+  const primary = buy.getByTestId('wallet-buy-primary');
+  const reason = glassOn() ? buy.locator('#wallet-buy-amount-note') : buy.getByTestId('wallet-buy-limit');
+  await expect(reason).toHaveText(glassOn() ? note : line, { timeout: 30_000 });
+  await expect(primary).toHaveText('Continue to transfer');
+  if (!glassOn()) return expect(primary).toBeDisabled();
+  await primary.click();
+  await expect(buy.getByRole('textbox', { name: 'You spend' })).toBeFocused();
 }
 
 /** A fiat amount with two decimals as the wallet shows it, any thousands separator between groups of three. */
@@ -981,7 +1003,7 @@ export async function walletConfirmedBeforeAndDeadCase(
   expect((await earlier).status(), 'the real 409 of a quote confirmed before').toBe(409);
   await expect(buy.getByText('Purchase confirmed before')).toBeVisible({ timeout: 30_000 });
   await expect(buy.getByText('Waiting for the payment')).toHaveCount(0);
-  await buy.getByRole('button', { name: 'To the wallet' }).click();
+  await buy.getByRole('button', { name: toTheWallet() }).click();
 
   // A: made older than the waiting days, "I have transferred" gets the real 400; on step 2 "New offer" asks again.
   const transfer = walletPage(page, 'Transfer');
@@ -1163,7 +1185,9 @@ export async function walletProviderSwitchCase(
   expect(plain.remittanceInfo, 'the personal IBAN answer carries a remittance info').toBeTruthy();
   const remittance = plain.remittanceInfo as string;
   await expect(transfer.getByTestId('wallet-buy-remittance')).toContainText(remittance);
-  await expect(transfer.getByTestId('wallet-buy-instruction')).toContainText('The remittance info is important.');
+  await expect(transfer.getByTestId('wallet-buy-instruction')).toContainText(
+    glassOn() ? 'The remittance info is important!' : 'The remittance info is important.',
+  );
   // The quote was asked without a provider: the wallet offers no switch of the provider for it (readPersonalIbanAnswer).
   await expect(transfer.getByRole('button', { name: 'Show legacy Yapeal IBAN' })).toHaveCount(0);
   // The QR code of the personal IBAN is the API's own Swiss QR bill of this quote.
