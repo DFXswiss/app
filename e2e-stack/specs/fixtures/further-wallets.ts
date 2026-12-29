@@ -1,6 +1,6 @@
 import { expect, type Page, type Request } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
-import { followSwitch } from './follow-switch';
+import { followSwitch, followWalletApiFeature } from './follow-switch';
 import {
   expectNoSettingsEntry,
   installPrfAuthenticator,
@@ -8,7 +8,7 @@ import {
   registerWallet,
 } from './passkey-wallet';
 import { expectWalletApiSideOff } from './switch-off';
-import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
+import { waitFor, walletAccountOfCredential, walletApiFeatures, walletDb } from './wallet-api';
 
 /**
  * The further wallets of the passkey wallet (switch walletManagement) as the specs that import this file reach them
@@ -121,10 +121,11 @@ export function walletRow(page: Page, name: string) {
  * `password` a password wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on this device). `origin`
  * is the page's origin, for example for the clipboard permissions.
  *
- * `on` is the position of the app switch walletManagement in the switch set of the run (src/config/features/), recorded
- * on the case. While it is off this proves the further wallets unreachable before it returns: no group of Settings has
- * an entry for them, the page has asked wallet-api for no wallet since it was opened, and wallet-api refuses the wallet
- * list where its own feature is off. A case goes on with the further wallets only while `on` is true.
+ * `on` is true while the app switch walletManagement (the switch set of the run, src/config/features/) and wallet-api's
+ * feature of the same name are on, both recorded on the case. While the app switch is off this proves before it returns
+ * that no group of Settings has an entry for the further wallets and that the page has asked wallet-api for no wallet
+ * since it was opened; while wallet-api's feature is off, that wallet-api refuses the wallet list. A case goes on with
+ * the further wallets only while `on` is true.
  */
 export async function newWallet(
   page: Page,
@@ -146,12 +147,13 @@ export async function newWallet(
     () => walletAccountOfCredential(credentialId, FURTHER_WALLETS_ENV),
     (row) => row !== undefined,
   );
-  const on = followSwitch('walletManagement');
-  if (!on) {
+  const app = followSwitch('walletManagement');
+  if (!app) {
     await expectNoSettingsEntry(page, [/^Manage wallets/]);
     expect(requestsTo(sent, '/v1/wallet/wallets'), 'requests to the wallets routes').toEqual([]);
-    await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
   }
+  await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
+  const on = followWalletApiFeature(await walletApiFeatures(FURTHER_WALLETS_ENV), 'walletManagement') && app;
   return { walletAccountId: account!.wallet_account_id, sent, origin, on };
 }
 

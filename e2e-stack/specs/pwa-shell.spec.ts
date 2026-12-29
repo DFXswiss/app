@@ -12,7 +12,9 @@
 
 import { devices, type Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
+import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
+import { IF_APP_SHELL } from './fixtures/switch-positions';
 import { expectNoWorker } from './fixtures/pages-host';
 import {
   ensurePasskeyPage,
@@ -77,7 +79,9 @@ async function keptUrls(page: Page): Promise<Record<string, string[]>> {
 }
 
 test.describe('Installable wallet', () => {
-  test('the wallet installs the app-shell worker, which keeps the shell and never an API answer', async ({ page }) => {
+  test(`${IF_APP_SHELL}the wallet installs the app-shell worker, which keeps the shell and never an API answer`, async ({
+    page,
+  }) => {
     test.setTimeout(120000);
     const apiAnswers: Array<{ url: string; fromWorker: boolean }> = [];
     page.on('response', (response) => {
@@ -111,7 +115,9 @@ test.describe('Installable wallet', () => {
 
   // Offline, the wallet's data cannot load (it comes from wallet-api only), so the check ends where the app has started:
   // the document and the main script came from the worker, and the app replaced the static loader of index.html.
-  test('the wallet starts offline from the kept shell and loads from the network again online', async ({ page }) => {
+  test(`${IF_APP_SHELL}the wallet starts offline from the kept shell and loads from the network again online`, async ({
+    page,
+  }) => {
     test.setTimeout(120000);
     const installed = await startUnderWorker(page);
     if (installed === undefined) return;
@@ -160,10 +166,10 @@ test.describe('Installable wallet', () => {
     await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 20000 });
   });
 
-  test('an iPhone keeps form fields from zooming in, a desktop browser keeps its viewport', async ({
-    page,
-    browser,
-  }) => {
+  const onIphone = testSwitch('pwaAppShell')
+    ? 'keeps form fields from zooming in'
+    : 'keeps the viewport of index.html (switch pwaAppShell off)';
+  test(`an iPhone ${onIphone}, a desktop browser keeps its viewport`, async ({ page, browser }) => {
     test.setTimeout(120000);
     await ensurePasskeyPage();
     await installVirtualPasskey(page);

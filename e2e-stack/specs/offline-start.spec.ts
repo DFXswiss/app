@@ -35,6 +35,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { followSwitch } from './fixtures/follow-switch';
+import { IF_APP_SHELL } from './fixtures/switch-positions';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   expectDesk,
@@ -102,7 +103,7 @@ test.describe('Offline start of the app', () => {
     await context.setOffline(false);
   });
 
-  test('an offline start of /wallet and of / shows the app, and back online the start loads run again without a reload', async ({
+  test(`${IF_APP_SHELL}an offline start of /wallet and of / shows the app, and back online the start loads run again without a reload`, async ({
     page,
     context,
   }) => {
@@ -187,7 +188,7 @@ test.describe('Offline start of the app', () => {
       await setPriceMockMode('ok');
     });
 
-    test('a reload while offline shows the offline view from the kept state; back online the wallet opens without a reload', async ({
+    test(`${IF_APP_SHELL}a reload while offline shows the offline view from the kept state; back online the wallet opens without a reload`, async ({
       page,
       context,
     }) => {
