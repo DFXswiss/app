@@ -1815,21 +1815,38 @@ async function backToDesk(page: Page): Promise<boolean> {
  * browser's `request` event reaches the guard a moment after the page's fetch), before it waits for them to be routed.
  */
 const QUIET_SETTLE_MS = 250;
+/** How long each DevTools call of quietRunWalletPage may take before the close goes on without it. */
+const QUIET_CALL_MS = 2_000;
 
 /**
- * Stops the run's wallet page from starting requests before its context closes: script execution is switched off for
- * the page (DevTools Emulation.setScriptExecutionDisabled), so no timer, poll or reply of the app runs any more. Without
- * it a page that had just opened the wallet again (the last test signs out and in) started its polls while the context
- * closed, and each was announced too late to reach the route and counted unchecked (a dev trial: seven requests after
- * the last test, no `route-wait:` line). Best effort: a page that is gone or refuses stays as it is.
+ * Stops the run's wallet page from starting requests before its context closes: the page's JavaScript is paused in
+ * DevTools' debugger (Debugger.enable, Debugger.pause), so no timer, event handler or promise callback of the app runs
+ * any more, and with them no fetch. Without it a page that had just opened the wallet again (the last test signs out
+ * and in) started its polls while the context closed, and each was announced too late to reach the route and was
+ * counted unchecked (a dev trial: seven requests after the last test, no `route-wait:` line). Switching script
+ * execution off (Emulation.setScriptExecutionDisabled) was not enough: promise callbacks still ran and fetched (Review 1,
+ * measured in Chromium). The session stays attached, since the debugger resumes when it detaches; the context's close
+ * ends it. Best effort, each call within QUIET_CALL_MS: a page that is gone or does not answer stays as it is, and no
+ * settle time is spent then.
  */
 async function quietRunWalletPage(wallet: RunWalletState): Promise<void> {
   const open = devToolsOf.get(wallet.context);
   if (!open || wallet.page.isClosed()) return;
-  const session = await open(wallet.page).catch(() => undefined);
+  const within = <T>(work: Promise<T>, what: string): Promise<T | undefined> =>
+    withLimit(work, QUIET_CALL_MS, `${what} took longer than ${QUIET_CALL_MS} ms`).catch(() => undefined);
+  const session = await within(open(wallet.page), 'opening DevTools of the wallet page');
   if (!session) return;
-  // The session stays attached: DevTools drops an emulation when its session detaches; the context's close ends it.
-  await session.send('Emulation.setScriptExecutionDisabled', { value: true }).catch(() => undefined);
+  const enabled = await within(
+    session.send('Debugger.enable').then(() => true),
+    'Debugger.enable',
+  );
+  const paused = enabled
+    ? await within(
+        session.send('Debugger.pause').then(() => true),
+        'Debugger.pause',
+      )
+    : undefined;
+  if (!paused) return;
   await new Promise((resolve) => setTimeout(resolve, QUIET_SETTLE_MS));
 }
 
