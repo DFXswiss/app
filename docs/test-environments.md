@@ -294,7 +294,8 @@ exit code 3, no pass.
 ## The first three tests
 
 - `shared/app-start.spec.ts`: the app starts for a visitor without a session; `/` leads to the login page with its
-  wallet and mail choices, or to the home screen, as the environment's feature switch says.
+  wallet and mail choices, or to the home screen, as the environment's feature switch says. A link with `?dark=1` turns
+  the app dark until a link with `?theme=light` turns it light again.
 - `shared/front-api-version.spec.ts`: the API answers its version page in the browser, with its commit and start
   time.
 - `price-quote.spec.ts` (outside `shared/`): a public quote for 100 CHF in BTC is valid and plausible (a price within a wide fixed band,

@@ -4532,6 +4532,23 @@ transparent and a border is drawn in `currentColor`.
   baselines you regenerate for a UI change (see
   [Visual regression tests (Playwright)](#visual-regression-tests-playwright)).
 
+### Dark mode
+
+A link with `?dark=1` or `?theme=dark` turns the standalone app dark
+(`src/util/theme-url.ts`, `src/contexts/theme.context.tsx`): `html` and `body`
+carry the class `dark`. `src/styles/dark-mode.css` gives the theme's colour
+classes their dark value, so a screen built from theme colours needs nothing of
+its own.
+
+- A colour the theme does not define (an arbitrary value or an inline style) has
+  no dark value: give it one with a `dark:` variant or `useThemeContext`. A
+  component `/wallet` shows as well takes a rule in that file instead, because a
+  `dark:` variant would reach the light wallet.
+- A new light surface, dark text or line class needs its rule in that file.
+- A design that stays light carries `data-dfx-theme="light"` on its root, as
+  `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.
+- The widget is always light. Light mode never changes through these rules.
+
 ### Tailwind CSS 4 with the Tailwind 3 rendering
 
 The app builds with Tailwind CSS 4 (`@tailwindcss/postcss`, swapped in by

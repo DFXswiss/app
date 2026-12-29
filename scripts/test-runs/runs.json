@@ -163,6 +163,7 @@
         "storage-block-flag",
         "store.hook",
         "stored-session",
+        "theme",
         "wallet-html",
         "wallet-ungated"
       ]

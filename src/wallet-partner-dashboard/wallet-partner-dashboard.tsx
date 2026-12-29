@@ -71,7 +71,12 @@ export function WalletPartnerDashboard({
   };
 
   return (
-    <section className="wallet-partner-dashboard-root" data-testid="wallet-partner-dashboard-root" lang={language}>
+    <section
+      className="wallet-partner-dashboard-root"
+      data-testid="wallet-partner-dashboard-root"
+      data-dfx-theme="light"
+      lang={language}
+    >
       <div className={`wallet-partner-dashboard-shell${visibleState.status === 'error' ? ' has-error' : ''}`}>
         <header className="wallet-partner-header" data-testid="wallet-partner-header">
           <div className="wallet-partner-brand-lockup">
