@@ -33,7 +33,10 @@
  * DFX API cannot merge (its sentence, Change, another address), the same merge with Back and Confirm instead (the refused
  * session locks the wallet, the passkey, the form), another account's DFX session open in the browser (the question
  * before it is replaced: Cancel leads home and keeps it, Continue signs the wallet in), and a password wallet (a passkey
- * without PRF; Enter on the address, an address the account got meanwhile from another client, a ticket). Every
+ * without PRF; Enter on the address, an address the account got meanwhile from another client, a ticket), and the DFX
+ * session of the wallet: the account read once after the first address was saved, after a reload the list, the form and
+ * the referral page over the stored session without a sign-in, the code of the support pages requested only on a visit,
+ * and after Use another passkey a new sign-in on each of the three pages, the chat with the ticket chosen last. Every
  * outcome is checked in Postgres as well. A lost request is the browser aborting that one request as a lost
  * connection (page.route; for the code of the support pages, every script chunk the page requests while it is lost);
  * no answer of the API is replaced (docs/test-architecture.md, reality declaration).
@@ -72,11 +75,14 @@ import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { LOC_WALLET_API_URL, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import {
+  expectDesk,
   expectNoSettingsEntry,
   installPrfAuthenticator,
+  loginWallet,
   openWallet,
   registerPasswordWallet,
   registerWallet,
+  signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
 import { afterNextPaint, expectUnknownPage } from './fixtures/switch-off';
@@ -186,6 +192,34 @@ function recordSupportRequests(page: Page): string[] {
     if (/\/v1\/support\/issue(\/|$)/.test(path)) sent.push(`${request.method()} ${path}`);
   });
   return sent;
+}
+
+// The calls of the wallet's sign-in to DFX, and the read of its DFX account.
+const DFX_SIGN_IN = ['GET /v1/auth/signMessage', 'POST /v1/auth'];
+const DFX_ACCOUNT = 'GET /v2/user';
+
+/** The page's requests from now on, method and path; `take` answers those since the last take. */
+function recordRequests(page: Page): { take: () => string[] } {
+  let sent: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    sent.push(request.resourceType() === 'script' ? `script ${pathname}` : `${request.method()} ${pathname}`);
+  });
+  return {
+    take: () => {
+      const taken = sent;
+      sent = [];
+      return taken;
+    },
+  };
+}
+
+/** An in-app navigation through the router's history: no page load. */
+async function goInApp(page: Page, path: string): Promise<void> {
+  await page.evaluate((target) => {
+    window.history.pushState({ usr: null, key: `g${Date.now()}`, idx: window.history.length }, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  }, path);
 }
 
 /**
@@ -815,6 +849,110 @@ test.describe('Passkey wallet support', () => {
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+  });
+
+  // The support pages read over the wallet's own DFX session. It is signed in once, stays stored over a reload, and ends
+  // with the wallet (Use another passkey); the next support page then signs in anew.
+  test('the DFX session of the wallet: one account read after the address, no sign-in after a reload, a new one after another passkey', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    const sent = recordSupportRequests(page);
+    const requests = recordRequests(page);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E support session');
+    if (!(await supportOn(page, sent))) return;
+    const referralOn = followSwitch('walletReferral');
+    requests.take();
+    await openSupport(page);
+    expect(requests.take(), 'the first support page signs in').toEqual(expect.arrayContaining(DFX_SIGN_IN));
+    const { userDataId } = await walletAccount(page);
+
+    await walletPage(page, 'Support')
+      .getByRole('button', { name: /Create ticket/ })
+      .click();
+    const mailStep = walletPage(page, 'E-mail address');
+    await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(testEmail('wallet-support-session'));
+    await mailStep.getByRole('button', { name: 'Next' }).click();
+    requests.take();
+    await mailStep.getByRole('button', { name: 'Confirm' }).click();
+    const form = walletPage(page, 'Create ticket');
+    const kinds = form.getByRole('radiogroup', { name: 'Issue type' });
+    await expect(kinds).toBeVisible({ timeout: 30_000 });
+    const reads = requests.take().filter((call) => call === DFX_ACCOUNT);
+    expect(reads, 'the account read once after the save').toHaveLength(1);
+
+    // A ticket; its chat asks for news by itself.
+    const message = `E2E support session ${Date.now()}`;
+    await form.getByRole('textbox', { name: 'Your message' }).fill(message);
+    const news = page.waitForResponse((response) => new URL(response.url()).searchParams.has('fromMessageId'));
+    await form.getByRole('button', { name: 'Send' }).click();
+    const chatMessage = walletPage(page, 'Generic issue').getByTestId('wallet-support-messages').getByText(message);
+    await expect(chatMessage).toBeVisible({ timeout: 30_000 });
+    const issue = await waitForRow<{ id: number }>(
+      `SELECT id FROM support_issue WHERE "userDataId" = $1 ORDER BY id DESC LIMIT 1`,
+      [userDataId],
+    );
+    trackRow('support_issue', issue.id);
+    expect((await news).status()).toBe(200);
+
+    const ticket = walletPage(page, 'Support').getByRole('button', { name: /Generic issue/ });
+    const pages = [
+      { path: '/wallet/support', content: ticket },
+      { path: '/wallet/support/new', content: kinds },
+    ];
+    const settings = page.getByRole('button', { name: 'Settings' });
+
+    // A reload of the wallet home keeps the DFX session: the referral page and the support page after it sign in nowhere,
+    // and the code of the support pages comes only with the visit.
+    const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
+    for (const { path, content } of pages) {
+      await goInApp(page, '/wallet');
+      await expect(settings).toBeVisible();
+      await page.reload();
+      if (!kept) {
+        const login = page.getByRole('button', { name: 'Log in' });
+        await expect(login).toBeVisible({ timeout: 60_000 });
+        await login.click();
+      }
+      await expectDesk(page);
+      requests.take();
+      if (referralOn) {
+        await goInApp(page, '/wallet/referral');
+        const referral = walletPage(page, 'Recommendations');
+        await expect(referral).toBeVisible({ timeout: 60_000 });
+        await expect(referral.getByRole('status', { name: 'Loading…' })).toHaveCount(0, { timeout: 60_000 });
+        const calls = requests.take();
+        expect(calls).toEqual(expect.arrayContaining([DFX_ACCOUNT, 'GET /v2/user/ref']));
+        for (const call of DFX_SIGN_IN) expect(calls, '/wallet/referral after a reload').not.toContain(call);
+      }
+      await goInApp(page, path);
+      await expect(content).toBeVisible({ timeout: 60_000 });
+      const calls = requests.take();
+      expect(calls).toContain('GET /v1/support/issue');
+      expect(calls.filter((call) => call.startsWith('script ')).length, `${path} loads its code`).toBeGreaterThan(0);
+      for (const call of DFX_SIGN_IN) expect(calls, `${path} after a reload`).not.toContain(call);
+    }
+
+    // The reload emptied the memory of the page: the ticket is chosen again from the list.
+    await goInApp(page, '/wallet/support');
+    await ticket.click();
+    await expect(chatMessage).toBeVisible({ timeout: 30_000 });
+
+    // Use another passkey ends the wallet and its DFX session, Log in opens the wallet again in the same tab: each page
+    // signs in on its arrival, and the chat opens the ticket chosen last.
+    for (const { path, content } of [...pages, { path: '/wallet/support/ticket', content: chatMessage }]) {
+      await goInApp(page, '/wallet');
+      await expect(settings).toBeVisible();
+      await signOutWallet(page);
+      await loginWallet(page);
+      requests.take();
+      await goInApp(page, path);
+      await expect(content).toBeVisible({ timeout: 60_000 });
+      expect(requests.take(), `${path} signs in`).toEqual(expect.arrayContaining(DFX_SIGN_IN));
+      expect(new URL(page.url()).pathname).toBe(path);
+    }
   });
 
   // The wallet's sign-in to DFX on the arrival of a support page fails (the browser aborts its POST /v1/auth as a lost
