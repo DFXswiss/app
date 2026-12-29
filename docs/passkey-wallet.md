@@ -1864,12 +1864,14 @@ Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur
 
 **Sign out** steht ganz unten in den Einstellungen, ausserhalb jeder Gruppe, und sperrt die Wallet.
 
-Unter **Export** liegt alles, was die Daten deiner Wallet nach aussen bringt: **Export recovery phrase**, **Open your
-wallet outside DFX** und, wenn die Wallet den Geschäftsverlauf zeigt, die beiden CSV-Exporte für CoinTracking.
+Unter **Export** liegt alles, was die Daten deiner Wallet nach aussen bringt: **Recovery words**, **Open in another
+app** (**With your 12 words, also without DFX**) und, wenn die Wallet den Geschäftsverlauf zeigt, die beiden CSV-Exporte
+für CoinTracking. Ohne `walletGlassDesign` heissen die beiden ersten Zeilen **Export recovery phrase** und **Open your
+wallet outside DFX**.
 
 ### Wiederherstellungswörter
 
-Öffne **Export** und wähle **Export recovery phrase**. Mit `walletGlassDesign` öffnet sich die Seite **Recovery words**
+Öffne **Export** und wähle **Recovery words**. Mit `walletGlassDesign` öffnet sich die Seite dieses Namens
 (`/wallet/words`): **These 12 words are the master key to your wallet. Confirm each point.** Hake die fünf Zeilen
 einzeln an; der Pfeil einer Zeile (**More about this**) klappt ihre Erklärung auf:
 
@@ -1885,7 +1887,7 @@ Reihenfolge auf Papier (**Write the words on paper in this order. No photo, no c
 Wörter ab, **Show the words again** und **Back** zeigen sie wieder, **Done** schliesst die Seite. **Back** von der ersten
 Ansicht führt zu den Einstellungen oder, wenn du von dort kommst, zu **Block passkey**.
 
-Ohne `walletGlassDesign` öffnet sich ein Dialog mit sechs Hinweisen und **Show recovery phrase**.
+Ohne `walletGlassDesign` öffnet **Export recovery phrase** einen Dialog mit sechs Hinweisen und **Show recovery phrase**.
 
 ![Seite Recovery words am Desktop mit den fünf Zeilen vor der Anzeige der Wörter](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-recovery-warnings-chromium-linux.png)
 
@@ -1893,7 +1895,7 @@ Ohne `walletGlassDesign` öffnet sich ein Dialog mit sechs Hinweisen und **Show 
 
 ### Wallet in einer anderen App öffnen
 
-**Open your wallet outside DFX** (nur mit dem Schalter `walletExit`) öffnet mit `walletGlassDesign` die Seite
+**Open in another app** (nur mit dem Schalter `walletExit`) öffnet mit `walletGlassDesign` die Seite
 `/wallet/other-app`: **Your Bitcoin does not depend on DFX. With your 12 words you can also open your wallet in another
 app.** **How it works** nennt drei Schritte:
 
@@ -1905,7 +1907,7 @@ app.** **How it works** nennt drei Schritte:
 **Technical details** klappt den Typ der Wallet (Native SegWit, BIP84), den Ableitungspfad und die Passphrase (keine) auf,
 **Only view the balance** die öffentlichen Daten für eine Wallet nur zum Ansehen, je mit **Copy** und **Show QR code**.
 **Open the guide** öffnet die Anleitung in einem neuen Tab. Ein Geheimnis zeigt die Seite nicht. Ohne
-`walletGlassDesign` stehen dieselben Angaben in einem Dialog.
+`walletGlassDesign` stehen dieselben Angaben im Dialog **Open your wallet outside DFX**.
 
 ### Passkey sperren
 
