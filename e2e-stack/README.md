@@ -25,6 +25,7 @@ This harness runs the full product in one pass: the frontend, the real DFX API w
   its sync service (see [wallet-api](#wallet-api) below)
 - A Bitcoin regtest chain (Bitcoin Core and electrs) as the chain the wallet-api sync service reads and
   sends to; regtest is the network the DFX Web Wallet uses on the `localhost` relying party
+- The firmware of the BitBox02 devices, as the maker's simulators run it (see [BitBox02 simulators](#bitbox02-simulators))
 
 **Mocked**
 
@@ -125,7 +126,8 @@ resolve on the host, so manual exploration stays on `http://localhost:3001`.
 
 ## Prerequisites
 
-- Docker with Compose v2
+- Docker with Compose v2, able to run linux/amd64 containers. On a Linux host of another architecture `up.sh` registers
+  the emulation itself, which needs a privileged container; it holds until the next boot
 - Node 20
 - For each of the three backends, either a checkout or a pre-built image:
   - the API repository as the sibling directory `../api` (`E2E_API_REPO`), or `E2E_API_IMAGE`
@@ -628,6 +630,46 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 `frontend-widget` is declared only in `compose.tests.yml`, as a dependency of the `tests` service — it is not part of `compose.yml`. That means `npm run e2e:stack:up` (which brings up only `compose.yml`) does **not** start it; only a full `npm run e2e:stack` / `docker compose ... run --rm tests` invocation does. If you are following "Manual exploration" above and expect to find `frontend-widget` running, you will not — bring up the `tests` service (or extend your manual `compose up` with `-f compose.tests.yml frontend-widget`) if you need it standalone.
 
 The widget uses a closed shadow root (`shadow: 'closed'`), so as shipped, tests only see the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. To reach the inside, a test calls `forceOpenShadowRoots(page)` (from `specs/fixtures/shadow-root.ts`) before navigating to the widget host; it attaches every shadow root open in the test browser only and leaves the product code unchanged. `specs/widget.spec.ts` uses it for the embedded mail login by code. That test stops at the code step, because the API neither stores nor logs the code it mails.
+
+## BitBox02 simulators
+
+`images/bitbox02` holds one firmware simulator the maker publishes: the device's firmware with a TCP socket in place of
+USB. `compose.yml` pins the two versions by address and SHA-256; the images are built by `up.sh`, because the network of
+the running stack has no route to the download.
+
+| Service        | Firmware | Seed                                | Stands for                                       |
+| -------------- | -------- | ----------------------------------- | ------------------------------------------------ |
+| `bitbox02-a`   | 9.29.0   | the simulator's published test seed | a device of the wallet                           |
+| `bitbox02-b`   | 9.29.0   | a new random one at every start     | a second device of the wallet                    |
+| `bitbox02-c`   | 9.29.0   | a new random one at every start     | a third device of the wallet                     |
+| `bitbox02-d`   | 9.29.0   | a new random one at every start     | a foreign device                                 |
+| `bitbox02-old` | 9.27.1   | the simulator's published test seed | a device below the lowest firmware of the wallet |
+
+- `up.sh` starts them and runs `bitbox02-seed` (`images/bitbox02-seed`, the maker's Go library), which sets each one up
+  and prints its firmware and fingerprint. The seed lives in the memory of the simulator: after a restart of a container
+  run `up.sh` again, which seeds only what has no seed.
+- A test connects a page with `installBitBox02Hid(page)` (`specs/fixtures/bitbox02-hid.ts`), before the page opens. It
+  answers the relay: `plugIn(simulator('a'))` and `unplug()` are the cable, `hold()`, `requestHeld()` and `release()`
+  the user who has not confirmed yet. One instance is connected at a time.
+- A simulator confirms every prompt by itself. `new Display('a')` (`specs/fixtures/bitbox02-simulators.ts`) reads the
+  screens it showed.
+- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
+  `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
+  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
+- `@bitboxswiss/bitbox-api` 0.4.0 pins `bitcoinjs-lib` 7.0.1 exactly. npm lists the advisory GHSA-8vv3-6qpc-gpw6 for it,
+  rated critical and fixed in 7.0.2: the check of the merkle root of a whole block can accept a forged list of
+  transactions. It stays as published, without an `overrides` entry, because the proofs have to run the maker's library
+  exactly as the maker publishes it. The library does not import that part (`Block`), and the package is used by these
+  tests only and reaches no build of the product. Whoever brings the library into `@dfx.swiss/wallet`
+  (`docs/own-key-wallets.md`, PKG-3) has to settle it there.
+
+`specs/bitbox02-simulator.spec.ts` holds the proofs of `docs/own-key-wallets.md`, section 8.2, on
+`@bitboxswiss/bitbox-api`, and proof 1 is in `specs/hardware-wallet.spec.ts`. All have passed but proof 6, a refusal on
+the device, which the published simulator cannot make (`test.fixme`). The last case of the file shows the limit of
+`bitbox-api` 0.13.0, on which proof 11 failed. Section 8.2 has the results.
+
+What these cases replace and do not prove is in `docs/test-architecture.md`, "The BitBox02 full-stack cases run the
+maker's firmware simulators".
 
 ## frontend-pages: the app as production serves it, with a deploy
 

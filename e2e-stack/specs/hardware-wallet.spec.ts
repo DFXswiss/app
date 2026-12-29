@@ -27,21 +27,27 @@
  * - without Suite desktop, Connect falls back to Suite Web by itself, whose stand-in refuses the handshake of its
  *   bootstrap frame; the page shows that the device did not answer and sends wallet-api nothing.
  * The retry with coreMode `suite-web` after the browser refused the local network access
- * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The hardware wallet full-stack
- * cases replace Trezor Suite and have no device".
+ * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The Trezor cases of the
+ * hardware wallet page replace Trezor Suite and have no device".
+ *
+ * BitBox02: the real `bitbox-api` of the page's signer talks to a firmware simulator of the maker (compose.yml,
+ * bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts). The page
+ * pairs, reads the account key and sends it to wallet-api as for the Trezor. This is proof 1 of
+ * docs/own-key-wallets.md, section 8.2; the others are in bitbox02-simulator.spec.ts.
  *
  * Pending (test.fixme below) - see docs/hardware-wallets.md:
  * - a registered device account (its receive address and the address check on the device) needs `walletManagement`
- *   on in the wallet-api the harness runs; Ledger and BitBox02 need a device emulator in the harness for the signers
- *   of @dfx.swiss/wallet/hardware;
+ *   on in the wallet-api the harness runs; a Ledger also needs a device emulator in the harness;
  * - paying from a device account needs that device account as well: wallet-api#95 (prepared payments with BIP-32
- *   derivations, merged) is no help while no device account can be registered and no device can sign in the harness.
+ *   derivations, merged) is no help while no device account can be registered.
  * Nothing is planted, and no request to the API or wallet-api is answered by the test.
  */
 
 import type { Locator, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { regtestAccountTpub } from './fixtures/bip84';
+import { mnemonicFingerprint, regtestAccountTpub } from './fixtures/bip84';
+import { installBitBox02Hid } from './fixtures/bitbox02-hid';
+import { Display, PUBLISHED_TEST_MNEMONIC, simulator } from './fixtures/bitbox02-simulators';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import {
   closeReopenedSettings,
@@ -117,11 +123,11 @@ function connectWithUsb(device?: string): string | RegExp {
   return device ? `Connect ${device} with USB` : /^Connect .+ with USB$/;
 }
 
-/** Chooses the Trezor in the device selection; answers its guide, which holds the connect button and its answers. */
-async function chooseTrezor(page: Page): Promise<Locator> {
-  await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: 'Trezor', exact: true }).click();
-  const guide = page.getByRole('region', { name: 'Connect your Trezor' });
-  await expect(guide.getByRole('button', { name: connectWithUsb('Trezor') })).toBeVisible();
+/** Chooses a device in the selection; answers its guide, which holds the connect button and its answers. */
+async function chooseDevice(page: Page, device: 'Trezor' | 'BitBox02'): Promise<Locator> {
+  await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: device, exact: true }).click();
+  const guide = page.getByRole('region', { name: `Connect your ${device}` });
+  await expect(guide.getByRole('button', { name: connectWithUsb(device) })).toBeVisible();
   return guide;
 }
 
@@ -206,7 +212,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     const management = await openHardwareWallets(page);
     const { sent, requests } = recordWalletRequests(page);
 
-    const trezor = await chooseTrezor(page);
+    const trezor = await chooseDevice(page, 'Trezor');
     const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
     await trezor.getByRole('button', { name: connectWithUsb('Trezor') }).click();
 
@@ -257,7 +263,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await openHardwareWallets(page);
     const { sent } = recordWalletRequests(page);
 
-    const trezor = await chooseTrezor(page);
+    const trezor = await chooseDevice(page, 'Trezor');
     await trezor.getByRole('button', { name: connectWithUsb('Trezor') }).click();
 
     await expect(trezor.getByRole('alert')).toHaveText(
@@ -272,16 +278,67 @@ test.describe('Hardware wallets with wallet-api', () => {
     expect(sent.filter((request) => request.startsWith('POST '))).toEqual([]);
   });
 
+  test('a BitBox02 pairs with the page, its account key goes to wallet-api as an xpub wallet and the answer is shown', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const relay = await installBitBox02Hid(page);
+    relay.plugIn(simulator('a'));
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E BitBox02 wallet');
+    if (!(await hardwareWalletsOn(page))) return;
+
+    const management = await openHardwareWallets(page);
+    const { sent, requests } = recordWalletRequests(page);
+    const display = new Display('a');
+
+    const bitbox = await chooseDevice(page, 'BitBox02');
+    const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
+    await bitbox.getByRole('button', { name: connectWithUsb('BitBox02') }).click();
+
+    // wallet-api's answer follows its feature walletManagement, as for the Trezor above.
+    const response = await answered;
+    if (management) {
+      expect(response.ok()).toBe(true);
+      await expect(bitbox.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toBeVisible({
+        timeout: 30_000,
+      });
+    } else {
+      expect(response.status()).toBe(403);
+      expect(((await response.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
+      await expect(bitbox.getByRole('alert')).toHaveText('The account could not be added. Try again.', {
+        timeout: 30_000,
+      });
+      await expect(page.getByRole('heading', { name: 'Your hardware wallet accounts' })).toHaveCount(0);
+    }
+
+    const posts = requests.filter(isXpubPost);
+    const screens = await display.shown();
+    console.log(`proof 1: ${JSON.stringify({ sent: posts.map((post) => post.postDataJSON()), screens })}`);
+    // The device asked its user to compare the pairing code.
+    expect(screens.filter(({ type }) => type === 'confirm').length).toBeGreaterThan(0);
+    // Exactly one registration: the public account key the simulator's published test seed has, with its origin.
+    expect(posts).toHaveLength(1);
+    expect(posts[0].postDataJSON()).toEqual({
+      blockchain: 'BitcoinRegtest',
+      extendedKey: `[${mnemonicFingerprint(PUBLISHED_TEST_MNEMONIC)}/84'/1'/0']${regtestAccountTpub(PUBLISHED_TEST_MNEMONIC)}`,
+      scriptType: 'wpkh',
+    });
+    expect(sent.filter((request) => request !== 'GET /v1/wallet/wallets')).toEqual(['POST /v1/wallet/wallets/xpub']);
+  });
+
   test.fixme('a device account is registered with wallet-api as an xpub wallet and its receive address checked on the device', async () => {
     // Pending on `walletManagement` on in the wallet-api the harness runs (xpub wallets of wallet-api#93 are merged);
-    // for Ledger and BitBox02 also on a device emulator in the harness for the signers of @dfx.swiss/wallet/hardware.
+    // for a Ledger also on a device emulator in the harness for its signer of @dfx.swiss/wallet/hardware.
     // The case: open the wallet, Settings > Hardware wallets, connect the device, check that wallet-api stores the
     // account key with its origin (and no private key), that the page shows the receive address wallet-api derived,
     // and that the device shows the same one.
   });
 
   test.fixme('a payment from a device account is prepared by wallet-api, signed on the device and sent', async () => {
-    // Pending on the case above (`walletManagement` in the harness and a device emulator); wallet-api#95 (prepared
+    // Pending on the case above (`walletManagement` in the harness); wallet-api#95 (prepared
     // payments with BIP-32 derivations for an xpub wallet) is merged.
     // The case: fund the device account on regtest, send from it, check that wallet-api's outbox holds the
     // transaction the device signed, that the sync service broadcast it, and that it confirms.

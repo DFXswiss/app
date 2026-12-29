@@ -44,7 +44,12 @@ The device transport module is not wallet code. The wallet client rule allows th
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
 `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
-`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen.
+`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen. npm marks `bitbox-api` as
+deprecated in favour of `@bitboxswiss/bitbox-api`; the signer uses `bitbox-api`.
+
+`close` of `bitbox-api` 0.13.0 throws while a request waits at the device, and `disconnect` of `BitBox02Signer` drops
+that error. By its code the signer then leaves the device open, and the page cannot connect it again. The signers of
+`docs/own-key-wallets.md`, PKG-3, are therefore planned on `@bitboxswiss/bitbox-api` (proof 11 of its section 8.2).
 
 ## Device and platform
 
@@ -114,8 +119,9 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
   handshake. Its case for a registered device account is pending (`test.fixme`) until it runs on a stack of the
   harness whose wallet-api has `walletManagement` on, and its case for paying from it until then and until wallet-api
-  prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); Ledger and BitBox02 also need a device
-  emulator in the harness.
+  prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); a Ledger also needs a device emulator
+  in the harness. Its BitBox02 case connects a firmware simulator of the maker and checks the account key the page sends
+  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators").
 
 ## Required API work
 
