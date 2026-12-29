@@ -1167,9 +1167,11 @@ Am Ende steht der Status von wallet-api: **Payment sent** für eine bezahlte Zah
 was sent.**, **The payment was refused. Nothing was sent.** oder **The payment expired. Nothing was sent.** mit **New
 payment**; oder **The result of this payment is not known yet. Do not pay it again.** mit **Check again**, solange
 wallet-api den Ausgang nicht kennt oder die Zahlung noch unterwegs ist. In diesem Fall bietet die Seite keine neue
-Zahlung an. Während **Check again** läuft, bleiben Empfänger (bei Scan to Pay die geprüften Angaben des Händlers) und
-bestätigte Beträge stehen; hat wallet-api einen anderen Betrag oder eine andere Gebühr gespeichert, stehen diese ohne
-Total. Endet eine Zahlung ohne Zahlung mit einem Code von wallet-api, steht unter dem Status sein Satz, nie der
+Zahlung an. Während **Check again** läuft, bleibt der Empfänger stehen (bei Scan to Pay die geprüften Angaben des
+Händlers). Hat wallet-api genau den bestätigten Betrag und die bestätigte Gebühr gespeichert, bleiben auch diese und das
+Total; sonst stehen Betrag und Gebühr, wie wallet-api sie gespeichert hat, und ein nicht gespeicherter Wert und das Total
+als grauer Balken. Eine Zahlung, die nicht in dieser Ansicht bestätigt wurde, zeigt Empfänger und alle Beträge als
+grauen Balken. Endet eine Zahlung ohne Zahlung mit einem Code von wallet-api, steht unter dem Status sein Satz, nie der
 Code: für den Tausch über der Grenze (`swap-cap`) der Satz der Grenze oben; **The exchange with the service provider
 was larger than this payment needs. …** (`swap-not-minimal`); **The payment no longer matches what you confirmed. …**
 (`swap-changed`); **After the exchange with the service provider your balance still did not fit this payment. …**
