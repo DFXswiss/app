@@ -406,7 +406,7 @@ async function endUnanswered(
   url: string,
   error: unknown,
   taken: { at: number; t0: number },
-  pass: PassState,
+  pass: PassState & { hop?: number },
 ): Promise<void> {
   const { record, abort } = unansweredRecord(method, url, error, {
     taken: taken.at,
@@ -769,7 +769,7 @@ async function guardContext(
       try {
         passed = await passOn(method, url, headers, body, state);
       } catch (error) {
-        await endUnanswered(route, log, method, url, error, taken, state);
+        await endUnanswered(route, log, method, url, error, taken, { ...state, hop });
         return;
       }
       const location = passed.headers.location;

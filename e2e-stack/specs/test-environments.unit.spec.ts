@@ -1098,6 +1098,46 @@ test.describe('the run and its log', () => {
     expect(errorDetail('not an error')).toBe('not an error');
   });
 
+  test('an AggregateError names each attempt, at most four, as Node connects to a name with several addresses', () => {
+    const attempt = (message: string, code: string): Error =>
+      Object.assign(new Error(message), { code, syscall: 'connect' });
+    const connect = Object.assign(
+      new AggregateError(
+        [
+          attempt('connect ETIMEDOUT 192.0.2.1:443', 'ETIMEDOUT'),
+          attempt('connect ENETUNREACH 2001:db8::1:443 - Local (:::0)', 'ENETUNREACH'),
+        ],
+        '',
+      ),
+      { code: 'ETIMEDOUT' },
+    );
+    expect(errorDetail(connect)).toBe(
+      'AggregateError: (no message) (code ETIMEDOUT) [connect ETIMEDOUT 192.0.2.1:443 (code ETIMEDOUT, syscall connect) | ' +
+        'connect ENETUNREACH 2001:db8::1:443 - Local (:::0) (code ENETUNREACH, syscall connect)]',
+    );
+    const many = new AggregateError(
+      [1, 2, 3, 4, 5, 6].map((n) => attempt(`connect ETIMEDOUT 192.0.2.${n}:443`, 'ETIMEDOUT')),
+      'all failed',
+    );
+    expect(errorDetail(many)).toMatch(
+      /^AggregateError: all failed \[.*192\.0\.2\.4:443 \(code ETIMEDOUT, syscall connect\) \| 2 more\]$/,
+    );
+    // The line keeps the attempts: redactText removes nothing of them.
+    const line = unansweredRecord('GET', 'https://app.example.test/', connect, {
+      taken: Date.parse('2026-12-29T01:53:16.407Z'),
+      ranMs: 1002.7,
+      connected: false,
+      sent: false,
+      status: null,
+      bytes: 0,
+      hop: 2,
+    });
+    expect(line.record.reason).toBe(
+      `${errorDetail(connect)}; the guard took it at 2026-12-29T01:53:16.407Z and failed it after 1003 ms at redirect 2: ` +
+        'no connection open, request not sent, no answer had arrived',
+    );
+  });
+
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {
     const run = {
       name: 'stand-in',

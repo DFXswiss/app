@@ -1036,14 +1036,31 @@ export interface UnansweredProgress {
   status: number | null;
   /** The bytes of the answer's body that arrived before the failure. */
   bytes: number;
+  /** The hop that failed: 0 for the request itself, n for the n-th redirect the guard followed. */
+  hop?: number;
 }
 
 /** At most this many errors of a cause chain are named in a line. */
 const ERROR_CHAIN_LIMIT = 3;
+/** At most this many attempts of an AggregateError are named in a line. */
+const ERROR_ATTEMPT_LIMIT = 4;
+
+/** One error alone: `<name>: <message> (code …, syscall …)`, the name left out for a plain Error. */
+function oneError(error: Error): string {
+  const { code, syscall } = error as Error & { code?: unknown; syscall?: unknown };
+  const facts = [
+    typeof code === 'string' || typeof code === 'number' ? `code ${code}` : null,
+    typeof syscall === 'string' ? `syscall ${syscall}` : null,
+  ].filter((fact): fact is string => fact !== null);
+  const name = error.name && error.name !== 'Error' ? `${error.name}: ` : '';
+  return `${name}${error.message || '(no message)'}${facts.length > 0 ? ` (${facts.join(', ')})` : ''}`;
+}
 
 /**
  * The message of an error with what Node adds to it: its `code` and `syscall` (for example `code ECONNRESET, syscall
- * read`) and the chain of its `cause`, so a line says which layer failed, not only `socket hang up` or `aborted`.
+ * read`), each attempt of an AggregateError (Node's connect to a name with several addresses, autoSelectFamily, fails
+ * with one when no address connected in time: `[connect ETIMEDOUT 192.0.2.1:443 (code ETIMEDOUT, syscall connect) | …]`)
+ * and the chain of its `cause`, so a line says which layer failed, not only `socket hang up` or `aborted`.
  */
 export function errorDetail(error: unknown): string {
   const parts: string[] = [];
@@ -1053,13 +1070,14 @@ export function errorDetail(error: unknown): string {
       parts.push(String(current));
       break;
     }
-    const { code, syscall, cause } = current as Error & { code?: unknown; syscall?: unknown; cause?: unknown };
-    const facts = [
-      typeof code === 'string' || typeof code === 'number' ? `code ${code}` : null,
-      typeof syscall === 'string' ? `syscall ${syscall}` : null,
-    ].filter((fact): fact is string => fact !== null);
-    const name = current.name && current.name !== 'Error' ? `${current.name}: ` : '';
-    parts.push(`${name}${current.message || '(no message)'}${facts.length > 0 ? ` (${facts.join(', ')})` : ''}`);
+    const { errors, cause } = current as Error & { errors?: unknown; cause?: unknown };
+    const attempts = Array.isArray(errors)
+      ? ` [${errors
+          .slice(0, ERROR_ATTEMPT_LIMIT)
+          .map((attempt) => (attempt instanceof Error ? oneError(attempt) : String(attempt)))
+          .join(' | ')}${errors.length > ERROR_ATTEMPT_LIMIT ? ` | ${errors.length - ERROR_ATTEMPT_LIMIT} more` : ''}]`
+      : '';
+    parts.push(`${oneError(current)}${attempts}`);
     current = cause;
   }
   return parts.join('; cause: ');
@@ -1071,8 +1089,9 @@ function progressText(progress: UnansweredProgress): string {
     progress.status === null
       ? 'no answer had arrived'
       : `answer ${progress.status} had begun, ${progress.bytes} bytes of its body had arrived`;
+  const hop = progress.hop ? ` at redirect ${progress.hop}` : '';
   return (
-    `the guard took it at ${new Date(progress.taken).toISOString()} and failed it after ${Math.round(progress.ranMs)} ms: ` +
+    `the guard took it at ${new Date(progress.taken).toISOString()} and failed it after ${Math.round(progress.ranMs)} ms${hop}: ` +
     `${progress.connected ? 'connection open' : 'no connection open'}, ${progress.sent ? 'request sent' : 'request not sent'}, ${answer}`
   );
 }
