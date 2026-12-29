@@ -1,6 +1,6 @@
 /**
  * An offline start of the app under the app-shell service worker (switches pwaAppShell, walletReload and
- * walletOfflineView, on in test.json; CONTRIBUTING.md "Installable app": "an offline start: the app starts, and the
+ * walletOfflineView, followed in the switch set of the run; CONTRIBUTING.md "Installable app": "an offline start: the app starts, and the
  * wallet shows its data once wallet-api answers again").
  *
  * The bug this covers: offline, every load of the start from the DFX API fails ("Failed to fetch": /v1/language,
@@ -34,7 +34,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   expectDesk,
@@ -42,7 +42,10 @@ import {
   installPrfAuthenticator,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { expectNoWorker } from './fixtures/pages-host';
+import { walletApiFeatureOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
+import { keptDisplayCopy } from './fixtures/wallet-device';
 import {
   ensurePasskeyPage,
   installVirtualPasskey,
@@ -51,8 +54,6 @@ import {
 } from './passkey-virtual-authenticator';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
-
-const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 /** Waits until the app-shell worker of `origin` is active and controls the page (after a reload under it). */
 async function controlledByWorker(page: Page, origin: string): Promise<void> {
@@ -82,7 +83,7 @@ function recordStartLoads(page: Page): { path: string; status: number }[] {
  * the start page with its tiles (their images cannot load offline, the elements are there).
  */
 async function expectRootStart(page: Page): Promise<void> {
-  if (ROOT_LOGIN_REDIRECT) {
+  if (followSwitch('rootLoginRedirect')) {
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/login');
     await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 30_000 });
   } else {
@@ -110,6 +111,13 @@ test.describe('Offline start of the app', () => {
     await installVirtualPasskey(page);
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
     await expectStarted(page, page.getByText(SIGN_IN));
+    if (!followSwitch('pwaAppShell')) {
+      // Without the app shell the wallet registers no worker, so nothing answers an offline start.
+      await expectNoWorker(page);
+      await context.setOffline(true);
+      await expect(page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet`)).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/);
+      return;
+    }
     await controlledByWorker(page, PASSKEY_PAGE_ORIGIN);
     // `/` once under the worker, so its document and the files of the start page are kept.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/`);
@@ -162,7 +170,7 @@ test.describe('Offline start of the app', () => {
         },
       )
       .toEqual(['/v1/country', '/v1/language']);
-    if (ROOT_LOGIN_REDIRECT) {
+    if (followSwitch('rootLoginRedirect')) {
       // The login card stays (its texts are English offline and online).
       await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
     } else {
@@ -184,6 +192,10 @@ test.describe('Offline start of the app', () => {
       context,
     }) => {
       test.setTimeout(300_000);
+      const shell = followSwitch('pwaAppShell');
+      const reload = followSwitch('walletReload');
+      const offlineView = followSwitch('walletOfflineView');
+      const secret = await walletApiFeatureOn('sessionReloadSecret');
       await allowHostedNames(page);
       await installPrfAuthenticator(page);
       const origin = await ensureLocalBuildPage(ENV);
@@ -192,8 +204,33 @@ test.describe('Offline start of the app', () => {
       await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
 
       // The next load runs under the worker, and the reload keeps the open wallet (walletReload).
-      await controlledByWorker(page, origin);
+      if (shell) await controlledByWorker(page, origin);
+      if (!shell || !reload || !offlineView || !secret) {
+        // A part of the offline start is off: without the worker nothing answers the offline reload; under it, without the
+        // kept wallet or its display copy, the started app shows the sign-in, no wallet and no offline view.
+        await context.setOffline(true);
+        try {
+          const reloaded = await page.reload().then(
+            () => 'loaded',
+            () => 'failed',
+          );
+          expect(reloaded, 'an offline reload').toBe(shell ? 'loaded' : 'failed');
+          if (shell) {
+            // The sign-in is the settled screen; what is checked below would hold before it only by chance.
+            await expectSignInUnreachable(page);
+            await expect(page.getByText('Loading ...')).toHaveCount(0);
+            expect(await keptDisplayCopy(page)).toBeUndefined();
+          }
+          await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+          await expect(page.getByRole('button', { name: /^Total balance/ })).toHaveCount(0);
+        } finally {
+          await context.setOffline(false);
+        }
+        return;
+      }
       await expectDesk(page);
+      // The desk shows before its first load ended; the offline view needs the copy that load keeps.
+      await expect.poll(async () => (await keptDisplayCopy(page)) !== undefined, { timeout: 30_000 }).toBe(true);
 
       // Offline reload: the offline view of the kept state, read-only, not a loading circle.
       await context.setOffline(true);

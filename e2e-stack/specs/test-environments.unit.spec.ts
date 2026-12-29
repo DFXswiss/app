@@ -33,8 +33,10 @@ import {
   checkEnvironmentSpecs,
   checkTestEnvironments,
   checkTestLog,
+  CONNECT_ATTEMPT_MS,
   entryLine,
   environmentCheckedSpecs,
+  errorDetail,
   fulfilOrAborted,
   GuardTimeout,
   loadAllowedRequests,
@@ -676,7 +678,11 @@ test.describe('allowed-requests.json', () => {
         const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
         const read = ['GET', 'HEAD'].includes(entry.method);
         if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
-        else if (!read) expect(entry.why, at).toContain('a write (owner decision of 2026-12-27, dev only)');
+        else if (!read) {
+          expect(entry.why, at).toMatch(
+            /a write \((owner decision of 2026-12-27|owner order of 2026-12-28), dev only\)/,
+          );
+        }
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
         expect(allowedEntry(lists[environment], entry.method, `https://${named}?q=1`, true)).toBeDefined();
         const postNamed = lists[environment].some(
@@ -759,11 +765,19 @@ test.describe('allowed-requests.json', () => {
         'POST dev.api.dfx.swiss/v1/auth/signIn',
         'POST dev.api.dfx.swiss/v1/historyGrant',
         'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
+        // the wallet functions of the run's one wallet (owner order of 2026-12-28): Log in again after Sign out
+        // (shared/wallet-unlock.spec.ts), the destination check of Send (shared/wallet-send.spec.ts), Record a
+        // diagnostic and the settings changed and restored (shared/wallet-settings.spec.ts)
+        'POST dev.api.dfx.swiss/v1/wallet/authenticate/finish',
         'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
+        'POST dev.api.dfx.swiss/v1/wallet/destination',
+        'POST dev.api.dfx.swiss/v1/wallet/diagnostics',
+        'POST dev.api.dfx.swiss/v1/wallet/logout',
         'POST dev.api.dfx.swiss/v1/wallet/register/begin',
         'POST dev.api.dfx.swiss/v1/wallet/register/finish',
         'POST dev.api.dfx.swiss/v1/wallet/session/activity',
         'POST dev.api.dfx.swiss/v1/wallet/session/reload-secret',
+        'POST dev.api.dfx.swiss/v1/wallet/settings',
         'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
         'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
         'PUT dev.api.dfx.swiss/v1/wallet/addresses',
@@ -784,7 +798,13 @@ test.describe('allowed-requests.json', () => {
     expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
     expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
-    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction or another setting.
+    expect(sent('POST', '/v1/wallet/settings')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/diagnostics')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/destination')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/logout')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/authenticate/finish')).toBeDefined();
+    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction, blocks a passkey,
+    // stores keys, words or addresses of another wallet, or changes a setting by another route.
     for (const [method, pathname] of [
       ['POST', '/v1/wallet/bitcoin/Bitcoin/submit'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare'],
@@ -794,7 +814,18 @@ test.describe('allowed-requests.json', () => {
       ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
       ['POST', '/v1/wallet/bitcoin/Testnet/account'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
-      ['POST', '/v1/wallet/settings'],
+      ['POST', '/v1/wallet/settings/x'],
+      ['POST', '/v1/wallet/revoke/begin'],
+      ['POST', '/v1/wallet/revoke/finish'],
+      ['POST', '/v1/wallet/imported-seeds'],
+      ['POST', '/v1/wallet/wallets/xpub'],
+      ['POST', '/v1/wallet/wallets/1/name'],
+      ['POST', '/v1/wallet/wallets/addresses'],
+      ['POST', '/v1/wallet/wallets/private-key'],
+      ['POST', '/v1/wallet/seed'],
+      ['POST', '/v1/wallet/dfx-link/delete'],
+      ['POST', '/v1/wallet/diagnostics/x'],
+      ['POST', '/v1/wallet/destination/x'],
       ['POST', '/v1/wallet/spark/sends'],
       ['POST', '/v1/wallet/spark/payments'],
       ['PUT', '/v1/wallet/settings'],
@@ -812,6 +843,12 @@ test.describe('allowed-requests.json', () => {
       ['PUT', '/v1/sell/quote'],
       ['PUT', '/v1/sell/paymentInfos'],
       ['PUT', '/v1/buy/quote'],
+      // the wallet's buy form, a ticket, its e-mail address, the KYC flow and the error report stay off dev
+      ['PUT', '/v1/buy/paymentInfos'],
+      ['POST', '/v1/support/issue'],
+      ['PUT', '/v2/user/mail'],
+      ['PUT', '/v2/kyc'],
+      ['POST', '/v1/log/clientError'],
       // of auth only the company sign-in and the sign-in of the passkey wallet: no sign-up, mail login or account change
       ['POST', '/v1/auth/signUp'],
       ['POST', '/v1/auth/mail'],
@@ -982,6 +1019,134 @@ test.describe('the run and its log', () => {
     });
     expect(Object.keys(failed.record)).toEqual(REQUEST_KEYS);
     expect(unansweredRecord('GET', url, 'not an error').record.reason).toBe('not an error');
+  });
+
+  test('a routed request the guard failed names when it took it, how long it ran and how far its own client got', () => {
+    const url = 'https://app.example.test/static/js/main.js';
+    const taken = Date.parse('2026-12-29T01:19:19.743Z');
+    const reset = Object.assign(new Error('aborted'), { code: 'ECONNRESET' });
+    const cut = unansweredRecord('GET', url, reset, {
+      taken,
+      ranMs: 510.4,
+      connected: true,
+      sent: true,
+      status: 200,
+      bytes: 65_536,
+    });
+    expect(cut.abort).toBe('failed');
+    expect(cut.record).toMatchObject({
+      outcome: 'failed',
+      status: 200,
+      size: 65_536,
+      start: '2026-12-29T01:19:19.743Z',
+      total_ms: 510.4,
+      timing: 'total-only',
+      reason:
+        'aborted (code ECONNRESET); the guard took it at 2026-12-29T01:19:19.743Z and failed it after 510 ms: ' +
+        'connection open, request sent, answer 200 had begun, 65536 bytes of its body had arrived',
+    });
+    expect(Object.keys(cut.record)).toEqual(REQUEST_KEYS);
+    // Before any answer: no status and no size, and the reason says what had not happened.
+    const lookup = Object.assign(new Error('getaddrinfo EAI_AGAIN app.example.test'), {
+      code: 'EAI_AGAIN',
+      syscall: 'getaddrinfo',
+    });
+    const early = unansweredRecord('GET', url, lookup, {
+      taken,
+      ranMs: 12,
+      connected: false,
+      sent: false,
+      status: null,
+      bytes: 0,
+    });
+    expect(early.record).toMatchObject({ status: null, size: null, total_ms: 12, timing: 'total-only' });
+    expect(early.record.reason).toBe(
+      'getaddrinfo EAI_AGAIN app.example.test (code EAI_AGAIN, syscall getaddrinfo); the guard took it at ' +
+        '2026-12-29T01:19:19.743Z and failed it after 12 ms: no connection open, request not sent, no answer had arrived',
+    );
+    // A limit of the guard stays timed_out with the same facts.
+    const late = unansweredRecord('GET', url, new GuardTimeout('no complete answer within 30000 ms'), {
+      taken,
+      ranMs: 30_000,
+      connected: true,
+      sent: true,
+      status: 200,
+      bytes: 3,
+    });
+    expect(late.abort).toBe('timedout');
+    expect(late.record).toMatchObject({ outcome: 'timed_out', status: 200, size: 3 });
+  });
+
+  test('an error is named with its code, its system call and its causes, at most three deep', () => {
+    expect(errorDetail(new Error('socket hang up'))).toBe('socket hang up');
+    expect(errorDetail(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' }))).toBe(
+      'read ECONNRESET (code ECONNRESET, syscall read)',
+    );
+    const zlibError = Object.assign(new Error('unexpected end of file'), { code: 'Z_BUF_ERROR', errno: -5 });
+    const decodeError = Object.assign(new Error("the answer's body (br, 12 bytes) could not be decoded"), {
+      cause: zlibError,
+    });
+    expect(errorDetail(decodeError)).toBe(
+      "the answer's body (br, 12 bytes) could not be decoded; cause: unexpected end of file (code Z_BUF_ERROR)",
+    );
+    expect(errorDetail(new TypeError('fetch failed'))).toBe('TypeError: fetch failed');
+    expect(errorDetail(Object.assign(new Error('outer'), { cause: 'a text' }))).toBe('outer; cause: a text');
+    const deep = Object.assign(new Error('1'), {
+      cause: Object.assign(new Error('2'), { cause: Object.assign(new Error('3'), { cause: new Error('4') }) }),
+    });
+    expect(errorDetail(deep)).toBe('1; cause: 2; cause: 3');
+    expect(errorDetail(new Error(''))).toBe('(no message)');
+    expect(errorDetail('not an error')).toBe('not an error');
+  });
+
+  test('an AggregateError names each attempt, at most four, as Node connects to a name with several addresses', () => {
+    const attempt = (message: string, code: string): Error =>
+      Object.assign(new Error(message), { code, syscall: 'connect' });
+    const connect = Object.assign(
+      new AggregateError(
+        [
+          attempt('connect ETIMEDOUT 192.0.2.1:443', 'ETIMEDOUT'),
+          attempt('connect ENETUNREACH 2001:db8::1:443 - Local (:::0)', 'ENETUNREACH'),
+        ],
+        '',
+      ),
+      { code: 'ETIMEDOUT' },
+    );
+    expect(errorDetail(connect)).toBe(
+      'AggregateError: (no message) (code ETIMEDOUT) [connect ETIMEDOUT 192.0.2.1:443 (code ETIMEDOUT, syscall connect) | ' +
+        'connect ENETUNREACH 2001:db8::1:443 - Local (:::0) (code ENETUNREACH, syscall connect)]',
+    );
+    const many = new AggregateError(
+      [1, 2, 3, 4, 5, 6].map((n) => attempt(`connect ETIMEDOUT 192.0.2.${n}:443`, 'ETIMEDOUT')),
+      'all failed',
+    );
+    expect(errorDetail(many)).toMatch(
+      /^AggregateError: all failed \[.*192\.0\.2\.4:443 \(code ETIMEDOUT, syscall connect\) \| 2 more\]$/,
+    );
+    // The line keeps the attempts: redactText removes nothing of them.
+    const line = unansweredRecord('GET', 'https://app.example.test/', connect, {
+      taken: Date.parse('2026-12-29T01:53:16.407Z'),
+      ranMs: 1002.7,
+      connected: false,
+      sent: false,
+      status: null,
+      bytes: 0,
+      hop: 2,
+    });
+    expect(line.record.reason).toBe(
+      `${errorDetail(connect)}; the guard took it at 2026-12-29T01:53:16.407Z and failed it after 1003 ms at redirect 2: ` +
+        'no connection open, request not sent, no answer had arrived',
+    );
+  });
+
+  test("the guard's client gives each address time for three lost SYNs, far more than Node's own attempt time", () => {
+    // The kernel sends a lost SYN again after 1 s and keeps resending it (Linux 6.8 at 1, 2, 3, 4, 5 and 7 s, older
+    // kernels at 1, 3 and 7 s): an attempt that ends before that fails a connection a browser would get. Node's default
+    // (250 ms on the checker) did so on dev.
+    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(7_000);
+    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(net.getDefaultAutoSelectFamilyAttemptTimeout());
+    // Two IPv4 addresses (as dev's names have) cut at this time still fail within the guard's 30 s for a request.
+    expect(2 * CONNECT_ATTEMPT_MS).toBeLessThan(30_000);
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {

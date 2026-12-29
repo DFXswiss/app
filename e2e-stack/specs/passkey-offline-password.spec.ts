@@ -6,7 +6,7 @@
  * reload, while the open wallet still shows its last state from memory when the browser goes offline.
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
- * opens the wallet as a password account. The cases run on the isolated loc build of the app (compose.yml frontend-locdev) (test.json) on
+ * opens the wallet as a password account. The cases run on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on
  * http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"). The
  * reload entry of a
  * password wallet keeps nothing of the seed and needs no reload secret (passkey-reload.ts), so wallet-api's
