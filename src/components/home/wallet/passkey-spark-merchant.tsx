@@ -94,7 +94,7 @@ function merchantHeadline(t: Translate, totalSat: number | null | undefined, pen
 }
 
 // The place of the countdown of the confirmation on the screens before and after it, at the same height, so that the
-// progress and the button keep their place; it shows nothing and is hidden from screen readers.
+// countdown does not move the progress or the button (rows and details of the checked invoice still may); it shows nothing and is hidden from screen readers.
 function CountdownPlace({ t }: { t: Translate }): JSX.Element {
   return (
     <p aria-hidden="true" className="invisible text-center text-sm font-semibold tabular-nums">

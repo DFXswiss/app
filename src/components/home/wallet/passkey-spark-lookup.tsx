@@ -112,6 +112,8 @@ export default function PasskeySparkLookup({
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   const [view, setView] = useState<View>({ step: 'looking' });
   const [amount, setAmount] = useState('');
+  // The sats the newest lookup asks for (the amount the visitor entered), shown while it is looked up.
+  const [requested, setRequested] = useState<number>();
   // Only the newest lookup changes the view; a view that is gone changes nothing.
   const generation = useRef(0);
 
@@ -149,6 +151,7 @@ export default function PasskeySparkLookup({
   }
 
   function lookUp(request: WalletLnurlCreateLookupRequest): void {
+    setRequested(request.amountSats);
     void run(() => lookups.createLnurlLookup(request));
   }
 
@@ -177,6 +180,7 @@ export default function PasskeySparkLookup({
       <SparkMerchantPending
         testId="passkey-spark-lookup-looking"
         receiver={receiver}
+        amountSat={requested}
         progress={{ text: SPARK_LOOKUP_LOOKING, testId: 'passkey-spark-lookup-progress', nothingSent: true }}
         actions={
           <>

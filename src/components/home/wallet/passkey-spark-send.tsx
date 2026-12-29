@@ -296,7 +296,8 @@ interface SparkSendProps {
 
 // The leaf swap of a prepared payment: its value in sats and, while wallet-api names one, in the display currency (the
 // value route computes it; this page converts nothing), what the swap means and the limit of one confirmation.
-// The value comes from the flow (`swapValue`), so the estimate shown at the confirmation stays after the yes.
+// The value comes from the flow (`swapValue`, kept at the click), so the estimate shown at the confirmation stays
+// after the yes.
 function SparkSwap({ sats, fiat, value }: { sats: number; fiat?: SendFiat; value?: ShownFiatValue }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -704,14 +705,17 @@ function SparkSendFlow({
   // what belongs to them) keep their place while the payment is verified, swapped, signed and followed, since the
   // device signs exactly them. The final status shows its total while wallet-api stored the same amount and fee.
   // Nothing is kept beyond the view.
-  const confirmedRef = useRef<{ prepared: SparkWalletPreparedSend; identity: SendIdentity } | undefined>(undefined);
-  const confirmedNow =
+  const confirmedRef = useRef<
+    { prepared: SparkWalletPreparedSend; identity: SendIdentity; swapValue?: ShownFiatValue } | undefined
+  >(undefined);
+  const confirmed =
     confirmedRef.current !== undefined && sameSend(confirmedRef.current.identity, sendIdentity(sending))
-      ? confirmedRef.current.prepared
+      ? confirmedRef.current
       : undefined;
-  // The value of the leaf swap in the display currency: one request for the confirm step and the stages after the yes,
-  // so the estimate the user confirmed stays in place and is not requested again.
-  const swapSats = (sending.stage === 'confirming' ? sending.prepared : confirmedNow)?.swapSats;
+  const confirmedNow = confirmed?.prepared;
+  // The value of the leaf swap in the display currency, asked only on the confirm step. After the yes the stages show
+  // exactly the estimate the confirm step showed at the click, or none when it showed none: nothing is asked again.
+  const swapSats = sending.stage === 'confirming' ? sending.prepared.swapSats : undefined;
   const swapValue = useFiatValue(fiat, typeof swapSats === 'number' ? String(swapSats) : undefined);
 
   // The user's yes: the send is marked as confirmed before the hook's confirmSend runs in the same click (it opens the
@@ -720,7 +724,7 @@ function SparkSendFlow({
   const confirm = (): void => {
     markSparkSendConfirmed(sending);
     const { prepared } = sending as { prepared: SparkWalletPreparedSend };
-    confirmedRef.current = { prepared, identity: sendIdentity(sending) };
+    confirmedRef.current = { prepared, identity: sendIdentity(sending), swapValue };
     void wallet.confirmSend();
   };
   const leave = (): void => {
@@ -1159,7 +1163,9 @@ function SparkSendFlow({
       // send that was never prepared names none) and the confirmed total; a fact that is not known stays away now.
       // The final status stands where the progress was; "Payment sent" only for `published`.
       const sent: [string, string][] = [];
-      if (sentRequest?.destination !== undefined) sent.push([t('To'), sentRequest.destination]);
+      // A scan to pay names no destination: the receiver is the one the device checked and the user confirmed.
+      const to = sentRequest?.destination ?? merchant?.description;
+      if (to !== undefined) sent.push([t('To'), to]);
       if (result.send.amountSat !== null) sent.push([t('Amount'), sats(result.send.amountSat)]);
       if (result.send.feeSat !== null) sent.push([t('Network fee'), sats(result.send.feeSat)]);
       if (totalSat !== undefined) sent.push([t('Total'), sats(totalSat)]);
@@ -1359,7 +1365,7 @@ function SparkSendFlow({
     confirmedNow !== undefined ? (
       <>
         {typeof confirmedNow.swapSats === 'number' ? (
-          <SparkSwap sats={confirmedNow.swapSats} fiat={fiat} value={swapValue} />
+          <SparkSwap sats={confirmedNow.swapSats} fiat={fiat} value={confirmed?.swapValue} />
         ) : null}
         {feeBinding}
       </>

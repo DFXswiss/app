@@ -3159,6 +3159,18 @@
       "description": "The view of the next code while the earlier payment the user confirmed is on its way: The earlier payment is on its way."
     },
     {
+      "id": "lightning-earlier-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-long",
+      "description": "The card of the earlier payment that is being closed after about ten seconds: This is taking longer than usual. Nothing has been sent."
+    },
+    {
+      "id": "lightning-earlier-on-way-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier-on-way-long",
+      "description": "The card of the earlier payment the user confirmed after about ten seconds: only This is taking longer than usual."
+    },
+    {
       "id": "lightning-email-confirm",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-lightning-confirm",

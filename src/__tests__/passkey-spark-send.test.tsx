@@ -1803,6 +1803,18 @@ describe('PasskeySparkSend: scan to pay', () => {
     rerender(view, withLookups(spark({ ...done('failed'), request: { lookupId: 'lookup-1' } } as Sending)), payLink);
     expect(screen.getByRole('alert')).toHaveTextContent('The payment failed. Nothing was sent.');
     expect(screen.queryByTestId('passkey-spark-merchant-paid')).not.toBeInTheDocument();
+    // The request of a lookup names no destination: the receiver the device checked stays in its place.
+    expect(row('To')).toHaveTextContent('Shop AG - CHF 10.00');
+  });
+
+  it('shows no rows for a send of a lookup it never confirmed that ended without figures', async () => {
+    await show(
+      withLookups(
+        spark({ ...done('failed', { amountSat: null, feeSat: null }), request: { lookupId: 'lookup-1' } } as Sending),
+      ),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('The payment failed. Nothing was sent.');
+    expect(document.querySelector('dl')).toBeNull();
   });
 
   it('prepares the send of a lookup on the screen of the merchant confirmation, with what is not known yet as such', async () => {
@@ -2453,6 +2465,38 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(screen.getByTestId('passkey-spark-send-swap-fiat')).toHaveTextContent('4.00');
     later(FIAT_VALUE_DEBOUNCE_MS);
     await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no value of the leaf swap after the yes when the confirm step showed none at the click', async () => {
+    let answer!: (value: { value: string; testValue: boolean }) => void;
+    const load = jest.fn(() => new Promise((resolve) => (answer = resolve)));
+    const fiat: SendFiat = { currency: 'CHF', load };
+    const sending = confirming({ swapSats: 5000 });
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice, fiat);
+    later(FIAT_VALUE_DEBOUNCE_MS);
+    expect(load).toHaveBeenCalledTimes(1);
+    // The yes comes before wallet-api's value: the visitor confirmed without an estimate.
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    mockUsePasskeySpark.mockReturnValue(
+      holding(spark({ stage: 'swapping', request, clientRequestId: ID } as Sending), invoice),
+    );
+    view.rerender(
+      <PasskeySparkSend
+        destination={invoice}
+        currency="CHF"
+        fiat={fiat}
+        networks={networks}
+        onBack={onBack}
+        onDone={onDone}
+      />,
+    );
+    await act(async () => answer({ value: '4.00', testValue: false }));
+    later(FIAT_VALUE_DEBOUNCE_MS);
+    await act(async () => undefined);
+    expect(row('Exchanged first')).toHaveTextContent('5000 sats');
+    expect(screen.queryByTestId('passkey-spark-send-swap-fiat')).not.toBeInTheDocument();
     expect(load).toHaveBeenCalledTimes(1);
   });
 

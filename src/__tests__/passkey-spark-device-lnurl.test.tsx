@@ -192,6 +192,16 @@ describe('PasskeySparkDeviceLnurl', () => {
     expect(onInvoice.mock.calls).toEqual([[INVOICE]]);
   });
 
+  it('shows the entered sats while the device fetches the invoice of that amount', async () => {
+    await open(device({ invoice: jest.fn(() => new Promise<never>(() => undefined)) }));
+    fireEvent.change(amountField(), { target: { value: '1200' } });
+    fireEvent.click(continueButton());
+    const fetching = screen.getByTestId('passkey-spark-device-fetching');
+    const amount = within(fetching).getByText('Amount (sats)', { selector: 'dt' }).parentElement as HTMLElement;
+    expect(amount).toHaveTextContent('1200 sats');
+    expect(fetching.querySelectorAll('dd [data-testid="passkey-spark-unknown"]')).toHaveLength(2);
+  });
+
   it('fetches the invoice at once for a pay request of exactly one amount', async () => {
     const fixed = { ...PAY_REQUEST, minSats: 777, maxSats: 777 };
     const lnurl = device({ payRequest: jest.fn(async () => fixed) });

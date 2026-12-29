@@ -5099,6 +5099,35 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-earlier-on-way.png');
   });
 
+  test('says after about ten seconds of closing the earlier payment that it takes longer and that nothing has been sent', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await startLightning(page, { ...SPARK_RUNNING, send: 'hold' });
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toBeVisible();
+    await enterNextCode(page);
+    await expect(page.getByTestId('passkey-spark-send-earlier')).toContainText('The earlier payment is being closed.');
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await shot(page, 'passkey-lightning-earlier-long.png');
+  });
+
+  test('says after about ten seconds of the confirmed earlier payment only that it takes longer', async ({ page }) => {
+    await page.clock.install();
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'swap', swap: 'hold' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-swapping')).toBeVisible();
+    await enterNextCode(page);
+    await expect(page.getByTestId('passkey-spark-send-earlier-on-way')).toContainText(
+      'The earlier payment is on its way.',
+    );
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+    await shot(page, 'passkey-lightning-earlier-on-way-long.png');
+  });
+
   // How an earlier payment the user confirmed ended, shown by the view of the next code before its own payment: sent,
   // not paid, not known yet, failed with its sentence, or ended by wallet-api for a new confirmation (never started
   // again from this view). Continue starts the next payment, Back leaves.

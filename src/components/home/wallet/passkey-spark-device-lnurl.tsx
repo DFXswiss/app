@@ -50,7 +50,8 @@ export function sparkDeviceFailureText(caught: unknown): string {
 }
 
 type View =
-  | { step: 'fetching' }
+  // The sats of the invoice the device asks for, once an amount is known.
+  | { step: 'fetching'; amountSats?: number }
   | { step: 'amount'; payRequest: SparkLnurlPayRequest }
   | { step: 'error'; text: string; payRequest?: SparkLnurlPayRequest };
 
@@ -81,7 +82,7 @@ export default function PasskeySparkDeviceLnurl({
 
   async function fetchInvoice(payRequest: SparkLnurlPayRequest, sats: number): Promise<void> {
     const gen = ++generation.current;
-    setView({ step: 'fetching' });
+    setView({ step: 'fetching', amountSats: sats });
     try {
       const invoice = await lnurl.invoice(payRequest, sats);
       if (gen === generation.current) onInvoice(invoice);
@@ -128,6 +129,7 @@ export default function PasskeySparkDeviceLnurl({
       <SparkMerchantPending
         testId="passkey-spark-device-fetching"
         receiver={receiver}
+        amountSat={view.amountSats}
         progress={{ text: SPARK_LOOKUP_LOOKING, testId: 'passkey-spark-device-progress', nothingSent: true }}
         actions={
           <>

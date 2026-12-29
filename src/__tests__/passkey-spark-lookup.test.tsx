@@ -268,6 +268,24 @@ describe('PasskeySparkLookup', () => {
     expect(onInvoice).toHaveBeenCalledWith(invoiceLookup);
   });
 
+  it('shows the entered sats while the lookup of that amount is under way, and only the figures not known as bars', async () => {
+    const open = lookup({ status: 'amountRequired', offer: OFFER });
+    const lookups = api({
+      createLnurlLookup: jest
+        .fn()
+        .mockResolvedValueOnce(open)
+        .mockImplementation(() => new Promise<WalletLnurlLookup>(() => undefined)),
+    });
+    show(lookups);
+    await settle();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '1000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const looking = screen.getByTestId('passkey-spark-lookup-looking');
+    const amount = within(looking).getByText('Amount (sats)', { selector: 'dt' }).parentElement as HTMLElement;
+    expect(amount).toHaveTextContent('1000 sats');
+    expect(looking.querySelectorAll('dd [data-testid="passkey-spark-unknown"]')).toHaveLength(2);
+  });
+
   it('asks the amount without rows when the pay request names neither description nor host', async () => {
     show(api({ createLnurlLookup: jest.fn().mockResolvedValue(lookup({ status: 'amountRequired' })) }));
     await settle();

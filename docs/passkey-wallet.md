@@ -1117,9 +1117,10 @@ Bei Scan to pay gilt dasselbe auf der Seite der Händlerbestätigung: Während w
 Zahlungsanforderung abfragt (**Looking up the payment request…**) und die Zahlung vorbereitet wird, stehen Empfänger,
 Gesamtbetrag, **Amount (sats)**, **Network fee** und **Total** als graue Balken und **To** mit dem Link oder der
 Lightning-Adresse, wie das Gerät sie las; wird die Zahlung einer Rechnung vorbereitet, die das Gerät selbst geholt und
-geprüft hat, steht unter **Amount (sats)** schon deren Betrag. Zwischen den Zeilen und dem Fortschritt bleibt der Platz
-von **Valid for …** und des Satzes zur geprüften Rechnung frei, damit Fortschritt und Schaltfläche an derselben Stelle
-stehen; nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
+geprüft hat, steht unter **Amount (sats)** schon deren Betrag; nach der Eingabe eines Betrags steht dort während der
+Abfrage der eingegebene Betrag. Zwischen den Zeilen und dem Fortschritt bleibt der Platz von **Valid for …** und des
+Satzes zur geprüften Rechnung frei; Zeilen, die erst die geprüfte Rechnung nennt (Fiat-Betrag des Rechnungstexts,
+Server), und die Sätze unter der Bestätigung können den Fortschritt noch verschieben. Nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
 der Fiat-Betrag des Rechnungstexts und der Server an ihrem Platz, mit **Paying …** an der Stelle der Schaltfläche und
 am Ende **Paid to …**. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
 earlier payment is being closed.**) oder endet (**The earlier payment is on its way.**), steht das als Karte mit
