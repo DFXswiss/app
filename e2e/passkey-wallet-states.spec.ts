@@ -5057,6 +5057,22 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-preparing-fiat.png');
   });
 
+  test('says after about ten seconds of preparing an amount entered in fiat that nothing has been sent', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: 'hold' }, LN_OPEN, { prices: true });
+    await view.getByRole('button', { name: 'CHF', exact: true }).click();
+    await view.getByLabel('Amount (CHF)').fill('10.50');
+    await view.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await shot(page, 'passkey-lightning-preparing-fiat-long.png');
+  });
+
   test('cannot be confirmed while the prepared payment names no fee and no total', async ({ page }) => {
     const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'incomplete' } });
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toBeDisabled();
@@ -5567,6 +5583,19 @@ test.describe('Passkey scan to pay states', () => {
     await expect(payment.getByTestId('passkey-spark-unknown').first()).toBeVisible();
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-scan-preparing.png');
+  });
+
+  test('says after about ten seconds of preparing a scan to pay that nothing has been sent', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-01T10:05:55.000Z') });
+    await openLightning(page, { ...SPARK_RUNNING, send: 'hold' }, SCAN_PAY_LINK, {
+      lnurl: { create: confirmLookup },
+    });
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await shot(page, 'passkey-scan-preparing-long.png');
   });
 
   test('says after about ten seconds of paying that it takes longer, without saying that nothing was sent', async ({

@@ -3273,6 +3273,12 @@
       "description": "The steady payment screen of an amount entered in fiat while it is prepared: Amount you entered as typed, the converted sats, fee, total, Price of 1 BTC and offer time as grey bars, Preparing the payment… in the place of the confirm button"
     },
     {
+      "id": "lightning-preparing-fiat-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing-fiat-long",
+      "description": "The same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
+    },
+    {
       "id": "lightning-confirm-renewed",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-confirm-renewed",
@@ -3469,6 +3475,12 @@
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing",
       "description": "Scan to pay: the found invoice while the payment is prepared: the merchant layout with the receiver as read and the facts the device has not checked yet as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "scan-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing-long",
+      "description": "Scan to pay: the same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "scan-unreachable",
