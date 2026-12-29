@@ -11,7 +11,8 @@
  * takes Bitcoin recipients only; the case of a Lightning address and an LNURL-pay needs its LNURL lookup
  * (`walletLookups.lnurl`), without which its destination check refuses such a code; the passkey confirmation needs
  * `transactionPasskeyConfirmation` and the e-mail account `emailPasswordLogin`. While one of them is off, cases 1,
- * 3 to 6 and 8 to 10 are skipped with that reason, only the payment link case runs in both positions of the lookup. Cases 2,
+ * 3 to 6 and 8 to 10 are skipped with that reason, while cases 7 and 8 run in both positions of the lookup
+ * (case 7 refuses its codes while it is off and pays them while it is on). Cases 2,
  * 7 and 11 to 20 never skip for a switch: while the spark family, the destination check or the network Lightning is off,
  * cases 11 to 19 prove that a scanned invoice is refused, case 20 a pasted and an entered one, case 7, also while the LNURL
  * lookup is off, a Lightning address and an LNURL-pay, and all that no Lightning payment starts. While only the network Spark is
@@ -216,12 +217,17 @@ async function holdRequests(
   };
 }
 
-/** Records what `page` sends to the DEV build's API host from now on until `stop`, whether it is answered or not. */
-function recordSent(page: Page): { sent: { method: string; path: string }[]; stop: () => void } {
-  const sent: { method: string; path: string }[] = [];
+/** wallet-api's route of the LNURL lookup. */
+const LNURL_LOOKUPS = '/v1/wallet/lnurl/lookups';
+
+/** Records what `page` sends to the DEV build's API host and the merchant from now on until `stop`, answered or not. */
+function recordSent(page: Page): { sent: { host: string; method: string; path: string }[]; stop: () => void } {
+  const sent: { host: string; method: string; path: string }[] = [];
   const record = (request: Request): void => {
     const url = new URL(request.url());
-    if (url.hostname === HOSTED[SPARK_ENV].apiHost) sent.push({ method: request.method(), path: url.pathname });
+    if ([HOSTED[SPARK_ENV].apiHost, MERCHANT_HOST].includes(url.hostname)) {
+      sent.push({ host: url.hostname, method: request.method(), path: url.pathname });
+    }
   };
   page.on('request', record);
   return { sent, stop: () => page.off('request', record) };
@@ -313,7 +319,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
    * what a scan then does, and what the case would pay on that network ends there: an invoice, or for Spark a Spark
    * address with an amount, is refused, or, with `onChain`, the address of a BIP-21 code is taken while the check is off
    * (with the check on, taken or refused), and no Lightning payment is offered or requested. With `lnurl` it needs the
-   * LNURL lookup as well, and a Lightning address and an LNURL-pay are refused. `give` hands the code to the page, by the
+   * LNURL lookup as well, and a Lightning address and an LNURL-pay are refused, their server and the lookup never asked. `give` hands the code to the page, by the
    * camera unless the case names another way. Without the spark family the wallet is a new one, else A.
    */
   async function scanPaysOn({
@@ -373,6 +379,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       [],
     );
     if (!check) expect(sent.filter(({ path }) => DESTINATION.test(path))).toEqual([]);
+    // Such a code ends before its server or wallet-api's lookup is asked.
+    expect(sent.filter(({ host, path }) => host === MERCHANT_HOST || path.startsWith(LNURL_LOOKUPS))).toEqual([]);
     return false;
   }
 

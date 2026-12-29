@@ -534,7 +534,7 @@ are skipped with the reason while one they need is off (`destinationCheck` for e
 2, 7 and 11 to 20 prove the off position of the spark family, of its networks, of `destinationCheck` and, for a Lightning
 address or an LNURL-pay, of the LNURL lookup instead (11 and 13 to 20 only once the pinned wallet package has `cancelSend`; until then they are
 skipped; what each case proves in which position is in the reality declaration);
-the case of a DFX payment link runs in both positions of the lookup. What it leaves
+cases 7 (a Lightning address and an LNURL-pay) and 8 (a DFX payment link) run in both positions of the lookup. What it leaves
 out is in the reality declaration of `docs/test-architecture.md`.
 
 ### The Waystone acceptance on DEV (opt-in only)

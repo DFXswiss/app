@@ -2098,9 +2098,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
   sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV; cases 1, 3 to 6 and 8 to 10 are skipped with the
   reason while one they need is off (the spark family for each of them, `destinationCheck` for every one that starts a
-  payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
-  `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
-  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Cases 2, 7 and 11 to 20 skip for none of them: while
+  payment from a scan, `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Cases 7 and 8 run in
+  both positions of the LNURL lookup `walletLookups.lnurl`, which `GET /v1/wallet/config` does not name and the case
+  reads from the refusal of the lookup route: case 7 refuses its codes while it is off, asking neither their server nor
+  the lookup, and pays them while it is on. Cases 2, 7 and 11 to 20 skip for none of them: while
   the spark family, `destinationCheck` or the network Lightning is off, cases 11 to 19 prove that a scanned invoice is refused, case 20 a pasted and an entered one, case 7 (also while the
   LNURL lookup is off) a Lightning address and an LNURL-pay, and all that no Lightning payment starts; while only the network Spark is off, cases 2, 16 and 18 prove it for a Spark address. Case 2 proves that a BIP-21 code with an address goes on-chain only while `destinationCheck` is
   off; with only the spark family or the network Lightning off it accepts the amount screen or a refusal. While the account of case 14

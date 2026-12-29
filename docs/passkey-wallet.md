@@ -1101,11 +1101,12 @@ auch bei festem Betrag erst mit **Continue**. Fehlt der Betrag, gibst du ihn ein
 Währenddessen stehen Empfänger, Betrag und Ablauf schon da, **Network fee** und **Total** mit **Not known yet**, und
 darunter **Preparing the payment…**; zurück führt der Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
 **Amount**, **Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1
-BTC** mit dem Kurs und Zeitpunkt von wallet-api, **Expires** und **Offer valid until**. Die Hinweise zum Betrag des Codes
+BTC** mit dem Kurs und Zeitpunkt von wallet-api, **Expires** (fehlt der Ablauf in der vorbereiteten Zahlung, der, den das Gerät
+selbst aus der gescannten Rechnung liest) und **Offer valid until**. Die Hinweise zum Betrag des Codes
 stehen während des Vorbereitens und vor der Bestätigung.
 
 Verlässt du die Seite vor deiner Bestätigung (**Back**, die Kopfzeile oder eine andere Seite der Wallet), auch während
-die Zielprüfung noch läuft, bricht die App
+die Zielprüfung noch läuft oder gleich nach **Try again** oder **Show the new offer**, bricht die App
 die Zahlung ab, sobald das Wallet-Paket `cancelSend` hat: Es wird nichts signiert, das Paket schliesst sie bei
 wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich gleich wieder scannen. Eine Zahlung nach deiner
 Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightning payments** oder nach **Show the payment

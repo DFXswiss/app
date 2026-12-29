@@ -95,6 +95,8 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
     'The server named another destination than the code you scanned. Nothing was paid. Please scan the code again.',
   bindScannedDestination: (input: string, destination: { kind: string; normalized: string }) =>
     mockBind(input, destination) ?? mockHonestRead(destination),
+  scannedInvoiceExpiresAt: (paid?: { kind: string }) =>
+    paid?.kind === 'bolt11' ? Date.parse('2026-12-01T11:30:00.000Z') : undefined,
   scannedReceiver: (paid: { invoice?: string; address?: string; url?: string }) =>
     paid.invoice ?? paid.address ?? paid.url,
 }));
@@ -724,8 +726,8 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
     rerender(view, spark(confirming({ invoiceExpiresAt: null })), contradicted);
     const confirm = within(screen.getByTestId('passkey-spark-send-confirm'));
     expect(confirm.getByTestId('passkey-spark-send-amount-other')).toHaveTextContent('99000 sats');
-    // wallet-api stored no expiry with the send: the one of the scanned code stands.
-    expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:00:00.000Z'));
+    // No expiry is stored with the send: the one the device read in the invoice stands, not the one of the answer.
+    expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:30:00.000Z'));
     view.unmount();
 
     const fromCode = { ...invoice, amountSource: 'uri' } as WalletDestination;

@@ -33,6 +33,7 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
   bindScannedDestination: (_input: string, destination: { normalized: string }) => ({
     paid: { kind: 'bolt11', invoice: destination.normalized },
   }),
+  scannedInvoiceExpiresAt: () => Date.parse('2098-12-31T23:00:00.000Z'),
   scannedReceiver: (paid: { invoice: string }) => paid.invoice,
 }));
 
@@ -156,8 +157,20 @@ function cancelSendOf(store: SparkWalletStore, cancelCurrent: () => void): () =>
   };
 }
 
+// While `on`, the page keeps the first failed state it gets: what the store starts from it is not published yet.
+const hold: { on: boolean; state?: ReturnType<SparkWalletStore['getSnapshot']> } = { on: false };
+afterEach(() => {
+  hold.on = false;
+  hold.state = undefined;
+});
+function publishedState(store: SparkWalletStore): ReturnType<SparkWalletStore['getSnapshot']> {
+  const state = store.getSnapshot();
+  if (hold.on && !hold.state && state.sending.stage === 'failed') hold.state = state;
+  return hold.state ?? state;
+}
+
 function useStoreWallet(store: SparkWalletStore, cancelSend?: () => void) {
-  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const state = useSyncExternalStore(store.subscribe, () => publishedState(store));
   return useMemo(
     () => ({
       ...state,
@@ -385,6 +398,37 @@ describe('leaving a payment that is still being prepared', () => {
     expect(screen.queryByText('Expires')).not.toBeInTheDocument();
     expect(decisions).toEqual([]);
     expect(sends()).toBe(1);
+  });
+
+  it.each([
+    ['Header back', 'Try again', 'spark-signer-timeout'],
+    ['Go home', 'Try again', 'spark-signer-timeout'],
+    ['Header back', 'Show the new offer', 'spark-fee-increased'],
+    ['Go home', 'Show the new offer', 'spark-fee-increased'],
+    ['Header back', 'the view itself', 'transaction-confirmation-restart'],
+    ['Go home', 'the view itself', 'transaction-confirmation-restart'],
+  ])('cancels by %s what %s started again after %s, before the wallet shows it', async (way, again, code) => {
+    const { store, decisions, end, sends, goOn } = setup(true, false, { held: true });
+    await scan(store, 'code A');
+    await act(async () => goOn[0]());
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    await settle();
+    hold.on = true;
+    await act(async () => end({ paid: false, code }));
+    // For want of the passkey confirmation the view starts the payment again without a button.
+    if (again !== 'the view itself') fireEvent.click(screen.getByRole('button', { name: again }));
+    await settle();
+    expect(sends()).toBe(2);
+    expect(hold.state?.sending.stage).toBe('failed');
+    expect(store.getSnapshot().sending.stage).toBe('preparing');
+
+    fireEvent.click(screen.getByRole('button', { name: way }));
+    await settle();
+    expect(store.getSnapshot().sending.stage).toBe('idle');
+    await act(async () => goOn[1]());
+    await settle();
+    expect(decisions.map((entry) => entry.decision)).toEqual([true, false]);
   });
 
   it('starts one payment for one scan in StrictMode, and signs nothing without the click', async () => {

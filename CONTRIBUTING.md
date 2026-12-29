@@ -2471,10 +2471,10 @@ callback only on the pay request's own origin. Both servers must allow the reque
 (`send({ lnurlInvoice })`), and the package signs only a package that pays it.
 
 The device pays the destination that was scanned, not the one wallet-api names. `passkey-scanned-destination.ts` (its
-only `@dfx.swiss/wallet` names are `bindSparkScannedDestination`, which reads and compares, and
-`readSparkScannedDestination`, which reads alone, for a payment that is prepared beside wallet-api's answer: an
+only `@dfx.swiss/wallet` names are `bindSparkScannedDestination`, which reads and compares, `decodeBolt11` and
+`bolt11ExpiresAt`, which read when the scanned invoice runs out, and `readSparkScannedDestination`, which reads alone, for a payment that is prepared beside wallet-api's answer: an
 invoice with its own amount, or a BIP-21 code without a Bitcoin address that gives the amount of an invoice without one
-or of a Spark address; neither sends anything) binds
+or of a Spark address; none of them sends anything) binds
 wallet-api's destination answer to the scanned text: the package reads the text on the device, and an answer that
 names another invoice, Spark or Bitcoin address, pay request or amount is refused with `DESTINATION_NOT_SCANNED`.
 The path of a payment and the receiver the page shows (in full) come from the device's read; the send carries the

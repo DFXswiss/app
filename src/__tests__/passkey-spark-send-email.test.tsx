@@ -82,6 +82,7 @@ jest.mock('../components/home/wallet/passkey-scanned-destination', () => ({
   bindScannedDestination: (_input: string, destination: { normalized: string }) => ({
     paid: { kind: 'bolt11', invoice: destination.normalized },
   }),
+  scannedInvoiceExpiresAt: () => undefined,
   scannedReceiver: (paid: { invoice: string }) => paid.invoice,
 }));
 
