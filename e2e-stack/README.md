@@ -704,9 +704,12 @@ The API's `loc` configuration switches `paymentLinks` and `lightning` on, as pro
 Lightning stays off in its `sellBlockchains`, so `GET /v1/route` lists a payment link's Lightning route only under
 its payment links, not as a sell route), and `compose.yml` opens the payment-link payment gate (`!PaymentLinkPayment` in the
 `DISABLED_PROCESSES` of the api service), so a payment-link case fails on HTTP 404 (routes unmounted) or 503 `TRANSACTIONS_PAUSED`
-instead of passing on it. The `Lightning` process is on as well, so a quote has the Lightning method every quote
-needs and `/pl` shows the pending payment with its quote; `PaymentAddressPool` fills the pool of per-quote EVM
-payment addresses. No payment is settled: the jobs that confirm and forward payments stay off. The public
+instead of passing on it. The `Lightning` process is on as well, and `PaymentAddressPool` fills the pool of per-quote EVM
+payment addresses. The API offers a method only when the payment can be settled (DFXswiss/backend#7310): a link on a
+sell route needs the payout step of a sale, the process `BuyFiatOutput`, and offers only the chains of
+`sellBlockchains`, so its quote has no Lightning method in `loc`. Without `!BuyFiatOutput` it has no quote at all and
+`/pl` shows no payment details. No payment is settled: the jobs that confirm and forward payments stay off, and so do
+those of `BuyFiat`, the only ones that run the steps of `BuyFiatOutput`. The public
 screens `/invoice` and `/stickers` find a route, and `/pl` with invoice parameters gets its payment
 (`GET /v1/paymentLink/payment`), only while its owner is open to anonymous invoices (`openToAnonymousInvoices` in
 `specs/fixtures/factories.ts`, a staff setting no customer endpoint writes).
@@ -751,8 +754,8 @@ without the custody routes runs only while they are not mounted. The flags are t
   risk-status route answers 404 while `UserDataRiskStatus` is off (#1684), the `Buy` and `Sell`
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
-  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
+  `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning`,
+  `PaymentAddressPool` and `BuyFiatOutput` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export,
   `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`) and `KycTaxResidence`
   for the request side of the tax self-certification, which `scripts/up.sh` switches off again at runtime (section
   above; the comment there names each with its reason). When you change it,
