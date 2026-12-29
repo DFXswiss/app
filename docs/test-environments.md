@@ -71,7 +71,8 @@ loads and console errors of the page since Send.
   up a transaction, blocking a passkey, storing words, keys or addresses of another wallet - stays blocked before it
   leaves. `specs/test-environments.unit.spec.ts` pins the whole set of writes; a new one is a decision of the owner and
   a change of that test.
-- The test enters the sale as a customer does (Send, then "To bank") and needs the switches `walletTradePages` and
+- The test enters the sale as a customer does (Send, then "To bank"), with the glass design by the address
+  `/wallet/sell`, and needs the switches `walletTradePages` and
   `walletSellFlow`. Where one is off it is skipped, so a run never reports a sale it did not check as passed.
 - The passkey comes from the fixture `runWallet` of `e2e-stack/specs/fixtures/environment.ts`, whose page has a
   Chromium virtual passkey device that answers every passkey prompt by itself (the fixture `virtualPasskey` gives one

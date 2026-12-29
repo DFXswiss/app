@@ -749,12 +749,15 @@ export async function openSendForm(page: Page): Promise<Locator> {
   return form;
 }
 
+// The address field of that form: its name also offers an invoice while the wallet pays over Lightning.
+const SEND_FIELD = /^(Bitcoin address|Address or invoice)$/;
+
 // Types a text into the address field of that form. A whole address is taken over while it is typed: the field is
 // disabled while wallet-api checks it, then the address stands in its place. Any other text is taken over with Enter.
 export async function enterSendAddress(form: Locator, text: string): Promise<void> {
-  const field = form.getByRole('textbox', { name: 'Bitcoin address' });
+  const field = form.getByRole('textbox', { name: SEND_FIELD });
   await field.fill(text);
-  const open = form.getByRole('textbox', { name: 'Bitcoin address', disabled: false });
+  const open = form.getByRole('textbox', { name: SEND_FIELD, disabled: false });
   if ((await open.count()) > 0) await open.press('Enter');
 }
 
@@ -1215,82 +1218,6 @@ export async function shootFitted(page: Page, name: string, panel: Locator, dfx?
   await waitForGlassRest(page);
   await expectFitsViewport(page, panel, dfx);
   await expect(page).toHaveScreenshot(name, { fullPage: false });
-}
-
-export async function expectSendTileRow(send: Locator, live = false): Promise<void> {
-  const paste = send.getByRole('button', { name: 'Paste', exact: true });
-  const enter = send.getByRole('button', { name: 'Enter', exact: true });
-  const contacts = send.getByRole('button', { name: 'Contacts', exact: true });
-  const bank = send.getByRole('button', { name: 'To bank', exact: true });
-  await expect(paste).toBeEnabled();
-  await expect(enter).toBeEnabled();
-  await expect(contacts).toBeVisible();
-  await expect(contacts).toBeDisabled();
-  await expect(bank).toBeEnabled();
-  await expect(paste).toHaveCSS('color', 'rgb(7, 36, 64)');
-  await expect(contacts).toHaveCSS('color', 'rgb(101, 114, 138)');
-  await expect(bank.locator('..').getByRole('button').last()).toHaveAccessibleName('To bank');
-  const boxes = await Promise.all([paste, enter, contacts, bank].map(async (tile) => tile.boundingBox()));
-  if (boxes.some((box) => box === null)) throw new Error('send tile geometry is missing');
-  const placed = boxes as { y: number }[];
-  const tops = placed.map((box) => box.y);
-  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
-  if (live) await expectSendCameraReach(send, true);
-}
-
-export async function cameraThroughCapsule(send: Locator): Promise<boolean> {
-  const video = send.getByTestId('passkey-send-scan');
-  const capsule = send.locator('.passkey-send-tiles');
-  const bounds = await capsule.boundingBox();
-  if (!bounds) throw new Error('Send capsule is missing');
-  // Sample the inside only. Rounded corners show the picture even with an opaque fill.
-  const clip = {
-    x: Math.floor(bounds.x + bounds.width / 2) - 8,
-    y: Math.floor(bounds.y + bounds.height / 2) - 8,
-    width: 16,
-    height: 16,
-  };
-  const visible = await send.page().screenshot({ clip, animations: 'disabled' });
-  const previous = await video.evaluate((node) => {
-    const original = node.style.visibility;
-    node.style.visibility = 'hidden';
-    return original;
-  });
-  try {
-    const hidden = await send.page().screenshot({ clip, animations: 'disabled' });
-    return !visible.equals(hidden);
-  } finally {
-    await video.evaluate((node, value) => {
-      node.style.visibility = value;
-    }, previous);
-  }
-}
-
-export async function expectSendCameraReach(send: Locator, glass: boolean): Promise<void> {
-  const video = send.getByTestId('passkey-send-scan');
-  await expect(video).toBeVisible();
-  await expect
-    .poll(() =>
-      video.evaluate((node) => {
-        const stage = node.parentElement;
-        const surface = stage?.parentElement;
-        const tools = surface?.querySelector('.passkey-send-tiles');
-        if (!stage || !surface || !tools) throw new Error('Send camera, stage or tools are missing');
-        const picture = node.getBoundingClientRect();
-        const capsule = tools.getBoundingClientRect();
-        return {
-          fillsBehindTools:
-            picture.top < capsule.top &&
-            picture.bottom >= capsule.bottom - 1 &&
-            picture.left <= capsule.left + 1 &&
-            picture.right >= capsule.right - 1,
-          clippedToStage: getComputedStyle(stage).overflow === 'hidden',
-          anchoredToSurface: (node as HTMLVideoElement).offsetParent === surface,
-        };
-      }),
-    )
-    .toEqual({ fillsBehindTools: glass, clippedToStage: !glass, anchoredToSurface: glass });
-  await expect.poll(() => cameraThroughCapsule(send)).toBe(glass);
 }
 
 export function sendShot(tag: string, leaf: string): string {

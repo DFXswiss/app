@@ -2368,8 +2368,9 @@ export function PasskeySendPanel({
   }, [reportSendStep]);
 
   // The value of the typed amount in the display currency (switch walletFiatValues), asked only on the amount step:
-  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats). Which
-  // amounts wallet-api values is its decision; a refusal shows nothing.
+  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats; the glass
+  // design asks for the value of the balance then). Which amounts wallet-api values is its decision; a refusal shows
+  // nothing.
   const amountFiat = useFiatValue(
     fiat,
     (stage === 'amount' || stage === 'preparing') && fiatUnit === undefined
@@ -2387,9 +2388,16 @@ export function PasskeySendPanel({
       : fiatUnit
         ? satsToFiat(availableSats, priceOf(fiatUnit), separator, 'down')
         : amountText(availableSats, unit, separator)) ?? '';
-  // wallet-api's value of the fee below it (glass design).
-  const feeFiat = (value: string) => (
-    <small className="passkey-send-fee-fiat">{formatFiatValue(value, (fiat as SendFiat).currency, locale)}</small>
+  // wallet-api's value of the fee below it (glass design), marked like every value whose price is not current.
+  const feeFiat = (shown: { fee: string; stale: boolean }) => (
+    <small className="passkey-send-fee-fiat" data-testid="passkey-send-fee-fiat">
+      {formatFiatValue(shown.fee, (fiat as SendFiat).currency, locale)}
+      {shown.stale ? (
+        <span className="block" data-testid="passkey-review-fee-fiat-stale">
+          {t(PRICES_NOT_CURRENT)}
+        </span>
+      ) : null}
+    </small>
   );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
@@ -2897,7 +2905,7 @@ export function PasskeySendPanel({
             {
               label: t('Network fee'),
               value: shownAmount(review.fee),
-              sub: doneFiat && feeFiat(doneFiat.fee),
+              sub: doneFiat && feeFiat(doneFiat),
             },
             { label: t('Status'), value: t('Waiting for confirmation') },
             {
@@ -3340,7 +3348,7 @@ export function PasskeySendPanel({
                   {
                     label: t('Network fee'),
                     value: shownAmount(review.fee),
-                    sub: shownFiat && feeFiat(shownFiat.fee),
+                    sub: shownFiat && feeFiat(shownFiat),
                     testId: 'passkey-review-fee',
                   },
                 ]}
@@ -3391,6 +3399,8 @@ export function PasskeySendPanel({
     const display = fiatAmount ? (fiat as SendFiat).currency : undefined;
     const enteredFiat = fiatUnit ? prices[fiatUnit] : undefined;
     const counterSats = liveSats === 'max' ? availableSats : liveSats;
+    // Send everything without a known balance: no figure, and never a zero.
+    const maxUnknown = sendMax && availableSats === undefined;
     const enteredBtc = btcText(counterSats ?? 0, separator);
     const availableFiat =
       fiatUnit && availableSats !== undefined ? satsToFiat(availableSats, priceOf(fiatUnit), '.', 'down') : undefined;
@@ -3425,7 +3435,7 @@ export function PasskeySendPanel({
           missing: satsAmount === undefined || satsAmount === '0',
           counter: fiatUnit ? (
             <p data-testid="passkey-amount-btc">
-              {`≈ ${enteredBtc} BTC`}
+              {maxUnknown ? '\u00a0' : `≈ ${enteredBtc} BTC`}
               {enteredFiat?.testValue ? <span className="block">{t(TEST_VALUE_HINT)}</span> : null}
               {enteredFiat?.stale ? <span className="block">{t(PRICES_NOT_CURRENT)}</span> : null}
             </p>
@@ -3433,7 +3443,7 @@ export function PasskeySendPanel({
             fiatLine(amountFiat.value, amountFiat.testValue, '', 'passkey-amount-fiat', amountFiat.stale)
           ) : (
             // The line keeps its height while wallet-api answers; the value of no amount is known.
-            <p>{counterSats === undefined ? formatFiatValue('0', fiat.currency, locale) : '\u00a0'}</p>
+            <p>{counterSats === undefined && !maxUnknown ? formatFiatValue('0', fiat.currency, locale) : '\u00a0'}</p>
           ),
           available:
             availableSats === undefined || availableSats === ''
@@ -3448,6 +3458,7 @@ export function PasskeySendPanel({
           onReceive,
         }}
         address={{
+          label: t(lightning ? SEND_RECIPIENT_TEXTS_ANY.manualLabel : 'Bitcoin address'),
           recognised: destination,
           // Not a BIP21 URI, which may go on after its address.
           isAddress: (value) => !value.includes(':') && recipientReason(value) === undefined,

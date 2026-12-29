@@ -2609,13 +2609,16 @@ export default function PasskeyDesk({
     if (current === 'referral' || current === 'kyc') return dfxPage(current);
     if (isSupportPage(current)) return dfxPage(current);
     if (isTradePage(current)) {
-      // While the mode or the config is read, a framed page shows its form with placeholders, as during its sign-in below.
+      // While the mode or the config is read, a framed page of the glass design shows its form with placeholders, as during
+      // its sign-in below.
       const tradeWaiting = () =>
-        tradeFrame?.(current, {
-          content: modeLoadingView,
-          waiting: t(MODE_LOADING),
-          testId: 'passkey-trade-pending-fit',
-        }) ?? modeLoadingView;
+        (glass &&
+          tradeFrame?.(current, {
+            content: modeLoadingView,
+            waiting: t(MODE_LOADING),
+            testId: 'passkey-trade-pending-fit',
+          })) ||
+        modeLoadingView;
       // Bank trades are available only on the effective Mainnet, after resolving the account preference.
       if (mode === undefined) return tradeWaiting();
       if (mode === 'testnet') {
@@ -2759,7 +2762,12 @@ export default function PasskeyDesk({
         sellBusy={dfxPending}
         network={network}
         availableSats={account ? String(spendableSats(account)) : undefined}
-        onReceive={account?.balance.total === 0 ? () => openPage('receive-choice') : undefined}
+        // Only a wallet that is known to hold nothing: the Bitcoin account says nothing of Spark, nor while it syncs.
+        onReceive={
+          account?.balance.total === 0 && account.complete !== false && !sparkOn(walletConfig)
+            ? () => openPage('receive-choice')
+            : undefined
+        }
         dfxUnreachable={noteKind === 'dfx'}
         fiat={sendFiat}
         // The destination check runs only while wallet-api's config reports it (features.destinationCheck); off,

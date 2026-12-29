@@ -620,7 +620,7 @@
   },
   "/wallet/send": {
     "as": "wallet",
-    "text": "Paste",
+    "text": "Enter address",
     "keeps": "No camera was found."
   },
   "/wallet/send/address": {

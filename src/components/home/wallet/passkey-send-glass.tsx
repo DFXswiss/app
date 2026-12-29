@@ -42,6 +42,8 @@ export interface SendAmountField {
 }
 
 export interface SendAddressField {
+  // Name of the field, already translated.
+  label: string;
   // The address the payment goes to; empty until one was recognised.
   recognised: string;
   // Takes a pasted or typed text over; the answer is `recognised`, or `error` (already translated).
@@ -207,10 +209,10 @@ export function PasskeySendForm({
                   ref={addressRef}
                   className="passkey-send-field"
                   type="text"
-                  aria-label={t('Bitcoin address')}
+                  aria-label={address.label}
                   aria-describedby="passkey-send-address-note"
                   aria-invalid={addressNote !== undefined || undefined}
-                  placeholder={t('Bitcoin address')}
+                  placeholder={address.label}
                   autoComplete="off"
                   autoCapitalize="off"
                   autoCorrect="off"

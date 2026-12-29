@@ -522,7 +522,8 @@ build with the switch off has it.
   answered by DFXswiss/front-api while its own switch of the same name is on, and ignored in every other answer). When
   it is off, or `walletLoginResilience` is off, no such request is sent. `src/__tests__/connect-injected.test.tsx` tests
   both positions; `e2e-stack/specs/wallet-login-metrics.spec.ts` runs the position on.
-- `walletTradePages`: when it is off, the DFX Web Wallet's Bank purchase and To bank tiles keep the earlier hand-off:
+- `walletTradePages`: when it is off, the DFX Web Wallet's Bank purchase and To bank tiles (Buy and Sell of the choice pages in the glass
+  design) keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
   a backend request of its own beyond the DFX sign-in and the forms' existing requests;
@@ -687,9 +688,9 @@ build with the switch off has it.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the DFX Web Wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
-  date in the glass design or the title in the standard design of a history row of the wallet's own blockchain
-  transactions (every row of the Bitcoin history, and the sent,
-  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
+  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page. The
+  glass design (`walletGlassDesign`) names the kinds of Bitcoin only on Receive: its asset and history rows show no icon.
   When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
   `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
@@ -723,7 +724,7 @@ build with the switch off has it.
   are; the wallet's own bank purchase stays as well while it holds a transfer (step 2, or step 1 with a held transfer
   whose result is unknown), so its bank details stay in sight and can be copied, "I have transferred" offline gives an
   unknown result for exactly that quote, and back online the same quote is confirmed; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
-  sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
+  sell page stays too, and so do the send pages, which lead to it with "To bank" (Sell in the glass design), while the browser is online; a trade
   page keeps showing the result
   of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
   unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
@@ -920,8 +921,9 @@ build with the switch off has it.
   without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
   icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
-  it is off, the rows show as before, but `walletGlassDesign` also hides a repeated subtitle. It has no route, menu
-  entry or backend request of its own; `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+  it is off, the rows show as before. In the glass design (`walletGlassDesign`) a repeated subtitle is hidden in both
+  positions, and an expanded row always says "Address". It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 - Spark and Lightning in the DFX Web Wallet (the device session, the Lightning balance, receiving and paying) have no
   switch in this app, because they depend on wallet-api
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). They follow wallet-api's spark family alone (its switch
@@ -984,7 +986,8 @@ build with the switch off has it.
   body share the design so the payment confirmation sheet beside the router follows it too. With the feature off or
   outside the standalone wallet, the existing controls and history apply, with no Glass effect row, storage read or
   glass listeners. With the feature off the six pages answer 404 like an unknown path (`featureRoute` in `src/App.tsx`,
-  `WALLET_PAGE_SWITCHES` of `passkey-wallet-routes.ts`). Neither position adds a backend request.
+  `WALLET_PAGE_SWITCHES` of `passkey-wallet-routes.ts`). Neither position adds a backend route; with the feature on,
+  Send everything also asks the value route of `walletFiatValues` for the balance.
   `src/__tests__/app-routes.test.tsx` tests the six routes in both positions, `src/__tests__/layout.test.tsx` and
   `src/__tests__/passkey-wallet-actions.test.tsx` test both designs, `src/__tests__/passkey-glass-choice.test.tsx` the
   display preferences and the switch, and `e2e-stack/specs/passkey-wallet.spec.ts` follows the build's switches.

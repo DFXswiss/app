@@ -158,7 +158,6 @@ const addedHomeKeys = [
   'From another wallet or an exchange',
   'Enter amount and address',
   'Scan QR code',
-  'With the camera',
   'On-Chain',
   'You send',
   'Enter the amount in',

@@ -4071,7 +4071,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
     await expect(sell.getByTestId('wallet-sell-limit')).toHaveText('Available 0.001 BTC');
 
-    // More than the balance: the page names the balance, asks DFX for no quote of that amount and keeps the button off.
+    // More than the balance: the page names the balance, asks DFX for no quote of that amount and sells nothing.
     // Every request of a quote is recorded, none is intercepted; the wait covers the typing pause before a request
     // (SELL_QUOTE_DEBOUNCE_MS of wallet-sell-quote.hook.ts, 500 ms) several times over.
     const asked: string[] = [];
@@ -4081,10 +4081,19 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     };
     page.on('request', recordAsked);
     await amountField.fill('0.002');
-    await expect(sell.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0.001 BTC');
-    await expect(primary).toBeDisabled();
-    await page.waitForTimeout(3_000);
-    await expect(primary).toBeDisabled();
+    if (glassOn()) {
+      // The reason stands beside the label, the balance below; the main button leads back to the amount.
+      await expect(sell.locator('#wallet-sell-amount-note')).toHaveText("You don't have that much available");
+      await expect(sell.getByTestId('wallet-sell-limit')).toHaveText('Available 0.001 BTC');
+      await page.waitForTimeout(3_000);
+      await primary.click();
+      await expect(amountField).toBeFocused();
+    } else {
+      await expect(sell.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0.001 BTC');
+      await expect(primary).toBeDisabled();
+      await page.waitForTimeout(3_000);
+      await expect(primary).toBeDisabled();
+    }
     page.off('request', recordAsked);
     expect(asked, 'no quote request for an amount above the balance').toEqual([]);
 

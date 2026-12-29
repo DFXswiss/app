@@ -21,7 +21,7 @@
     "/wallet/receive/choice": "choice-receive-phone",
     "/wallet/buy": "trade-buy-connecting",
     "/wallet/send": "send-camera",
-    "/wallet/send/address": "send-camera",
+    "/wallet/send/address": "desk-send-manual-empty",
     "/wallet/send/choice": "choice-send-phone",
     "/wallet/sell": "trade-sell-dfx-error",
     "/wallet/ultra": "ultra-intro",
@@ -1932,13 +1932,13 @@
       "id": "receive-bitcoin",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bitcoin",
-      "description": "Receive: QR code and Bitcoin address with Copy and Bank purchase (desktop)"
+      "description": "Receive: QR code and Bitcoin address with Copy (desktop)"
     },
     {
       "id": "send-camera",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-camera",
-      "description": "Send: camera with Paste, Enter, Contacts and To bank (desktop)"
+      "description": "Send: the camera with its hint below the frame (desktop)"
     },
     {
       "id": "login-choice-phone",
@@ -1992,13 +1992,13 @@
       "id": "desk-receive-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bank-pending",
-      "description": "Receive: Bank purchase while the DFX sign-in runs (desktop)"
+      "description": "Selection of Receive while the DFX sign-in for Buy runs (desktop)"
     },
     {
       "id": "desk-receive-bitcoin-share",
       "source": "src/components/home/wallet/passkey-receive-code.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-receive-bitcoin-share",
-      "description": "Receive with Copy, Share and Bank purchase (desktop)"
+      "description": "Receive with Copy and Share (desktop)"
     },
     {
       "id": "desk-send-all",
@@ -2034,13 +2034,13 @@
       "id": "desk-send-manual-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-invalid",
-      "description": "Enter address sheet with a refused address and its reason at the field (desktop)"
+      "description": "The form of Send with a refused address and its reason at the field (desktop)"
     },
     {
       "id": "desk-send-recipient-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-recipient-invalid",
-      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (desktop)"
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason at the address field of the form (desktop)"
     },
     {
       "id": "desk-send-bank-error",
@@ -2052,7 +2052,7 @@
       "id": "desk-send-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-bank-pending",
-      "description": "Send: To bank while the DFX sign-in runs (Opening…) (desktop)"
+      "description": "Selection of Send while the DFX sign-in for Sell runs (desktop)"
     },
     {
       "id": "desk-send-confirmed-error",
@@ -2094,13 +2094,13 @@
       "id": "desk-send-manual",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual",
-      "description": "Enter address sheet, filled (desktop)"
+      "description": "The form of Send with a recognised address (desktop)"
     },
     {
       "id": "desk-send-manual-empty",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-empty",
-      "description": "Enter address sheet, empty (desktop)"
+      "description": "The form of Send, empty (desktop)"
     },
     {
       "id": "desk-send-paste",
@@ -2226,13 +2226,13 @@
       "id": "phone-receive-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bank-pending",
-      "description": "Receive: Bank purchase while the DFX sign-in runs (phone)"
+      "description": "Selection of Receive while the DFX sign-in for Buy runs (phone)"
     },
     {
       "id": "phone-receive-bitcoin-share",
       "source": "src/components/home/wallet/passkey-receive-code.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-receive-bitcoin-share",
-      "description": "Receive with Copy, Share and Bank purchase (phone)"
+      "description": "Receive with Copy and Share (phone)"
     },
     {
       "id": "phone-receive-bitcoin-share-h560",
@@ -2280,13 +2280,13 @@
       "id": "phone-send-manual-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-invalid",
-      "description": "Enter address sheet with a refused address and its reason at the field (phone)"
+      "description": "The form of Send with a refused address and its reason at the field (phone)"
     },
     {
       "id": "phone-send-recipient-invalid",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-recipient-invalid",
-      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (phone)"
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason at the address field of the form (phone)"
     },
     {
       "id": "phone-send-amount-h560",
@@ -2310,13 +2310,13 @@
       "id": "phone-send-bank-pending",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-bank-pending",
-      "description": "Send: To bank while the DFX sign-in runs (Opening…) (phone)"
+      "description": "Selection of Send while the DFX sign-in for Sell runs (phone)"
     },
     {
       "id": "phone-send-camera",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-camera",
-      "description": "Send camera with the four tiles (phone)"
+      "description": "Send: the camera with its hint below the frame (phone)"
     },
     {
       "id": "phone-send-camera-h560",
@@ -2364,13 +2364,13 @@
       "id": "phone-send-manual",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual",
-      "description": "Enter address sheet, filled (phone)"
+      "description": "The form of Send with a recognised address (phone)"
     },
     {
       "id": "phone-send-manual-empty",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-empty",
-      "description": "Enter address sheet, empty (phone)"
+      "description": "The form of Send, empty (phone)"
     },
     {
       "id": "phone-send-paste",
@@ -3096,7 +3096,7 @@
       "id": "send-manual-any",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-manual-any",
-      "description": "Enter address sheet while both families can be paid: Address or invoice, no Bitcoin hint"
+      "description": "The form of Send while both families can be paid: the field Address or invoice"
     },
     {
       "id": "lightning-invoice",

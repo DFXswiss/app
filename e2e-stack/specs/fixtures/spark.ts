@@ -23,6 +23,7 @@ import { isolateFromExternalHosts } from './index';
 import {
   chooseDeskAction,
   expectDesk,
+  leaveToDesk,
   glassOn,
   installPrfAuthenticator,
   registerWallet,
@@ -344,8 +345,7 @@ export async function openSparkAddress(page: Page): Promise<string> {
 
 /** Leaves the receive page for the desk. */
 export async function leaveReceive(page: Page): Promise<void> {
-  await page.getByRole('region', { name: 'Receive' }).getByRole('button', { name: 'Back' }).click();
-  await expectDesk(page);
+  await leaveToDesk(page, page.getByRole('region', { name: 'Receive' }));
 }
 
 /** Waits until the receive page of `receive` says paid by itself. */

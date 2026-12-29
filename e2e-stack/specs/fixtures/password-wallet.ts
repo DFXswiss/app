@@ -2,7 +2,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
-  blockStep,
   expectDesk,
   installPrfAuthenticator,
   openSettingsGroup,
@@ -458,14 +457,6 @@ export async function openSettingsEntry(
   await page.getByRole('button', { name: 'Settings' }).click();
   await openSettingsSection(page, section);
   await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name }).click();
-}
-
-/** Settings › Danger zone › Block passkey: opens the block step of the passkey (a page in the glass design). */
-export async function openBlockPasskey(page: Page): Promise<Locator> {
-  await openSettingsEntry(page, 'Danger zone', 'Block passkey');
-  const step = blockStep(page);
-  await expect(step).toBeVisible();
-  return step;
 }
 
 /**

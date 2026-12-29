@@ -44,8 +44,8 @@ async function transferToWallet(page: Page): Promise<Locator> {
 
 /**
  * The glass design: the page of Send opens by its address inside the running app (a page load would open the wallet
- * anew), Enter address opens the form. The form recognises the address; whatever the amount, it says that there is no balance and
- * leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
+ * anew), Enter address opens the form. The form recognises the address; whatever the amount, it says that there is no balance,
+ * or beside a Spark wallet that it is not enough, and leads on nowhere. Back leads over the camera to the desk; nothing was prepared.
  */
 async function expectNothingToSend(page: Page, destination: string): Promise<void> {
   await page.evaluate(() => {
@@ -55,7 +55,12 @@ async function expectNothingToSend(page: Page, destination: string): Promise<voi
   const camera = page.getByRole('region', { name: 'Scan' });
   await camera.getByRole('button', { name: 'Enter address', exact: true }).click({ timeout: 30_000 });
   const form = page.getByRole('region', { name: 'Send' }).getByTestId('passkey-send-form');
-  await form.getByRole('textbox', { name: 'Bitcoin address', exact: true }).fill(destination);
+  // Its name also offers an invoice while the wallet pays over Lightning (wallet-api's config).
+  const invoice = form.getByRole('textbox', { name: 'Address or invoice', exact: true });
+  const field = form.getByRole('textbox', { name: 'Bitcoin address', exact: true }).or(invoice);
+  await expect(field).toBeVisible();
+  const lightning = (await invoice.count()) > 0;
+  await field.fill(destination);
   await expect(form.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', destination, {
     timeout: 30_000,
   });
@@ -63,9 +68,12 @@ async function expectNothingToSend(page: Page, destination: string): Promise<voi
   await expect(proceed).toBeDisabled();
   // Whatever unit it starts in (BTC, sats or the display currency), 1000 is more than nothing.
   await form.getByRole('textbox', { name: /^Amount \(/ }).fill('1000');
-  await expect(form.getByTestId('passkey-send-amount-note')).toHaveText('You have no balance yet');
-  await expect(form.getByRole('button', { name: 'Receive or buy', exact: true })).toBeVisible();
-  await expect(form.getByRole('button', { name: 'Send everything', exact: true })).toHaveCount(0);
+  // The empty Bitcoin account says nothing of the Spark wallet beside it.
+  await expect(form.getByTestId('passkey-send-amount-note')).toHaveText(
+    lightning ? "You don't have that much available" : 'You have no balance yet',
+  );
+  await expect(form.getByRole('button', { name: 'Receive or buy', exact: true })).toHaveCount(lightning ? 0 : 1);
+  await expect(form.getByRole('button', { name: 'Send everything', exact: true })).toHaveCount(lightning ? 1 : 0);
   await expect(proceed).toBeDisabled();
 
   await page.getByRole('region', { name: 'Send' }).getByRole('button', { name: 'Back' }).first().click();

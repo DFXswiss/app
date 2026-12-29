@@ -101,7 +101,8 @@ async function open(extra: Partial<Panel> = {}) {
 }
 
 const amount = () => screen.getByRole('textbox', { name: /^Amount/ }) as HTMLInputElement;
-const address = () => screen.getByRole('textbox', { name: 'Bitcoin address' });
+const ADDRESS_FIELD = /^(Bitcoin address|Address or invoice)$/;
+const address = () => screen.getByRole('textbox', { name: ADDRESS_FIELD });
 const amountNote = () => screen.getByTestId('passkey-send-amount-note');
 const addressNote = () => screen.getByTestId('passkey-send-address-note');
 const type = (field: HTMLElement, text: string) =>
@@ -110,7 +111,7 @@ const press = (name: string) => act(async () => void fireEvent.click(screen.getB
 const enter = async (text: string) => {
   await type(address(), text);
   // A whole address is taken over while it is typed.
-  const field = screen.queryByRole('textbox', { name: 'Bitcoin address' });
+  const field = screen.queryByRole('textbox', { name: ADDRESS_FIELD });
   if (field) await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
 };
 
@@ -304,8 +305,31 @@ describe('the form', () => {
     await open({ availableSats: undefined });
     expect(screen.queryByTestId('passkey-send-unit')).toBeNull();
     expect(screen.queryByTestId('passkey-send-available')).toBeNull();
+  });
+
+  it('names no value for everything while the balance is not known', async () => {
+    await open({ fiat: chf(), availableSats: undefined });
+    expect(amount()).toHaveAccessibleName('Amount (BTC)');
+    expect(screen.getByText('≈ CHF 0.00')).toBeInTheDocument();
     await press('Send everything');
     expect(amount()).toHaveValue('');
+    expect(screen.queryByText('≈ CHF 0.00')).toBeNull();
+  });
+
+  it('names no BTC for everything while the balance is not known', async () => {
+    await open({ fiat: chf(), availableSats: undefined });
+    await act(async () => void fireEvent.click(within(screen.getByTestId('passkey-send-unit')).getByText('CHF')));
+    expect(screen.getByTestId('passkey-amount-btc')).toHaveTextContent('≈ 0 BTC');
+    await press('Send everything');
+    expect(screen.getByTestId('passkey-amount-btc').textContent?.trim()).toBe('');
+  });
+
+  it('names an invoice at the field only while the wallet pays over Lightning', async () => {
+    const { again } = await open();
+    expect(address()).toHaveAccessibleName('Bitcoin address');
+    await again({ lightning: () => null });
+    expect(address()).toHaveAccessibleName('Address or invoice');
+    expect(address()).toHaveAttribute('placeholder', 'Address or invoice');
   });
 
   it('counts in sats where BTC amounts are off', async () => {
@@ -444,6 +468,23 @@ describe('review and result', () => {
     expect(screen.getByText('This payment was already submitted.')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-send-txid')).toHaveAttribute('aria-label', TXID);
     expect(screen.getByText('Waiting for confirmation')).toBeInTheDocument();
+  });
+
+  it('marks the value of the fee while its price is not current', async () => {
+    const fiat = { chf: { amount: '12.00', fee: '0.23' }, sourceTime: '2026-12-01T00:00:00Z', stale: true };
+    await toReview({ send: pays({ ...REVIEW, fiat } as never), fiat: chf() });
+    expect(screen.getByTestId('passkey-send-fee-fiat')).toHaveTextContent('≈ CHF 0.23Prices are not current.');
+  });
+
+  it('says on the review that fee estimates are not available', async () => {
+    await toReview({
+      loadFees: async () => {
+        throw new Error('no fees');
+      },
+    });
+    expect(
+      within(screen.getByTestId('passkey-send-review')).getByText('Fee estimates are not available.'),
+    ).toBeVisible();
   });
 
   it("asks to apply a rate of one's own before the payment is confirmed", async () => {

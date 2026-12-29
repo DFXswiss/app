@@ -1529,7 +1529,8 @@ test.describe('Passkey wallet design', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
     // Owner order of 2026-12-15: the recovery phrase and the way out of DFX sit under Export, which starts closed and
-    // opens in place above Help and the closed danger zone; there is no group Advanced any more.
+    // opens in place above Help and the closed danger zone. There is no group Advanced to open: the glass design has a heading of that name, and only
+    // where Expert mode is offered.
     await expect(dialog.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /^Open in another app/ })).toBeHidden();
     const exportGroup = dialog.getByRole('button', { name: 'Export', exact: true });

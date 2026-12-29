@@ -86,6 +86,32 @@ async function enterWalletHome(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/wallet(?:\?|$)/);
 }
 
+// The fee, its value and the mark of a price that is not current, one below the other: every line ends at the right edge
+// of the row, and the row keeps a distance above and below them.
+async function expectFeeAtRight(fee: Locator): Promise<void> {
+  const place = await fee.evaluate((small) => {
+    const cell = small.closest('dd') as HTMLElement;
+    const row = (cell.parentElement as HTMLElement).getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const lines = Array.from(range.getClientRects()).filter(({ width }) => width > 0);
+    const texts: DOMRect[] = [];
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      range.selectNodeContents(walker.currentNode);
+      texts.push(...Array.from(range.getClientRects()));
+    }
+    return {
+      ends: texts.map(({ right }) => Math.round(row.right - right)),
+      above: Math.min(...lines.map(({ top }) => top)) - row.top,
+      below: row.bottom - Math.max(...lines.map(({ bottom }) => bottom)),
+    };
+  });
+  expect(place.ends).toEqual([0, 0, 0]);
+  expect(place.above).toBeGreaterThanOrEqual(7);
+  expect(place.below).toBeGreaterThanOrEqual(7);
+}
+
 // "Show wallet" opens the card: the chart and the wallet details appear only then.
 async function expandWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Show wallet' }).first().click();
@@ -889,6 +915,8 @@ test.describe('Passkey receive and send states', () => {
     await expect(review.getByTestId('passkey-review-fiat')).toHaveText(
       `≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}${mark}`,
     );
+    await expect(review.getByTestId('passkey-send-fee-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.fee}${mark}`);
+    await expectFeeAtRight(review.getByTestId('passkey-send-fee-fiat'));
     await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
     await shot(page, 'passkey-send-review-fiat-stale.png');
     await review.getByRole('button', { name: 'Confirm and send' }).click();
@@ -896,6 +924,7 @@ test.describe('Passkey receive and send states', () => {
     await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(
       `≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}${mark}`,
     );
+    await expectFeeAtRight(page.getByTestId('passkey-send-done').getByTestId('passkey-send-fee-fiat'));
     await shot(page, 'passkey-send-done-fiat-stale.png');
   });
 
@@ -4959,6 +4988,7 @@ test.describe('Passkey send destination states', () => {
     await expect(region(page, 'Scan').getByText('Point the camera at a QR code', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-camera-any.png');
     const form = await openSendForm(page);
+    await expect(form.getByRole('textbox', { name: 'Address or invoice' })).toBeVisible();
     await shot(page, 'passkey-send-manual-any.png');
     await form.getByRole('button', { name: 'Paste', exact: true }).click();
     await expect(form.locator('#passkey-send-address-note')).toHaveText('Clipboard is empty');

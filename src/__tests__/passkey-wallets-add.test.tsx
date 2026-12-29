@@ -1475,6 +1475,19 @@ describe('Add wallet as a page of the glass design', () => {
     else delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
+  it('asks for the password with the one way back in the bar', async () => {
+    const wallets = management();
+    wallets.list.mockResolvedValue([passkey, lockedKey]);
+    await openChoice(wallets, { ...passwordSession, walletsWithoutKey: true });
+    click('Back');
+    click(ENTER_PASSWORD);
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1);
+    click('Back');
+    expect(screen.getByRole('list', { name: 'Wallets' })).toBeInTheDocument();
+    expect(leave).not.toHaveBeenCalled();
+  });
+
   it('starts with the choice, without the camera, and leads each step back in the bar', async () => {
     await openChoice();
     expect(heading('Add wallet')).toHaveFocus();

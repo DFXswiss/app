@@ -30,13 +30,13 @@ import { runSwitchSet } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
-  cameraTitle,
   chooseDeskAction,
   backToDesk,
   installPrfAuthenticator,
   loginWallet,
   openWallet,
   registerWallet,
+  sendPage,
   walletPage,
 } from './fixtures/passkey-wallet';
 import { switchOn } from './fixtures/password-wallet';
@@ -249,7 +249,7 @@ if (profile === 'none' || profile === 'waystone') {
             for (const title of ['Receive', 'Send'] as const) {
               await expect(actions.getByRole('button', { name: title, exact: true })).toBeVisible();
               await chooseDeskAction(page, title);
-              await expect(walletPage(page, title === 'Send' ? cameraTitle() : title)).toBeVisible();
+              await expect(title === 'Send' ? sendPage(page) : walletPage(page, title)).toBeVisible();
               await expect(empty).toHaveText('No network is available for this wallet right now.');
               await noPicker();
               await expect(page.getByTestId('passkey-receive-card')).toHaveCount(0);

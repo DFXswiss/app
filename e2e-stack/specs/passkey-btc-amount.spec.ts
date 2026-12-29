@@ -265,11 +265,11 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     // The field's label follows wallet-api's config as in English (sendRecipientLabel): a Bitcoin address, or an address
     // or an invoice while the wallet also pays over Lightning.
     const label = GERMAN_RECIPIENT_LABEL[sendRecipientLabel(await walletApiConfig(ENV))];
-    await page.getByRole('button', { name: 'Eingeben', exact: true }).click();
+    await page.getByRole('button', { name: glassOn() ? 'Adresse eingeben' : 'Eingeben', exact: true }).click();
     const step = sendAmountStep(page);
     if (glassOn()) {
       // The form of the glass design takes a whole address over while it is typed.
-      await step.getByRole('textbox', { name: 'Bitcoin-Adresse', exact: true }).fill(destination);
+      await step.getByRole('textbox', { name: label, exact: true }).fill(destination);
       await expect(step.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', destination);
     } else {
       const dialog = page.getByRole('dialog', { name: 'Adresse eingeben' });

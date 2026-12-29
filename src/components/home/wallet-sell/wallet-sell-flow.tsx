@@ -1047,9 +1047,9 @@ function SellDone({
 
   const iban = order.beneficiary?.iban ?? account?.iban;
   const payoutAccount = maskedPayoutAccount(iban) ?? Utils.formatIban(iban) ?? '';
-  // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
   // Glass design: a sale just sent says where its Bitcoin are.
   const justSent = glass && status === 'broadcast';
+  // wallet-api's states of a payment that did not go to DFX: refused by the network, not sent, or cancelled.
   const notSent = status === 'rejected' || status === 'failed' || status === 'replaced';
 
   return (

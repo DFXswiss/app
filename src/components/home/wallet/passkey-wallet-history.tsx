@@ -341,6 +341,8 @@ export default function PasskeyWalletHistory({
             className="passkey-history-rows"
             data-long={(expanded && long) || undefined}
             tabIndex={expanded && long ? 0 : undefined}
+            role={expanded && long ? 'group' : undefined}
+            aria-label={expanded && long ? translate('screens/home', 'History') : undefined}
           >
             {rows}
           </div>

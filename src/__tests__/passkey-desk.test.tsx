@@ -365,7 +365,7 @@ const onRevoked = jest.fn();
 // passkey-settings-sheet.test.tsx covers the sheet in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
-  // The glass design is on, as on dev; the cases "without the glass" switch it off.
+  // The switch of the glass design is on; its layout shows only in the cases that render with it (`renderDesk`, `glass`).
   FeatureFlags.walletGlassDesign = true;
   FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletSettingsGroups = false;
@@ -877,6 +877,19 @@ describe('PasskeyDesk', () => {
       touch('touchend', target);
       await act(async () => undefined);
     }
+
+    it('ignores a pull on the selection of Send, a page of its own', async () => {
+      open();
+      await renderHome(true);
+      await browse('/wallet/send/choice');
+      const choice = document.querySelector('.passkey-action-choice') as HTMLElement;
+      expect(choice).toBeInTheDocument();
+      expect(overscroll()).toBe('');
+      const asked = mockGetAccount.mock.calls.length;
+      pull(choice, 400);
+      await release(choice);
+      expect(mockGetAccount).toHaveBeenCalledTimes(asked);
+    });
 
     it('has neither the reload button nor pull to reload in a browser tab', async () => {
       standalone = false;
@@ -11302,7 +11315,7 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       if (missing === 'mode') mockGetWalletSettings.mockReturnValue(new Promise(() => undefined));
       else mockGetConfig.mockReturnValue(new Promise(() => undefined));
       open(ring(), { bitcoinNetwork: 'mainnet' });
-      await renderDesk({ tradeFrame }, '/wallet/buy');
+      await renderDesk({ tradeFrame }, '/wallet/buy', true);
       await act(async () => undefined);
       expect(tradeFrame).toHaveBeenLastCalledWith('buy', {
         content: expect.anything(),
@@ -11317,6 +11330,23 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
       expect(screen.queryByTestId('trade-frame')).not.toBeInTheDocument();
       expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
     });
+
+    // Without the glass design the loading view stands alone, as before.
+    it.each(['mode', 'config'])(
+      'frames no trade page while the %s is read without the glass design',
+      async (missing) => {
+        const tradeFrame = jest.fn(() => <div data-testid="trade-frame" />);
+        offer(...DEV);
+        mockGetWalletSettings.mockResolvedValue(MAINNET);
+        if (missing === 'mode') mockGetWalletSettings.mockReturnValue(new Promise(() => undefined));
+        else mockGetConfig.mockReturnValue(new Promise(() => undefined));
+        open(ring(), { bitcoinNetwork: 'mainnet' });
+        await renderDesk({ tradeFrame }, '/wallet/buy');
+        await act(async () => undefined);
+        expect(screen.getByTestId('passkey-mode-loading')).toBeInTheDocument();
+        expect(tradeFrame).not.toHaveBeenCalled();
+      },
+    );
 
     // The fitted bank purchase (walletBuyFlow) never scrolls: a failed config read stands in its frame like its sign-in
     // states (tradeFrame, WalletTradeFrameSlot), the sentence on top and Try again as the main button.
@@ -11680,8 +11710,10 @@ describe.each(EXPERT_ACCOUNT_KINDS)('PasskeyDesk in Expert mode, %s', (_kind, ki
         ['nothing', empty(), true],
         ['only an incoming payment', empty({ balance: { confirmed: 0, unconfirmed: 7, total: 7 } }), false],
         ['a balance that could not be read', () => Promise.reject(new Error('refused')), false],
-      ])('offers to receive on the send form with %s', async (_, answer, offered) => {
-        offer('Bitcoin');
+        ['a balance that still syncs', empty({ complete: false }), false],
+        ['a Spark wallet beside an empty Bitcoin account', empty(), false, true],
+      ])('offers to receive on the send form with %s', async (_, answer, offered, spark = false) => {
+        offer('Bitcoin', ...(spark ? ['Spark'] : []));
         mockGetWalletSettings.mockResolvedValue(MAINNET);
         mockGetAccount.mockImplementation(answer);
         open(ring(), { bitcoinNetwork: 'mainnet' });

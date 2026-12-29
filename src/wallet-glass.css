@@ -1337,7 +1337,14 @@
     }
   }
 
-  .dfx-wallet-glass :is(.passkey-row, .passkey-disclosure > button, .passkey-icon-button, .passkey-words-cover) {
+  .dfx-wallet-glass
+    :is(
+      .passkey-row,
+      .passkey-disclosure > button,
+      .passkey-icon-button,
+      .passkey-words-cover,
+      .passkey-action-choice > button
+    ) {
     &:focus-visible {
       outline: 2px solid var(--glass-ink);
       outline-offset: -2px;
@@ -3223,6 +3230,12 @@
     & dd:has(> .passkey-send-fee-fiat) {
       flex-direction: column;
       align-items: flex-end;
+      text-align: end;
+    }
+
+    /* A third line, the mark of a price that is not current: the row keeps the distance of a value to copy. */
+    & > div:has(.passkey-send-fee-fiat > span) {
+      padding-block: 8px;
     }
   }
 

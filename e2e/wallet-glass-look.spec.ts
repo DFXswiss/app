@@ -2,7 +2,7 @@ import jsQR from 'jsqr';
 import { expect, test, type Locator, type Page } from './visual/fixtures';
 import { darkEdges, outlines } from './helpers/glass-look';
 import { openDesk, registerThroughGuidance, SEND_DESTINATION } from './helpers/passkey-wallet';
-import { TO_REVIEW, enterSendAddress, openCameraFixture, openSendForm } from './helpers/passkey-spec';
+import { TO_REVIEW, enterSendAddress, openCameraFixture, openSelection, openSendForm } from './helpers/passkey-spec';
 import { openWalletBuy } from './helpers/wallet-buy-fixtures';
 import { openWalletSell, SELL_PAYABLE } from './helpers/wallet-sell-fixtures';
 import { WALLET_WALKS, walkBackButtons } from './helpers/wallet-walk';
@@ -460,12 +460,28 @@ test.describe('Fields and quiet buttons', () => {
     await enterSendAddress(form, SEND_DESTINATION);
   });
 
+  test('the focus ring of a row in the selection of Send stays inside its card', async ({ page }) => {
+    await openDesk(page, 'unlocked', true);
+    await registerThroughGuidance(page);
+    const send = await openSelection(page, 'Send');
+    await send.getByRole('button', { name: /^Sell / }).focus();
+    await page.keyboard.press('Shift+Tab');
+    const row = send.getByRole('button', { name: /^Send Enter/ });
+    await expect(row).toBeFocused();
+    // The card cuts off what lies outside its rows.
+    await expect(row).toHaveCSS('outline-style', 'solid');
+    await expect(row).toHaveCSS('outline-offset', '-2px');
+  });
+
   test('the texts and secondary buttons of a sheet look like those of a page', async ({ page }) => {
+    let seen = false;
     await WALLET_WALKS['the wallets'](page, async (step) => {
       if (step !== 'wallet') return;
+      seen = true;
       await expect(page.getByText('This wallet only shows its coins.', { exact: false })).toHaveCSS('color', SECONDARY);
       await expect(page.getByRole('button', { name: 'Rename wallet' })).toHaveCSS('font-weight', '600');
     });
+    expect(seen).toBe(true);
   });
 });
 

@@ -1019,7 +1019,10 @@ export default function PasskeyWalletsSheet({
             busy={passwordBusy}
             error={passwordError}
             onSubmit={(password) => void unlockAndAdd(password)}
-            back={{ label: t('Back'), onClick: () => setAskPassword(undefined), disabled: passwordBusy }}
+            // On a page the bar at the top holds the one way back (stepBack).
+            back={
+              page ? undefined : { label: t('Back'), onClick: () => setAskPassword(undefined), disabled: passwordBusy }
+            }
             accountId={session.accountId}
           />
         </>

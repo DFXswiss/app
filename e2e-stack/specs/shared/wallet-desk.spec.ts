@@ -18,7 +18,7 @@
  * In the glass design (switch walletGlassDesign) a wallet that is known to be empty opens on its welcome view instead:
  * no actions, no total, no history and no cash balances, but the two ways to start, Buy Bitcoin where a bank purchase is
  * offered and Transfer to your wallet. The first test checks that view; the tests of the history and of the cash balances
- * check that it does not name them, and are then skipped with that reason.
+ * check that it does not name them, and end there.
  *
  * Not covered: a balance above zero, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
  * and has no transaction), the portfolio chart over time (a new wallet has no points), pull to refresh (a touch gesture).
@@ -80,7 +80,7 @@ test.describe('DFX Web Wallet: the desk', () => {
       if (featureSwitch('walletGlassDesign')) {
         await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
         await expect(page.getByRole('heading', { name: 'History', exact: true })).toHaveCount(0);
-        test.skip(true, 'the glass design welcomes an empty wallet, without a history');
+        return;
       }
       await expect(page.getByRole('heading', { name: 'History', exact: true })).toBeVisible({ timeout: 30_000 });
       await expect(page.getByText('No transactions yet.')).toBeVisible({ timeout: 30_000 });
@@ -100,7 +100,7 @@ test.describe('DFX Web Wallet: the desk', () => {
       if (featureSwitch('walletGlassDesign')) {
         await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: 60_000 });
         await expect(page.getByRole('region', { name: 'Cash balances' })).toHaveCount(0);
-        test.skip(true, 'the glass design welcomes an empty wallet, without its cash balances');
+        return;
       }
       // The section follows wallet-api's answer (features.fiatBalances of GET /v1/wallet/config), read on the desk the
       // config already loaded: Total balance shows once the desk has its data.

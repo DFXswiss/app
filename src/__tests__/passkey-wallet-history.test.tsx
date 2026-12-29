@@ -230,6 +230,7 @@ describe('Passkey wallet history', () => {
     expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(11);
     expect(list).toHaveAttribute('data-long');
     expect(list).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('group', { name: 'History' })).toBe(list);
     const fold = screen.getByRole('button', { name: 'Show less' });
     expect(card).toContainElement(fold);
     expect(list).not.toContainElement(fold);

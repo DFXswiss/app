@@ -298,21 +298,22 @@ Die Startseite zeigt das Gesamtguthaben mit der Guthabengrafik, deine Vermögens
 Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermögenswert auf einem Netzwerk, auf dem
 die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
 Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
-Vermögenswerte auf anderen Netzwerken klappen nicht auf.
+Vermögenswerte auf anderen Netzwerken klappen nicht auf. Mit `walletGlassDesign` stehen zuerst zwei Vermögenswerte da,
+**Show all** zeigt alle.
 Name und Wert einer Zeile teilen sich ihre Breite auf jedem Bildschirm ab 320 px, auch mit den längeren deutschen
 Texten: Der Name wird nie schmaler als sein längstes Wort und läuft nie in den Wert, der Wert bekommt den Rest bis zu
 seiner ganzen Breite, sodass Betrag und Einheit auf einer Zeile bleiben, wo sie passen. Erst dann bricht der Wert in
 seiner eigenen Spalte um (ein Satz wie „… is not available for this wallet right now.“ an seinen Leerzeichen).
 Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
 des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
-Name (zum Beispiel **Testnet4**). In der aufgeklappten Bitcoin-Zeile steht das Bitcoin-Symbol statt des
+Name (zum Beispiel **Testnet4**). Ohne `walletGlassDesign` steht in der aufgeklappten Bitcoin-Zeile das Bitcoin-Symbol statt des
 Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
 Token auf Ethereum.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
 Wallet-Zeilen mit den Adressen. In den Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
 Mit `walletGlassDesign` begrüsst dich eine Wallet, die sicher leer und unbenutzt ist und in der keine Zahlung unterwegs
-ist, mit **Welcome**, **Your wallet is ready** und **Only you have access to your bitcoin**. Darunter fragt sie **How
+ist, mit **Welcome**, **Your wallet is ready** und **Only you have access to your Bitcoin**. Darunter fragt sie **How
 would you like to start?**: **Buy Bitcoin** (**With CHF or EUR by bank**, nur wo der Bankkauf angeboten wird) öffnet den
 Kauf, **Transfer to your wallet** (**From another wallet or an exchange**) die Empfangsseite. Gesamtguthaben, Grafik,
 Vermögenswerte und die untere Leiste fehlen in dieser Ansicht.
@@ -382,8 +383,8 @@ Bei erzwungenen Farben oder fehlender Browserunterstützung bleiben die Flächen
 Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
 Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
 Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen Blockchain-Transaktionen im Verlauf
-neben dem Datum (mit `walletGlassDesign`) oder neben dem Titel (ohne diesen Schalter) und die Zeile **Network** auf
-der Transaktionsseite.
+neben dem Titel und die Zeile **Network** auf der Transaktionsseite. Mit `walletGlassDesign` steht es nur auf der
+Transaktionsseite.
 
 ![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show all](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-linux.png)
 
@@ -439,7 +440,7 @@ Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Tr
 Gebühr; das Gerät prüft, dass sie ausschliesslich an diese Wallet zurückzahlt und ihre Gebühr die Grenze unten nicht
 übersteigt, und signiert sie erst dann.
 Mit `walletGlassDesign` ist die Prüfung eine eigene Ansicht mit dem Titel **Cancel payment** (bei einem Verkauf **Cancel
-sale**), oben mit Betrag, Gegenwert und Empfänger der Zahlung (ein Verkauf nennt keinen); **Back** behält die Zahlung.
+sale**), oben mit Betrag und Empfänger der Zahlung (ein Verkauf nennt keinen); **Back** behält die Zahlung.
 Ohne diesen Schalter ist sie der Bereich **Cancel this payment?** der Transaktionsseite. Sie zeigt zuerst **Preparing the
 cancellation…**, dann **Refund to your wallet** (was
 zurückkommt), **New network fee** und, wenn das Gerät sie nachgewiesen hat, **Network fee paid so far**. Nachgewiesen
@@ -594,12 +595,13 @@ rate.** Nur der Klick öffnet die Prüfung;
 kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
 
 Mit `walletGlassDesign` ist die Prüfung eine eigene Ansicht mit dem Titel **Speed up payment** (oder **Speed up incoming
-payment**). Betrag, Gegenwert und Empfänger stehen oben, **Speed up** und **Keep as it is** unten. **Back** behält die
+payment**). Betrag, Gegenwert und Empfänger (ein Verkauf nennt keinen) stehen oben, **Speed up** und **Keep as it is** unten. **Back** behält die
 Zahlung, wie sie ist. Die neue Rate steht in einer Zeile **Fee rate**, darunter die bisherige (**previously … sat/vB**).
 Das Feld der Rate öffnest du mit **Adjust the fee**; offen ist es von selbst, wenn die Rate noch nicht übernommen oder
 abgelehnt ist. Ohne diesen Schalter ist die Prüfung der Bereich **Speed up this payment?** (oder **Speed up this
 incoming payment?**) der Transaktionsseite mit den Zeilen **Current fee rate** und **New fee rate**, und Empfänger und
-Betrag stehen in der Liste. Die folgenden Regeln gelten in beiden Darstellungen.
+Betrag stehen in der Liste. Die folgenden Regeln gelten in beiden Darstellungen;
+**Current fee rate** und **New fee rate** heissen die beiden Raten nur ohne diesen Schalter.
 
 Die Prüfung zeigt zuerst **Preparing the speed-up…**, dann
 **Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie oder eine Rate, die du eingibst,
@@ -973,7 +975,8 @@ Bietet die Wallet den Bankverkauf an, öffnet **Send** die Auswahlseite `/wallet
 - **Scan QR code** (**With the camera**) öffnet die Kamera.
 - **Send to a contact** (**Available soon**) ist deaktiviert.
 
-Sonst öffnet **Send** die Sendeseite direkt mit der Kamera; **Enter address** führt von dort zum Formular.
+Sonst öffnet **Send** die Sendeseite direkt. Ist die Kamera aus, führt **Enter address** von dort zum Formular; bei
+laufender Kamera führen **Back** und **Send** dorthin.
 
 ![Auswahl zwischen Send, Sell, Scan QR code und Send to a contact am Desktop](../screenshots/baseline/passkey-wallet.spec.ts-passkey-choice-send-desk-chromium-linux.png)
 
@@ -1472,7 +1475,7 @@ fehlgeschlagenen Zahlung lädt die Startseite die Kontoantwort neu.
 **Payment sent** mit einem Häkchen, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim
 Betrag gewählt
 hast, wie auf der Prüfung), **To** mit der ganzen Adresse in Vierergruppen, **Network fee**, **Status** **Waiting for
-confirmation**, **Transaction** mit der ganzen Kennung und dem Kopier-Symbol; mit `walletGlassDesign` hat auch die
+confirmation**, **Transaction** (mit `walletGlassDesign` **Transaction ID**) mit der ganzen Kennung und dem Kopier-Symbol; mit `walletGlassDesign` hat auch die
 Adresse ein Kopier-Symbol. Ohne diesen Schalter fehlt die Zeile **Network fee**. Alles steht in derselben Gruppe wie die Fakten der
 Zahlungsprüfung. Adresse und Kennung werden nie gekürzt: sie brechen in ihrer Spalte um, die Adresse zwischen den
 Gruppen, die Kennung an jeder Stelle. Jedes Netz zeigt sein Ergebnis so (auch Waystone im Testnet des Expertenmodus,
@@ -1885,8 +1888,8 @@ einzeln an; der Pfeil einer Zeile (**More about this**) klappt ihre Erklärung a
 - **Nobody is watching right now**
 - **DFX cannot replace them**
 
-**Show words** ist erst frei, wenn alle fünf angehakt sind. Danach bestätigst du mit deinem Passkey; eine Wallet mit
-Passwort fragt nach dem Passwort. Die Wörter liegen zuerst unter der Abdeckung **Tap to show**. Schreibe sie in ihrer
+**Show words** ist erst frei, wenn alle fünf angehakt sind und bei einer Wallet mit Passwort das Passwort eingegeben ist.
+Eine Wallet ohne Passwort bestätigst du danach mit deinem Passkey. Die Wörter liegen zuerst unter der Abdeckung **Tap to show**. Schreibe sie in ihrer
 Reihenfolge auf Papier (**Write the words on paper in this order. No photo, no copy.**). **Check my words** fragt drei
 Wörter ab, **Show the words again** und **Back** zeigen sie wieder, **Done** schliesst die Seite. **Back** von der ersten
 Ansicht führt zu den Einstellungen oder, wenn du von dort kommst, zu **Block passkey**.
@@ -1909,7 +1912,8 @@ app.** **How it works** nennt drei Schritte:
 3. **Compare the first address**. Die Seite zeigt sie mit Kopier-Symbol; sie muss in beiden Apps gleich sein.
 
 **Technical details** klappt den Typ der Wallet (Native SegWit, BIP84), den Ableitungspfad und die Passphrase (keine) auf,
-**Only view the balance** die öffentlichen Daten für eine Wallet nur zum Ansehen, je mit **Copy** und **Show QR code**.
+**Only view the balance** die öffentlichen Daten für eine Wallet nur zum Ansehen, je mit **Copy** und **Show QR code** (**Master fingerprint** nur
+mit **Copy**).
 **Open the guide** öffnet die Anleitung in einem neuen Tab. Ein Geheimnis zeigt die Seite nicht. Ohne
 `walletGlassDesign` stehen dieselben Angaben im Dialog **Open your wallet outside DFX**.
 
@@ -1951,7 +1955,7 @@ hinzu. Schlüssel und Wörter verlassen das Gerät nie unverschlüsselt.
 **Choose your hardware wallet** Ledger, Trezor oder BitBox02 und folge den Schritten. Kann der Browser ein Gerät nicht
 verbinden, steht dort **Not available in this browser**. Bei einem Konto öffnet **Show address** mit `walletGlassDesign`
 die Seite **Hardware wallet address**; **Check the address on the device** zeigt die Adresse auf dem verbundenen Gerät
-zum Vergleich. **Back** führt zu den Einstellungen zurück, wenn du von dort kommst.
+zum Vergleich. **Back** führt zu den Einstellungen, wenn eine Wallet offen ist.
 
 ![Wahl der Hardware-Wallet und Konten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-hardware-open-chromium-linux.png)
 

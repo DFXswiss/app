@@ -195,9 +195,14 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       await expect(page.getByTestId('wallet-sell-no-account')).toContainText('No bank account yet');
       await expect(page.getByTestId('wallet-sell-iban')).toHaveCount(0);
 
-      // An amount the new wallet does not hold: the balance line says so and nothing can be sold.
+      // An amount the new wallet does not hold: the page says so and nothing can be sold.
       await form.getByRole('textbox', { name: 'You sell' }).fill('0.001');
-      await expect(page.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0 BTC');
+      if (glass) {
+        await expect(page.locator('#wallet-sell-amount-note')).toHaveText("You don't have that much available");
+        await expect(page.getByTestId('wallet-sell-limit')).toHaveText('Available 0 BTC');
+      } else {
+        await expect(page.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0 BTC');
+      }
       await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
 
       // Back leaves the sale for the page it came from (the Send page, or with the glass design the selection of Send) and from
