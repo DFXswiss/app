@@ -2101,16 +2101,16 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   payment from a scan, `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Cases 7 and 8 run in
   both positions of the LNURL lookup `walletLookups.lnurl`, which `GET /v1/wallet/config` does not name and the case
   reads from the refusal of the lookup route: case 7 refuses its codes while it is off, asking neither their server nor
-  the lookup, and pays them while it is on. Cases 2, 7 and 11 to 15 skip for none of them: while
+  the lookup, and pays them while it is on. Cases 2, 7 and 11 to 16 skip for none of them: while
   the spark family, `destinationCheck` or the network Lightning is off, cases 11 to 15 prove that a scanned invoice is
-  refused, case 7 (also while the LNURL lookup is off) a Lightning address and an LNURL-pay, and all that no Lightning
+  refused, case 16 a pasted and an entered one, case 7 (also while the LNURL lookup is off) a Lightning address and an LNURL-pay, and all that no Lightning
   payment starts; while only the network Spark is off, cases 2 and 14 prove it for a Spark address. While only the network
   Lightning is off, cases 2 and 14 also prove that wallet-api takes the payment to a Spark address (in case 14 started by
   itself); it ends unsigned for want of money, because the faucet, which pays only invoices, can bring the payer none, so
   no offer is proved there. Case 2 proves that a BIP-21 code with an address goes on-chain only while `destinationCheck` is
   off; with only the spark family or the network Lightning off it accepts the amount screen or a refusal. While the
   account of case 13 (`passwordWallet` of the app, `emailPasswordLogin`) or of case 15 (`passwordWallet` of the app and of
-  wallet-api) is off, that case scans nothing and proves only that the build offers no such account. Cases 11 and 13 to 15
+  wallet-api) is off, that case scans nothing and proves only that the build offers no such account. Cases 11 and 13 to 16
   reach these proofs only once the pinned wallet package has `cancelSend`; until then they are skipped. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history; payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with an address and `lightning=` (nothing is prepared before the answer of its held check) and a Spark address of a second wallet, each
@@ -2140,9 +2140,10 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   confirms while `transactionPasskeyConfirmation` is on (while `passwordWallet` is off it proves that such a passkey holds
   no wallet). While `transactionPasskeyConfirmation` is off the click alone sends in both, and a green run proves neither
   confirmation. Case 14 pays BIP-21 codes without a Bitcoin address, prepared without Continue: an invoice with its own
-  amount, one without, and a Spark address. A new scan while the left payment is still being prepared is not here
+  amount, one without, and a Spark address. Case 16 pastes an invoice from the browser's clipboard and enters it by hand:
+  each is prepared once its held check has answered, not before, and closed unsigned when it is left. A new scan while the left payment is still being prepared is not here
   (`src/__tests__/passkey-spark-send-back.test.tsx`), nor a check that answers with another destination than the scanned
-  one, after which nothing is prepared (`src/__tests__/passkey-spark-send.test.tsx`). Cases 11 and 13 to 15 are skipped
+  one, after which nothing is prepared (`src/__tests__/passkey-spark-send.test.tsx`). Cases 11 and 13 to 16 are skipped
   while the pinned wallet package has no `cancelSend` (DFXswiss/packages#430, the constant `CANCEL_SEND` of the spec);
   case 12 then proves that such a scan creates nothing before Continue. With the wrong value of the constant case 12 or
   the others fail.
