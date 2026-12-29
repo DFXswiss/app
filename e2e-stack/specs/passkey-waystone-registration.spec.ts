@@ -30,6 +30,11 @@
  * grant's state, Receive shows that same address, and after a reload the wallet registers the same address again and
  * still holds one address and one grant. Nothing is prepared, signed, submitted or asked of a faucet.
  *
+ * The welcome grant follows wallet-api's feature waystoneWelcomeGrant, recorded on the case: while it is off, the same
+ * registration stores the address and no grant, and the history shows no grant (also none of an earlier address, which
+ * wallet-api keeps). The reload follows the app switch walletReload: while it is off nothing of the session is restored
+ * and the visitor signs in again, the e-mail account with its address and password.
+ *
  * The hard cut (DFXswiss/wallet-api#231, DFXswiss/packages#392): an account whose stable address is still the earlier
  * single-key one, with its grant paid there, opens the wallet. It registers the wallet's triple address (secp256k1 +
  * P-521 + SHRINCS), wallet-api archives the earlier address with its coins left behind and keeps the account's one
@@ -151,16 +156,24 @@ function newAddress(): string {
   return `e2e-waystone-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 }
 
+/** A wallet of a case: wallet-api's account id and, for an e-mail account, the address it signs in with. */
+type CreatedWallet = { accountId: string; email?: string };
+
 /**
  * The visitor's new wallet of the kind, on the open login page, as a visitor creates it; never kept unlocked on the
- * device, so a reload goes through the unlock step (password and e-mail accounts). Returns wallet-api's account id.
+ * device, so a reload goes through the unlock step (password and e-mail accounts).
  */
-async function createWallet(page: Page, kind: Kind, device: VirtualPasskeyDevice, name: string): Promise<string> {
+async function createWallet(
+  page: Page,
+  kind: Kind,
+  device: VirtualPasskeyDevice,
+  name: string,
+): Promise<CreatedWallet> {
   if (kind === 'prf') {
     await registerWallet(page, name);
     const account = await walletAccountOfCredential(await device.onlyCredentialId(), 'dev');
     expect(account, 'wallet-api in DEV keeps the new passkey').toBeDefined();
-    return account!.wallet_account_id;
+    return { accountId: account!.wallet_account_id };
   }
   if (kind === 'password') {
     await startPasswordRegistration(page, name);
@@ -171,11 +184,12 @@ async function createWallet(page: Page, kind: Kind, device: VirtualPasskeyDevice
     ).not.toBeChecked();
     await submitNewPassword(page, PASSWORD);
     await expectDesk(page);
-    return accountOfDevice(device, 'dev');
+    return { accountId: await accountOfDevice(device, 'dev') };
   }
   await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await page.getByLabel('E-mail address').fill(newAddress());
+  const email = newAddress();
+  await page.getByLabel('E-mail address').fill(email);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirm password').fill(PASSWORD);
   await page.getByLabel('Wallet name').fill(name);
@@ -189,16 +203,36 @@ async function createWallet(page: Page, kind: Kind, device: VirtualPasskeyDevice
   expect(answer.status()).toBeLessThan(300);
   const { accountId } = (await answer.json()) as { accountId: string };
   await expectDesk(page);
-  return accountId;
+  return { accountId, email };
 }
 
 /**
  * The visitor opens the wallet again (a reload, as after an update of the app). A PRF wallet logs in with its passkey
  * where no session was restored; a password or e-mail account unlocks with its password: its key ring, and with it the
- * triple identity, exists only after that step, and before it the desk shows no Testnet data (no Waystone row).
+ * triple identity, exists only after that step, and before it the desk shows no Testnet data (no Waystone row). While
+ * the switch walletReload is off the reload restores no session: the login card shows, and the visitor signs in again.
  */
-async function reopen(page: Page, kind: Kind): Promise<void> {
+async function reopen(page: Page, kind: Kind, email: string | undefined): Promise<void> {
+  const reload = switchOn('walletReload');
   await page.reload();
+  if (!reload) {
+    await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await expect(testnetRow(page, 'waystone')).toHaveCount(0);
+  }
+  if (!reload && kind === 'email') {
+    // No passkey opens this account: its address and its password do, and the sign-in unlocks it.
+    if (email === undefined) throw new Error('the e-mail account of the case has no address');
+    await page.getByRole('button', { name: USE_EMAIL }).click();
+    await page.getByLabel('E-mail address').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await setKeepUnlocked(page, false);
+    await expect(page.getByLabel(KEEP_UNLOCKED)).not.toBeChecked();
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await expectDesk(page);
+    return;
+  }
   if (kind !== 'prf') {
     // A reload of the tab restores the session straight into the unlock step (passkey-reload.ts); a login card shows
     // only where no session was restored.
@@ -290,7 +324,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       await whileWalletApiDevWaystone(() =>
         withWaystoneNetworkUp(async () => {
           await openWalletAt(page, ORIGIN);
-          const accountId = await createWallet(page, kind, device, `E2E Waystone not offered ${kind}`);
+          const { accountId } = await createWallet(page, kind, device, `E2E Waystone not offered ${kind}`);
 
           await page.getByRole('button', { name: 'Settings' }).click();
           const settings = page.getByRole('dialog', { name: 'Settings' });
@@ -313,9 +347,12 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await expect(testnetRow(page, 'waystone')).toHaveCount(0);
           if (testSwitch('walletExpertMode')) {
             if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
-              // Expert mode in a build that allows no Waystone: Testnet names it, unavailable, and starts nothing of it.
-              await enterTestnet(page);
-              await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+              // Expert mode in a build that allows no Waystone: where wallet-api offers it, Testnet names it, unavailable,
+              // and starts nothing of it; where wallet-api does not, there is no row of it (enterTestnet).
+              const offered = await enterTestnet(page);
+              if (offered.includes('waystone')) {
+                await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+              }
             } else {
               // wallet-api refuses the settings that store the mode, so the account cannot choose Testnet.
               await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
@@ -338,6 +375,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       // The wallet repeats a refused start after 15 s, then 30 s (WAYSTONE_START_REPEAT_MS); the waits below allow for it.
       test.setTimeout(480_000);
       if (!(await waystoneServed())) return;
+      const granted = followWalletApiFeature(await walletApiFeatures('dev'), 'waystoneWelcomeGrant');
       if (!(await accountOffered(page, kind, 'E2E Waystone registration switched off'))) return;
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
@@ -347,11 +385,11 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
       await whileWalletApiDevWaystone(() =>
         withWaystoneNetworkUp(async () => {
-          let accountId = '';
+          let wallet: CreatedWallet = { accountId: '' };
 
           await whileWaystoneAddressRefused(async () => {
             await openWalletAt(page, ORIGIN);
-            accountId = await createWallet(page, kind, device, `E2E Waystone registration ${kind}`);
+            wallet = await createWallet(page, kind, device, `E2E Waystone registration ${kind}`);
             // Settings -> Expert mode -> Testnet: Waystone's row opens the wallet's Waystone and registers.
             await enterTestnet(page);
 
@@ -370,41 +408,43 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
             await expect.poll(() => registrations().length, { timeout: 45_000 }).toBeGreaterThan(before);
             await expect(row.getByRole('alert')).toHaveText(REQUEST_FAILED);
             await expect(row.getByRole('button', { name: 'Try again' })).toBeVisible();
-            expect(await waystoneAddresses(accountId)).toEqual([]);
-            expect(await waystoneGrants(accountId)).toEqual([]);
+            expect(await waystoneAddresses(wallet.accountId)).toEqual([]);
+            expect(await waystoneGrants(wallet.accountId)).toEqual([]);
           });
+          const { accountId, email } = wallet;
 
           // wallet-api stores again: the next repeat (the second wait, 30 s after the last one ended) registers, still
           // without Try again.
           await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 90_000 });
           await expect(row.getByRole('alert')).toHaveCount(0);
           const grant = await historyRows(page, 'waystone', { kind: 'welcomeGrant' });
-          await expect(grant).toHaveCount(1);
-          await expect(grant).toHaveAttribute('data-status', 'pending');
-          await expect(grant).toContainText(GRANT_PENDING);
+          if (granted) {
+            await expect(grant).toHaveCount(1);
+            await expect(grant).toHaveAttribute('data-status', 'pending');
+            await expect(grant).toContainText(GRANT_PENDING);
+          } else {
+            await expect(grant).toHaveCount(0);
+          }
           await expect.poll(() => registrations().some((call) => call.status() === 200)).toBe(true);
 
-          // One stable address and one grant row for it, as wallet-api wrote them.
+          // One stable address and, with the feature waystoneWelcomeGrant, one grant row for it, as wallet-api wrote them.
           const [stored, ...moreAddresses] = await waystoneAddresses(accountId);
           expect(moreAddresses).toEqual([]);
           expect(stored.stable).toBe(true);
-          expect(await waystoneGrants(accountId)).toEqual([
-            { address: stored.address, status: 'pending', amount_sats: '10000' },
-          ]);
+          const grants = granted ? [{ address: stored.address, status: 'pending', amount_sats: '10000' }] : [];
+          expect(await waystoneGrants(accountId)).toEqual(grants);
 
           // Receive shows that address: the deposit view of Waystone in the one Receive flow.
           expect(await depositAddress(page, 'Waystone')).toBe(stored.address);
 
           // A reload opens the same wallet on Testnet (wallet-api keeps the mode): it registers the same stable address
-          // again, and wallet-api still holds one address and one grant.
+          // again, and wallet-api still holds one address and no further grant.
           const beforeReload = registrations().length;
-          await reopen(page, kind);
+          await reopen(page, kind, email);
           await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
           await expect.poll(() => registrations().length).toBeGreaterThan(beforeReload);
           expect(await waystoneAddresses(accountId)).toEqual([stored]);
-          expect(await waystoneGrants(accountId)).toEqual([
-            { address: stored.address, status: 'pending', amount_sats: '10000' },
-          ]);
+          expect(await waystoneGrants(accountId)).toEqual(grants);
           expect(await depositAddress(page, 'Waystone')).toBe(stored.address);
 
           // Only the account and the registration were asked: no payment, no faucet.
@@ -422,6 +462,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     }) => {
       test.setTimeout(300_000);
       if (!(await waystoneServed())) return;
+      const granted = followWalletApiFeature(await walletApiFeatures('dev'), 'waystoneWelcomeGrant');
       if (!(await accountOffered(page, kind, 'E2E Waystone hard cut switched off'))) return;
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
@@ -435,7 +476,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       // whatever `waystone_node_state` holds. So Waystone's row shows the network as unreachable, by that process's
       // configuration, not by the state of an earlier case; its start stops at the read, so nothing is registered.
       await openWalletAt(page, ORIGIN);
-      const accountId = await createWallet(page, kind, device, `E2E Waystone hard cut ${kind}`);
+      const { accountId, email } = await createWallet(page, kind, device, `E2E Waystone hard cut ${kind}`);
       await enterTestnet(page);
       // The visible state while the network cannot be reached: the row's notice with Try again, not ready, no grant in
       // the history. wallet-api was only read (503), never asked to register, and wrote no address and no grant.
@@ -456,10 +497,11 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
       await whileWalletApiDevWaystone(() =>
         withWaystoneNetworkUp(async () => {
-          await reopen(page, kind);
+          await reopen(page, kind, email);
 
           // The wallet registers its triple address and Waystone's row is ready; nothing of the earlier address counts:
-          // a balance of 0 sats, nothing received, and the earlier grant only as an earlier grant.
+          // a balance of 0 sats, nothing received, and the earlier grant only as an earlier grant, or not at all while
+          // wallet-api's waystoneWelcomeGrant is off and its answer names no grant.
           await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 120_000 });
           await expect(row.getByRole('alert')).toHaveCount(0);
           await expect(row.getByTestId('passkey-asset-balance')).toHaveText('0 sats');
@@ -468,10 +510,12 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
             await expect(await historyRows(page, 'waystone', { kind: received })).toHaveCount(0);
           }
           const grant = await historyRows(page, 'waystone', { kind: 'welcomeGrant' });
-          await expect(grant).toHaveCount(1);
-          await expect(grant).toHaveAttribute('data-status', 'retired');
-          await expect(grant).toContainText(GRANT_RETIRED);
-          await expect(grant).not.toContainText('10000');
+          await expect(grant).toHaveCount(granted ? 1 : 0);
+          if (granted) {
+            await expect(grant).toHaveAttribute('data-status', 'retired');
+            await expect(grant).toContainText(GRANT_RETIRED);
+            await expect(grant).not.toContainText('10000');
+          }
           await expect(
             page.locator('[data-testid="passkey-history-link"][data-network="waystone"][data-kind="welcomeGrant"]'),
           ).toHaveCount(0);
@@ -499,12 +543,11 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
 
           // A reload keeps it: the same triple address (for a password or e-mail account after its unlock), the one
           // archived address and the one grant.
-          await reopen(page, kind);
+          await reopen(page, kind, email);
           await expect(row).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
-          await expect(await historyRows(page, 'waystone', { kind: 'welcomeGrant' })).toHaveAttribute(
-            'data-status',
-            'retired',
-          );
+          const grantAfterReload = await historyRows(page, 'waystone', { kind: 'welcomeGrant' });
+          if (granted) await expect(grantAfterReload).toHaveAttribute('data-status', 'retired');
+          else await expect(grantAfterReload).toHaveCount(0);
           expect(await depositAddress(page, 'Waystone')).toBe(stored.address);
           expect(await waystoneAddresses(accountId)).toEqual([stored]);
           expect(await waystoneRetiredAddresses(accountId)).toHaveLength(1);

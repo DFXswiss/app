@@ -17,6 +17,10 @@
  * src/components/home/wallet/passkey-transfer.tsx: Spark and Lightning are one choice), the settings offer no Expert
  * mode, and the case ends after Mainnet: the account cannot choose Testnet.
  *
+ * Testnet follows the networks wallet-api offers there (Waystone only while its feature waystoneRegtest is on, recorded):
+ * with two, Receive shows their choice; with one, it opens that network's deposit view at once, without a choice; with
+ * none, the wallet stays on Mainnet.
+ *
  * Needs a wallet-api with `networks` (DFXswiss/wallet-api#233): the harness's wallet-api override (full-stack-e2e.yml,
  * input wallet_api). A wallet-api without the field offers no network, and the precondition below fails with that reason.
  *
@@ -133,9 +137,11 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
     expect(Object.keys(networks).sort()).toEqual([...NETWORK_IDS].sort());
     const offered = (choices: readonly (readonly [string, string])[]) =>
       choices.filter(([id]) => networks[id] === true).map(([, name]) => name);
-    // The precondition, as wallet-api's DEV profile in the harness answers it: several networks in each mode.
+    // The precondition, as wallet-api's DEV profile in the harness answers it: several networks on Mainnet.
     expect(offered(MAINNET_CHOICES).length, 'several networks on Mainnet').toBeGreaterThan(1);
-    expect(offered(TESTNET_CHOICES).length, 'several networks on Testnet').toBeGreaterThan(1);
+    // Without its feature waystoneRegtest wallet-api offers no Waystone, whatever its network switch says.
+    const features = await walletApiFeatures('dev');
+    if (!followWalletApiFeature(features, 'waystoneRegtest')) expect(networks.Waystone).toBe(false);
 
     // The stored mode Mainnet (no Expert mode yet): its offered networks, as the standard choice while walletExpertMode is
     // on, else as the choice of their families.
@@ -187,21 +193,29 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
 
     // wallet-api stores the chosen mode (its feature walletSettings); while that is off it refuses the route, so the
     // account cannot choose Testnet.
-    if (!followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
+    if (!followWalletApiFeature(features, 'walletSettings')) {
       await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
       return;
     }
 
-    // The account chooses Testnet in the settings: its offered networks, in the asset list and the standard choice.
-    await enterTestnet(page);
-    const rows = page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
-    const expectedRows = TESTNET_CHOICES.filter(([id]) => networks[id] === true).map(([id]) =>
-      id === 'BitcoinMutinynet' ? 'mutinynet' : 'waystone',
-    );
-    expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')))).toEqual(
-      expectedRows,
-    );
-    expect(await receiveChoice(page)).toEqual(offered(TESTNET_CHOICES));
+    // The account chooses Testnet in the settings: exactly its offered networks in the asset list (expectTestnet).
+    const testnet = offered(TESTNET_CHOICES);
+    const rows = await enterTestnet(page);
+    expect(rows).toHaveLength(testnet.length);
+    if (testnet.length === 0) {
+      // Testnet offers nothing, so the wallet shows Mainnet's networks.
+      expect(await receiveChoice(page, bitcoin)).toEqual(offered(MAINNET_CHOICES));
+      return;
+    }
+    if (testnet.length === 1) {
+      // The one network of Testnet: its deposit view at once, no choice and no hint to choose.
+      await chooseDeskAction(page, 'Receive');
+      await expect(page.getByTestId('passkey-deposit-network')).toHaveText(testnet[0], { timeout: 60_000 });
+      await expect(page.getByRole('group', { name: 'Network' })).toHaveCount(0);
+      await expect(page.getByTestId('passkey-network-hint')).toHaveCount(0);
+    } else {
+      expect(await receiveChoice(page)).toEqual(testnet);
+    }
     // The Bitcoin address page and a link to a network of Mainnet: not available on Testnet, nothing else opens.
     for (const [path, label] of [
       ['/wallet/receive/address', 'Bitcoin Onchain'],
