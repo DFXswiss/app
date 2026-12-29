@@ -112,9 +112,10 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   open wallet there and, while the harness's wallet-api has `walletManagement` off, sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
   (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
   (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
-  handshake. Its case for a registered device account is pending (`test.fixme`) until `walletManagement` is on in the
-  wallet-api the harness runs, and its case for paying from it until wallet-api prepares the coins of an `xpub`
-  wallet; Ledger and BitBox02 also need a device emulator in the harness.
+  handshake. Its case for a registered device account is pending (`test.fixme`) until it runs on a stack of the
+  harness whose wallet-api has `walletManagement` on, and its case for paying from it until then and until wallet-api
+  prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); Ledger and BitBox02 also need a device
+  emulator in the harness.
 
 ## Required API work
 

@@ -2649,10 +2649,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
   without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
   bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a registered device account
-  (the answered wallet, its receive address, the address check on the device), which waits for `walletManagement` in
-  the wallet-api the harness runs, or a payment from it, which waits also for wallet-api to prepare the coins of an
-  `xpub` wallet (`docs/own-key-wallets.md`, API-6); nor Ledger or BitBox02, which need a device emulator; nor a real
-  Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect rejected `auto`
+  (the answered wallet, its receive address, the address check on the device), which waits for a run on a stack of the
+  harness whose wallet-api has `walletManagement` on, or a payment from it, which waits for that and for wallet-api to
+  prepare the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); nor Ledger or BitBox02, which need a device
+  emulator; nor a real Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect
+  rejected `auto`
   with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
   `local-network-access` as `denied`, and the Chromium of the harness cannot be made to answer it so: the headless
   shell of Playwright 1.56 (Chromium 141) answers `prompt` on every page, the DevTools command `Browser.setPermission`
