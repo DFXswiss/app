@@ -242,12 +242,15 @@ export function SparkMerchantStatus({
   amountSat,
   feeSat,
   totalSat,
+  notices,
   details,
   progress,
   end,
 }: {
   shown: SparkWalletLnurlShown;
   paid: boolean;
+  // What stands above the payment, as above it on the confirm step (the place of a renewal's notice).
+  notices?: ReactNode;
   // What the confirm step said of the payment besides its figures (the leaf swap, the binding fee), kept in place.
   details?: ReactNode;
   progress?: Omit<SparkProgressProps, 'nothingSent'>;
@@ -264,6 +267,7 @@ export function SparkMerchantStatus({
       : 'passkey-spark-merchant-paying';
   return (
     <div className="grid gap-3" data-testid={testId}>
+      {notices}
       <div className="grid gap-1 pt-2 text-center">
         <SparkPaymentTitle text={shown.description} />
         <SparkPaymentHeadline text={merchantHeadline(t, totalSat, pending)} />

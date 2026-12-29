@@ -1905,6 +1905,51 @@ describe('PasskeySparkSend: scan to pay', () => {
     expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
   });
 
+  it('shows no confirmed figures when Try again of a failed confirmed send of a lookup fails before a new yes', async () => {
+    const sending = lookupConfirming();
+    const request = (sending as { request: object }).request;
+    const view = await show(withLookups(spark(sending)), payLink);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const failedAs = (code: string) =>
+      withLookups(spark({ stage: 'failed', request, clientRequestId: ID, code } as unknown as Sending));
+    rerender(view, failedAs('spark-lnurl-unreachable'), payLink);
+    expect(screen.getByTestId('passkey-spark-merchant-ended')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(actions.retrySend).toHaveBeenCalledTimes(1);
+    // The retry failed while it was prepared: no figure of the earlier confirmation stands.
+    rerender(view, failedAs('spark-prepare-failed'), payLink);
+    expect(screen.queryByTestId('passkey-spark-merchant-ended')).not.toBeInTheDocument();
+    expect(screen.queryByText('21012 sats')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(SPARK_SEND_FAILED);
+  });
+
+  it("keeps the place of a renewal's notice after the yes of a send of a lookup", async () => {
+    const sending = {
+      ...confirming({ lnurl: shown, renewals: 1 }),
+      request: { lookupId: 'lookup-1', scanned: 'scanned text' },
+    } as Sending;
+    const request = (sending as { request: object }).request;
+    const view = await show(withLookups(spark(sending)), payLink);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, withLookups(spark({ stage: 'signing', request, clientRequestId: ID } as Sending)), payLink);
+    const place = within(screen.getByTestId('passkey-spark-merchant-paying')).getByTestId(
+      'passkey-spark-send-renewed-place',
+    );
+    expect(place).toHaveTextContent(SPARK_SEND_RENEWED);
+    expect(place).toHaveAttribute('aria-hidden', 'true');
+    expect(place).toHaveClass('invisible');
+  });
+
+  it('shows no sats of the old lookup while a new invoice is got', async () => {
+    const view = await show(withLookups(spark()), payLink);
+    const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
+    act(() => onInvoice({ id: 'lookup-1', status: 'invoice' }, 1000));
+    rerender(view, withLookups(spark(lookupConfirming({ expiresAt: '2026-12-01T10:00:00.000Z' }))), payLink);
+    fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
+    expect(screen.getByTestId('passkey-spark-send-renewing')).toBeInTheDocument();
+    expect(row('Amount (sats)').querySelector('dd')?.textContent).not.toMatch(/\d/);
+  });
+
   it('keeps the sats the lookup asked for while the payment of its invoice is prepared, for that lookup only', async () => {
     const view = await show(withLookups(spark()), payLink);
     const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
@@ -2647,6 +2692,41 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(screen.getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
     expect(screen.queryByTestId('passkey-spark-unknown')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-spark-progress')).not.toBeInTheDocument();
+  });
+
+  it("keeps the place of a renewal's notice after the yes", async () => {
+    const sending = confirming({ renewals: 1 });
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, spark({ stage: 'signing', request, clientRequestId: ID } as Sending), invoice);
+    const place = within(screen.getByTestId('passkey-spark-send-payment')).getByTestId(
+      'passkey-spark-send-renewed-place',
+    );
+    expect(place).toHaveTextContent(SPARK_SEND_RENEWED);
+    expect(place).toHaveAttribute('aria-hidden', 'true');
+    expect(place).toHaveClass('invisible');
+    expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-sending'));
+  });
+
+  it('keeps the receiver and the confirmed figures when a confirmed payment fails, with the notice in place', async () => {
+    const sending = confirming();
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(
+      view,
+      spark({ stage: 'failed', request, clientRequestId: ID, code: 'spark-swap-changed' } as unknown as Sending),
+      invoice,
+    );
+    const ended = screen.getByTestId('passkey-spark-send-ended');
+    expect(row('To')).toHaveTextContent(INVOICE);
+    expect(row('Network fee')).toHaveTextContent('12 sats');
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    expect(within(ended).getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
+    expect(within(ended).getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-spark-progress')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPARK_NEW_OFFER })).toBeInTheDocument();
   });
 
   it('shows the confirmed total at the end only while wallet-api stored the confirmed amount and fee', async () => {

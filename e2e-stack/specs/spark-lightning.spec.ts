@@ -42,7 +42,7 @@
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
  * 11. the steady payment screen of a scanned invoice of R: while it is prepared the receiver and the amount of the
- *    invoice stand in place with fee and total as grey bars, the progress where the button will be and, after about
+ *    invoice stand as values with fee and total as grey bars, the progress and no confirm button and, after about
  *    ten seconds, that it takes longer and nothing was sent; after the yes the confirmed total and fee stay without a
  *    grey bar while the signature is on its way, never saying nothing was sent; the end says Payment sent with the
  *    amount and no grey bar, and wallet-api stored the send as published over that amount. The real answers of the
@@ -691,7 +691,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     );
     await prepare.release();
 
-    // The confirm step: the same receiver and amount in the same place, now with fee and total.
+    // The confirm step: the amount of the invoice, now with fee and total.
     const offer = await readSparkOffer(page);
     expect(offer.amount).toBe(1_200);
     expect(offer.total).toBe(offer.amount + offer.fee);

@@ -647,6 +647,20 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page).toHaveScreenshot('passkey-email-lightning-verifying.png', { fullPage: true });
   });
 
+  // The view behind the password prompt after about ten seconds: it takes longer, never that nothing was sent.
+  test('says after about ten seconds behind the password prompt that it takes longer', async ({ page }) => {
+    await page.clock.install();
+    await openLightningConfirm(page, false);
+    await page.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-verifying')).toContainText(
+      'Enter the password of your wallet to confirm this payment.',
+    );
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+    await expect(page.getByText(/passkey/i)).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-email-lightning-verifying-long.png', { fullPage: true });
+  });
+
   test('asks the confirmation of a Lightning payment again in the words of an e-mail account', async ({ page }) => {
     await openLightningConfirm(page, true);
     await expect(page.getByTestId('passkey-spark-send-passkey-restart')).toHaveText(

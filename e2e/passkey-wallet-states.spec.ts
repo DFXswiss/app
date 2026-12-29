@@ -5071,6 +5071,20 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-swapping.png');
   });
 
+  test('says after about ten seconds of the leaf swap that it takes longer, never that nothing was sent', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'swap', swap: 'hold' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-swapping')).toContainText(
+      'Exchanging sats with the service provider…',
+    );
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+    await shot(page, 'passkey-lightning-swapping-long.png');
+  });
+
   // The header Back leaves a payment that is still under way, and the next code is entered: wallet-api answers it as
   // a Spark address. Its view pays nothing while the earlier payment is not over.
   async function enterNextCode(page: Page): Promise<void> {
@@ -5805,6 +5819,18 @@ test.describe('Passkey confirmation of a Lightning payment states', () => {
     await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
     await expect(page.getByTestId('passkey-spark-send-verifying')).toHaveText('Confirm with your passkey…');
     await shot(page, 'passkey-lightning-passkey-prompt.png');
+  });
+
+  test('says after about ten seconds of the passkey prompt that it takes longer, never that nothing was sent', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats', passkey: 'hold' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-verifying')).toContainText('Confirm with your passkey…');
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+    await shot(page, 'passkey-lightning-passkey-prompt-long.png');
   });
 
   test('says that the passkey was not confirmed for a Lightning payment, with Try again', async ({ page }) => {

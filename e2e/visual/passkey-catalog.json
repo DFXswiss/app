@@ -2991,6 +2991,12 @@
       "description": "Lightning payment after Confirm and send while the passkey is asked (stage verifying)"
     },
     {
+      "id": "lightning-passkey-prompt-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-passkey-prompt-long",
+      "description": "The passkey prompt after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
       "id": "lightning-passkey-declined",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-passkey-declined",
@@ -3147,6 +3153,12 @@
       "description": "After the confirmation the leaf swap runs: Exchanging sats with the service provider…"
     },
     {
+      "id": "lightning-swapping-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-swapping-long",
+      "description": "The leaf swap after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
       "id": "lightning-earlier",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-earlier",
@@ -3181,6 +3193,12 @@
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-lightning-verifying",
       "description": "A Lightning payment of an e-mail account after Confirm and send, the view behind the password prompt: Enter the password of your wallet to confirm this payment."
+    },
+    {
+      "id": "lightning-email-verifying-long",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-lightning-verifying-long",
+      "description": "The view behind the password prompt after about ten seconds: This is taking longer than usual., never that nothing was sent, no passkey named"
     },
     {
       "id": "lightning-email-restart",

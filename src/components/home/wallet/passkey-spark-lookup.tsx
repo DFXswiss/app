@@ -116,7 +116,7 @@ export default function PasskeySparkLookup({
   // The sats the newest lookup asks for (the amount the visitor entered), shown while it is looked up; none for a lookup
   // without an amount and for a renewal, whose amount is not known before its answer.
   const [requested, setRequested] = useState<number>();
-  const requestedRef = useRef<number>();
+  const requestedRef = useRef<number | undefined>(undefined);
   const request = (sats: number | undefined): void => {
     requestedRef.current = sats;
     setRequested(sats);
