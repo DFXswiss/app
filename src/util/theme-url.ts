@@ -43,7 +43,7 @@ export function consumeThemeUrl(): void {
   storageSet('localStorage', DARK_MODE_KEY, String(winner.choice));
 
   const rest = parts
-    .filter((part) => !chosen.includes(part))
+    .filter(({ choice }) => choice === undefined)
     .map(({ raw }) => raw)
     .join('&');
   // With the origin: a path such as `//foo` alone would be read as another host, which the browser refuses.
