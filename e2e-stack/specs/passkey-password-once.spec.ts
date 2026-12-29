@@ -14,7 +14,8 @@
  *
  * Both cases follow the password wallet on both sides (passwordWalletOn), then the two switches in the switch set of the
  * run (src/config/features/): while one is off, the settings show no entry of it, and the case ends there. While both are
- * on and the wallet-api of the run has its feature `walletManagement` off, no key can be added: the case is skipped.
+ * on and the wallet-api of the run has its feature `walletManagement` off, no key can be added: the case proves that the
+ * Wallets sheet says so and lists nothing, and ends there.
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: built for the local API
  * http://localhost:3015, the switch set of the run) on http://localhost:3005 against wallet-api in DEV, as
@@ -107,7 +108,8 @@ function expectNotSent(sent: string[], secrets: string[]): void {
 
 /**
  * Whether the run has both screens (switches walletManagement and walletSeedImport); proves the absence of one it lacks.
- * With both, the case needs wallet-api's walletManagement to store a key, and is skipped without it.
+ * With both, the case needs wallet-api's walletManagement to store a key: while that is off, wallet-api refuses the list
+ * and the Wallets sheet says the wallets are not available.
  */
 async function bothScreensOn(page: Page): Promise<boolean> {
   const absent = [
@@ -118,8 +120,13 @@ async function bothScreensOn(page: Page): Promise<boolean> {
     await expectNoSettingsEntry(page, absent);
     return false;
   }
-  test.skip(!(await walletApiFeatureOn('walletManagement')), 'wallet-api has walletManagement off: it stores no key');
-  return true;
+  if (await walletApiFeatureOn('walletManagement')) return true;
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: /^Manage wallets/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Wallets' });
+  await expect(sheet.getByRole('alert')).toHaveText('Further wallets are not available yet.', { timeout: 30_000 });
+  await expect(sheet.getByRole('list', { name: 'Wallets' })).toHaveCount(0);
+  return false;
 }
 
 test.describe('Passkey wallet: a password account enters its password once', () => {

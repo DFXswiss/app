@@ -424,8 +424,8 @@ build with the switch off has it.
   to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it. Point 5
   is not met for one request: a password change (`PasswordWallet.changePassword` of `@dfx.swiss/wallet`) reads
-  `GET /v1/wallet/wallets` while wallet-api's own feature `walletManagement` is on, whatever the position of this switch,
-  so that it never leaves out a private key wallet-api holds; while that feature is off too, it does not read it.
+  `GET /v1/wallet/wallets` whatever the position of this switch, so that it never leaves out a private key wallet-api
+  holds, unless wallet-api's config says that its own feature `walletManagement` is off.
   Whether this read stays is open (https://github.com/DFXswiss/app/issues/2115).
 - The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
   links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports

@@ -422,7 +422,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password change', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    const before = await storedSeed(accountId);
+    const seedBefore = await storedSeed(accountId);
 
     await openSettingsEntry(page, 'Security', 'Change password');
     const sheet = page.getByRole('dialog', { name: 'Change password' });
@@ -434,6 +434,9 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await sheet.getByLabel('Confirm password').fill('too short');
     await sheet.getByRole('button', { name: 'Change password' }).click();
     await expect(sheet.getByText(TOO_SHORT)).toBeVisible();
+    // Up to here nothing of an excluded feature was asked for; from here on the change itself reads the account's slots.
+    expectNoRequestOfExcludedFeatures(requests);
+    const before = requests.length;
 
     // A wrong current password is refused by the device's own check of the seed; the passkey is not asked.
     const signCount = (await device.passkeys())[0].signCount;
@@ -455,13 +458,15 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect((await device.passkeys())[0].signCount).toBeGreaterThan(signCount);
     const after = await storedSeed(accountId);
     expect(after.seeds).toHaveLength(1);
-    expect(after.seeds[0].id).toBe(before.seeds[0].id);
+    expect(after.seeds[0].id).toBe(seedBefore.seeds[0].id);
     expect(after.seeds[0].slots).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await expect(sheet).toBeHidden();
     // A password change reads the imported seeds whatever walletSeedImport says, and the wallet list while wallet-api's
     // own walletManagement is on (CONTRIBUTING.md; DFXswiss/app#2115); it sends nothing else of either feature.
-    expectNoRequestOfExcludedFeatures(requests, { walletManagement: await walletApiFeatureOn('walletManagement') });
+    expectNoRequestOfExcludedFeatures(requests.slice(before), {
+      walletManagement: await walletApiFeatureOn('walletManagement'),
+    });
 
     // The old password opens it no more, the new one opens the same wallet.
     await signOut(page);
