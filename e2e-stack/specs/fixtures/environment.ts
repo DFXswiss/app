@@ -94,6 +94,7 @@ import {
   fulfilOrAborted,
   GuardTimeout,
   guardLookup,
+  heldRecord,
   IDLE_CONNECTION_MS,
   keepsConnection,
   keptConnectionClosed,
@@ -1048,6 +1049,8 @@ function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestL
     log.add(record);
     if (violation) log.violation(`${prefix}${violation}`);
   }
+  // What the browser announced only as Playwright closed the context: held there and never sent (RouteWatch.closing).
+  for (const request of routeWatches.get(context)?.takeHeld() ?? []) log.add(heldRecord(request, Date.now()));
 }
 
 /** The start of a refusal on the run's wallet page that happened while no test ran (takeBetweenTests says the same). */
@@ -2036,6 +2039,8 @@ async function closeRunWallet(): Promise<void> {
         `route-wait: ${announced} request(s) of the run's wallet announced as it closed, ${left} still unrouted after ${waitedMs} ms\n`,
       );
     }
+    // From here on Playwright closes the context: what the page announces now is held there, never sent.
+    watch.closing();
   }
   if (wallet) await wallet.context.close().catch(() => undefined);
   if (!run) return;
@@ -2302,6 +2307,9 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
           `route-wait: ${announced} request(s) announced as "${testInfo.title}" ended, ${left} still unrouted after ${waitedMs} ms\n`,
         );
       }
+      // Playwright closes the context next: a request the page announces from now on (a test that ends on a page that is
+      // still rendering, such as the key pair test on /connect) is held there and never sent, so it is logged `held`.
+      watch.closing();
     }
   },
 

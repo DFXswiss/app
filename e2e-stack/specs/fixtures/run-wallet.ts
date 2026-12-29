@@ -257,14 +257,29 @@ export function refusedCreationCall(answer: {
  * ends), counts only requests that ended (`ended`: finished or failed) without the route and keeps the ones in flight
  * for the next check; take(true), for a context whose test ended or that closed, counts every request the route has not
  * seen. Routed requests are dropped at each take, so the list does not grow with a long-lived page.
+ *
+ * Held requests: once Playwright begins to close a context it no longer runs the context's route handlers and holds
+ * every request the browser announces from then on; none of them is sent and none ends (no `requestfinished` or
+ * `requestfailed`). A request announced after closing() that has not ended is therefore no request sent without the
+ * route: take(true) leaves it out and keeps it for takeHeld(). One announced before closing() that is still waiting
+ * then stays counted as before, and so does one that ended.
  */
 export class RouteWatch<R extends object> {
   private pending: R[] = [];
   private readonly passed = new WeakSet<R>();
   private readonly over = new WeakSet<R>();
+  private readonly late = new WeakSet<R>();
+  private held: R[] = [];
+  private closes = false;
 
   seen(request: R): void {
     this.pending.push(request);
+    if (this.closes) this.late.add(request);
+  }
+
+  /** Marks the moment right before the context is closed (after untilRouted): later requests are held, not sent. */
+  closing(): void {
+    this.closes = true;
   }
 
   routed(request: R): void {
@@ -285,11 +300,20 @@ export class RouteWatch<R extends object> {
     const inFlight: R[] = [];
     for (const request of this.pending) {
       if (this.passed.has(request)) continue;
-      if (final || this.over.has(request)) unchecked.push(request);
+      if (this.over.has(request)) unchecked.push(request);
+      else if (final && this.late.has(request)) this.held.push(request);
+      else if (final) unchecked.push(request);
       else inFlight.push(request);
     }
     this.pending = inFlight;
     return unchecked;
+  }
+
+  /** The requests take(true) left out because they were announced after closing() and never ended; each once. */
+  takeHeld(): R[] {
+    const held = this.held;
+    this.held = [];
+    return held;
   }
 }
 

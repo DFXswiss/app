@@ -71,7 +71,7 @@ import {
   walletSlotOpen,
   type RunWalletMarker,
 } from './fixtures/run-wallet';
-import { REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
+import { HELD_REASON, heldRecord, REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
 
 function filesBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -662,6 +662,63 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
     expect(await untilRouted(watch, 150, 10)).toMatchObject({ announced: 1, left: 1 });
     expect(Date.now() - before).toBeGreaterThanOrEqual(140);
     expect(watch.take(true)).toEqual([stuck]);
+  });
+
+  test('a request announced only as Playwright closes the context is held, not unchecked', () => {
+    // As the wallet logos of /connect on dev: the wait ended with nothing waiting, then the page rendered its tiles
+    // while Playwright closed the context, which runs no route handler then and holds the requests: never sent.
+    const watch = new RouteWatch<{ name: string }>();
+    const before = { name: 'announced before the close, never routed' };
+    const endedEarly = { name: 'announced before the close, ended without the route' };
+    watch.seen(before);
+    watch.seen(endedEarly);
+    watch.ended(endedEarly);
+    watch.closing();
+    const logo = { name: 'walletconnect.svg, announced after the close began' };
+    const routedLate = { name: 'announced after the close began, still routed' };
+    const endedLate = { name: 'announced after the close began, ended without the route' };
+    for (const request of [logo, routedLate, endedLate]) watch.seen(request);
+    watch.routed(routedLate);
+    watch.ended(endedLate);
+    // A context that stays open (take(false)) is not affected: the late request is in flight, as before.
+    expect(watch.take(false)).toEqual([endedEarly, endedLate]);
+    expect(watch.takeHeld()).toEqual([]);
+    // At the close: what was announced before the close still counts, what ended counts, the late open one is held.
+    expect(watch.take(true)).toEqual([before]);
+    expect(watch.takeHeld()).toEqual([logo]);
+    expect(watch.takeHeld()).toEqual([]);
+    expect(watch.take(true)).toEqual([]);
+    // Without closing() nothing is held: every request the route has not seen counts, as before.
+    const plain = new RouteWatch<{ name: string }>();
+    const announced = { name: 'announced' };
+    plain.seen(announced);
+    expect(plain.take(true)).toEqual([announced]);
+    expect(plain.takeHeld()).toEqual([]);
+  });
+
+  test('the line of a held request names why it is no failure', () => {
+    const request = {
+      method: () => 'GET',
+      url: () => 'https://app.example/images/wallets/walletconnect.svg',
+      timing: () => ({ startTime: 1_000 }),
+    };
+    expect(heldRecord(request, 1_250)).toMatchObject({
+      type: 'request',
+      source: 'browser',
+      method: 'GET',
+      url: 'https://app.example/images/wallets/walletconnect.svg',
+      start: new Date(1_000).toISOString(),
+      wait_ms: 250,
+      total_ms: null,
+      slow: null,
+      timing: 'none',
+      outcome: 'held',
+      reason: HELD_REASON,
+    });
+    expect(heldRecord({ ...request, timing: () => ({ startTime: -1 }) }, 1_250)).toMatchObject({
+      start: null,
+      wait_ms: null,
+    });
   });
 });
 
