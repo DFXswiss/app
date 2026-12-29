@@ -5055,6 +5055,17 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-confirm-renewed.png');
   });
 
+  test("keeps the place of a renewal's notice while the renewed payment is sent", async ({ page }) => {
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'renewed' } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-sending')).toHaveText('Sending…');
+    const payment = page.getByTestId('passkey-spark-send-payment');
+    await expect(payment.getByTestId('passkey-spark-send-renewed-place')).toBeHidden();
+    await expect(payment.getByTestId('passkey-spark-send-renewed-place')).toHaveCount(1);
+    await expect(payment.getByTestId('passkey-spark-payment-total')).toHaveText('21015 sats');
+    await shot(page, 'passkey-lightning-sending-renewed.png');
+  });
+
   // A payment that needs a leaf swap first: its value, what it means and the limit of one confirmation (1,000,000
   // sats) stand on the confirm step; after the yes the swap runs.
   test('shows the leaf swap a payment needs before the confirmation, then the swap that runs', async ({ page }) => {
@@ -5411,6 +5422,35 @@ test.describe('Passkey scan to pay states', () => {
     await shot(page, 'passkey-scan-looking-amount.png');
   });
 
+  test('keeps the entered sats when the lookup with that amount takes longer than usual', async ({ page }) => {
+    await page.clock.install();
+    const open = scanLookup({
+      status: 'amountRequired',
+      offer: {
+        ...SCAN_OFFER,
+        kind: 'lnurlPay',
+        description: 'Donation to Café Paradeplatz',
+        minSendableMsat: 1000,
+        maxSendableMsat: 100000000,
+        fiat: undefined,
+      },
+    });
+    const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, { lnurl: { create: open } });
+    const amount = view.getByTestId('passkey-spark-lookup-amount');
+    await amount.getByLabel('Amount (sats)').fill('1000');
+    // The lookup of the entered amount does not answer while the case runs.
+    await page.route(/\/v1\/wallet\/lnurl\/lookups/, () => undefined);
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const looking = view.getByTestId('passkey-spark-lookup-looking');
+    await expect(looking.getByRole('status')).toContainText('Looking up the payment request…');
+    await page.clock.runFor(10_000);
+    await expect(looking.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await expect(looking.locator('dd').first().getByTestId('passkey-spark-unknown')).toHaveCount(0);
+    await shot(page, 'passkey-scan-looking-amount-long.png');
+  });
+
   test('says that a payment link without Lightning is not supported', async ({ page }) => {
     const view = await openLightning(page, SPARK_RUNNING, SCAN_PAY_LINK, {
       lnurl: { create: scanFailed('noLightning') },
@@ -5514,6 +5554,22 @@ test.describe('Passkey scan to pay states', () => {
     await shot(page, 'passkey-scan-paying-long.png');
   });
 
+  test("keeps the place of a renewal's notice while the renewed scan to pay is paid", async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T10:05:55.000Z'));
+    const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'renewed' } }, SCAN_PAY_LINK, {
+      lnurl: { create: confirmLookup },
+    });
+    await expect(view.getByRole('status')).toHaveText(
+      'The amount or the fee has changed. Please check the payment again.',
+    );
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    const paying = page.getByTestId('passkey-spark-merchant-paying');
+    await expect(paying).toContainText('Paying Café Paradeplatz');
+    await expect(paying.getByTestId('passkey-spark-send-renewed-place')).toHaveCount(1);
+    await expect(paying.getByTestId('passkey-spark-send-renewed-place')).toBeHidden();
+    await shot(page, 'passkey-scan-paying-renewed.png');
+  });
+
   test('offers only a new invoice once the invoice of the confirmation has run out', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-01T10:10:30.000Z'));
     const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats' } }, SCAN_PAY_LINK, {
@@ -5606,6 +5662,22 @@ test.describe('Passkey scan to pay states', () => {
     await expect(fetching.locator('dd').first().getByTestId('passkey-spark-unknown')).toHaveCount(0);
     await expect(fetching.locator('dd').getByTestId('passkey-spark-unknown')).toHaveCount(2);
     await shot(page, 'passkey-scan-address-fetching-amount.png');
+  });
+
+  test('keeps the entered sats when the device fetching that invoice takes longer than usual', async ({ page }) => {
+    await page.clock.install();
+    const view = await openLightning(page, { ...SPARK_RUNNING, lnurl: 'invoice-hold' }, SCAN_ADDRESS);
+    const amount = view.getByTestId('passkey-spark-device-amount');
+    await amount.getByLabel('Amount (sats)').fill('21000');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const fetching = view.getByTestId('passkey-spark-device-fetching');
+    await expect(fetching.getByRole('status')).toContainText('Looking up the payment request…');
+    await page.clock.runFor(10_000);
+    await expect(fetching.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await expect(fetching.locator('dd').first().getByTestId('passkey-spark-unknown')).toHaveCount(0);
+    await shot(page, 'passkey-scan-address-fetching-amount-long.png');
   });
 
   test('shows the one amount of a pay request while the device fetches its invoice, without an entry', async ({

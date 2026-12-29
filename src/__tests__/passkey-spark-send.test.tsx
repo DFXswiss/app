@@ -2709,6 +2709,44 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-sending'));
   });
 
+  it('forgets the confirmed figures when the same send asks for a new confirmation of a renewed offer', async () => {
+    const sending = confirming();
+    const request = (sending as { request: object }).request;
+    const view = await show(spark(sending), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    // The same confirm step drawn again keeps what was confirmed.
+    rerender(view, spark(sending), invoice);
+    rerender(view, spark({ stage: 'signing', request, clientRequestId: ID } as Sending), invoice);
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    // A renewed offer of the same send asks again; its refresh then fails before a new yes.
+    const renewed = { ...sending, prepared: prepared({ renewals: 1, feeSat: 15, totalSat: 21015 }) } as Sending;
+    rerender(view, spark(renewed), invoice);
+    rerender(
+      view,
+      spark({ stage: 'failed', request, clientRequestId: ID, code: 'spark-prepare-failed' } as unknown as Sending),
+      invoice,
+    );
+    expect(screen.queryByTestId('passkey-spark-send-ended')).not.toBeInTheDocument();
+    expect(screen.queryByText('21012 sats')).not.toBeInTheDocument();
+    expect(screen.queryByText('12 sats')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(SPARK_SEND_FAILED);
+  });
+
+  it('keeps the receiver and the stored figures of a confirmed payment whose result is not known yet', async () => {
+    const view = await show(spark(confirming()), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, spark(done('unknown')), invoice);
+    const result = screen.getByTestId('passkey-spark-send-done');
+    expect(result).toHaveAttribute('data-outcome', 'unknown');
+    expect(row('To')).toHaveTextContent(INVOICE);
+    expect(row('Amount')).toHaveTextContent('21000 sats');
+    expect(row('Network fee')).toHaveTextContent('12 sats');
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    expect(within(result).getByTestId('passkey-spark-payment-total')).toHaveTextContent('21012 sats');
+    expect(screen.getByRole('status')).toHaveTextContent(SPARK_SEND_UNKNOWN);
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+  });
+
   it('keeps the receiver and the confirmed figures when a confirmed payment fails, with the notice in place', async () => {
     const sending = confirming();
     const request = (sending as { request: object }).request;

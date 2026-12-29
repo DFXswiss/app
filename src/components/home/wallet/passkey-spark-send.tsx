@@ -455,6 +455,7 @@ function SparkEarlierWait({
 function SparkSendPayment({
   testId,
   outcome,
+  refused,
   notices,
   headline,
   rows,
@@ -464,6 +465,8 @@ function SparkSendPayment({
 }: {
   testId: string;
   outcome?: string;
+  // The network wallet-api no longer offers for an open send (`data-refused`).
+  refused?: string;
   notices?: ReactNode;
   headline: SparkFact | undefined;
   rows: [string, SparkFact][];
@@ -472,7 +475,7 @@ function SparkSendPayment({
   children?: ReactNode;
 }): JSX.Element {
   return (
-    <div className="grid gap-3" data-testid={testId} data-outcome={outcome}>
+    <div className="grid gap-3" data-testid={testId} data-outcome={outcome} data-refused={refused}>
       {notices}
       <SparkPaymentHeadline text={headline} />
       {rows.length > 0 ? <Rows rows={rows} /> : null}
@@ -733,6 +736,14 @@ function SparkSendFlow({
     return failed.userMessage ?? passkeyErrorMessage({ code: failed.code });
   };
 
+  // A new confirm step of the same send (a renewed offer): the figures confirmed before no longer hold.
+  if (
+    sending.stage === 'confirming' &&
+    confirmedRef.current !== undefined &&
+    confirmedRef.current.prepared !== sending.prepared
+  ) {
+    confirmedRef.current = undefined;
+  }
   const confirmed =
     confirmedRef.current !== undefined && sameSend(confirmedRef.current.identity, sendIdentity(sending))
       ? confirmedRef.current
@@ -1246,22 +1257,23 @@ function SparkSendFlow({
         </div>
       );
     }
+    // The payment where it stood: the receiver of the request, the amounts as wallet-api stored them with the send (a
+    // send that was never prepared names none) and the confirmed total; a fact that is not known stays away now.
+    const sent: [string, string][] = [];
+    // A scan to pay names no destination: the receiver is the one the device checked and the user confirmed.
+    const to = sentRequest?.destination ?? merchant?.description;
+    if (to !== undefined) sent.push([t('To'), to]);
+    if (result.send.amountSat !== null) sent.push([t('Amount'), sats(result.send.amountSat)]);
+    if (result.send.feeSat !== null) sent.push([t('Network fee'), sats(result.send.feeSat)]);
+    if (totalSat !== undefined) sent.push([t('Total'), sats(totalSat)]);
+    const headline = totalSat !== undefined ? sats(totalSat) : undefined;
     if (paid || notPaid !== undefined) {
-      // The payment where it stood: the receiver of the request, the amounts as wallet-api stored them with the send (a
-      // send that was never prepared names none) and the confirmed total; a fact that is not known stays away now.
       // The final status stands where the progress was; "Payment sent" only for `published`.
-      const sent: [string, string][] = [];
-      // A scan to pay names no destination: the receiver is the one the device checked and the user confirmed.
-      const to = sentRequest?.destination ?? merchant?.description;
-      if (to !== undefined) sent.push([t('To'), to]);
-      if (result.send.amountSat !== null) sent.push([t('Amount'), sats(result.send.amountSat)]);
-      if (result.send.feeSat !== null) sent.push([t('Network fee'), sats(result.send.feeSat)]);
-      if (totalSat !== undefined) sent.push([t('Total'), sats(totalSat)]);
       return (
         <SparkSendPayment
           testId="passkey-spark-send-done"
           outcome={result.outcome}
-          headline={totalSat !== undefined ? sats(totalSat) : undefined}
+          headline={headline}
           rows={sent}
           action={
             paid ? (
@@ -1330,18 +1342,22 @@ function SparkSendFlow({
       sparkSendCanBeTakenUp(wallet.sends.open, sending.sendId, { Spark: true, Lightning: true })
         ? sparkNetworkFor(listed)
         : undefined;
+    // The facts wallet-api stored stay, with the state of the payment where the progress was.
     return (
-      <div
-        className="grid gap-3"
-        data-testid="passkey-spark-send-done"
-        data-outcome={result.outcome}
-        data-refused={refused}
+      <SparkSendPayment
+        testId="passkey-spark-send-done"
+        outcome={result.outcome}
+        refused={refused}
+        headline={headline}
+        rows={sent}
+        action={
+          <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
+            {refused !== undefined
+              ? t(NETWORK_UNAVAILABLE, { network: t(refused) })
+              : t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
+          </p>
+        }
       >
-        <p role="status" className="rounded-[16px] bg-[#fcf6e1] p-3 text-sm text-dfxBlue-800">
-          {refused !== undefined
-            ? t(NETWORK_UNAVAILABLE, { network: t(refused) })
-            : t(open ? 'This payment was started but not confirmed yet.' : SPARK_SEND_UNKNOWN)}
-        </p>
         {open ? (
           <button type="button" className={PRIMARY} onClick={() => void wallet.resumeSend(sending.sendId)}>
             {t('Continue this payment')}
@@ -1354,7 +1370,7 @@ function SparkSendFlow({
         <button type="button" className={QUIET} onClick={onDone}>
           {t('Done')}
         </button>
-      </div>
+      </SparkSendPayment>
     );
   }
 

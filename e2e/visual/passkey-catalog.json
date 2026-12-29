@@ -3285,6 +3285,12 @@
       "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {
+      "id": "lightning-sending-renewed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending-renewed",
+      "description": "The confirmed renewed payment while it is sent: the place of the renewal's notice kept empty above the figures, Sending… in the place of the confirm button"
+    },
+    {
       "id": "lightning-paid",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-published",
@@ -3355,6 +3361,12 @@
       "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking-amount",
       "description": "Scan to pay: after Continue, while wallet-api's lookup asks for the invoice of the entered amount: the entered sats under Amount (sats), receiver, fee and total as grey bars"
+    },
+    {
+      "id": "scan-looking-amount-long",
+      "source": "src/components/home/wallet/passkey-spark-lookup.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-looking-amount-long",
+      "description": "The same lookup of the entered amount after about ten seconds: the entered sats stay, This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "scan-slow",
@@ -3441,6 +3453,12 @@
       "description": "Scan to pay: the confirmed payment after about ten seconds: the checked description and the confirmed figures in place, This is taking longer than usual. without a sentence that nothing was sent"
     },
     {
+      "id": "scan-paying-renewed",
+      "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-paying-renewed",
+      "description": "Scan to pay: the confirmed renewed payment while it is paid: the place of the renewal's notice kept empty above the checked description and the confirmed figures, Paying … in the place of the confirm button"
+    },
+    {
       "id": "scan-unreachable",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-unreachable",
@@ -3463,6 +3481,12 @@
       "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-amount",
       "description": "Scan to pay: a Lightning address of a third-party server after Continue, while the device fetches the invoice of the entered amount: the entered sats under Amount (sats), receiver, fee and total as grey bars"
+    },
+    {
+      "id": "scan-address-fetching-amount-long",
+      "source": "src/components/home/wallet/passkey-spark-device-lnurl.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-address-fetching-amount-long",
+      "description": "The same device fetch of the entered amount after about ten seconds: the entered sats stay, This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "scan-address-fetching-single",

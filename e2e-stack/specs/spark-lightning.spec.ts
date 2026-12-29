@@ -424,8 +424,8 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       .click();
     const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
     await expect(prompt).toBeVisible({ timeout: 30_000 });
-    // The same steady payment screen as a passkey account's: behind the prompt the confirmed total stays, and the
-    // password step is the progress in the place of the button, in the words of the password.
+    // Behind the prompt the confirmed total stays without a grey bar, the progress names the password step in the words
+    // of the password, and no confirm button is shown.
     const payment = page.getByTestId('passkey-spark-send-payment');
     await expect(payment.getByTestId('passkey-spark-payment-total')).toHaveText(`${offer.total} sats`);
     await expect(payment.getByTestId('passkey-spark-unknown')).toHaveCount(0);
