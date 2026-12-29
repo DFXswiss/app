@@ -66,6 +66,17 @@ export async function testnetNetworks(): Promise<readonly TestnetNetwork[]> {
 }
 
 /**
+ * Whether the wallet shows Testnet by itself, without a stored mode and also with the switch walletExpertMode off:
+ * wallet-api in DEV offers no network of Mainnet and no Ethereum address, but a test network (offeredMode and offersMode of
+ * passkey-network-mode.ts).
+ */
+export async function opensOnTestnet(): Promise<boolean> {
+  const { networks } = (await walletApiConfig('dev')) as { networks?: Record<string, unknown> };
+  const mainnet = ['Bitcoin', 'Spark', 'Lightning', 'Ethereum'].some((id) => networks?.[id] === true);
+  return !mainnet && (await testnetNetworks()).length > 0;
+}
+
+/**
  * The desk of an account that chose Testnet: the one Testnet notice and the one asset list with exactly the `offered` test
  * networks, in their order; no Waystone section of its own. Where wallet-api offers no test network, the wallet shows
  * Mainnet (offeredMode of passkey-network-mode.ts): no notice and no row of a test network.

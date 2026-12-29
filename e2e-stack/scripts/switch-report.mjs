@@ -7,6 +7,8 @@
 // `dfx-api:`, for one of a backend, which the case reads at runtime. The report lists per switch the cases of each
 // position, on stdout and in GitHub Actions in the job summary, and fails
 // - when the report holds no case, or a case failed;
+// - when a shard delivered no blob report, so its cases are missing here (only with SHARDS_DIR, the folder of the downloaded
+//   shard artifacts `e2e-shard-<n>`, and SHARDS, their number, as the workflow sets them; a shard without a case has one);
 // - when a case ran an app switch in another position than the set of the run has, or follows one the set does not hold;
 // - when the sets test and prd differ in a switch and no case followed it: nothing then proves its position in this set;
 // - when a case was skipped while an app switch it follows is off: such a case proves the off position instead. A shared
@@ -62,6 +64,16 @@ const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
 const cases = (report.suites ?? []).flatMap((suite) => collect(suite, [], []));
 const errors = [];
 if (cases.length === 0) errors.push('the report holds no case');
+if (process.env.SHARDS_DIR) {
+  const count = Number(process.env.SHARDS);
+  if (!Number.isInteger(count) || count < 1)
+    errors.push(`SHARDS is no number of shards: '${process.env.SHARDS ?? ''}'`);
+  for (let shard = 1; shard <= count; shard += 1) {
+    const blobs = path.join(process.env.SHARDS_DIR, `e2e-shard-${shard}`, 'blob-report');
+    if (!fs.existsSync(blobs) || !fs.readdirSync(blobs).some((file) => file.endsWith('.zip')))
+      errors.push(`shard ${shard} of ${count} delivered no blob report: its cases are missing in this report`);
+  }
+}
 
 const positions = new Map();
 const pending = [];
