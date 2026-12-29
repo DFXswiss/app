@@ -18,7 +18,8 @@ is loaded.
   BIP-32 derivations (wallet-api#95) and the signer-based `BitcoinSend` of `@dfx.swiss/wallet` with a signer of
   `@dfx.swiss/wallet/hardware` (wallet-api prepares, the device signs, wallet-api submits), and later buy and sell from
   it within the wallet's DFX API exception. The page today adds an account and checks its receive address; it signs
-  nothing.
+  nothing. `docs/own-key-wallets.md` specifies sending, the receive address after the first one and the 2-of-3
+  multisig for the BitBox02.
 
 ## Modules
 
@@ -97,24 +98,28 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them while its switch
   `walletManagement` is on; while it is off it refuses them with 403 `WalletFeatureDisabled` and the page says that the
   accounts could not be loaded.
-- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs
-  wallet-api#95.
+- wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs the
+  prepare of a device account (`docs/own-key-wallets.md`, API-4 and API-6).
 - wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
   account key the account holds as one with the same descriptor, so a device registered before connects again and its
   address check works. 409 `DescriptorRegisteredInAccount` stays for the key held in another form (the DFX Web Wallet,
   an imported seed, an `xpub` wallet with another descriptor); the page shows it as "This account is already in your
   wallet." and closes the device. The app looks nothing up itself.
-- wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
+- wallet-api#95 (merged): prepared payments with BIP-32 derivations (`bip32Derivation: true`), which a device can
+  sign, for the addresses of a descriptor registered with `POST descriptor`. The coins of an `xpub` wallet, which is
+  what this page registers, answer 422 `DerivationUnknown`.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
   open wallet there and, while the harness's wallet-api has `walletManagement` off, sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
   (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
   (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
-  handshake. Its cases for a registered device account and paying from it are pending (`test.fixme`) until
-  `walletManagement` is on in the wallet-api the harness runs; Ledger and BitBox02 also need a device emulator in the
-  harness.
+  handshake. Its case for a registered device account is pending (`test.fixme`) until it runs on a stack of the
+  harness whose wallet-api has `walletManagement` on, and its case for paying from it until then and until wallet-api
+  prepares the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); Ledger and BitBox02 also need a device
+  emulator in the harness.
 
 ## Required API work
 
-- wallet-api names the receive address of an xpub wallet (its first unused index) instead of the app showing index 0.
+- wallet-api names the receive address of an xpub wallet (the first index after the highest used one,
+  `docs/own-key-wallets.md`, RCV-1 and API-2) instead of the app showing index 0.
 - wallet-api marks a device account as spendable by its device (not `WatchOnly`) and prepares its payments with the
   BIP-32 derivations and, for Trezor, the previous transactions.

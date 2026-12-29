@@ -179,7 +179,8 @@ async function expectReasonOrRefused(
 
 /**
  * Opens the page of the unconfirmed incoming payment whose row shows `amount` (BTC) in the history of the desk. The
- * history may hold more than five entries (the chain case holds 25 pending ones): it is expanded until the row shows.
+ * history may hold more entries than its preview (the chain case holds 25 pending ones): it is expanded until the row
+ * shows.
  */
 async function openIncomingOf(page: Page, amount: string): Promise<void> {
   const row = incomingRow(page, amount);

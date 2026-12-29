@@ -17,9 +17,10 @@
  *   on its desk as it found it.
  *
  * Its name sorts after the other files of the area Wallet but those that depend on more than wallet-api and come last
- * (`wallet-z-*.spec.ts`, such as the total balance of wallet-z-total.spec.ts), so a run that takes the files by name
- * checks them before these two and a wallet lost here takes only those last checks with it; the fixture skips every
- * later test of the run's wallet where the wallet was lost.
+ * (`wallet-z-*.spec.ts`: the sale of wallet-z-sell.spec.ts, which depends on the DFX sign-in, and the total balance of
+ * wallet-z-total.spec.ts), so a run that takes the files by name checks them before these two and a wallet lost here
+ * takes only those last checks with it; the fixture skips every later test of the run's wallet where the wallet was
+ * lost.
  *
  * Not covered: the idle lock after 15 minutes, one open wallet per browser across tabs, the offline view and a new
  * opening by address (each a ci-only case of passkey-wallet-lock.spec.ts, passkey-open.spec.ts and passkey-offline*.spec.ts).

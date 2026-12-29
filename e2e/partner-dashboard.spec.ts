@@ -234,6 +234,15 @@ for (const viewport of [
       await screenshot(page, shot('01-signed-out'));
     });
 
+    // The page is always light: the same shot as without the stored choice.
+    test('signed out with the dark theme stored', async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('dfx.srv.darkMode', 'true'));
+      await open(page, 'data', { signIn: false });
+      await expect(page.getByRole('button', { name: 'Sign in with wallet' })).toBeVisible();
+      await expect(page.locator('html')).toHaveClass(/(^|\s)dark(\s|$)/);
+      await screenshot(page, shot('01-signed-out'));
+    });
+
     test('signed in with CHF data', async ({ page }) => {
       await open(page);
       await expect(page.getByTestId('kpi-volume')).toContainText('12,345.67 CHF');

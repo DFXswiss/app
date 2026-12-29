@@ -23,6 +23,9 @@
  * And in a child run of specs/environment-checks/trickle-browser.check.ts: a page read whose answer keeps trickling is
  * ended at the guard's limit for the whole request (a short one, requestLimitMs of the test-only configuration),
  * logged `timed_out` and aborted in the browser, and the stand-in sees its connection closed.
+ * And in a child run of specs/environment-checks/cut-script.check.ts: a page script whose answer breaks off in its body
+ * is failed by the guard's own client, logged `failed` with Node's error code, when the guard took it, how long it ran
+ * and how many bytes had arrived, and the browser reports the abort as net::ERR_FAILED.
  * And in a child run of specs/environment-checks/challenge-redirect.check.ts: a company challenge the guard received
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
@@ -205,12 +208,12 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       kept.some((file) => file.endsWith('.png')),
       `a screenshot in ${result.outputDir}`,
     ).toBe(true);
-    // Chromium's network log of the browser, the only place that names a load the browser failed before any request
-    // event (playwright.environments.config.ts, launchOptions).
+    // No network log of Chromium: the guard answers every request from Node, so the browser's own log never sees why a
+    // request failed; the guard's line says it (unansweredRecord).
     expect(
-      kept.some((file) => /^netlog-\d+\.json$/.test(file)),
-      `a network log in ${result.outputDir}`,
-    ).toBe(true);
+      kept.some((file) => file.startsWith('netlog-')),
+      `no network log in ${result.outputDir}`,
+    ).toBe(false);
   });
 
   test('a read of answeredByGuard is answered with an empty 200 and never sent, and the log names it', async () => {
@@ -261,16 +264,53 @@ test.describe('Run mode in the browser (local stand-in)', () => {
         source: 'browser',
         method: 'GET',
         url: `${standIn.url}/v1/trickle`,
-        status: null,
-        timing: 'none',
+        status: 200,
+        timing: 'total-only',
         outcome: 'timed_out',
-        reason: 'no complete answer within 1000 ms',
+        reason: expect.stringMatching(
+          /^no complete answer within 1000 ms; the guard took it at \S+ and failed it after \d+ ms: connection open, request sent, answer 200 had begun, \d+ bytes of its body had arrived$/,
+        ),
       }),
     ]);
     // Sent once, and the guard closed the connection: the stand-in saw it end.
     await expect
       .poll(() => standIn.hits.filter((hit) => hit.endsWith(' /v1/trickle')))
       .toEqual(['GET /v1/trickle', 'CLOSED /v1/trickle']);
+  });
+
+  test('a page script whose answer breaks off is failed by the guard, and its line names the error, its code and how far it got', async () => {
+    test.setTimeout(180_000);
+    standIn.hits.length = 0;
+    const result = await runStandIn({ standIn, specs: { 'cut-script.check.ts': true } });
+    // The script's load failed (the check's own assertion), and nothing else went wrong.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    // The guard's own client lost the connection in the body; the line says so with Node's code, when the guard took
+    // the request and how long it ran, and that 10 of the 1000 bytes had arrived.
+    const lines = result.lines.filter((line) => line.type === 'request' && line.url === `${standIn.url}/v1/cut`);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        source: 'browser',
+        method: 'GET',
+        status: 200,
+        size: 10,
+        timing: 'total-only',
+        outcome: 'failed',
+        reason: expect.stringMatching(
+          /\(code ECONNRESET(, syscall \w+)?\); the guard took it at \S+ and failed it after \d+ ms: connection open, request sent, answer 200 had begun, 10 bytes of its body had arrived$/,
+        ),
+      }),
+    ]);
+    expect(lines[0]?.start).toEqual(expect.any(String));
+    expect(lines[0]?.total_ms).toEqual(expect.any(Number));
+    // The browser reports the guard's abort `failed` as net::ERR_FAILED, as the script on dev did.
+    expect(
+      result.lines.filter((line) => line.type === 'console' && String(line.text).includes('net::ERR_FAILED')).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
@@ -326,8 +366,6 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     // The stand-in answered every hop - direct 1, planted 1, redirect 2, round trip 3 - while the browser saw no
     // redirect (the check's own assertion): the guard followed them.
     expect(standIn.hits.filter((hit) => hit === 'GET /v1/auth/challenge')).toHaveLength(7);
-    // A run that passed keeps no network log of its browser (removeNetLogs); a red one keeps it (above).
-    expect(filesBelow(result.outputDir).filter((file) => file.startsWith('netlog-'))).toEqual([]);
   });
 
   test('an allowed but unchecked request line after the last test fails the run, and each request is named once', async () => {

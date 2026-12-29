@@ -87,6 +87,7 @@ import {
 import {
   allowedEntry,
   blockedReason,
+  CONNECT_ATTEMPT_MS,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
@@ -395,15 +396,24 @@ function requestLimitMs(): number {
   return CURRENT.run?.requestLimitMs ?? REQUEST_TIMEOUT_MS;
 }
 
-/** Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord). */
+/**
+ * Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord), with how
+ * far it got: when the handler took it, how long it ran, and what the guard's own client had done (`pass`).
+ */
 async function endUnanswered(
   route: Route,
   log: Pick<TestLog, 'add'>,
   method: string,
   url: string,
   error: unknown,
+  taken: { at: number; t0: number },
+  pass: PassState & { hop?: number },
 ): Promise<void> {
-  const { record, abort } = unansweredRecord(method, url, error);
+  const { record, abort } = unansweredRecord(method, url, error, {
+    taken: taken.at,
+    ranMs: performance.now() - taken.t0,
+    ...pass,
+  });
   log.add(record);
   await route.abort(abort).catch(() => undefined);
 }
@@ -464,11 +474,30 @@ function decode(body: Buffer, encoding: string | undefined, partial = false): Bu
   }
 }
 
+/** What the guard's own client has done with one hop so far (passOn writes it), for the line of a failed request. */
+interface PassState {
+  connected: boolean;
+  sent: boolean;
+  status: number | null;
+  bytes: number;
+}
+
+function newPassState(): PassState {
+  return { connected: false, sent: false, status: null, bytes: 0 };
+}
+
 /**
  * Sends one request on a new connection and measures it: connection (name lookup, TCP and TLS), waiting time from
- * the sent request to the first byte of the answer, download, total. Never follows a redirect.
+ * the sent request to the first byte of the answer, download, total. Never follows a redirect. Writes into `state`
+ * how far it got, so a failure can say it (endUnanswered); a body it cannot decode fails naming its encoding and size.
  */
-function passOn(method: string, url: string, headers: Record<string, string>, body: Buffer | null): Promise<Passed> {
+function passOn(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: Buffer | null,
+  state: PassState = newPassState(),
+): Promise<Passed> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const client = target.protocol === 'https:' ? https : http;
@@ -478,15 +507,25 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     let sent: number | null = null;
     const limit = requestLimitMs();
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
-    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass.
+    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass. Each
+    // address of the name gets CONNECT_ATTEMPT_MS to connect, so a lost SYN is sent again instead of the attempt ending.
+    const options = {
+      method,
+      headers,
+      agent: false,
+      timeout: limit,
+      autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+    };
     const outgoing = NODE_GUARD.allow(() =>
-      client.request(target, { method, headers, agent: false, timeout: limit }, (response) => {
+      client.request(target, options, (response) => {
         const first = performance.now();
+        state.status = response.statusCode ?? 0;
         const chunks: Buffer[] = [];
         let size = 0;
         response.on('data', (chunk: Buffer) => {
           chunks.push(chunk);
           size += chunk.length;
+          state.bytes = size;
         });
         let done = false;
         const finish = (streamCut: boolean): void => {
@@ -499,11 +538,24 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
             if (value === undefined || HOP_HEADERS.includes(name)) continue;
             answerHeaders[name] = Array.isArray(value) ? value.join(name === 'set-cookie' ? '\n' : ', ') : value;
           }
+          const encoding = response.headers['content-encoding'];
+          let decoded: Buffer;
+          try {
+            decoded = decode(raw, encoding, streamCut);
+          } catch (error) {
+            reject(
+              Object.assign(
+                new Error(`the answer's body (${encoding ?? 'no encoding'}, ${size} bytes) could not be decoded`),
+                { cause: error },
+              ),
+            );
+            return;
+          }
           try {
             resolve({
               status: response.statusCode ?? 0,
               headers: answerHeaders,
-              body: decode(raw, response.headers['content-encoding'], streamCut),
+              body: decoded,
               size,
               start,
               connect: connected === null ? null : connected - t0,
@@ -536,10 +588,12 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     outgoing.on('socket', (socket) => {
       socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
         connected = performance.now();
+        state.connected = true;
       });
     });
     outgoing.on('finish', () => {
       sent = performance.now();
+      state.sent = true;
     });
     // `timeout` above is the socket's idle time only: an answer that keeps trickling, or a name lookup that hangs, would
     // keep the request (and the browser's request behind it) open without end. The whole request has the same limit.
@@ -670,6 +724,8 @@ async function guardContext(
   contextsOfThisTest.push(context);
 
   const handle = async (route: Route, logNow: () => TestLog): Promise<void> => {
+    // When the handler took the request, before its first await: the line of a request it cannot answer names it.
+    const taken = { at: Date.now(), t0: performance.now() };
     const request = route.request();
     routeWatch.routed(request);
     // Each line goes to the log current when it is written: for a context of one test always that test's log.
@@ -711,17 +767,18 @@ async function guardContext(
         `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
       );
     } catch (error) {
-      await endUnanswered(route, log, method, url, error);
+      await endUnanswered(route, log, method, url, error, taken, newPassState());
       return;
     }
     let body: Buffer | null = request.postDataBuffer();
     let passed: Passed;
     let redirects = 0;
     for (let hop = 0; ; hop += 1) {
+      const state = newPassState();
       try {
-        passed = await passOn(method, url, headers, body);
+        passed = await passOn(method, url, headers, body, state);
       } catch (error) {
-        await endUnanswered(route, log, method, url, error);
+        await endUnanswered(route, log, method, url, error, taken, { ...state, hop });
         return;
       }
       const location = passed.headers.location;
@@ -1736,7 +1793,7 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
     };
     page.on('response', onResponse);
     page.on('requestfailed', onFailed);
-    // The steps of a customer who creates a wallet (as shared/wallet-sell.spec.ts did it for itself). A step that fails
+    // The steps of a customer who creates a wallet (as the sale's spec, now shared/wallet-z-sell.spec.ts, did it for itself). A step that fails
     // fails the creation with its own message and the last wallet-api call.
     const failure = (what: string): Error =>
       new Error(`The run's wallet could not be created: ${what} (last wallet-api call of the creation: ${lastCall}).`);
@@ -1810,16 +1867,57 @@ async function backToDesk(page: Page): Promise<boolean> {
   return deskShows(page, DESK_WAIT_MS);
 }
 
+/**
+ * How long the close of the run's wallet lets requests the page started before it went quiet be announced (the
+ * browser's `request` event reaches the guard a moment after the page's fetch), before it waits for them to be routed.
+ */
+const QUIET_SETTLE_MS = 250;
+/** How long each DevTools call of quietRunWalletPage may take before the close goes on without it. */
+const QUIET_CALL_MS = 2_000;
+
+/**
+ * Stops the run's wallet page from starting requests before its context closes: the page's JavaScript is paused in
+ * DevTools' debugger (Debugger.enable, Debugger.pause), so no timer, event handler or promise callback of the app runs
+ * any more, and with them no fetch. Without it a page that had just opened the wallet again (the last test signs out
+ * and in) started its polls while the context closed, and each was announced too late to reach the route and was
+ * counted unchecked (a dev trial: seven requests after the last test, no `route-wait:` line). Switching script
+ * execution off (Emulation.setScriptExecutionDisabled) was not enough: promise callbacks still ran and fetched (Review 1,
+ * measured in Chromium). The session stays attached, since the debugger resumes when it detaches; the context's close
+ * ends it. Best effort, each call within QUIET_CALL_MS: a page that is gone or does not answer stays as it is, and no
+ * settle time is spent then.
+ */
+async function quietRunWalletPage(wallet: RunWalletState): Promise<void> {
+  const open = devToolsOf.get(wallet.context);
+  if (!open || wallet.page.isClosed()) return;
+  const within = <T>(work: Promise<T>, what: string): Promise<T | undefined> =>
+    withLimit(work, QUIET_CALL_MS, `${what} took longer than ${QUIET_CALL_MS} ms`).catch(() => undefined);
+  const session = await within(open(wallet.page), 'opening DevTools of the wallet page');
+  if (!session) return;
+  const enabled = await within(
+    session.send('Debugger.enable').then(() => true),
+    'Debugger.enable',
+  );
+  const paused = enabled
+    ? await within(
+        session.send('Debugger.pause').then(() => true),
+        'Debugger.pause',
+      )
+    : undefined;
+  if (!paused) return;
+  await new Promise((resolve) => setTimeout(resolve, QUIET_SETTLE_MS));
+}
+
 /** Closes the run's wallet: at the end of the worker, or when it is lost. What its page still did goes to the logs. */
 async function closeRunWallet(): Promise<void> {
   const wallet = runWalletState;
   runWalletState = undefined;
   const run = CURRENT.run;
-  // Before the context closes: a request the wallet's page announced just now (it keeps polling between tests) reaches
-  // the route, instead of being counted unchecked, as at the end of a test's own context (untilRouted, at most
-  // ROUTE_WAIT_MS once per close).
+  // Before the context closes: the page starts nothing new (quietRunWalletPage), and a request it announced just now (it
+  // keeps polling between tests) reaches the route, instead of being counted unchecked, as at the end of a test's own
+  // context (untilRouted, at most ROUTE_WAIT_MS once per close).
   const watch = wallet ? routeWatches.get(wallet.context) : undefined;
   if (run && wallet && watch) {
+    await quietRunWalletPage(wallet);
     const { announced, left, waitedMs } = await untilRouted(watch);
     if (announced > 0) {
       process.stderr.write(
