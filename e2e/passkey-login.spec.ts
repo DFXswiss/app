@@ -21,6 +21,7 @@ import {
   openRevoke,
   openWalletLogin,
   openSettings,
+  openSettingsAtRest,
   passkeyPromptsOfTab,
   repaintVisibleStage,
   registerThroughGuidance,
@@ -785,7 +786,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Set password' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
 
-    await openSettings(page);
+    await openSettingsAtRest(page);
     await openSettingsGroup(page, 'Security');
     // A password wallet has "Change password" in its Security group.
     await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();

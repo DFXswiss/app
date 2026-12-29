@@ -5,7 +5,7 @@ import {
   chooseDeskAction,
   openCameraFixture,
   openSendForm,
-  openSettings,
+  openSettingsAtRest,
   waitForGlassRest,
   walletPage,
 } from './helpers/passkey-spec';
@@ -283,7 +283,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     }) => {
       await openExpert(page, size, MAINNET);
       await expect(page.getByText('Received Bitcoin', { exact: true })).toBeVisible();
-      await openSettings(page);
+      await openSettingsAtRest(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByRole('switch', { name: 'Expert mode' });
       await expect(expert).not.toBeChecked();
@@ -643,7 +643,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
     test('Expert mode in the settings where wallet-api cannot store it', async ({ page }) => {
       // A wallet-api before DFXswiss/wallet-api#232 answers the settings without expertMode.
       await openExpert(page, size, { currency: 'CHF' });
-      await openSettings(page);
+      await openSettingsAtRest(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByRole('switch', { name: 'Expert mode' });
       await expect(sheet.getByTestId('passkey-settings-expert-unavailable')).toHaveText(
@@ -667,7 +667,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
       await shot(page, `passkey-expert-${size}-mode-loading.png`);
       await expect.poll(() => release()).toBe(true);
       await expect(page.getByTestId('passkey-mode-loading')).toHaveCount(0);
-      await openSettings(page);
+      await openSettingsAtRest(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByTestId('passkey-settings-expert');
       await expect(expert.getByRole('alert')).toHaveText('Your network setting could not be loaded.');
@@ -689,7 +689,7 @@ for (const size of Object.keys(SIZES) as Size[]) {
             : route.fallback(),
         );
       });
-      await openSettings(page);
+      await openSettingsAtRest(page);
       const sheet = page.getByRole('dialog', { name: 'Settings' });
       const expert = sheet.getByTestId('passkey-settings-expert');
       await expert.getByRole('switch', { name: 'Expert mode' }).click();

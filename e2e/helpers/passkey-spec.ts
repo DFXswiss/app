@@ -600,6 +600,14 @@ export async function openSettings(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
 }
 
+// For a picture of the settings after a click or a scroll in them: while the sheet still slides up, the place it scrolls
+// to depends on the speed of the machine.
+export async function openSettingsAtRest(page: Page): Promise<void> {
+  await openSettings(page);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  await waitForGlassRest(page);
+}
+
 export async function openRevoke(page: Page): Promise<void> {
   await openSettings(page);
   await page.getByRole('button', { name: 'Danger zone' }).click();

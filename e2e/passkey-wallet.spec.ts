@@ -42,6 +42,7 @@ import {
   openSendAmount,
   openSendForm,
   openSettings,
+  openSettingsAtRest,
   openWordsPage,
   pageControls,
   registerThroughGuidance,
@@ -1508,7 +1509,7 @@ test.describe('Passkey wallet design', () => {
   test('shows the danger zone of the settings', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsAtRest(page);
     const dialog = page.getByRole('dialog', { name: 'Settings' });
     // Closed at first: only its heading, a button, shows; Block passkey appears once it is opened.
     const danger = dialog.getByRole('button', { name: 'Danger zone' });

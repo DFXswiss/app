@@ -39,6 +39,7 @@ import {
   openSelection,
   openSendForm,
   openWordsPage,
+  openSettingsAtRest,
   waitForGlassRest,
 } from './helpers/passkey-spec';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
@@ -1194,7 +1195,7 @@ test.describe('Passkey sheet states', () => {
   test('shows a failed reload in the settings', async ({ page }) => {
     await openLoadedWallet(page);
     await overrideAccount(page, failAccount);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsAtRest(page);
     await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     // wallet-api's sentence, never its code.
@@ -1208,7 +1209,7 @@ test.describe('Passkey sheet states', () => {
   test('shows the settings while an action runs', async ({ page }) => {
     await openLoadedWallet(page);
     await page.route('**/v1/wallet/**/credentials', () => undefined);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsAtRest(page);
     await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByRole('button', { name: 'Reload data' })).toBeDisabled();
@@ -2174,7 +2175,7 @@ test.describe('Passkey business history', () => {
   test('shows the CoinTracking export in the settings while it runs', async ({ page }) => {
     const business = await openBusinessWallet(page);
     business.mode.getCoinTrackingExport = 'hold';
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsAtRest(page);
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings.getByRole('button', { name: 'Export', exact: true })).toBeVisible();
     await openSettingsGroup(page, 'Export');
@@ -2187,7 +2188,7 @@ test.describe('Passkey business history', () => {
   test('shows a failed CoinTracking export in the settings', async ({ page }) => {
     const business = await openBusinessWallet(page);
     business.mode.getCoinTrackingExport = 'fail';
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsAtRest(page);
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await openSettingsGroup(page, 'Export');
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
