@@ -4252,8 +4252,8 @@ The two defined terms:
 - **VipPartner** is the privileged role of the onboarding-fee dashboard (`/partner/onboarding-fee`: the customer list,
   the customer details, the commission, and assigning and removing an onboarding fee). The API issues it as the role
   value `VipPartner`; the app names it `VIP_PARTNER_ROLE` in `src/util/vip-partner-role.util.ts`, because `UserRole`
-  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP` and from the legacy role
-  `Partner`.
+  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP`. The former role
+  value `Partner` is gone from the API, which refuses a session that carries it (DFXswiss/backend#7348).
 - **WalletPartner** is a non-custodial wallet that collaborates with DFX (for example one that opens the app with its
   `wallet` parameter, embeds it, or hands its customer over through a redirect).
 
@@ -4271,7 +4271,7 @@ one of them keeps the name, uses a precise term around it, and says in its text 
 
 - the API routes `partner/customers`, `partner/customer`, `partner/commission` and `partner/onboardingFee`, the
   capabilities `canManagePartnerOnboardingFee`, `partnerOnboardingFeeAttributesToCaller` and
-  `canViewPartnerCustomerOverview`, and the role value `Partner` (`UserRole.PARTNER`) the API still issues;
+  `canViewPartnerCustomerOverview`;
 - the route `/partner/onboarding-fee`, which `LOGIN_RETURN_PATHS`, the navigation, the sitemap, bookmarks and the
   sign-in return of the DFX Web Wallet use;
 - the translation namespace `screens/partner`, whose keys the catalogs share;
@@ -4286,8 +4286,7 @@ The audit of 2026-12-17 found the bare term in about 30 source files under `src/
 specs and in their documents. Besides the names above it means different things there, which a change replaces with
 the precise term:
 
-- the dashboard's caller (the role value `Partner` in synthetic sessions and in the full-stack specs, "Partner-like
-  caller" in tests): VipPartner where the dashboard role is meant;
+- the dashboard's caller (the role value `Partner` in synthetic sessions, "Partner-like caller" in tests): VipPartner where the dashboard role is meant;
 - the site or wallet that embeds the app, passes `redirect-uri` or hides the receiving address (comments in
   `buy-info.screen.tsx`, `sell-info.screen.tsx`, `login-redirect.ts`, `link.screen.tsx`, `store.hook.ts`,
   `app-handling.context.tsx`, `receiving-address.tsx`, `installable-app.ts`, `connect-mail.tsx`,

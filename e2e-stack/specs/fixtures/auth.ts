@@ -14,8 +14,9 @@ export interface TestWallet {
  * Role values match the DB `role` column and JWT `role` claim 1:1.
  * Source: api/src/shared/auth/user-role.enum.ts lines 1–22
  *   User='User', Admin='Admin', Compliance='Compliance',
- *   Support='Support', Marketing='Marketing', RealUnit='RealUnit', Partner='Partner', Debug='Debug',
- *   SuperAdmin='SuperAdmin', VipPartner='VipPartner' (the onboarding-fee dashboard role; Partner is the legacy value).
+ *   Support='Support', Marketing='Marketing', RealUnit='RealUnit', Debug='Debug',
+ *   SuperAdmin='SuperAdmin', VipPartner='VipPartner' (the onboarding-fee dashboard role).
+ * The API answers 401 to a token whose role its enum does not hold, and the app then drops the session.
  * Keys of ROLE_WALLET_INDEX keep this union in lockstep with test-data.ts.
  */
 export type TestRole = keyof typeof ROLE_WALLET_INDEX;
