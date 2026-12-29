@@ -26,11 +26,12 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
-import { followSwitch } from './fixtures/follow-switch';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { chooseDeskAction, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
 import { switchOn } from './fixtures/password-wallet';
-import { resetWalletLink } from './fixtures/wallet-api';
+import { expectWalletFeatureDisabled } from './fixtures/switch-off';
+import { resetWalletLink, walletApiFeatures } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss and is served on dev-app.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -112,7 +113,7 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
     await switchExpertModeOn(page);
   });
 
-  test('the standard choice of exactly the offered networks of the stored mode; a link to another mode opens nothing', async ({
+  test('Receive offers exactly the offered networks of the stored mode; a link to another mode opens nothing', async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -136,7 +137,8 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
     expect(offered(MAINNET_CHOICES).length, 'several networks on Mainnet').toBeGreaterThan(1);
     expect(offered(TESTNET_CHOICES).length, 'several networks on Testnet').toBeGreaterThan(1);
 
-    // The stored mode Mainnet (no Expert mode yet): its offered networks as the standard choice.
+    // The stored mode Mainnet (no Expert mode yet): its offered networks, as the standard choice while walletExpertMode is
+    // on, else as the choice of their families.
     const bitcoin = switchOn('walletGlassDesign') && networks.Bitcoin === true;
     if (expertMode) expect(await receiveChoice(page, bitcoin)).toEqual(offered(MAINNET_CHOICES));
     else await expectFamilyChoice(page, networks, bitcoin);
@@ -180,6 +182,13 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
       await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(settings).toHaveCount(0);
+      return;
+    }
+
+    // wallet-api stores the chosen mode (its feature walletSettings); while that is off it refuses the route, so the
+    // account cannot choose Testnet.
+    if (!followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
+      await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
       return;
     }
 
