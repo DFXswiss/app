@@ -17,8 +17,9 @@
  * failed loads and console errors of the page since Send, instead of waiting for a form that will not come; where the
  * page shows neither within its wait, the failure names the same. A failed
  * test ends Playwright's worker and the run's wallet with it (the fixture skips every later test of the run's wallet),
- * so the file's name sorts after every other file of the run's wallet (`wallet-z-`): a failed sale takes no check of
- * the other tiles with it, as none of them depends on it.
+ * so the file's name sorts after every other file of the run's wallet (`wallet-z-`) but the total balance
+ * (wallet-z-total.spec.ts, which depends on wallet-api's prices and comes last): a failed sale takes only that last
+ * check with it, and no tile depends on the sale.
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"): where it runs is the line of this file in
  * e2e-stack/test-environments.json. The switches walletTradePages and walletSellFlow are read from the switch set of
