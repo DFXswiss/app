@@ -14,3 +14,13 @@ export const GLASS_RECEIVE_ICON = 'M6 6L18 18M18 9.5V18H9.5';
 export const GLASS_SEND_ICON = 'M6 18L18 6M9.5 6h8.5v8.5';
 export const GLASS_SCAN_ICON =
   'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10';
+
+// The ways and kinds of adding a wallet.
+export const GLASS_PASTE_ICON = 'M9 5H6v15h12V5h-3M9 3.5h6v3H9z';
+export const GLASS_EDIT_ICON = 'M4 20l1-4L16.5 4.5l3 3L8 19zM14.5 6.5l3 3';
+export const GLASS_WORDS_ICON = 'M6 3.5h12v17H6zM9 8h6M9 12h6M9 16h3';
+export const GLASS_KEY_ICON = 'M8 11.5a4 4 0 100 8 4 4 0 000-8zM11 12.5l8-8M16 7.5l2 2M14 9.5l2 2';
+export const GLASS_EYE_ICON =
+  'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 110 6 3 3 0 010-6z';
+export const GLASS_CODE_ICON = 'M8 7l-5 5 5 5M16 7l5 5-5 5';
+export const GLASS_WALLET_ICON = 'M4 7.5h16v11H4zM4 7.5l2-3h12l2 3M15.5 13h1.5';
