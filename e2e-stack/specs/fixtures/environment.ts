@@ -395,15 +395,24 @@ function requestLimitMs(): number {
   return CURRENT.run?.requestLimitMs ?? REQUEST_TIMEOUT_MS;
 }
 
-/** Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord). */
+/**
+ * Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord), with how
+ * far it got: when the handler took it, how long it ran, and what the guard's own client had done (`pass`).
+ */
 async function endUnanswered(
   route: Route,
   log: Pick<TestLog, 'add'>,
   method: string,
   url: string,
   error: unknown,
+  taken: { at: number; t0: number },
+  pass: PassState,
 ): Promise<void> {
-  const { record, abort } = unansweredRecord(method, url, error);
+  const { record, abort } = unansweredRecord(method, url, error, {
+    taken: taken.at,
+    ranMs: performance.now() - taken.t0,
+    ...pass,
+  });
   log.add(record);
   await route.abort(abort).catch(() => undefined);
 }
@@ -464,11 +473,30 @@ function decode(body: Buffer, encoding: string | undefined, partial = false): Bu
   }
 }
 
+/** What the guard's own client has done with one hop so far (passOn writes it), for the line of a failed request. */
+interface PassState {
+  connected: boolean;
+  sent: boolean;
+  status: number | null;
+  bytes: number;
+}
+
+function newPassState(): PassState {
+  return { connected: false, sent: false, status: null, bytes: 0 };
+}
+
 /**
  * Sends one request on a new connection and measures it: connection (name lookup, TCP and TLS), waiting time from
- * the sent request to the first byte of the answer, download, total. Never follows a redirect.
+ * the sent request to the first byte of the answer, download, total. Never follows a redirect. Writes into `state`
+ * how far it got, so a failure can say it (endUnanswered); a body it cannot decode fails naming its encoding and size.
  */
-function passOn(method: string, url: string, headers: Record<string, string>, body: Buffer | null): Promise<Passed> {
+function passOn(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: Buffer | null,
+  state: PassState = newPassState(),
+): Promise<Passed> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const client = target.protocol === 'https:' ? https : http;
@@ -482,11 +510,13 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     const outgoing = NODE_GUARD.allow(() =>
       client.request(target, { method, headers, agent: false, timeout: limit }, (response) => {
         const first = performance.now();
+        state.status = response.statusCode ?? 0;
         const chunks: Buffer[] = [];
         let size = 0;
         response.on('data', (chunk: Buffer) => {
           chunks.push(chunk);
           size += chunk.length;
+          state.bytes = size;
         });
         let done = false;
         const finish = (streamCut: boolean): void => {
@@ -499,11 +529,24 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
             if (value === undefined || HOP_HEADERS.includes(name)) continue;
             answerHeaders[name] = Array.isArray(value) ? value.join(name === 'set-cookie' ? '\n' : ', ') : value;
           }
+          const encoding = response.headers['content-encoding'];
+          let decoded: Buffer;
+          try {
+            decoded = decode(raw, encoding, streamCut);
+          } catch (error) {
+            reject(
+              Object.assign(
+                new Error(`the answer's body (${encoding ?? 'no encoding'}, ${size} bytes) could not be decoded`),
+                { cause: error },
+              ),
+            );
+            return;
+          }
           try {
             resolve({
               status: response.statusCode ?? 0,
               headers: answerHeaders,
-              body: decode(raw, response.headers['content-encoding'], streamCut),
+              body: decoded,
               size,
               start,
               connect: connected === null ? null : connected - t0,
@@ -536,10 +579,12 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     outgoing.on('socket', (socket) => {
       socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
         connected = performance.now();
+        state.connected = true;
       });
     });
     outgoing.on('finish', () => {
       sent = performance.now();
+      state.sent = true;
     });
     // `timeout` above is the socket's idle time only: an answer that keeps trickling, or a name lookup that hangs, would
     // keep the request (and the browser's request behind it) open without end. The whole request has the same limit.
@@ -670,6 +715,8 @@ async function guardContext(
   contextsOfThisTest.push(context);
 
   const handle = async (route: Route, logNow: () => TestLog): Promise<void> => {
+    // When the handler took the request, before its first await: the line of a request it cannot answer names it.
+    const taken = { at: Date.now(), t0: performance.now() };
     const request = route.request();
     routeWatch.routed(request);
     // Each line goes to the log current when it is written: for a context of one test always that test's log.
@@ -711,17 +758,18 @@ async function guardContext(
         `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
       );
     } catch (error) {
-      await endUnanswered(route, log, method, url, error);
+      await endUnanswered(route, log, method, url, error, taken, newPassState());
       return;
     }
     let body: Buffer | null = request.postDataBuffer();
     let passed: Passed;
     let redirects = 0;
     for (let hop = 0; ; hop += 1) {
+      const state = newPassState();
       try {
-        passed = await passOn(method, url, headers, body);
+        passed = await passOn(method, url, headers, body, state);
       } catch (error) {
-        await endUnanswered(route, log, method, url, error);
+        await endUnanswered(route, log, method, url, error, taken, state);
         return;
       }
       const location = passed.headers.location;

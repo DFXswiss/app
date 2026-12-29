@@ -226,6 +226,11 @@ export async function startStandIn(): Promise<StandIn> {
         clearInterval(timer);
         hits.push('CLOSED /v1/trickle');
       });
+    } else if (url.pathname === '/v1/cut') {
+      // An answer that breaks off in its body: it announces 1000 bytes, sends 10 and then loses its connection, as a
+      // script whose download is cut on the way. The guard's own client fails it; the browser gets the abort `failed`.
+      response.writeHead(200, { 'content-type': 'application/javascript', 'content-length': '1000' });
+      response.write('/* cut */ ', () => setTimeout(() => request.socket.destroy(), 50));
     } else if (url.pathname === '/v1/reset') {
       // Every first, third, ... request loses its connection before any answer: what a client may retry.
       resets += 1;
@@ -294,6 +299,7 @@ export function standInReads(host: string): AllowedRequest[] {
     { method: 'GET', host, path: '/v1/slow', why: 'a read above 100 ms' },
     { method: 'GET', host, path: '/v1/delayed', why: 'a read that answers after the test ended' },
     { method: 'GET', host, path: '/v1/trickle', why: 'a read whose answer never completes' },
+    { method: 'GET', host, path: '/v1/cut', why: 'a script whose answer breaks off in its body' },
     { method: 'GET', host, path: '/v1/reset', why: 'a read whose first connection is reset' },
     { method: 'GET', host, path: '/redirect-n/*', why: 'a chain of n redirects' },
     {
