@@ -124,10 +124,10 @@ function enterRecords(output, { root, now, log, isIntoFile = false }) {
   return entered;
 }
 
-// Runs a command to its end and gives its exit code, its output and its time.
-function execute(command, cwd, env) {
+// Runs a command to its end and gives its exit code, its output and its time, read from the clock `now`.
+function execute(command, { cwd, env, now }) {
   return new Promise((resolve, reject) => {
-    const start = new Date();
+    const start = new Date(now());
     let output = '';
     const child = spawn('bash', ['-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let stopped = false;
@@ -147,7 +147,7 @@ function execute(command, cwd, env) {
     child.on('close', (code) => {
       process.removeListener('SIGINT', stop).removeListener('SIGTERM', stop);
       if (stopped) reject(new Error('stopped, no result entered'));
-      else resolve({ code, output, start, seconds: (Date.now() - start) / 1000 });
+      else resolve({ code, output, start, seconds: (now() - start) / 1000 });
     });
   });
 }
@@ -186,15 +186,15 @@ function removeCopy(copy, name, log) {
 }
 
 // Starts one run in a copy of its own and gives its line, or null when no test ran.
-async function startRun(run, { commands, prepare, shared }, { root, log }) {
+async function startRun(run, { commands, prepare, shared }, { root, log, now }) {
   const group = groupOf(run);
-  const env = environmentOf(root);
   const copy = copyOf(root);
+  const context = { cwd: copy, env: environmentOf(root), now };
   try {
     if (shared[group]) log(`${run.name}: one at a time on a machine (${shared[group]})`);
     // The containers of the other two groups install their packages themselves.
-    if (!['e2e', 'visual'].includes(group) && (await execute(prepare, copy, env)).code !== 0) return null;
-    const { code, output, start, seconds } = await execute(commandOf(run, commands, copy), copy, env);
+    if (!['e2e', 'visual'].includes(group) && (await execute(prepare, context)).code !== 0) return null;
+    const { code, output, start, seconds } = await execute(commandOf(run, commands, copy), context);
     if (RAN[group] && !RAN[group].test(output)) return null;
     return lineOf(run, start, seconds, os.cpus().length, code === 0);
   } finally {
@@ -239,14 +239,14 @@ async function startStack(runs, definition, context) {
 }
 
 // What startStack does while it holds the lock.
-async function runOnStack(runs, { stack }, { root, log, report }) {
-  const env = environmentOf(root);
+async function runOnStack(runs, { stack }, { root, log, now, report }) {
   const copy = copyOf(root);
+  const context = { cwd: copy, env: environmentOf(root), now };
   const cores = os.cpus().length;
   const setup = { name: SETUP, start: null, seconds: 0, isPassed: true };
   // Everything but the tests of a run is time of the setup.
   const prepare = async (command) => {
-    const { code, start, seconds } = await execute(command, copy, env);
+    const { code, start, seconds } = await execute(command, context);
     setup.start ??= start;
     setup.seconds += seconds;
     return code === 0;
@@ -282,7 +282,7 @@ async function runOnStack(runs, { stack }, { root, log, report }) {
         report(run, null);
         continue;
       }
-      const { code, output, start, seconds } = await execute(commandOf(run, { e2e: stack.tests }, copy), copy, env);
+      const { code, output, start, seconds } = await execute(commandOf(run, { e2e: stack.tests }, copy), context);
       report(run, RAN.e2e.test(output) ? lineOf(run, start, seconds, cores, code === 0) : null);
     }
   } finally {
@@ -394,12 +394,13 @@ async function main(args, { root = ROOT, log = console.log, now = Date.now } = {
   for (const run of started) {
     // The runs on the stack all start at the place of the first of them.
     if (isOnStack(run)) {
-      if (!hasStack) await startStack(started.filter(isOnStack), definition, { root, log, report });
+      if (!hasStack) await startStack(started.filter(isOnStack), definition, { root, log, now, report });
       hasStack = true;
       continue;
     }
     const isOnGithub = run.command?.startsWith('gh workflow run ');
-    report(run, isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log }), isOnGithub);
+    const line = isOnGithub ? tryReadRun(run, root, log) : await startRun(run, definition, { root, log, now });
+    report(run, line, isOnGithub);
   }
   if (isRed) return 1;
   return isMissing ? 2 : 0;

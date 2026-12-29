@@ -17,13 +17,13 @@ const START = path.join(__dirname, 'start.js');
 for (const name of ['E2E_API_REPO', 'E2E_WALLET_API_REPO', 'E2E_FRONT_API_REPO']) delete process.env[name];
 
 const SETUP = { name: 'e2e/stack setup', command: 'node scripts/test-runs/start.js "e2e/stack setup"' };
-// What the stand-in of the stack (stack.sh) does on a file of the repository: `up-fails`, `slow-up` (1 s), `broken`
-// (the next check fails once), `reset-fails`, `down-fails` (the next down fails once) and `slow-down` (the down names
-// its directory in `copy`, says `going down` and waits until it is stopped). Every step it takes is a line of `calls`,
-// and so is each call of e2e.sh with its files.
+// What the stand-in of the stack (stack.sh) does on a file of the repository: `up-fails`, `clock` (the clock of a test in
+// milliseconds, which the up puts to 1000), `broken` (the next check fails once), `reset-fails`, `down-fails` (the next
+// down fails once) and `slow-down` (the down names its directory in `copy`, says `going down` and waits until it is
+// stopped). Every step it takes is a line of `calls`, and so is each call of e2e.sh with its files.
 const STACK = `echo "$1" >> "$ROOT/calls"
 case "$1" in
-  up) if [ -e "$ROOT/up-fails" ]; then exit 1; fi; if [ -e "$ROOT/slow-up" ]; then sleep 1; fi ;;
+  up) if [ -e "$ROOT/up-fails" ]; then exit 1; fi; if [ -e "$ROOT/clock" ]; then echo 1000 > "$ROOT/clock"; fi ;;
   healthy) if [ -e "$ROOT/broken" ]; then rm "$ROOT/broken"; exit 1; fi ;;
   reset) if [ -e "$ROOT/reset-fails" ]; then exit 1; fi ;;
   down)
@@ -336,12 +336,19 @@ test('the e2e runs of a call share one stack: up once, each run its tests alone,
     { name: 'e2e/b', files: ['b.spec.ts', 'shared/c.spec.ts'] },
     SETUP,
   ];
-  const { root, start, lines, list, calls } = repository(t, runs);
-  fs.writeFileSync(path.join(root, 'slow-up'), '');
+  const { root, lines, list, calls } = repository(t, runs);
+  // A clock that only the steps move: the up takes 1 s, the tests of e2e/a 2 s and those of e2e/b 4 s.
+  const clock = path.join(root, 'clock');
+  fs.writeFileSync(clock, '0');
+  const began = Date.now();
+  const now = () => began + Number(fs.readFileSync(clock, 'utf8'));
   const tests = `echo "tests $*" >> ${root}/calls; pwd >> ${outside}/copies; echo "  1 passed"`;
-  fs.writeFileSync(path.join(root, 'e2e.sh'), `${tests}; case "$1" in *b.spec.ts) exit 1 ;; esac`);
+  fs.writeFileSync(
+    path.join(root, 'e2e.sh'),
+    `${tests}; case "$1" in *b.spec.ts) echo 7000 > ${clock}; exit 1 ;; *) echo 3000 > ${clock} ;; esac`,
+  );
   // Every run is due; a red one makes the call red.
-  assert.equal(await start(), 1);
+  assert.equal(await main([], { root, log: (line) => lines.push(line), now }), 1);
   assert.deepEqual(calls(), [
     'up',
     'healthy',
@@ -353,13 +360,12 @@ test('the e2e runs of a call share one stack: up once, each run its tests alone,
     'down',
   ]);
   const [a, b, setup, buy] = list();
-  // The time of the slow up is the setup's alone.
   assert.match(a, /^e2e\/a,.*,pass,$/);
   assert.match(b, /^e2e\/b,.*,fail,$/);
   assert.match(setup, /^e2e\/stack setup,.*,pass,$/);
   assert.match(buy, /^jest\/buy,.*,pass,$/);
-  assert.ok(secondsOf(a) < 0.9 && secondsOf(b) < 0.9, `${a} ${b}`);
-  assert.ok(secondsOf(setup) >= 1, setup);
+  // The time of a run is that of its tests, and the time of the up is the setup's alone.
+  assert.deepEqual([a, b, setup, buy].map(secondsOf), [2, 4, 1, 0]);
   assert.equal(lines[0], 'e2e/stack setup: brings the stack up once for 2 e2e runs');
   assert.ok(lines.some((line) => /^test-run \S+ \d+\.\d{3} \d+ pass e2e\/stack setup$/.test(line)));
   // One copy of the repository for the stack, removed at the end.
@@ -429,15 +435,24 @@ test('a stack that does not come up runs no test, its setup is red, and it still
 
 // The other run holds the lock with flock itself; without flock there is no lock to wait for ('without flock …' below).
 test('the wait for the lock of the stack is no part of any time', { skip: !HAS_FLOCK && 'no flock' }, async (t) => {
-  const { root, start, lines, list } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }, SETUP]);
+  const { root, lines, list } = repository(t, [{ name: 'e2e/a', files: ['a.spec.ts'] }, SETUP]);
   const lock = path.join(root, 'stack.lock');
-  // Another run holds the lock for 1.5 s.
-  const other = spawn('flock', [lock, 'sh', '-c', 'echo held; sleep 1.5'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  // Another run holds the lock until its input ends.
+  const other = spawn('flock', [lock, 'sh', '-c', 'echo held; read -r _'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  t.after(() => other.stdin.end());
   await new Promise((resolve) => other.stdout.once('data', resolve));
-  assert.equal(await start('e2e/a'), 0);
   const waiting = 'e2e/stack setup: Another run holds the stack on this machine; waiting for it to end...';
+  // A clock that only the wait for the lock moves, by 1.5 s; then the other run ends.
+  let time = Date.now();
+  const log = (line) => {
+    lines.push(line);
+    if (line !== waiting) return;
+    time += 1500;
+    other.stdin.end();
+  };
+  assert.equal(await main(['e2e/a'], { root, log, now: () => time }), 0);
   assert.ok(lines.includes(waiting), lines.join('\n'));
-  for (const row of list()) assert.ok(secondsOf(row) < 1.4, row);
+  assert.deepEqual(list().map(secondsOf), [0, 0]);
 });
 
 test('a lock that cannot be taken starts nothing', async (t) => {
