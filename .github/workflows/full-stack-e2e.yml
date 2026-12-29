@@ -981,6 +981,8 @@ jobs:
         working-directory: e2e-stack
         env:
           SWITCH_SET: ${{ inputs.switch_set }}
+          # With SHARDS (env of this file): the script fails on a shard whose blob report did not arrive.
+          SHARDS_DIR: ../shards
         run: |
           set -euo pipefail
           if [ ! -f scripts/switch-report.mjs ]; then

@@ -18,7 +18,9 @@
  * as unavailable), a link to Waystone says that it is not available, the page asks wallet-api's live Waystone routes for
  * nothing, and wallet-api holds no address and no grant for the account. The registration cases prove the same instead
  * while wallet-api does not serve what they need (waystoneServed, recorded on the case): its feature waystoneRegtest,
- * its network Waystone, or walletSettings, which stores the mode Testnet.
+ * its network Waystone, or walletSettings, which stores the mode Testnet. Where wallet-api offers nothing on Mainnet, the
+ * wallet shows Testnet by itself (opensOnTestnet): the registration then needs no walletSettings, and a run that cannot
+ * offer Waystone shows its row and its Receive page as unavailable instead of refusing the link.
  *
  * Every case runs for a PRF wallet, a password wallet (a passkey without PRF) and an e-mail and password account
  * (CONTRIBUTING.md, "Password wallets are equal to PRF wallets" and "E-mail and password account"): the package derives
@@ -83,7 +85,9 @@ import { openInApp } from './fixtures/business-history';
 import {
   depositAddress,
   enterTestnet,
+  expectTestnet,
   historyRows,
+  opensOnTestnet,
   switchExpertModeOn,
   testnetNetworks,
   testnetRow,
@@ -299,8 +303,9 @@ async function accountOffered(page: Page, kind: Kind, name: string): Promise<boo
 
 /**
  * Whether wallet-api in DEV serves what the registration needs, followed and recorded: its live Waystone routes
- * (waystoneRegtest), its network Waystone (a switch of its own) and the stored mode Testnet (walletSettings). What is off
- * refuses its route, which this proves; the case then proves that Waystone is out of reach (expectWaystoneOutOfReach).
+ * (waystoneRegtest), its network Waystone (a switch of its own) and the mode Testnet, stored (walletSettings) or shown by
+ * itself (opensOnTestnet). What is off refuses its route, which this proves; without what the registration needs the case
+ * proves that Waystone is out of reach (expectWaystoneOutOfReach).
  */
 async function waystoneServed(): Promise<boolean> {
   const features = await walletApiFeatures('dev');
@@ -313,7 +318,13 @@ async function waystoneServed(): Promise<boolean> {
   if (waystone && !network) {
     expect(await walletApiAsk('GET', `${LIVE}account`, 'dev')).toEqual({ status: 403, code: 'WalletNetworkDisabled' });
   }
-  return network && settings;
+  return network && (settings || (await opensOnTestnet()));
+}
+
+/** Testnet of the new wallet: chosen in the settings while wallet-api stores the mode, else shown by itself. */
+async function openTestnet(page: Page): Promise<void> {
+  if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) await enterTestnet(page);
+  else await expectTestnet(page, await testnetNetworks());
 }
 
 /**
@@ -339,16 +350,24 @@ async function expectWaystoneOutOfReach(page: Page, kind: Kind): Promise<void> {
       await page.keyboard.press('Escape');
       await expect(settings).toHaveCount(0);
 
-      // A link to Waystone inside the app: the page has read wallet-api's networks, names Waystone and refuses it.
+      // A link to Waystone inside the app: the page has read wallet-api's networks, names Waystone and refuses it. On a
+      // wallet that shows Testnet by itself with Waystone among its networks, the page opens and says it is unavailable.
+      const shown = (await opensOnTestnet()) && (await testnetNetworks()).includes('waystone');
       await openInApp(page, '/wallet/receive?network=waystone');
-      await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
-        'Waystone is not available for this wallet right now.',
-        { timeout: 60_000 },
-      );
+      if (shown) {
+        await expect(page.getByTestId('passkey-deposit-unavailable')).toBeVisible({ timeout: 60_000 });
+        await expect(page.getByTestId('passkey-deposit-network')).toHaveText('Waystone');
+      } else {
+        await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
+          'Waystone is not available for this wallet right now.',
+          { timeout: 60_000 },
+        );
+      }
       await expect(page.getByTestId('passkey-receive-address')).toHaveCount(0);
       await openInApp(page, '/wallet');
       await expectDesk(page);
-      await expect(testnetRow(page, 'waystone')).toHaveCount(0);
+      if (shown) await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
+      else await expect(testnetRow(page, 'waystone')).toHaveCount(0);
       if (testSwitch('walletExpertMode')) {
         if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
           // Where wallet-api offers the network Waystone, the build is what allows none: Testnet names it, unavailable,
@@ -417,7 +436,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
             await openWalletAt(page, ORIGIN);
             wallet = await createWallet(page, kind, device, `E2E Waystone registration ${kind}`);
             // Settings -> Expert mode -> Testnet: Waystone's row opens the wallet's Waystone and registers.
-            await enterTestnet(page);
+            await openTestnet(page);
 
             // The first registration fails at wallet-api's database: Waystone's row says so and offers Try again; it is
             // not ready, and wallet-api stored nothing.
@@ -507,7 +526,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       // configuration, not by the state of an earlier case; its start stops at the read, so nothing is registered.
       await openWalletAt(page, ORIGIN);
       const { accountId, email } = await createWallet(page, kind, device, `E2E Waystone hard cut ${kind}`);
-      await enterTestnet(page);
+      await openTestnet(page);
       // The visible state while the network cannot be reached: the row's notice with Try again, not ready, no grant in
       // the history. wallet-api was only read (503), never asked to register, and wrote no address and no grant.
       await expect(row).toContainText(NODE_UNAVAILABLE, { timeout: 60_000 });
