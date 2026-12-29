@@ -26,13 +26,15 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 The api service in `compose.yml` sets
-`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence`
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence`
 (it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
 (DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
 `SupportDebug`, `PaymentLinkPayment` and `RealUnitCustomerExport` (the customer export of the RealUnit compliance page)
 are request-path gates, not jobs. `Lightning` opens the Lightning request
 gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` runs
-one job: every minute it fills the pool of per-quote EVM payment addresses. `FiatBalance` is the request gate of the
+one job: every minute it fills the pool of per-quote EVM payment addresses. `BuyFiatOutput` is the payout step of a
+sale, without which the API offers a payment link on a sell route no quote; it runs no job here, because its steps
+belong to the jobs of `BuyFiat`, which stays off. `FiatBalance` is the request gate of the
 fiat balance routes under `/v1/fiatBalance` (it needs the DFX API's feature `fiatBalance`) and also runs their minute
 jobs, which find nothing to credit or pay out, because no spec funds a balance. `KycTaxResidence` is the request side
 of the tax self-certification (the KYC step `TaxResidence` in the ladder, its data routes and the quote gate; it needs

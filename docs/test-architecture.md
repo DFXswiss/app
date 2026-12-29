@@ -468,9 +468,10 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` case also checks that another owner's Lightning route
   without it is not recognized. A green run does not prove how staff set it, that a route stays hidden without it on
   `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
-- **No payment is settled through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The `Lightning` process is on
-  in the stack (`e2e-stack/compose.yml`), so a payment link's quote has its Lightning method and the `/pl` cases of
-  `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with its quote; the block "Payment links: EVM
+- **No payment is settled through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The processes `Lightning`
+  and `BuyFiatOutput` are on in the stack (`e2e-stack/compose.yml`), so a payment link on a sell route has a quote and
+  the `/pl` cases of `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with it, by its priced Ethereum
+  method: the API's `loc` environment sells no Lightning, so the quote lists no Lightning method; the block "Payment links: EVM
   payment to the own address of the quote" drives the EVM payment details and the in-app wallet. The `/pl/pos` case
   with an access key creates a payment on the terminal and cancels it there, with the API's first answer about pending
   payments held back until then. The jobs that confirm and forward payments stay off. A green run proves nothing about a
@@ -3234,7 +3235,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
   risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, the payment-link processes
   and the fiat balance process of the "Known gaps" entry below, and permits the request side of the tax
-  self-certification, which stays off outside its own spec (same entry) (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence`, set for the api service in
+  self-certification, which stays off outside its own spec (same entry) (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -3781,8 +3782,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   factory writes the first. The API runs with its `loc` stand-ins for the Alchemy address watching, the EVM chain
   node (in-process JSON-RPC, which answers every `balanceOf` with one million tokens, the coin balance of an unfunded
   account with 0 and knows no transaction the browser's wallet sends) and the payment-link fees (declared in the
-  backend's `docs/test-reality`), and `e2e-stack/compose.yml` opens the processes PaymentLinkPayment, Lightning and
-  PaymentAddressPool. The API records every report of a wallet's account unless its node shows that it cannot be the
+  backend's `docs/test-reality`), and `e2e-stack/compose.yml` opens the processes PaymentLinkPayment, Lightning,
+  PaymentAddressPool and BuyFiatOutput. The API records every report of a wallet's account unless its node shows that it cannot be the
   account's transfer, and answers `Sent` for a recorded report; the stand-in knows no transaction the injected wallet
   answers, so every report of a real Pay is recorded unproven (`provenDate` null; the API checks it again later). A
   green run proves, through the real frontend, API and Postgres, that pay to address shows the address the API
@@ -4813,14 +4814,14 @@ All seven points below concern the full-stack harness.
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **On the shared API no layer verifies a payment end to end.** For the `api` service and its database `db`, which
   every spec but the payment chain uses (and the further API processes share), the harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!BuyFiatOutput,!RealUnitCustomerExport,!FiatBalance,!KycTaxResidence` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
   there — every process-gated cron job but the payment address pool and the fiat balance jobs — so on that API the
   processing chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
-  Nine processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
+  Eleven processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
   risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
   `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`, `RealUnitCustomerExport` only
@@ -4831,7 +4832,9 @@ All seven points below concern the full-stack harness.
   `Lightning` opens the Lightning request gates and client (its jobs also need `PayInRegistration`, which stays off);
   `PaymentAddressPool` runs one job, every minute, that fills the pool of per-quote EVM payment addresses (the API's
   loc stand-in watches them in place of Alchemy). It is not part of the processing chain: no pay-in, payout or
-  booking runs, so the processing chain stays off on that API; no payment-link payment is settled. `FiatBalance` opens the
+  booking runs, so the processing chain stays off on that API; no payment-link payment is settled. `BuyFiatOutput` is the
+  payout step of a sale: the API offers a payment link on a sell route no method, so no quote, while it is off
+  (DFXswiss/backend#7310). It runs no job there: its steps belong to the jobs of `BuyFiat`, which stays off. `FiatBalance` opens the
   request gate of the fiat balance routes under `/v1/fiatBalance` (`e2e-stack/specs/fiat-balance.spec.ts`; it needs the
   DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
   one, so no fiat balance order is executed. One more, `KycTaxResidence`, is permitted by the list and switched off at
