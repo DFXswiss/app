@@ -86,6 +86,7 @@ import {
 } from './run-wallet';
 import {
   allowedEntry,
+  answerBegun,
   blockedReason,
   CONNECT_ATTEMPT_MS,
   CONNECTIONS_PER_HOST,
@@ -584,6 +585,9 @@ function passOnce(
     let connected: number | null = null;
     let sent: number | null = null;
     let reused = false;
+    // The bytes of the answer that came on the connection since this request got it, also of headers never ended
+    // (answerBegun).
+    let answerBytes = 0;
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
     // A new connection opens inside this call (the kept agent opens its connections inside `allow` too, keptAgent), so
     // the Node guard lets exactly it pass. The addresses the host cannot reach are left out (guardLookup), every address
@@ -668,8 +672,15 @@ function passOnce(
     );
     outgoing.on('socket', (socket) => {
       // A kept connection is open already and opens nothing: its connect time stays null (nobody measured one). Also
-      // one a queued request gets as it is freed, which Node's reusedSocket does not mark (socketUsedBefore).
-      reused = socketUsedBefore(socket);
+      // one a queued request gets as it is freed, which Node's reusedSocket does not mark (socketUsedBefore), and one
+      // Node opened for a queued request that ended before it got it, which only reusedSocket marks. socketUsedBefore
+      // comes first, so every connection is marked.
+      reused = socketUsedBefore(socket) || outgoing.reusedSocket;
+      const counted = (chunk: Buffer): void => {
+        answerBytes += chunk.length;
+      };
+      socket.on('data', counted);
+      outgoing.once('close', () => socket.removeListener('data', counted));
       if (reused) {
         state.connected = true;
         return;
@@ -694,8 +705,10 @@ function passOnce(
     outgoing.on('close', () => clearTimeout(deadline));
     outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${limit} ms`)));
     outgoing.on('error', (error) => {
-      // The server's close of a kept connection before any answer is marked, so passOn can send a read once more.
-      const closed = keptConnectionClosed(reused, state.status !== null, error);
+      // The server's close of a kept connection before any byte of an answer is marked, so passOn can send a read once
+      // more; a close after part of an answer (a 503 cut in its headers) never is.
+      const begun = answerBegun(state.status, answerBytes);
+      const closed = keptConnectionClosed(reused, begun, error);
       reject(closed === undefined ? error : Object.assign(error, { keptConnectionClosed: closed }));
     });
     if (body && body.length > 0) outgoing.end(body);

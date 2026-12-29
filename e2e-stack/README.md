@@ -970,8 +970,9 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
     request a dev run opened about 1530 connections, up to 34 at once, of which 9 to 33 lost their SYNs for seconds.
     Only reads (GET, HEAD, OPTIONS) that ask for no event stream go out on a kept connection (`keepsConnection`); a
     write and an event stream open one of their own. A read whose kept connection the server had closed before any
-    answer is sent once more on a new connection, as a browser does, and its line says so; a request on a new
-    connection, a timeout and every other error are never sent again (`keptConnectionClosed`). A kept connection
+    byte of an answer is sent once more on a new connection, as a browser does, and its line says so; a request on a
+    new connection, one with part of an answer (a 503 cut in its headers), a timeout and every other error are never
+    sent again (`keptConnectionClosed`, `answerBegun`). A kept connection
     opens nothing, so the `connect_ms` of its line is null, and its `total_ms` includes the time the request waited
     for a free one. The reporter's two version reads open one connection each.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks

@@ -29,6 +29,7 @@ import {
 import {
   ALLOWED_LOCAL_MODULES,
   allowedEntry,
+  answerBegun,
   checkAllowedList,
   checkEnvironmentSpecs,
   checkTestEnvironments,
@@ -1233,6 +1234,60 @@ test.describe('the run and its log', () => {
       agent.destroy();
       await new Promise((resolve) => server.close(resolve));
     }
+  });
+
+  test('a kept connection closed before any byte of the answer is sent once more; one closed in a 503 never', async () => {
+    // A server that answers the first read of a connection and closes it at the second: silently, or after the start
+    // of a 503 status line that never ends.
+    const outcome = async (cut: string): Promise<string | undefined> => {
+      const server = net.createServer((socket) => {
+        let requests = 0;
+        socket.on('data', (chunk) => {
+          requests += chunk.toString().split('\r\n\r\n').length - 1;
+          if (requests === 1) socket.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok');
+          else socket.end(cut, () => socket.destroy());
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+      const { port } = server.address() as net.AddressInfo;
+      // As passOnce does: whether the connection was used before, and the answer's bytes since the read got it.
+      const read = (): Promise<string | undefined> =>
+        new Promise((resolve) => {
+          let reused = false;
+          let answerBytes = 0;
+          let status: number | null = null;
+          const request = http.get({ host: '127.0.0.1', port, agent }, (response) => {
+            status = response.statusCode ?? 0;
+            response.resume();
+            response.on('end', () => resolve('answered'));
+          });
+          request.on('socket', (socket) => {
+            reused = socketUsedBefore(socket);
+            const counted = (chunk: Buffer): void => {
+              answerBytes += chunk.length;
+            };
+            socket.on('data', counted);
+            request.once('close', () => socket.removeListener('data', counted));
+          });
+          request.on('error', (error) => {
+            const closed = keptConnectionClosed(reused, answerBegun(status, answerBytes), error);
+            resolve(`${closed ?? 'not sent again'}, ${answerBytes} bytes`);
+          });
+        });
+      try {
+        expect(await read()).toBe('answered');
+        return await read();
+      } finally {
+        agent.destroy();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    };
+    expect(await outcome('')).toBe('code ECONNRESET, 0 bytes');
+    // The 17 bytes of the cut status line count: the 503 is never hidden by a second attempt.
+    expect(await outcome('HTTP/1.1 503 Serv')).toBe('not sent again, 17 bytes');
+    expect(answerBegun(null, 0)).toBe(false);
+    expect(answerBegun(503, 0)).toBe(true);
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {

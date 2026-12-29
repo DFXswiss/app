@@ -1102,12 +1102,22 @@ export function socketUsedBefore(socket: object): boolean {
   return false;
 }
 
+/**
+ * Whether the answer to a request of the guard's client had begun: its headers were read (`status`), or any byte of
+ * the answer came on the connection since the request got it (`answerBytes`, what the connection's `data` events gave,
+ * after TLS), also part of a status line that never ended, as of a 503 the server closed in its headers. A request
+ * whose answer had begun is never sent again.
+ */
+export function answerBegun(status: number | null, answerBytes: number): boolean {
+  return status !== null || answerBytes > 0;
+}
+
 /** Node's codes of a connection the server closed. */
 const CLOSED_CODES = ['ECONNRESET', 'EPIPE', 'ECONNABORTED'];
 
 /**
  * Why a request of the guard's client may be sent once more on a new connection, or undefined: only when it went out
- * on a connection an earlier request used (`reused`, socketUsedBefore), no answer had begun, and the error is the server's close of
+ * on a connection an earlier request used (`reused`, socketUsedBefore), no byte of an answer had come (answerBegun), and the error is the server's close of
  * that connection (CLOSED_CODES). A request on a new connection, a timeout and every other error are never sent again.
  */
 export function keptConnectionClosed(reused: boolean, answerBegun: boolean, error: unknown): string | undefined {
