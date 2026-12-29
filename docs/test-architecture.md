@@ -2682,7 +2682,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Library._ The app's page uses `bitbox-api` 0.13.0. The page of the harness runs the proofs on
     `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor, bundled in the test process. One case, "limit of bitbox-api
     0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
-    turns red once that library can. It proves nothing of proof 11.
+    turns red once that library can. It proves nothing of proof 11. Every proof but proof 6 has passed; the results,
+    apart for the two libraries, are in `docs/own-key-wallets.md`, section 8.2.
   - _Simulators._ A simulator is the device's firmware with a TCP socket in place of USB, published by the maker for
     linux/amd64; `e2e-stack/compose.yml` pins each by address and SHA-256. Four instances (`bitbox02-a` to `-d`) run
     9.29.0, the lowest firmware the wallet supports and the newest one with a published simulator, and `bitbox02-old`

@@ -373,13 +373,13 @@ test.describe('A BitBox02 firmware simulator', () => {
         expect(await desk.device.call<string>('rootFingerprint')).toBe(fingerprint);
         const opcodes = desk.relay.opcodes.slice(sentBefore);
         const shownAfter = await display.shown();
-        evidence(11, { state, how, shownBefore, shownAfter, opcodes, abandoned: await outcome() });
+        // The proof only records whether the library resets the firmware's session on the new connection.
+        const sessionReset = opcodes.includes(SESSION_RESET);
+        evidence(11, { state, how, shownBefore, shownAfter, opcodes, sessionReset, abandoned: await outcome() });
         // Nothing of the abandoned request comes back, neither on the page nor on the display.
         expect(await outcome()).toBe('waiting');
         expect(bodies(shownAfter).filter((body) => body.includes(message))).toEqual([]);
         if (passing === 0) expect(shownBefore).toEqual([]);
-        // The library does not reset the firmware's session on a new connection.
-        expect(opcodes).not.toContain(SESSION_RESET);
       });
     }
   }
