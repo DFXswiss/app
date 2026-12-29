@@ -16,7 +16,9 @@
  * the build of the test switch set). Any other run declares one case per kind of wallet instead, which proves that
  * Waystone is out of reach: the settings offer Expert mode exactly while its switch is on (Testnet then names Waystone
  * as unavailable), a link to Waystone says that it is not available, the page asks wallet-api's live Waystone routes for
- * nothing, and wallet-api holds no address and no grant for the account.
+ * nothing, and wallet-api holds no address and no grant for the account. The registration cases prove the same instead
+ * while wallet-api does not serve what they need (waystoneServed, recorded on the case): its feature waystoneRegtest,
+ * its network Waystone, or walletSettings, which stores the mode Testnet.
  *
  * Every case runs for a PRF wallet, a password wallet (a passkey without PRF) and an e-mail and password account
  * (CONTRIBUTING.md, "Password wallets are equal to PRF wallets" and "E-mail and password account"): the package derives
@@ -351,8 +353,8 @@ async function expectWaystoneOutOfReach(page: Page, kind: Kind): Promise<void> {
       await expect(testnetRow(page, 'waystone')).toHaveCount(0);
       if (testSwitch('walletExpertMode')) {
         if (followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')) {
-          // Expert mode in a build that allows no Waystone: where wallet-api offers it, Testnet names it, unavailable,
-          // and starts nothing of it; where wallet-api does not, there is no row of it (enterTestnet).
+          // Where wallet-api offers the network Waystone, the build is what allows none: Testnet names it, unavailable,
+          // and starts nothing of it. Where wallet-api does not offer it, Testnet has no row of it (enterTestnet).
           const offered = await enterTestnet(page);
           if (offered.includes('waystone')) {
             await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');

@@ -2528,8 +2528,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/specs/passkey-wallet-networks-dev.spec.ts` runs on the DEV build against wallet-api with its `dev`
   profile and checks the network choice, the stored mode and links to the other mode's networks against `networks` of
   the config answer the app loads: a choice for several networks of a mode, the deposit view at once for one. It follows the switch
-  `walletExpertMode` of the switch set of the run: while that is off, Receive offers the families of the same networks,
-  the settings offer no mode, and the case ends on Mainnet. Its loc counterpart
+  `walletExpertMode` of the switch set of the run: while that is off, Receive offers the families of the same networks
+  where there is a choice (several of them, or the Ethereum address), the settings offer no mode, and the case ends on
+  Mainnet. Its loc counterpart
   `e2e-stack/specs/passkey-wallet-networks.spec.ts` checks one network on Mainnet: a build of the test switch set serves
   the regtest chain, a build of another set names Bitcoin Onchain on Receive and Send and says that it is not available.
   Its isolated cases are described under "Isolated wallet-api network profiles".
