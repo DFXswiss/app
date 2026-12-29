@@ -2681,6 +2681,24 @@ test.describe('Passkey wallet with wallet-api', () => {
 // new account as the referrer's confirmed wallet invitation.
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
 
+/**
+ * Opens a page of the wallet once more in the same tab. With the switch walletPasskeyOnOpen on, the visitor logs in with
+ * the passkey again; while it is off, a wallet that is kept (the switch walletReload and wallet-api's sessionReloadSecret,
+ * both on) opens its desk by itself. All positions are recorded.
+ */
+async function openAgain(page: Page, path: string): Promise<void> {
+  const reload = followSwitch('walletReload');
+  const kept = (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL)) && reload;
+  if (followSwitch('walletPasskeyOnOpen') || !kept) {
+    await openWallet(page, path);
+    await loginWallet(page);
+    return;
+  }
+  await ensurePasskeyPage();
+  await page.goto(`${PASSKEY_PAGE_ORIGIN}${path}${path.includes('?') ? '&' : '?'}lang=en`);
+  await expectDesk(page);
+}
+
 test.describe('Passkey wallet through an invitation link', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -2755,8 +2773,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     // Without a DFX session, the wallet opens again with the passkey, without the link: no pending invite is left, so
     // the open wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
-    await openWallet(page, '/wallet');
-    await loginWallet(page);
+    await openAgain(page, '/wallet');
     // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
     // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -2768,8 +2785,7 @@ test.describe('Passkey wallet through an invitation link', () => {
 
     // a link with another invitation is pending on the DFX API: the open wallet signs in for it
     await page.evaluate(() => window.localStorage.removeItem('dfx.authenticationToken'));
-    await openWallet(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
-    await loginWallet(page);
+    await openAgain(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(2);
     expect(signIns[1].wallet).toBe(nextWalletName);
     expect(signIns[1].inviteKey).toMatch(INVITE_KEY_FORMAT);

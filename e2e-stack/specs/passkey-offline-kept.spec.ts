@@ -76,7 +76,7 @@ import {
 import { expectWalletApiRefuses, walletApiFeatureOn } from './fixtures/password-wallet';
 import { installClock } from './fixtures/passkey-open';
 import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
-import { followAppSwitch } from './fixtures/switch-positions';
+import { followAppSwitch, IF_APP_SHELL } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable, waitForChainTip, walletApiGet } from './fixtures/wallet-api';
 
@@ -348,7 +348,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     if (glass) await expect(history.getByText('Receive', { exact: true })).toHaveCount(0);
   });
 
-  test('the app started offline under its app-shell worker asks for the passkey and removes the kept wallet, or with passkey on opening off shows it read-only; online the wallet opens again', async ({
+  test(`${IF_APP_SHELL}the app started offline under its app-shell worker asks for the passkey and removes the kept wallet, or with passkey on opening off shows it read-only; online the wallet opens again`, async ({
     page,
     context,
   }) => {

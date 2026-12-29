@@ -113,6 +113,7 @@ import {
 } from './fixtures/password-wallet';
 import { receiverAddress } from './fixtures/regtest';
 import { ENV, expectOpenOn, keptEntry, logPagesAfterFailure, openWalletOf, PAGES } from './fixtures/reload-pages';
+import { IF_APP_SHELL } from './fixtures/switch-positions';
 import {
   outgoingTransactions,
   setWalletApiReachable,
@@ -491,7 +492,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   // the switch as the switch set of the run has it.
   for (const [kind, onOpen] of WITHOUT_ANSWER_RUNS) {
     const outcome = kind === 'password kept' ? OFFLINE_KEPT : onOpen === 'on' ? OFFLINE_NOT_KEPT_ON : OFFLINE_NOT_KEPT;
-    test(`${kind}, walletPasskeyOnOpen ${onOpen}: a reload while the browser is offline shows ${outcome}`, async ({
+    test(`${IF_APP_SHELL}${kind}, walletPasskeyOnOpen ${onOpen}: a reload while the browser is offline shows ${outcome}`, async ({
       page,
       context,
     }) => {
