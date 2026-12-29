@@ -2587,9 +2587,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
   `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
-  only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. Any other run
+  only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. They follow
+  wallet-api's `waystoneWelcomeGrant` (off: the same registration, no grant in the database or the history) and the app
+  switch `walletReload` (off: nothing is restored, and the visitor signs in again, the e-mail account with its address
+  and password). Any other run
   declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet
-  then names Waystone as unavailable), a link to Waystone says that it is not available, the page asks no live Waystone
+  then names Waystone as unavailable where wallet-api offers it), a link to Waystone says that it is not available, the page asks no live Waystone
   route, and wallet-api holds no address, grant or archived address. What is
   replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition

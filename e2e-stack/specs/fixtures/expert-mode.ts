@@ -1,5 +1,8 @@
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { chooseDeskAction, backToDesk, expectDesk } from './passkey-wallet';
+import { walletApiConfig } from './wallet-api';
+
+export type TestnetNetwork = 'mutinynet' | 'waystone';
 
 /**
  * The harness builds every app with the switch set of the run; in the test switch set (src/config/features/test.json) the
@@ -29,9 +32,9 @@ export async function switchExpertModeOn(page: Page): Promise<void> {
 /**
  * Settings -> Expert mode -> Testnet, as a visitor does (DFXswiss/app#2315): each choice shows as made only once
  * wallet-api stored it (POST /v1/wallet/settings, DFXswiss/wallet-api#232); the desk then shows Testnet's one notice and
- * the asset list of Testnet's networks.
+ * the asset list of Testnet's networks. Returns those networks, as wallet-api in DEV offers them.
  */
-export async function enterTestnet(page: Page): Promise<void> {
+export async function enterTestnet(page: Page): Promise<readonly TestnetNetwork[]> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const sheet = page.getByRole('dialog', { name: 'Settings' });
   const expert = sheet.getByRole('group', { name: 'Expert mode' });
@@ -47,26 +50,45 @@ export async function enterTestnet(page: Page): Promise<void> {
   });
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
-  await expectTestnet(page);
+  const offered = await testnetNetworks();
+  await expectTestnet(page, offered);
+  return offered;
+}
+
+/** The test networks wallet-api in DEV offers: `networks` of its GET /v1/wallet/config, in the order the app lists them. */
+export async function testnetNetworks(): Promise<readonly TestnetNetwork[]> {
+  const { networks } = (await walletApiConfig('dev')) as { networks?: Record<string, unknown> };
+  if (!networks) throw new Error('GET /v1/wallet/config of wallet-api dev names no networks');
+  const offered: TestnetNetwork[] = [];
+  if (networks.BitcoinMutinynet === true) offered.push('mutinynet');
+  if (networks.Waystone === true) offered.push('waystone');
+  return offered;
 }
 
 /**
- * The desk on Testnet: the one Testnet notice and the one asset list with exactly the test networks wallet-api offers
- * (`networks` of GET /v1/wallet/config: Mutinynet where BitcoinMutinynet is true, Waystone where Waystone is), in
- * their order; no Waystone section of its own. The harness's wallet-api decides which ones; Waystone is one of them in
- * every case that calls this.
+ * The desk of an account that chose Testnet: the one Testnet notice and the one asset list with exactly the `offered` test
+ * networks, in their order; no Waystone section of its own. Where wallet-api offers no test network, the wallet shows
+ * Mainnet (offeredMode of passkey-network-mode.ts): no notice and no row of a test network.
  */
-export async function expectTestnet(page: Page): Promise<void> {
+export async function expectTestnet(page: Page, offered: readonly TestnetNetwork[]): Promise<void> {
+  if (offered.length === 0) {
+    await expectDesk(page);
+    await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(0);
+    for (const network of ['mutinynet', 'waystone'] as const) await expect(testnetRow(page, network)).toHaveCount(0);
+    return;
+  }
   await expect(page.getByTestId('passkey-testnet-notice')).toHaveCount(1, { timeout: 60_000 });
   const rows = page.getByRole('region', { name: 'Your assets' }).getByTestId('passkey-asset-row');
-  await expect(rows.last()).toHaveAttribute('data-network', 'waystone', { timeout: 60_000 });
-  const networks = await rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network')));
-  expect([['waystone'], ['mutinynet', 'waystone']]).toContainEqual(networks);
+  await expect
+    .poll(() => rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-network'))), {
+      timeout: 60_000,
+    })
+    .toEqual(offered);
   await expect(page.getByTestId('waystone')).toHaveCount(0);
 }
 
 /** The row of a network in the one asset list of Testnet (data-state: loading, ready, unavailable or error). */
-export function testnetRow(page: Page, network: 'mutinynet' | 'waystone'): Locator {
+export function testnetRow(page: Page, network: TestnetNetwork): Locator {
   return page.locator(`[data-testid="passkey-asset-row"][data-network="${network}"]`);
 }
 
