@@ -327,8 +327,10 @@ export async function createSparkInvoice(
 export async function openSparkAddress(page: Page): Promise<string> {
   const receive = await openSparkReceive(page);
   const choice = receive.getByRole('button', { name: 'Spark address', exact: true });
-  if ((await choice.count()) > 0) await choice.click();
   const request = receive.getByTestId('passkey-spark-receive-request');
+  // Before the Spark session is open the page shows neither.
+  await expect(choice.or(request).first()).toBeVisible({ timeout: 120_000 });
+  if (await choice.isVisible()) await choice.click();
   await expect(request).toBeVisible({ timeout: 120_000 });
   return (await request.getAttribute('aria-label')) ?? '';
 }
@@ -488,8 +490,12 @@ export async function scanEnd(page: Page, timeout = 120_000): Promise<{ view: st
 
 export type SparkSendFacts = {
   id: string;
+  /** What the device asked wallet-api to pay: the destination, and the amount where the destination names none. */
+  destination: string;
+  amount_sats: string | null;
   status: string;
   error_code: string | null;
+  /** The amount and fee of the prepared send. */
   amount_sat: string | null;
   fee_sat: string | null;
   signed_at: string | null;
@@ -499,7 +505,8 @@ export type SparkSendFacts = {
 /** The send requests of an account, oldest first, without their package, signature and target. */
 export async function sparkSends(accountId: string): Promise<SparkSendFacts[]> {
   return walletDb<SparkSendFacts>(
-    `SELECT id::text, status, error_code, amount_sat::text, fee_sat::text, signed_at::text, published_at::text
+    `SELECT id::text, destination, amount_sats::text, status, error_code, amount_sat::text, fee_sat::text,
+            signed_at::text, published_at::text
        FROM spark_send_request WHERE wallet_account_id = $1 ORDER BY created_at`,
     [accountId],
     SPARK_ENV,

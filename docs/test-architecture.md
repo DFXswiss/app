@@ -2104,8 +2104,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   the lookup, and pays them while it is on. Cases 2, 7 and 11 to 20 skip for none of them: while
   the spark family, `destinationCheck` or the network Lightning is off, cases 11 to 19 prove that a scanned invoice is refused, case 20 a pasted and an entered one, case 7 (also while the
   LNURL lookup is off) a Lightning address and an LNURL-pay, and all that no Lightning payment starts; while only the network Spark is off, cases 2, 16 and 18 prove it for a Spark address. While only the network
-  Lightning is off, cases 2 and 16 also prove that the payment to a Spark address starts (case 16 beside its held check); it is
-  not paid, because no wallet can receive money without an invoice. Case 2 proves that a BIP-21 code with an address goes on-chain only while `destinationCheck` is
+  Lightning is off, cases 2 and 16 also prove that wallet-api takes the payment to a Spark address (case 16 beside its held check); it ends
+  unsigned for want of money, because the faucet, which pays only invoices, can bring the payer none, so no offer is proved there. Case 2 proves that a BIP-21 code with an address goes on-chain only while `destinationCheck` is
   off; with only the spark family or the network Lightning off it accepts the amount screen or a refusal. While the account of case 14
   (`passwordWallet` of the app, `emailPasswordLogin`) or of case 17 (`passwordWallet` of the app and of wallet-api) is off,
   that case scans nothing and proves only that the build offers no such account. While `walletLiveUpdates` of the app is

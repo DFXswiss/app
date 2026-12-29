@@ -59,9 +59,10 @@ import { TEST_VALUE_HINT } from './passkey-wallet-card';
 // /v1/wallet/destination); this screen lets the Spark wallet of the package pay that answer (`sendDestination` of
 // useSparkWallet) on Continue, and shows its stages: the prepared amount, fee and total the user confirms, then the
 // signature and the final status. Only with a package that has `cancelSend`, a payment whose amount the answer names is
-// prepared by itself, and one left before that confirmation is cancelled. It decodes no invoice, converts no amount and
-// decides nothing about a payment: an amount in fiat goes to wallet-api as typed (`amountFiat`), which converts it,
-// and only `mayPayAgain` of the package's result allows a new payment. Without a destination the view shows the
+// prepared by itself, and one left before that confirmation is cancelled. Of a scanned invoice it reads only the expiry,
+// with the package's decoder (`scannedInvoiceExpiresAt`), for a confirm step whose offer names none. It converts no
+// amount and decides nothing about a payment: an amount in fiat goes to wallet-api as typed (`amountFiat`), which
+// converts it, and only `mayPayAgain` of the package's result allows a new payment. Without a destination the view shows the
 // unfinished payments wallet-api lists (passkey-spark-open.tsx) and goes on with one of them. Of a payment the device
 // keeps only the package's record of what the user started here (`sendRecords` of wallet-client.ts; CONTRIBUTING.md,
 // "The device never stores wallet data", item 4), until the payment ends, the sign-out, or a week at the latest.
