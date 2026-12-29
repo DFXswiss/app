@@ -4486,7 +4486,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   file of the shell, `off` is `a` with `pwaAppShell` off in the switch set of the run. A green run proves the update between
   two builds of one commit that differ in the main script, the worker and one split chunk; it does not prove the update
   between two real releases, whose code differs in more places, or what a rollback to a deployment from before the
-  worker does to an installed worker; the way back the cases prove is a build with the switch off.
+  worker does to an installed worker; the way back the cases prove is a build with the switch off. With a switch set
+  that has `pwaAppShell` off no build brings a worker: the cases then prove only that, and no update.
 - **The offline cases of `pwa-update.spec.ts` and `pwa-main-app.spec.ts` take the network away twice.** Chromium's
   offline mode (`context.setOffline`) does not reach the browser's own update check of the worker script, so
   `whileOffline` (`e2e-stack/specs/fixtures/pages-host.ts`) also has `frontend-pages` end every connection unanswered.

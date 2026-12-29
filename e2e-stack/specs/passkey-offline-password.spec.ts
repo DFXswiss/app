@@ -207,6 +207,8 @@ test.describe('Offline view of a password wallet', () => {
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password kept', true))) return;
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    // The desk shows before its first load has ended; the last state it can show offline is that of a finished load.
+    await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
     // The copy on the device lies beside the reload entry: exactly one while walletReload is on, none while it is off.
     if (reload) await expect.poll(() => displayCopies(page), { timeout: 30_000 }).toBe(1);
@@ -265,9 +267,9 @@ test.describe('Offline view of a password wallet', () => {
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password not kept', false))) return;
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
     expect(await displayCopies(page)).toBe(0);
-    await reloadData(page);
     expect(await keptDisplayCopy(page)).toBeUndefined();
 
     // The open wallet keeps its last state in memory: offline it shows read-only, and nothing is written to the device.

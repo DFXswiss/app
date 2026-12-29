@@ -656,6 +656,7 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
     : 'opens the kept wallet (switch walletPasskeyOnOpen off)';
   test(`a reload keeps the open wallet; a closed and reopened tab ${reopenedTab}`, async ({ page, context }) => {
     test.setTimeout(300_000);
+    followSwitch('walletReload');
     const passkeyOnOpen = followSwitch('walletPasskeyOnOpen');
     const { origin, accountId, address } = await openNewEmailWallet(page);
     const signIns = countPasskeySignIns(page);
