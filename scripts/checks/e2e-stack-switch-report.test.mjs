@@ -25,7 +25,7 @@ const caseOf = (title, followed, status = 'expected', more = []) => ({
   ],
 });
 
-function run(set, specs) {
+function run(set, specs, shards) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-report-'));
   try {
     for (const [name, content] of Object.entries(SETS))
@@ -33,9 +33,16 @@ function run(set, specs) {
     const report = { suites: [{ title: 'a.spec.ts', file: 'a.spec.ts', suites: [{ title: 'group', specs }] }] };
     fs.writeFileSync(path.join(dir, 'report.json'), JSON.stringify(report));
     const summary = path.join(dir, 'summary.md');
+    // The downloaded artifacts of the shards: per shard the files of its blob report, or none.
+    for (const [index, files] of (shards?.files ?? []).entries()) {
+      const blobs = path.join(dir, 'shards', `e2e-shard-${index + 1}`, 'blob-report');
+      if (files) fs.mkdirSync(blobs, { recursive: true });
+      for (const file of files ?? []) fs.writeFileSync(path.join(blobs, file), '');
+    }
+    const shardEnv = shards ? { SHARDS_DIR: path.join(dir, 'shards'), SHARDS: shards.count } : {};
     const { status, stdout } = spawnSync(process.execPath, [script, path.join(dir, 'report.json'), set, dir], {
       encoding: 'utf8',
-      env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary },
+      env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary, ...shardEnv },
     });
     assert.equal(fs.readFileSync(summary, 'utf8'), stdout);
     return { status, stdout };
@@ -95,6 +102,22 @@ test('the switch report lists a shared case skipped while its app switch is off,
   const alone = run('prd', [shared]);
   assert.equal(alone.status, 1, alone.stdout);
   assert.ok(alone.stdout.includes('no case followed differs (off in prd), in which the sets differ'), alone.stdout);
+});
+
+test('the switch report fails when a shard delivered no blob report', () => {
+  const specs = [caseOf('one', ['differs=on'])];
+  const blob = ['report-1.zip'];
+  const whole = run('test', specs, { count: '2', files: [blob, blob] });
+  assert.equal(whole.status, 0, whole.stdout);
+  for (const files of [[blob], [blob, undefined], [blob, []], [blob, ['report.jsonl']]]) {
+    const { status, stdout } = run('test', specs, { count: '2', files });
+    assert.equal(status, 1, stdout);
+    const line = '- shard 2 of 2 delivered no blob report: its cases are missing in this report';
+    assert.ok(stdout.split('\n').includes(line), stdout);
+  }
+  const uncounted = run('test', specs, { count: '', files: [blob, blob] });
+  assert.equal(uncounted.status, 1, uncounted.stdout);
+  assert.ok(uncounted.stdout.includes("SHARDS is no number of shards: ''"), uncounted.stdout);
 });
 
 for (const [name, set, specs, error] of [

@@ -4777,8 +4777,8 @@ What a case proves while its switch is off, for example that a route shows what 
 
 The last job of a whole run lists per switch how many cases ran in which position
 (`e2e-stack/scripts/switch-report.mjs`). It fails when a case failed, ran a switch in another position than the set has,
-or was skipped without a reason or while an app switch it follows is off, and when no case followed a switch in which the
-two sets differ. A case skipped with a reason, such as a wallet-api without the feature or a shared case whose page is
+or was skipped without a reason or while an app switch it follows is off, when no case followed a switch in which the
+two sets differ, and when the report of a shard is missing. A case skipped with a reason, such as a wallet-api without the feature or a shared case whose page is
 switched off, is listed: it is no evidence.
 
 Start a run with `prd` for the files in question:
