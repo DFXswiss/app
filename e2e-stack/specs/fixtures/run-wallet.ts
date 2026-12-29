@@ -257,14 +257,29 @@ export function refusedCreationCall(answer: {
  * ends), counts only requests that ended (`ended`: finished or failed) without the route and keeps the ones in flight
  * for the next check; take(true), for a context whose test ended or that closed, counts every request the route has not
  * seen. Routed requests are dropped at each take, so the list does not grow with a long-lived page.
+ *
+ * Held requests: once Playwright begins to close a context it no longer runs the context's route handlers and holds
+ * every request the browser announces from then on; none of them is sent and none ends (no `requestfinished` or
+ * `requestfailed`). A request announced after closing() that has not ended is therefore no request sent without the
+ * route: take(true) leaves it out and keeps it for takeHeld(). One announced before closing() that is still waiting
+ * then stays counted as before, and so does one that ended.
  */
 export class RouteWatch<R extends object> {
   private pending: R[] = [];
   private readonly passed = new WeakSet<R>();
   private readonly over = new WeakSet<R>();
+  private readonly late = new WeakSet<R>();
+  private held: R[] = [];
+  private closes = false;
 
   seen(request: R): void {
     this.pending.push(request);
+    if (this.closes) this.late.add(request);
+  }
+
+  /** Marks the moment right before the context is closed (after untilRouted): later requests are held, not sent. */
+  closing(): void {
+    this.closes = true;
   }
 
   routed(request: R): void {
@@ -275,17 +290,58 @@ export class RouteWatch<R extends object> {
     this.over.add(request);
   }
 
+  /** The requests the browser announced that have neither reached the route nor ended yet. */
+  waiting(): R[] {
+    return this.pending.filter((request) => !this.passed.has(request) && !this.over.has(request));
+  }
+
   take(final: boolean): R[] {
     const unchecked: R[] = [];
     const inFlight: R[] = [];
     for (const request of this.pending) {
       if (this.passed.has(request)) continue;
-      if (final || this.over.has(request)) unchecked.push(request);
+      if (this.over.has(request)) unchecked.push(request);
+      else if (final && this.late.has(request)) this.held.push(request);
+      else if (final) unchecked.push(request);
       else inFlight.push(request);
     }
     this.pending = inFlight;
     return unchecked;
   }
+
+  /** The requests take(true) left out because they were announced after closing() and never ended; each once. */
+  takeHeld(): R[] {
+    const held = this.held;
+    this.held = [];
+    return held;
+  }
+}
+
+/** How long the end of a test waits for requests the browser announced to reach the guard's route. */
+export const ROUTE_WAIT_MS = 2_000;
+
+/**
+ * Waits, at most `limitMs`, until every request the browser announced has reached the route or ended (RouteWatch
+ * .waiting), checking every `stepMs`. The browser announces a request before the route's handler runs; a test that ends
+ * at that moment (for example on a URL, while the new page starts loading its pictures) would close its context before
+ * the handler ran, and the request would be counted `unchecked` although it was held in the browser and never sent.
+ * Waiting here lets the route take it: it is checked against the list, sent by the guard and logged like any other.
+ * What is still waiting after `limitMs` stays counted as before (take(true)). Without an announced request it returns
+ * at once, without waiting. Returns how many were waiting at the start, how many still wait, and how long it waited.
+ */
+export async function untilRouted<R extends object>(
+  watch: RouteWatch<R>,
+  limitMs = ROUTE_WAIT_MS,
+  stepMs = 20,
+): Promise<{ announced: number; left: number; waitedMs: number }> {
+  const announced = watch.waiting().length;
+  if (announced === 0) return { announced, left: 0, waitedMs: 0 };
+  const started = Date.now();
+  const end = started + limitMs;
+  while (watch.waiting().length > 0 && Date.now() < end) {
+    await new Promise((resolve) => setTimeout(resolve, stepMs));
+  }
+  return { announced, left: watch.waiting().length, waitedMs: Date.now() - started };
 }
 
 /** The failure of the creation for a call of it that got no answer at all (blocked, aborted, connection lost). */

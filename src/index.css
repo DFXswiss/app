@@ -6,6 +6,7 @@
 /* source(none): only the content globs of tailwind.config.js are scanned, as in Tailwind 3 (v4 would scan every file). */
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @import './styles/tailwind-v3-compat.css';
+@import './styles/dark-mode.css';
 @config '../tailwind.config.js';
 
 @layer base {

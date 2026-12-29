@@ -6,7 +6,7 @@
  * reload, while the open wallet still shows its last state from memory when the browser goes offline.
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
- * opens the wallet as a password account. The cases run on the isolated loc build of the app (compose.yml frontend-locdev) (test.json) on
+ * opens the wallet as a password account. The cases run on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on
  * http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"). The
  * reload entry of a
  * password wallet keeps nothing of the seed and needs no reload secret (passkey-reload.ts), so wallet-api's
@@ -207,6 +207,8 @@ test.describe('Offline view of a password wallet', () => {
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password kept', true))) return;
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    // The desk shows before its first load has ended; the last state it can show offline is that of a finished load.
+    await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
     // The copy on the device lies beside the reload entry: exactly one while walletReload is on, none while it is off.
     if (reload) await expect.poll(() => displayCopies(page), { timeout: 30_000 }).toBe(1);
@@ -265,9 +267,9 @@ test.describe('Offline view of a password wallet', () => {
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password not kept', false))) return;
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    await reloadData(page);
     if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
     expect(await displayCopies(page)).toBe(0);
-    await reloadData(page);
     expect(await keptDisplayCopy(page)).toBeUndefined();
 
     // The open wallet keeps its last state in memory: offline it shows read-only, and nothing is written to the device.

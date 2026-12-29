@@ -1,8 +1,12 @@
 import { ApexOptions } from 'apexcharts';
 import { ComponentProps, type JSX, useEffect, useMemo, useState } from 'react';
 import Chart from 'react-apexcharts';
+import { useThemeContext } from 'src/contexts/theme.context';
 
-type ChartProps = ComponentProps<typeof Chart>;
+type ChartProps = ComponentProps<typeof Chart> & {
+  /** The chart stands on a surface that stays light in dark mode. */
+  alwaysLight?: boolean;
+};
 
 // A chart this close to the visible area is drawn before it scrolls in.
 export const LAZY_CHART_MARGIN = '200px';
@@ -39,16 +43,31 @@ function withDrawn(options: ApexOptions | undefined, onDrawn: () => void): ApexO
   };
 }
 
+// The colour of a single-colour chart in dark mode (dfxBlue.300): the dark blue it has in light mode would vanish.
+const MONOCHROME_IN_DARK = '#5A81BB';
+
+// The options in the dark theme of ApexCharts, unless the chart chose a theme itself.
+function inDark(options: ApexOptions | undefined): ApexOptions {
+  const theme: ApexOptions['theme'] = { mode: 'dark', ...options?.theme };
+  if (theme.mode === 'dark' && theme.monochrome) theme.monochrome = { ...theme.monochrome, color: MONOCHROME_IN_DARK };
+  return { ...options, theme };
+}
+
 // Draws an ApexChart only once its place comes near the visible area, so a page with many charts draws the visible ones
 // at once and not all of them in one go, within the 100 ms of a page. Until then a placeholder of the same height
 // holds the layout. Without IntersectionObserver the chart is drawn at once. Until the chart is drawn, its element
 // carries `data-drawing`: the page measurement (e2e-stack/specs/response-times.spec.ts) waits for every such element in
 // view.
-export default function LazyChart(props: ChartProps): JSX.Element {
+export default function LazyChart({ alwaysLight, ...props }: ChartProps): JSX.Element {
+  const { isDark } = useThemeContext();
+  const dark = isDark && !alwaysLight;
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined');
   const [drawn, setDrawn] = useState(false);
   const [placeholder, setPlaceholder] = useState<HTMLDivElement | null>(null);
-  const options = useMemo(() => withDrawn(props.options, () => setDrawn(true)), [props.options]);
+  const options = useMemo(
+    () => withDrawn(dark ? inDark(props.options) : props.options, () => setDrawn(true)),
+    [props.options, dark],
+  );
 
   useEffect(() => {
     if (!placeholder) return;

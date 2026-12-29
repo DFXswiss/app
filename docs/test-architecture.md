@@ -1327,9 +1327,8 @@ sign-in, and to /buy once that target expired`) sets the role `VipPartner` of th
   meanwhile and lets the request go on unchanged. A green run does not prove how an account becomes a VipPartner or a
   real wait of 30 minutes; it proves that the page reads the target again after the DFX sign-in.
 - **The partner onboarding-fee full-stack cases write the role, the ref and the starting status
-  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the VipPartner wallet's role (and, for the refusal
-  case, the legacy `Partner` wallet's role) by SQL (via `loginAs`), writes the VipPartner's `ref` by SQL and restores
-  it afterwards, sets the customer's status to `NA` by SQL, for the conflict case and the customer-overview case
+  themselves.** `e2e-stack/specs/partner.spec.ts` elevates the VipPartner wallet's role
+  by SQL (via `loginAs`), writes the VipPartner's `ref` by SQL and restores it afterwards, sets the customer's status to `NA` by SQL, for the conflict case and the customer-overview case
   writes a customer's `usedRef` to another ref by SQL, and for the names cases writes the customers' `firstname`,
   `surname` and `organizationName` and, for the staff names cases, a `ref` of the Admin and SuperAdmin wallets
   (restored afterwards) by SQL. A green run does not prove how an account becomes a VipPartner, how a
@@ -2263,12 +2262,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   replacement reaches the same state); the off position of wallet-api's switch runs on STG's profile
   (`passkey-speed-up-switch.spec.ts`: the isolated loc build of STG's profile, `frontend-locstg`, against
   `wallet-api-locstg` with the switches of `wallet-api-stg`, where wallet-api `develop` has it off, with BitcoinRegtest
-  and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; the build
-  uses test.json, merged history on: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
+  and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; declared only for the test switch set, merged
+  history on, because a build of another set refuses BitcoinRegtest there: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
   and a link that name a speed-up, and a real unconfirmed incoming one's two pages, the merged history's own entry page
   its pending entry opens («Received», with the switch off nothing is handed to the Bitcoin page) and the Bitcoin page
   its txid route falls back to («Received Bitcoin»), show no Speed up, no reason and nothing of a speed-up, nothing is
-  stored, and no request goes to the speed-up routes; this case has not run yet), while an absent switch, a config not read yet and a failed read are Jest
+  stored, and no request goes to the speed-up routes), while an absent switch, a config not read yet and a failed read are Jest
   only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`, `passkey-outgoing.test.tsx`,
   `passkey-desk.test.tsx`); the visual states
   answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both
@@ -2294,7 +2293,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   planted in wallet-api's outbox (`btc_outgoing_transaction.sale`, as the Sell page names it at prepare), because the
   Sell page needs the DFX API's sell flow (`passkey-wallet.spec.ts`), which the speed-up specs do not drive; every state of a sale's speed-up is in Jest (`passkey-speed-up.test.tsx`) and one in the visual gate
   (`tx-sped-up-sale`). Desk lookups expand the history
-  («Show more», then the next pages) before they look for a row, since the desk shows five entries. Jest only, with
+  («Show all» with `walletGlassDesign`, «Show more» without it, then the next pages) before they look for a row, since
+  the desk shows only a preview of two or five entries. Jest only, with
   the reason: `PaymentSpentOnward` for a payment on the change that is only prepared (one tab holds the wallet, and
   leaving Send releases its prepare, so no page can show the payment while the prepare lives); `ParentIsOutgoingPayment`
   (it needs a transfer of the wallet to itself older than the account answer's window, which a test cannot age);
@@ -2499,7 +2499,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way. Since DFXswiss/wallet-api#218 a ready Spark wallet is
   a real holding of the portfolio, and the total never adds a test coin to real money, so the total is the regtest
   coin's test value only on an account without a Spark holding. Its cases of the total, the chart and the asset list
-  need such an account and run on the loc pair, the loc app against the wallet-api of the loc build. They follow the
+  need such an account and run on the loc pair, the loc app against the wallet-api of the loc build, and only with the
+  test switch set, because a build of another set refuses the regtest chain there. They follow the
   switches of that wallet-api, `portfolioHistory` and `assetList` on and the spark family (`walletFamilies.spark` of
   DFXswiss/wallet-api) off, and skip with the reason otherwise; their stored holdings prove that the account has none. One case is about the Spark holding and runs on DEV's profile, the isolated
   loc build (`frontend-locdev`) against `wallet-api-locdev`. It follows the spark family, `portfolioHistory` and
@@ -2562,7 +2563,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `e2e-stack/specs/passkey-waystone-registration.spec.ts` opens a new wallet (a PRF passkey, a password account and an
   e-mail and password account, each not kept unlocked) on `https://dev-app.dfx.swiss` (the
   DEV build, the only host where the app opens Waystone) against `wallet-api-dev-waystone`, the wallet-api image with
-  `ENVIRONMENT=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
+  `ENVIRONMENT=loc`, `WALLET_LOC_PROFILE=dev` and `WAYSTONE_REGTEST_MODE=shared` on `wallet-db-dev`, reached through the upstream `waystone` of
   `wallet-link-dev`. Waystone is a network of Testnet in Expert mode (DFXswiss/app#2315): each case turns on Settings ->
   Expert mode -> Testnet (switch `walletExpertMode` on, wallet-api's settings of DFXswiss/wallet-api#232) and reads
   Waystone through the shared screens only: its asset row (state, alert, Try again, balance), the common history (the
@@ -2586,9 +2587,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   address (the row has a random address in the shape of one, no key of the visitor's seed), that wallet-api#231 marks
   an earlier address as funded from coins the sync service recorded (`funded` comes here only from the planted
   `confirmed` grant row, no `waystone_incoming` or `waystone_utxo` row), or any payout or spend on a chain. These cases are declared
-  only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. Any other run
+  only where the run can offer Waystone: with `walletExpertMode` on and in a build of the test switch set. They follow
+  wallet-api's `waystoneWelcomeGrant` (off: the same registration, no grant in the database or the history) and the app
+  switch `walletReload` (off: nothing is restored, and the visitor signs in again, the e-mail account with its address
+  and password). Any other run
   declares one case per kind of wallet instead: the settings offer Expert mode exactly while its switch is on (Testnet
-  then names Waystone as unavailable), a link to Waystone says that it is not available, the page asks no live Waystone
+  then names Waystone as unavailable where wallet-api offers it), a link to Waystone says that it is not available, the page asks no live Waystone
   route, and wallet-api holds no address, grant or archived address. What is
   replaced: there is no Waystone node, submission queue or grant reserve, and no sync service runs in the shared
   mode. The case writes the one row of `waystone_node_state` as `ok`, checked now, as the visitor's starting condition
@@ -2649,9 +2653,11 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
   without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
   bootstrap frame as the device's error and sends wallet-api nothing. It does not prove a registered device account
-  (the answered wallet, its receive address, the address check on the device) or a payment from it, which wait for
-  `walletManagement` in the wallet-api the harness runs; nor Ledger or BitBox02, which need a device emulator; nor a
-  real Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect rejected `auto`
+  (the answered wallet, its receive address, the address check on the device), which waits for a run on a stack of the
+  harness whose wallet-api has `walletManagement` on, or a payment from it, which waits for that and for wallet-api to
+  prepare the coins of an `xpub` wallet (`docs/own-key-wallets.md`, API-6); nor Ledger or BitBox02, which need a device
+  emulator; nor a real Trezor Suite or device. It does not prove the retry with coreMode `suite-web` after Connect
+  rejected `auto`
   with `Browser_LocalNetworkPermissionMissing`: Connect reports that only when the browser answers the permission
   `local-network-access` as `denied`, and the Chromium of the harness cannot be made to answer it so: the headless
   shell of Playwright 1.56 (Chromium 141) answers `prompt` on every page, the DevTools command `Browser.setPermission`
@@ -2691,8 +2697,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **`e2e-stack/specs/passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`: the way to the words, the exit sheet
   and the password wallet, with a page of the test for the guide.**
   The words the warning's button shows are checked against the wallet by the first receive address the test derives
-  from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api behind
-  front-api-dev. The last-passkey cases follow `lastPasskeyWarning` and wallet-api's `lastPasskeyConfirmation`, which
+  from them itself (`fixtures/bip84.ts`). For the PRF wallet on the loc app that address is the one the app registered with wallet-api,
+  and with the test switch set also the one Receive shows, since a build of another set refuses the regtest chain
+  there; for the password wallet it is the one Receive shows, in every set. The password cases run on the isolated loc
+  build of DEV's profile (`frontend-locdev`) against wallet-api-locdev behind front-api-locdev. The last-passkey cases follow `lastPasskeyWarning` and wallet-api's `lastPasskeyConfirmation`, which
   decides only whether a block of the last passkey without `confirmLast` is refused (409 `LastCredential`); wallet-api
   marks the last active passkey in every position, so the warning follows the app switch alone.
   The guide link opens a new tab whose address is the guide on docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
@@ -4492,10 +4500,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   here is one switch of the live build, at once for every request.
 - **The next deploy of `pwa-update.spec.ts` is the same commit with one change.** Build `b` is the commit under test
   with one statement added to the buy screen (`next-deploy.mjs`) and its own build ID; `b-broken` is `b` without one
-  file of the shell, `off` is `a` with `pwaAppShell` off in the test switch set. A green run proves the update between
+  file of the shell, `off` is `a` with `pwaAppShell` off in the switch set of the run. A green run proves the update between
   two builds of one commit that differ in the main script, the worker and one split chunk; it does not prove the update
   between two real releases, whose code differs in more places, or what a rollback to a deployment from before the
-  worker does to an installed worker; the way back the cases prove is a build with the switch off.
+  worker does to an installed worker; the way back the cases prove is a build with the switch off. With a switch set
+  that has `pwaAppShell` off no build brings a worker: the cases then prove only that, and no update.
 - **The offline cases of `pwa-update.spec.ts` and `pwa-main-app.spec.ts` take the network away twice.** Chromium's
   offline mode (`context.setOffline`) does not reach the browser's own update check of the worker script, so
   `whileOffline` (`e2e-stack/specs/fixtures/pages-host.ts`) also has `frontend-pages` end every connection unanswered.
@@ -4516,12 +4525,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   comes from the network and renders without a page error, and signs in and out under the worker. The functions of
   those screens are tested by their own suites on `frontend`, without the worker; a green run does not prove each of
   them under the worker.
-- **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
-  harness builds the test switch set `test.json`, where the switch is on; the cases with the switch off set
+- **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** With
+  the test switch set `test.json`, where the switch is on, the cases with the switch off set
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
-  development build and a build of the test switch set). A run started with the set `prd` builds `prd.json`, which
-  ignores that switch-off, so there these cases prove nothing. A green run does not prove a build whose file holds the
-  switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file. Since the
+  development build and a build of the test switch set). A build of the set `prd` ignores that switch-off, so a run with
+  that set declares the cases only in the position its file holds. A green run does not prove a build whose file holds
+  the switch off, unless the set of the run does; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file. Since the
   login's selection never shows the DFX Web Wallet tile, the cases that prove the redirect-uri rule and `walletEntryPoints`
   off for that tile check it on `/connect`.
 - **`e2e-stack/specs/passkey-open.spec.ts` plants the sessionStorage mark of a restored tab.** The cases of a reopened

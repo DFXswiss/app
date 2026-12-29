@@ -2,6 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { runSwitchSet, testSwitch } from './feature-switches';
 import { walletPage } from './passkey-wallet';
 import { switchOn } from './password-wallet';
+import { blockCount, mineBlocks, payTo } from './regtest';
+import { waitForChainTip, waitForConfirmedCoin } from './wallet-api';
 
 /**
  * The passkey wallet's own bank sale on /wallet/sell (switch walletSellFlow) against the real DFX API and wallet-api of
@@ -75,6 +77,17 @@ export async function pickSaleFlow(page: Page, flow: SaleFlow): Promise<void> {
   if (!own) return;
   await sellFlowOff(page);
   test.info().annotations.push({ type: 'runtime-switch-off', description: 'walletSellFlow=off' });
+}
+
+/**
+ * Pays `sats` to the wallet's `address` in a block and waits until wallet-api holds the coin. /wallet/sell reads the
+ * balance once, when it opens: opened before the coin is stored, it stays at the old balance and asks for no quote.
+ */
+export async function payForSale(address: string, sats: number): Promise<void> {
+  const txid = await payTo(address, sats);
+  await mineBlocks(1);
+  await waitForChainTip(await blockCount());
+  await waitForConfirmedCoin(address, txid);
 }
 
 /**

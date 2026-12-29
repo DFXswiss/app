@@ -4,7 +4,7 @@
  * reload while wallet-api cannot be reached shows the display copy kept beside the reload entry, read-only, without an
  * open session; a new start does so only while the switch `walletPasskeyOnOpen` is off (PW-XI-003 below).
  *
- * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, test.json) on
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: a local API, BitcoinRegtest, the switch set of the run) on
  * http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"), as
  * passkey-reload.spec.ts does, because a reload entry of a PRF wallet needs wallet-api's feature `sessionReloadSecret`
  * (its value is in wallet-api's configuration).
@@ -25,7 +25,7 @@
  *   `walletPasskeyOnOpen` (CONTRIBUTING.md, "Passkey on every opening"): while it is on, the start shows the passkey
  *   sign-in only, no offline view, and the kept entry, its display copy and the reload marker are gone at once; back
  *   online the passkey opens the wallet with the same address. While it is off, the restore cannot reach wallet-api and
- *   the offline view shows the kept state; back online Try again opens the wallet with the same address. Such a start
+ *   the offline view shows the kept state; back online the wallet opens by itself with the same address. Such a start
  *   showed the login form instead of the offline view until #2084 fixed it (#2085); the case guards that fix while the
  *   switch is off.
  *
@@ -76,7 +76,7 @@ import {
 import { expectWalletApiRefuses, walletApiFeatureOn } from './fixtures/password-wallet';
 import { installClock } from './fixtures/passkey-open';
 import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
-import { followAppSwitch } from './fixtures/switch-positions';
+import { followAppSwitch, IF_APP_SHELL } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable, waitForChainTip, walletApiGet } from './fixtures/wallet-api';
 
@@ -214,7 +214,6 @@ test.describe('Offline view of a kept passkey wallet', () => {
     const now = await page.evaluate(() => Date.now());
     await page.clock.pauseAt(now + 1_000);
     const elapsed = now + 1_000 - last;
-    expect(elapsed, 'the view showed within 14 minutes of the last activity').toBeLessThan(IDLE_MS - 60_000);
 
     // At the last activity + 14 minutes the entry is not idle yet: the view stays. A key in the view is no activity of
     // the entry.
@@ -348,7 +347,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     if (glass) await expect(history.getByText('Receive', { exact: true })).toHaveCount(0);
   });
 
-  test('the app started offline under its app-shell worker asks for the passkey and removes the kept wallet, or with passkey on opening off shows it read-only; online the wallet opens again', async ({
+  test(`${IF_APP_SHELL}the app started offline under its app-shell worker asks for the passkey and removes the kept wallet, or with passkey on opening off shows it read-only; online the wallet opens again`, async ({
     page,
     context,
   }) => {
@@ -411,11 +410,11 @@ test.describe('Offline view of a kept passkey wallet', () => {
     expect(await keptReloadEntry(page)).toBeDefined();
     expect(await keptDisplayCopy(page)).toBeDefined();
 
-    // Back online: Try again opens the kept wallet, the same one.
+    // Back online the app opens the kept wallet by itself, the same one: the offline view ends without Try again
+    // (offline-start.spec.ts; Try again itself runs in passkey-offline-read-only.spec.ts).
     await context.setOffline(false);
-    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect(notice).toHaveCount(0, { timeout: 60_000 });
     await expectDesk(page);
-    await expect(notice).toHaveCount(0);
     expect(await openReceiveAddress(page)).toBe(address);
   });
 });

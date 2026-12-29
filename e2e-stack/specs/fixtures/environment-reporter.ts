@@ -27,7 +27,10 @@ import type { FullResult, Reporter, Suite, TestCase, TestError, TestResult, Test
 import {
   allowedEntry,
   checkTestLog,
+  CONNECT_ATTEMPT_MS,
   ENVIRONMENT_LOG,
+  errorDetail,
+  guardLookup,
   isSharedSpec,
   redactText,
   redactUrl,
@@ -62,15 +65,29 @@ function claimRunnerGuard(run: EnvironmentRun): RunnerGuard {
   return guard.claim();
 }
 
-const READ_TIMEOUT_MS = 15_000;
+/**
+ * How long a version read may stay idle, connecting included. The last address of the name waits for its connection
+ * until this limit (guardLookup, CONNECT_ATTEMPT_MS), so a name that does not answer at all ends here, `timed_out`.
+ */
+const READ_TIMEOUT_MS = 20_000;
 
-/** One GET on a new connection, which opens inside `allow`; never follows a redirect. */
+/**
+ * One GET on a new connection, which opens inside `allow`; never follows a redirect. It connects as the guard's client
+ * does: the addresses the host cannot reach left out, CONNECT_ATTEMPT_MS for each address but the last.
+ */
 function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; body: Buffer }> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const client = target.protocol === 'https:' ? https : http;
+    const options = {
+      method: 'GET',
+      agent: false,
+      timeout: READ_TIMEOUT_MS,
+      autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+      lookup: guardLookup,
+    };
     const outgoing = guard.allow(() =>
-      client.request(target, { method: 'GET', agent: false, timeout: READ_TIMEOUT_MS }, (response) => {
+      client.request(target, options, (response) => {
         const chunks: Buffer[] = [];
         response.on('data', (chunk: Buffer) => chunks.push(chunk));
         response.on('error', reject);
@@ -195,7 +212,9 @@ export default class EnvironmentReporter implements Reporter {
       try {
         response = await getOnce(this.guard, url);
       } catch (error) {
-        const message = (error as Error).message;
+        // The error with its code, causes and, for Node's connect to a name with several addresses (an AggregateError
+        // without a message), each attempt, as the guard's own lines name them (errorDetail).
+        const message = errorDetail(error);
         this.emit({
           test: null,
           ...requestRecord({
@@ -204,7 +223,7 @@ export default class EnvironmentReporter implements Reporter {
             url,
             start,
             timing: 'none',
-            outcome: /timeout|abort/i.test(message) ? 'timed_out' : 'failed',
+            outcome: /timeout|abort/i.test(String((error as Error)?.message ?? '')) ? 'timed_out' : 'failed',
             reason: message,
           }),
         });

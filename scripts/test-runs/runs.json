@@ -163,6 +163,7 @@
         "storage-block-flag",
         "store.hook",
         "stored-session",
+        "theme",
         "wallet-html",
         "wallet-ungated"
       ]
@@ -610,7 +611,7 @@
         "shared/sell-signed-out.spec.ts",
         "shared/sell-wallet-partners.spec.ts",
         "shared/swap-signed-out.spec.ts",
-        "shared/wallet-sell.spec.ts"
+        "shared/wallet-z-sell.spec.ts"
       ]
     },
     {
@@ -802,7 +803,8 @@
         "shared/wallet-send.spec.ts",
         "shared/wallet-settings.spec.ts",
         "shared/wallet-signed-out.spec.ts",
-        "shared/wallet-unlock.spec.ts"
+        "shared/wallet-unlock.spec.ts",
+        "shared/wallet-z-total.spec.ts"
       ]
     },
 

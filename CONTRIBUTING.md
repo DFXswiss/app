@@ -431,7 +431,11 @@ build with the switch off has it.
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
   to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
-  tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
+  tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it. Point 5
+  is not met for one request: a password change (`PasswordWallet.changePassword` of `@dfx.swiss/wallet`) reads
+  `GET /v1/wallet/wallets` whatever the position of this switch, so that it never leaves out a private key wallet-api
+  holds, unless wallet-api's config says that its own feature `walletManagement` is off.
+  Whether this read stays is open (https://github.com/DFXswiss/app/issues/2115).
 - The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
   links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports
   before any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
@@ -653,11 +657,11 @@ build with the switch off has it.
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
   and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
-  also needs `walletManagement`) depend on this switch: the first two follow it in the switch set of the run (while it is
-  off they prove that the settings show no "Imported wallets" row and nothing reaches the imported-seed routes), the last
-  runs with the test switch set `test.json` (see [Feature configuration](#feature-configuration)). Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
-  `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
-  no option to leave it out.
+  also needs `walletManagement`) follow this switch in the switch set of the run (see
+  [Feature configuration](#feature-configuration)): while it is off they prove that the settings show no "Imported wallets"
+  row, and the first two also that nothing reaches the imported-seed routes. Point 5 is not met for one request: a
+  password change (`PasswordWallet.changePassword` of `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds`
+  whatever the position of this switch, and the package has no option to leave it out.
 - The pre-computed portfolio of the passkey desk has no switch in this app, because it depends on wallet-api
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
@@ -4250,8 +4254,8 @@ The two defined terms:
 - **VipPartner** is the privileged role of the onboarding-fee dashboard (`/partner/onboarding-fee`: the customer list,
   the customer details, the commission, and assigning and removing an onboarding fee). The API issues it as the role
   value `VipPartner`; the app names it `VIP_PARTNER_ROLE` in `src/util/vip-partner-role.util.ts`, because `UserRole`
-  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP` and from the legacy role
-  `Partner`.
+  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP`. The former role
+  value `Partner` is gone from the API, which refuses a session that carries it (DFXswiss/backend#7348).
 - **WalletPartner** is a non-custodial wallet that collaborates with DFX (for example one that opens the app with its
   `wallet` parameter, embeds it, or hands its customer over through a redirect).
 
@@ -4269,7 +4273,7 @@ one of them keeps the name, uses a precise term around it, and says in its text 
 
 - the API routes `partner/customers`, `partner/customer`, `partner/commission` and `partner/onboardingFee`, the
   capabilities `canManagePartnerOnboardingFee`, `partnerOnboardingFeeAttributesToCaller` and
-  `canViewPartnerCustomerOverview`, and the role value `Partner` (`UserRole.PARTNER`) the API still issues;
+  `canViewPartnerCustomerOverview`;
 - the route `/partner/onboarding-fee`, which `LOGIN_RETURN_PATHS`, the navigation, the sitemap, bookmarks and the
   sign-in return of the DFX Web Wallet use;
 - the translation namespace `screens/partner`, whose keys the catalogs share;
@@ -4284,8 +4288,7 @@ The audit of 2026-12-17 found the bare term in about 30 source files under `src/
 specs and in their documents. Besides the names above it means different things there, which a change replaces with
 the precise term:
 
-- the dashboard's caller (the role value `Partner` in synthetic sessions and in the full-stack specs, "Partner-like
-  caller" in tests): VipPartner where the dashboard role is meant;
+- the dashboard's caller (the role value `Partner` in synthetic sessions, "Partner-like caller" in tests): VipPartner where the dashboard role is meant;
 - the site or wallet that embeds the app, passes `redirect-uri` or hides the receiving address (comments in
   `buy-info.screen.tsx`, `sell-info.screen.tsx`, `login-redirect.ts`, `link.screen.tsx`, `store.hook.ts`,
   `app-handling.context.tsx`, `receiving-address.tsx`, `installable-app.ts`, `connect-mail.tsx`,
@@ -4533,6 +4536,23 @@ transparent and a border is drawn in `currentColor`.
   The missing colour only shows in a screenshot, so check the colours in the
   baselines you regenerate for a UI change (see
   [Visual regression tests (Playwright)](#visual-regression-tests-playwright)).
+
+### Dark mode
+
+A link with `?dark=1` or `?theme=dark` turns the standalone app dark
+(`src/util/theme-url.ts`, `src/contexts/theme.context.tsx`): `html` and `body`
+carry the class `dark`. `src/styles/dark-mode.css` gives the theme's colour
+classes their dark value, so a screen built from theme colours needs nothing of
+its own.
+
+- A colour the theme does not define (an arbitrary value or an inline style) has
+  no dark value: give it one with a `dark:` variant or `useThemeContext`. A
+  component `/wallet` shows as well takes a rule in that file instead, because a
+  `dark:` variant would reach the light wallet.
+- A new light surface, dark text or line class needs its rule in that file.
+- A design that stays light carries `data-dfx-theme="light"` on its root, as
+  `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.
+- The widget is always light. Light mode never changes through these rules.
 
 ### Tailwind CSS 4 with the Tailwind 3 rendering
 

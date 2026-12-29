@@ -23,6 +23,9 @@
  * And in a child run of specs/environment-checks/trickle-browser.check.ts: a page read whose answer keeps trickling is
  * ended at the guard's limit for the whole request (a short one, requestLimitMs of the test-only configuration),
  * logged `timed_out` and aborted in the browser, and the stand-in sees its connection closed.
+ * And in a child run of specs/environment-checks/cut-script.check.ts: a page script whose answer breaks off in its body
+ * is failed by the guard's own client, logged `failed` with Node's error code, when the guard took it, how long it ran
+ * and how many bytes had arrived, and the browser reports the abort as net::ERR_FAILED.
  * And in a child run of specs/environment-checks/challenge-redirect.check.ts: a company challenge the guard received
  * through any redirect, also a round trip A -> B -> A back to the address asked, carries the final address in the
  * guard's header, and the test wallet gives it no signature, while the same challenge answered directly is signed, also
@@ -63,11 +66,12 @@ import {
   refusedCreationCall,
   RUN_STARTED_AT_ENV,
   runStartedAt,
+  untilRouted,
   WALLET_SLOT_MS,
   walletSlotOpen,
   type RunWalletMarker,
 } from './fixtures/run-wallet';
-import { REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
+import { HELD_REASON, heldRecord, REQUEST_KEYS, type AllowedRequest } from './fixtures/test-environments';
 
 function filesBelow(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
@@ -154,9 +158,17 @@ test.describe('Run mode in the browser (local stand-in)', () => {
 
     const page = byPath('/', 'guard');
     expect(page).toMatchObject({ method: 'GET', status: 200, outcome: 'finished' });
-    for (const key of ['connect_ms', 'wait_ms', 'download_ms', 'total_ms', 'size'])
-      expect(typeof page?.[key], key).toBe('number');
+    for (const key of ['wait_ms', 'download_ms', 'total_ms', 'size']) expect(typeof page?.[key], key).toBe('number');
     expect(typeof page?.start).toBe('string');
+    // The guard's client keeps its connections to a host open (CONNECTIONS_PER_HOST): a read on a new connection has
+    // its connect time, one on a kept connection opened none and has null; the stand-in's reads used both.
+    const reads = requests.filter((line) => line.timing === 'guard' && line.method === 'GET');
+    for (const read of reads) expect(['number', 'object'], String(read.url)).toContain(typeof read.connect_ms);
+    expect(
+      reads.filter((line) => typeof line.connect_ms === 'number').length,
+      'reads on a new connection',
+    ).toBeGreaterThan(0);
+    expect(reads.filter((line) => line.connect_ms === null).length, 'reads on a kept connection').toBeGreaterThan(0);
 
     // The page's own read, with its token removed (the images' redirects end at /v1/read too, in any order).
     expect(
@@ -173,7 +185,7 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       reason: `redirect to ${standIn.url}/redirect-in, followed by the guard`,
     });
     expect(byPath('/redirect-in', 'guard')).toMatchObject({ status: 302, outcome: 'finished' });
-    for (const key of ['connect_ms', 'wait_ms', 'download_ms', 'total_ms'])
+    for (const key of ['wait_ms', 'download_ms', 'total_ms'])
       expect(typeof byPath('/redirect-in', 'guard')?.[key], key).toBe('number');
     expect(
       requests.filter((line) => new URL(String(line.url)).pathname === '/v1/read' && line.status === 200).length,
@@ -204,6 +216,12 @@ test.describe('Run mode in the browser (local stand-in)', () => {
       kept.some((file) => file.endsWith('.png')),
       `a screenshot in ${result.outputDir}`,
     ).toBe(true);
+    // No network log of Chromium: the guard answers every request from Node, so the browser's own log never sees why a
+    // request failed; the guard's line says it (unansweredRecord).
+    expect(
+      kept.some((file) => file.startsWith('netlog-')),
+      `no network log in ${result.outputDir}`,
+    ).toBe(false);
   });
 
   test('a read of answeredByGuard is answered with an empty 200 and never sent, and the log names it', async () => {
@@ -254,16 +272,53 @@ test.describe('Run mode in the browser (local stand-in)', () => {
         source: 'browser',
         method: 'GET',
         url: `${standIn.url}/v1/trickle`,
-        status: null,
-        timing: 'none',
+        status: 200,
+        timing: 'total-only',
         outcome: 'timed_out',
-        reason: 'no complete answer within 1000 ms',
+        reason: expect.stringMatching(
+          /^no complete answer within 1000 ms; the guard took it at \S+ and failed it after \d+ ms: connection open, request sent, answer 200 had begun, \d+ bytes of its body had arrived$/,
+        ),
       }),
     ]);
     // Sent once, and the guard closed the connection: the stand-in saw it end.
     await expect
       .poll(() => standIn.hits.filter((hit) => hit.endsWith(' /v1/trickle')))
       .toEqual(['GET /v1/trickle', 'CLOSED /v1/trickle']);
+  });
+
+  test('a page script whose answer breaks off is failed by the guard, and its line names the error, its code and how far it got', async () => {
+    test.setTimeout(180_000);
+    standIn.hits.length = 0;
+    const result = await runStandIn({ standIn, specs: { 'cut-script.check.ts': true } });
+    // The script's load failed (the check's own assertion), and nothing else went wrong.
+    expect(
+      result.lines.find((line) => line.type === 'test'),
+      result.stderr,
+    ).toMatchObject({ result: 'passed' });
+    expect(result.lines.find((line) => line.type === 'run')?.problems, result.stderr).toEqual([]);
+    expect(result.status, `${result.stderr}\n${result.stdout}`).toBe(0);
+    // The guard's own client lost the connection in the body; the line says so with Node's code, when the guard took
+    // the request and how long it ran, and that 10 of the 1000 bytes had arrived.
+    const lines = result.lines.filter((line) => line.type === 'request' && line.url === `${standIn.url}/v1/cut`);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        source: 'browser',
+        method: 'GET',
+        status: 200,
+        size: 10,
+        timing: 'total-only',
+        outcome: 'failed',
+        reason: expect.stringMatching(
+          /\(code ECONNRESET(, syscall \w+)?\); the guard took it at \S+ and failed it after \d+ ms: connection open, request sent, answer 200 had begun, 10 bytes of its body had arrived$/,
+        ),
+      }),
+    ]);
+    expect(lines[0]?.start).toEqual(expect.any(String));
+    expect(lines[0]?.total_ms).toEqual(expect.any(Number));
+    // The browser reports the guard's abort `failed` as net::ERR_FAILED, as the script on dev did.
+    expect(
+      result.lines.filter((line) => line.type === 'console' && String(line.text).includes('net::ERR_FAILED')).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 
   test('a spec reaches only the listed members of its fixtures: _innerFetch is refused and its write never leaves', async () => {
@@ -576,6 +631,114 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
     const announced = { name: 'announced' };
     once.seen(announced);
     expect(once.take(true)).toEqual([announced]);
+  });
+
+  test('the end of a test waits until announced requests reached the route, at most its limit', async () => {
+    // As the key pair test on dev: the test ends on /connect while the page announces the pictures of its tiles; the
+    // route's handler takes them a moment later. The wait ends as soon as none is waiting, and nothing is counted. Its
+    // limit here is longer than this test may run, so only the routed requests can end it.
+    const watch = new RouteWatch<{ name: string }>();
+    const pictures = [{ name: 'metamask.svg' }, { name: 'rabby.svg' }];
+    for (const picture of pictures) watch.seen(picture);
+    expect(watch.waiting()).toEqual(pictures);
+    setTimeout(() => pictures.forEach((picture) => watch.routed(picture)), 100);
+    const settled = await untilRouted(watch, 24 * 60 * 60_000, 10);
+    expect(settled).toMatchObject({ announced: 2, left: 0 });
+    expect(watch.waiting()).toEqual([]);
+    expect(watch.take(true)).toEqual([]);
+    // Nothing announced: no wait at all, so a test whose page is quiet pays nothing.
+    expect(await untilRouted(watch, 2_000, 10)).toEqual({ announced: 0, left: 0, waitedMs: 0 });
+    // A request that ended without the route is no longer waiting: it is counted, at once, by take.
+    const served = { name: 'ended without the route' };
+    watch.seen(served);
+    watch.ended(served);
+    expect(watch.waiting()).toEqual([]);
+    expect(watch.take(true)).toEqual([served]);
+    // One that never reaches the route ends the wait at the limit and stays counted: the wait hides nothing.
+    const stuck = { name: 'never routed' };
+    watch.seen(stuck);
+    // The clock stands still and only this case moves it: 1 ms before the limit the wait still goes on, however many
+    // steps it takes, and at the limit it ends.
+    const realNow = Date.now;
+    let time = 0;
+    let steps = 0;
+    Date.now = () => {
+      steps += 1;
+      return time;
+    };
+    try {
+      let isOver = false;
+      const limited = untilRouted(watch, 150, 1).then((result) => {
+        isOver = true;
+        return result;
+      });
+      time = 149;
+      const taken = steps;
+      while (steps < taken + 5) await new Promise((resolve) => setTimeout(resolve, 1));
+      expect(isOver).toBe(false);
+      time = 150;
+      expect(await limited).toEqual({ announced: 1, left: 1, waitedMs: 150 });
+    } finally {
+      Date.now = realNow;
+    }
+    expect(watch.take(true)).toEqual([stuck]);
+  });
+
+  test('a request announced only as Playwright closes the context is held, not unchecked', () => {
+    // As the wallet logos of /connect on dev: the wait ended with nothing waiting, then the page rendered its tiles
+    // while Playwright closed the context, which runs no route handler then and holds the requests: never sent.
+    const watch = new RouteWatch<{ name: string }>();
+    const before = { name: 'announced before the close, never routed' };
+    const endedEarly = { name: 'announced before the close, ended without the route' };
+    watch.seen(before);
+    watch.seen(endedEarly);
+    watch.ended(endedEarly);
+    watch.closing();
+    const logo = { name: 'walletconnect.svg, announced after the close began' };
+    const routedLate = { name: 'announced after the close began, still routed' };
+    const endedLate = { name: 'announced after the close began, ended without the route' };
+    for (const request of [logo, routedLate, endedLate]) watch.seen(request);
+    watch.routed(routedLate);
+    watch.ended(endedLate);
+    // A context that stays open (take(false)) is not affected: the late request is in flight, as before.
+    expect(watch.take(false)).toEqual([endedEarly, endedLate]);
+    expect(watch.takeHeld()).toEqual([]);
+    // At the close: what was announced before the close still counts, what ended counts, the late open one is held.
+    expect(watch.take(true)).toEqual([before]);
+    expect(watch.takeHeld()).toEqual([logo]);
+    expect(watch.takeHeld()).toEqual([]);
+    expect(watch.take(true)).toEqual([]);
+    // Without closing() nothing is held: every request the route has not seen counts, as before.
+    const plain = new RouteWatch<{ name: string }>();
+    const announced = { name: 'announced' };
+    plain.seen(announced);
+    expect(plain.take(true)).toEqual([announced]);
+    expect(plain.takeHeld()).toEqual([]);
+  });
+
+  test('the line of a held request names why it is no failure', () => {
+    const request = {
+      method: () => 'GET',
+      url: () => 'https://app.example/images/wallets/walletconnect.svg',
+      timing: () => ({ startTime: 1_000 }),
+    };
+    expect(heldRecord(request, 1_250)).toMatchObject({
+      type: 'request',
+      source: 'browser',
+      method: 'GET',
+      url: 'https://app.example/images/wallets/walletconnect.svg',
+      start: new Date(1_000).toISOString(),
+      wait_ms: 250,
+      total_ms: null,
+      slow: null,
+      timing: 'none',
+      outcome: 'held',
+      reason: HELD_REASON,
+    });
+    expect(heldRecord({ ...request, timing: () => ({ startTime: -1 }) }, 1_250)).toMatchObject({
+      start: null,
+      wait_ms: null,
+    });
   });
 });
 

@@ -95,16 +95,11 @@ import {
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { followLocChain } from './fixtures/loc-chain';
-import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import { receiverAddress } from './fixtures/regtest';
 import { testEmail } from './fixtures/test-data';
 import { walletBuyFlowOn } from './fixtures/wallet-buy';
-import {
-  setWalletApiReachable,
-  waitForAccountSynced,
-  waitForChainTip,
-  walletAccountOfCredential,
-} from './fixtures/wallet-api';
-import { pickSaleFlow, SALE_FLOW_TITLES, saleFlows, type SaleFlow } from './fixtures/wallet-sell';
+import { setWalletApiReachable, waitForAccountSynced, walletAccountOfCredential } from './fixtures/wallet-api';
+import { payForSale, pickSaleFlow, SALE_FLOW_TITLES, saleFlows, type SaleFlow } from './fixtures/wallet-sell';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -1813,9 +1808,7 @@ test.describe('KYC step TaxResidence', () => {
       if (!wallet) return;
 
       // the sale lies within the wallet's balance and has a deposit address to quote
-      await payTo(wallet.address, 300_000);
-      await mineBlocks(1);
-      await waitForChainTip(await blockCount());
+      await payForSale(wallet.address, 300_000);
       const account = required(
         await walletAccountOfCredential(await wallet.device.onlyCredentialId()),
         'the wallet account of the passkey',

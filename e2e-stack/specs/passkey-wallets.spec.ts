@@ -10,7 +10,7 @@
  * DEV's wallet-api profile"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
  * harness uses, keeps `walletManagement` off (every `/v1/wallet/wallets` route answers 403 `WalletFeatureDisabled`)
  * and has no way to switch it on, while its `dev` environment has it on, as Develop runs it. The first case checks
- * that before any screen.
+ * before any screen that the routes follow that feature.
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -52,7 +52,7 @@ import {
   regtestReceiveAddress,
   withDescriptorChecksum,
 } from './fixtures/bip84';
-import { followSwitch } from './fixtures/follow-switch';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import {
   accountSeedImports,
   accountWallets,
@@ -68,11 +68,13 @@ import {
 } from './fixtures/further-wallets';
 import { countPasskeySignIns, expectDesk, SIGN_IN, signOutWallet } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import { expectWalletFeatureDisabled } from './fixtures/switch-off';
 import {
   setPriceMockMode,
   setWalletApiReachable,
   waitFor,
   waitForChainTip,
+  walletApiFeatures,
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
@@ -148,9 +150,12 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await setPriceMockMode('ok');
   });
 
-  test('wallet-api in the stack has the further wallets on', async () => {
-    // A wallets route checks its switch before the session (403 WalletFeatureDisabled when off), so without a session
-    // it answers 401 only while the switch is on.
+  test('the wallets routes of wallet-api follow its walletManagement', async () => {
+    // A wallets route checks its feature before the session, so without a session it answers 401 while the feature is on
+    // and 403 WalletFeatureDisabled while it is off.
+    if (!followWalletApiFeature(await walletApiFeatures(ENV), 'walletManagement')) {
+      return expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/wallets' }], ENV);
+    }
     const answer = await walletApiGet('/v1/wallet/wallets', ENV);
     expect(answer.status).toBe(401);
     expect((answer.body as { code?: string }).code).toBe('SessionRequired');
@@ -182,8 +187,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const row = walletRow(page, 'Savings watch');
     await expect(row).toContainText('Watch-only');
 
-    // wallet-api stored an address wallet with both addresses. Its name: with walletDataCentral on wallet-api and not
-    // on the device.
+    // wallet-api stored an address wallet with both addresses.
     const [stored] = await waitFor(
       'the address wallet',
       () => accountWallets(walletAccountId),

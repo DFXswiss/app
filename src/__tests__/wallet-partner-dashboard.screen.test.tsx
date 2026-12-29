@@ -185,6 +185,24 @@ describe('WalletPartnerDashboardScreen', () => {
     expect(mockGetPaymentSummary.mock.calls[0][1]).not.toHaveProperty('to');
   });
 
+  // The dark mode leaves a page with this mark alone (css-layer-order.test.ts). The dashboard has its own.
+  it('keeps the sign-in card light in dark mode, also with a message, and leaves an unknown path to the theme', async () => {
+    const light = () => screen.getByRole('button', { name: 'Mit Wallet anmelden' }).closest("[data-dfx-theme='light']");
+    const { container } = render(<WalletPartnerDashboardScreen />);
+    expect(light()).toBe(container.firstElementChild);
+
+    mockGetPaymentSummary.mockRejectedValue({ statusCode: 401 });
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: 'load-summary' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(light()).toBe(container.firstElementChild);
+
+    mockSignInCompany.mockResolvedValue({ accessToken: 'company-token' });
+    fireEvent.click(screen.getByRole('button', { name: 'Mit Wallet anmelden' }));
+    expect(await screen.findByTestId('unknown-path-screen')).toBeInTheDocument();
+    expect(container.querySelector('[data-dfx-theme]')).toBeNull();
+  });
+
   it('shows the no-wallet message in the app language without requesting an account', async () => {
     mockSettings.language.symbol = 'EN';
     mockIsInstalled.mockReturnValue(false);

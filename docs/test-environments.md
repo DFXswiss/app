@@ -49,9 +49,14 @@ wallet with the functions of the DFX Web Wallet, the key pair login and the comp
 ## The passkey wallet on dev
 
 Owner decision of 2026-12-27: the live check on dev walks the sale of the DFX Web Wallet with a fresh passkey wallet,
-so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it. Since the owner order of 2026-12-28 the
+so no person has to test it by hand. `shared/wallet-z-sell.spec.ts` does it. Since the owner order of 2026-12-28 the
 wallet is the run's one wallet of the fixture `runWallet`, which every test of the area Wallet shares
-([The DFX Web Wallet on dev](#the-dfx-web-wallet-on-dev)).
+([The DFX Web Wallet on dev](#the-dfx-web-wallet-on-dev)). The sale is the one tile of that wallet that also depends
+on the DFX sign-in and on the sale's own code, so its file sorts after every other file of the run's wallet but the
+total balance (`wallet-z-total.spec.ts`, which also depends on wallet-api's prices and comes last): a failed sale ends
+Playwright's worker and the wallet with it, and takes only that last check along. Where the sale page
+shows a failure state instead of the form, the test fails at once and names the state with the failed answers, failed
+loads and console errors of the page since Send.
 
 - It breaks criteria 1 to 3 on purpose, on dev only: a run creates at most one new wallet at wallet-api and, with the
   wallet's sign-in, a new DFX account. It adds no bank account, asks for no offer and sends nothing; no mail, no KYC
@@ -126,6 +131,7 @@ with its reason and what an owner decision would allow.
 | Signed out: open or create a wallet                                         | `passkey-open.spec.ts`, `passkey-wallet.spec.ts`                                                                                                                          | Wallet / Signed out: "Wallet offers to open or create a wallet"                                                                                                |
 | Link to a new wallet (`/wallet/new`)                                        | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Signed out: "New wallet link opens the welcome step"                                                                                                  |
 | Desk: balance and actions                                                   | `passkey-wallet.spec.ts`, `passkey-portfolio.spec.ts`                                                                                                                     | Wallet / Desk: "Open wallet shows its balance and actions"                                                                                                     |
+| Desk: total of a new wallet                                                 | `passkey-portfolio.spec.ts`                                                                                                                                               | Wallet / Desk: "Total balance of a new wallet is zero" (`wallet-z-total.spec.ts`, after every other file of the run's wallet)                                  |
 | History                                                                     | `passkey-business-history.spec.ts`, `passkey-tx-links.spec.ts`                                                                                                            | Wallet / Desk: "History of a new wallet is empty"                                                                                                              |
 | Cash balances (EUR, CHF)                                                    | `passkey-fiat-balances.spec.ts`, `fiat-balance.spec.ts`                                                                                                                   | Wallet / Desk: "Cash balances show EUR and CHF"                                                                                                                |
 | Receive: Bitcoin address                                                    | `passkey-wallet.spec.ts`                                                                                                                                                  | Wallet / Receive: "Receive shows the wallet's Bitcoin address"                                                                                                 |
@@ -293,7 +299,8 @@ exit code 3, no pass.
 ## The first three tests
 
 - `shared/app-start.spec.ts`: the app starts for a visitor without a session; `/` leads to the login page with its
-  wallet and mail choices, or to the home screen, as the environment's feature switch says.
+  wallet and mail choices, or to the home screen, as the environment's feature switch says. A link with `?dark=1` turns
+  the app dark until a link with `?theme=light` turns it light again.
 - `shared/front-api-version.spec.ts`: the API answers its version page in the browser, with its commit and start
   time.
 - `price-quote.spec.ts` (outside `shared/`): a public quote for 100 CHF in BTC is valid and plausible (a price within a wide fixed band,

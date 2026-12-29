@@ -467,7 +467,7 @@ from the checkout every time; there is no prebuilt image of them.
   address outside the wallet and what arrived there.
 - `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
-  `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
+  `waitForConfirmedCoin`, `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
@@ -486,7 +486,9 @@ visible again. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
-`waitForAccountSynced` before it sends.
+`waitForAccountSynced` before it sends. Neither that nor `waitForChainTip` says that a payment to the wallet is
+stored: the sync service writes the tip and the coins apart. The sell page reads the balance only once, when it
+opens, so a case that sells pays the wallet with `payForSale` (`fixtures/wallet-sell.ts`), which waits for the coin.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
 starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
@@ -935,6 +937,53 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   `exposeBinding`, `storageState`, `browserType` and launching or connecting a browser. The shield shows a spec no own
   keys and no prototype. Only Playwright's own code (the Node guard's snapshot of its files) gets the real object. A
   new context or request context made through a listed member gets the guard too.
+- The browser announces a request before the guard's route takes it. Before a test's context closes, its end waits
+  up to 2 s until every announced request reached the route or ended (`untilRouted` in `specs/fixtures/run-wallet.ts`),
+  so a test that ends just as its page starts loading (the key pair test ends on `/connect` while the wallet tiles
+  load their pictures) has those requests checked, sent and logged instead of counted `unchecked`; one still waiting
+  after 2 s stays counted. A test whose page announced nothing waits not at all; one that waited writes a line
+  `route-wait:` to stderr with the count and the time. The shared context of the run's wallet, whose page keeps
+  polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
+  lost), after its page's JavaScript is paused in DevTools' debugger (no timer, event handler or promise callback of the
+  app runs, so it starts no request) and 250 ms passed for the last requests to be announced.
+- Once Playwright begins to close a context it runs none of its route handlers any more and holds every request the
+  browser announces from then on: none is sent and none ends. A request announced after that wait, as Playwright
+  closes the context, that never ended is logged `held` (`RouteWatch.closing` in `specs/fixtures/run-wallet.ts`): no
+  failure and no violation, because the browser never sent it. A request that ended is still counted `unchecked`, and
+  so is one announced before the wait ended that still waits. A trial with a local server showed it: three pictures
+  announced 0 to 17 ms after `context.close()` began never reached the route, never ended and never reached the
+  server, while the same pictures announced just before it began reached the server. On dev the wallet logos
+  (`images/wallets/*`) of `/connect` and `/login/wallet` were counted `unchecked` this way in four runs between
+  2026-12-28 and 2026-12-29.
+- A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
+  `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
+  so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request
+  says it (`unansweredRecord`): the error with Node's code, system call and causes (`aborted (code ECONNRESET)`, a
+  body it could not decode with its encoding and size), when the guard took the request (`start`, read before the
+  handler's first await), how long it ran (`total_ms`, timing `total-only`), whether a connection was open and the
+  request sent, and the status and bytes of an answer that had begun. Chromium's own network log is not written: on
+  dev it showed for such a script only that the request waited at the interception and was failed there.
+- The guard's own client, and the reporter's reads of the app's and the API's version, connect as a browser does:
+  - Without a global IPv6 address on the host, a name's IPv6 addresses are left out (`guardLookup`,
+    `reachableAddresses`), as a browser leaves them out where its IPv6 probe fails.
+  - Each address but the last gets 2 s (`CONNECT_ATTEMPT_MS`, Node's `autoSelectFamilyAttemptTimeout`), long enough
+    for the SYN the kernel sends again after 1 s; the last address has no such limit and waits for the kernel's resent
+    SYNs (Linux 6.8: at 1, 2, 3, 4, 5 and 7 s) until the request's own limit (30 s, 20 s for the reporter's reads).
+  - On dev, one of Cloudflare's two IPv4 addresses loses its SYNs now and then for seconds while the other answers at
+    once (why is not proven). With Node's default of 250 ms and an IPv6 address last, page scripts, fonts and API
+    calls failed with `AggregateError (code ETIMEDOUT)` after about 510 ms with no connection open; with 8 s per
+    address each such connect took 8 s. Now it takes 2 s. A request still fails at its limit when the last address
+    does not answer by then, whether the earlier ones did not answer at all or later than their 2 s.
+  - The guard's client keeps its connections to a host open and reuses them, at most 6 per host as Chromium over
+    HTTP/1.1 (`CONNECTIONS_PER_HOST`); one unused for 4 s is closed (`IDLE_CONNECTION_MS`). With a new connection per
+    request a dev run opened about 1530 connections, up to 34 at once, of which 9 to 33 lost their SYNs for seconds.
+    Only reads (GET, HEAD, OPTIONS) that ask for no event stream go out on a kept connection (`keepsConnection`); a
+    write and an event stream open one of their own. A read whose kept connection the server had closed before any
+    byte of an answer is sent once more on a new connection, as a browser does, and its line says so; a request on a
+    new connection, one with part of an answer (a 503 cut in its headers), a timeout and every other error are never
+    sent again (`keptConnectionClosed`, `answerBegun`). A kept connection
+    opens nothing, so the `connect_ms` of its line is null, and its `total_ms` includes the time the request waited
+    for a free one. The reporter's two version reads open one connection each.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
@@ -954,7 +1003,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
   duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
-  above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
+  above 100 ms; a server's answer time measured separately only in a line of timing `guard`, while a failed or timed-out line of timing
+  `total-only` counts the guard's whole handling of the request) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
   removed first. An incomplete log fails the run. A failed test keeps its screenshot in
   `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
@@ -1000,7 +1050,8 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   and the requests still open then are waited for. A request is logged once; a refusal still fails a test or the run.
   A request the page announced but the route has not taken yet is no `unchecked` request: for this context only a
   request that ended without passing the route counts at a test's end, and what is left counts when the context
-  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`). Each test's log also has a `run-wallet` line saying what
+  closes (`RouteWatch` in `specs/fixtures/run-wallet.ts`), except what the page announced only as Playwright closed
+  it, which is `held`. Each test's log also has a `run-wallet` line saying what
   became of the wallet in it: `created`, `taken over`, `skipped`, `failed` or `lost`, with the reason.
 - **Event streams** (every context of a run, not only the wallet's). A route answers the browser with a whole body
   only, so the guard cannot pass on an answer that stays open. An answer of type `text/event-stream` is passed on with

@@ -3,6 +3,10 @@
  * own services: what a new customer's wallet shows on /wallet - its settings, its two actions and its total, its
  * history, which is empty, and the EUR and CHF cash balances where wallet-api offers them.
  *
+ * The total: the first test only reads that the card shows one of its states (an amount, 'Syncing…' or 'Not available
+ * yet'). That the new wallet's total is zero is checked in wallet-z-total.spec.ts, whose name sorts after every other
+ * file of the run's wallet, so a failure there takes no other check of the run's wallet with it.
+ *
  * The wallet is the one the run created through the screens (a new customer: no balance, no bank account, no KYC);
  * every test starts and ends on its desk and only reads what the desk loads (GET /v1/wallet/*). Nothing is sent and
  * nothing is stored by these tests. The cash balances are shown only while GET /v1/wallet/config of the environment's
@@ -11,7 +15,7 @@
  * /wallet/fiat-balance, whose deposit details are no read the lists take (docs/test-environments.md, "The DFX Web
  * Wallet on dev").
  *
- * Not covered: a balance, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
+ * Not covered: a balance above zero, a history entry and its page /wallet/tx/:txid (a new wallet on Bitcoin mainnet holds nothing
  * and has no transaction), the portfolio chart over time (a new wallet has no points), pull to refresh (a touch gesture).
  *
  * A shared test (docs/test-environments.md, "Shared and ci-only spec files"); its line of
@@ -20,6 +24,9 @@
  */
 
 import { expect, test } from '../fixtures/environment';
+
+/** The states of the total on the card: an amount with two decimals and the display currency, or a waiting state. */
+const TOTAL_STATE = /^\s*Total balance\s+(\d[\d'’ ,.]*[.,]\s*\d{2}\s*(CHF|€|\$)|Syncing…|Not available yet)/;
 
 test.describe('DFX Web Wallet: the desk', () => {
   test(
@@ -37,7 +44,12 @@ test.describe('DFX Web Wallet: the desk', () => {
       const actions = page.getByRole('navigation', { name: 'Actions' });
       await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeEnabled();
       await expect(actions.getByRole('button', { name: /^Send( or sell)?$/ })).toBeEnabled();
-      await expect(page.getByText('Total balance').first()).toBeVisible({ timeout: 30_000 });
+      // The total is the button of the card (passkey-wallet-card.tsx): 'Total balance', then the amount in the display
+      // currency, 'Syncing…' while wallet-api computes it, or 'Not available yet' while the desk has none. Only the state
+      // is read here; that the new wallet's total is zero is checked last (wallet-z-total.spec.ts).
+      const total = page.getByRole('button', { name: /^Total balance\b/ });
+      await expect(total).toBeVisible({ timeout: 30_000 });
+      await expect(total).toHaveText(TOTAL_STATE);
     },
   );
 

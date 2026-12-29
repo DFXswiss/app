@@ -124,6 +124,8 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
         usesGlassDesign ? ' dfx-wallet-glass' : ''
       }${opaque ? ' dfx-wallet-opaque' : ''}`}
       data-dfx-wallet={usesWalletDesign ? 'standalone' : undefined}
+      // the wallet has a design of its own and stays light in dark mode (src/styles/dark-mode.css)
+      data-dfx-theme={isWalletArea(pathname) ? 'light' : undefined}
       ref={rootRef}
       onClick={onClick}
     >

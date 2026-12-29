@@ -22,6 +22,7 @@ export interface StoreInterface {
   activeWallet: StoreItem<WalletType>;
   infoBanner: StoreItem<InfoBanner>;
   queryParams: StoreItem<AppParams>;
+  darkMode: StoreItem<boolean>;
 }
 
 enum StoreKey {
@@ -31,6 +32,7 @@ enum StoreKey {
   ACTIVE_WALLET = 'dfx.srv.activeWallet',
   INFO_BANNER = 'dfx.srv.infoBanner',
   QUERY_PARAMS = 'dfx.srv.queryParams',
+  DARK_MODE = 'dfx.srv.darkMode',
 }
 
 function removeHideTargetSelection(params: AppParams): AppParams {
@@ -120,6 +122,15 @@ export function useStore(): StoreInterface {
       },
       set: (value: AppParams) => setJson(StoreKey.QUERY_PARAMS, storableParams(value)),
       remove: () => remove(StoreKey.QUERY_PARAMS),
+    },
+    // written by the link parameters `dark` and `theme` (util/theme-url.ts) and read by the theme context
+    darkMode: {
+      get: () => {
+        const value = get(StoreKey.DARK_MODE);
+        return value === undefined ? undefined : value === 'true';
+      },
+      set: (value: boolean) => set(StoreKey.DARK_MODE, value ? 'true' : 'false'),
+      remove: () => remove(StoreKey.DARK_MODE),
     },
   };
 }

@@ -1517,6 +1517,8 @@ test.describe('Buy flow', () => {
       if (capabilities?.canRequestPersonalIban === true) {
         expect(requests[0].personalIbanProvider).toBe('Frick');
       } else {
+        // The page has shown the answer to the quote before nothing is asserted.
+        await waitForQuoteUi(page, 45000);
         for (const request of requests) expect(request).not.toHaveProperty('personalIbanProvider');
         await expect(page.getByRole('button', { name: 'Show Bank Frick IBAN' })).toHaveCount(0);
       }

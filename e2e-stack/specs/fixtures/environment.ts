@@ -80,20 +80,30 @@ import {
   RouteWatch,
   RUN_WALLET_MARKER,
   runStartedAt,
+  untilRouted,
   walletSlotOpen,
   type RunWalletMarker,
 } from './run-wallet';
 import {
   allowedEntry,
+  answerBegun,
   blockedReason,
+  CONNECT_ATTEMPT_MS,
+  CONNECTIONS_PER_HOST,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
+  guardLookup,
+  heldRecord,
+  IDLE_CONNECTION_MS,
+  keepsConnection,
+  keptConnectionClosed,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
+  socketUsedBefore,
   unansweredRecord,
   uncheckedRecord,
   withLimit,
@@ -360,6 +370,11 @@ interface Passed {
   total: number;
   /** An event stream (text/event-stream) the guard ended after EVENT_STREAM_WINDOW_MS; body is what arrived. */
   streamCut: boolean;
+  /**
+   * Set when the request went out on a kept connection that the server had closed, and the guard sent it once more on a
+   * new one (passOn): what happened, for the reason of its line.
+   */
+  renewed?: string;
 }
 
 /**
@@ -394,15 +409,24 @@ function requestLimitMs(): number {
   return CURRENT.run?.requestLimitMs ?? REQUEST_TIMEOUT_MS;
 }
 
-/** Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord). */
+/**
+ * Logs a routed browser request the guard could not answer and aborts it in the browser (unansweredRecord), with how
+ * far it got: when the handler took it, how long it ran, and what the guard's own client had done (`pass`).
+ */
 async function endUnanswered(
   route: Route,
   log: Pick<TestLog, 'add'>,
   method: string,
   url: string,
   error: unknown,
+  taken: { at: number; t0: number },
+  pass: PassState & { hop?: number },
 ): Promise<void> {
-  const { record, abort } = unansweredRecord(method, url, error);
+  const { record, abort } = unansweredRecord(method, url, error, {
+    taken: taken.at,
+    ranMs: performance.now() - taken.t0,
+    ...pass,
+  });
   log.add(record);
   await route.abort(abort).catch(() => undefined);
 }
@@ -463,11 +487,97 @@ function decode(body: Buffer, encoding: string | undefined, partial = false): Bu
   }
 }
 
+/** What the guard's own client has done with one hop so far (passOn writes it), for the line of a failed request. */
+interface PassState {
+  connected: boolean;
+  sent: boolean;
+  status: number | null;
+  bytes: number;
+}
+
+function newPassState(): PassState {
+  return { connected: false, sent: false, status: null, bytes: 0 };
+}
+
+let keptAgents: { http: http.Agent; https: https.Agent } | undefined;
+
 /**
- * Sends one request on a new connection and measures it: connection (name lookup, TCP and TLS), waiting time from
- * the sent request to the first byte of the answer, download, total. Never follows a redirect.
+ * The agent of the guard's client for kept connections of one protocol, made once per worker. It opens a connection
+ * only for a request passOn sends (each checked against the list before), also when it opens it later for a request
+ * that waited for a free one: so its connections open inside the guard's `allow` (node-guard.cjs). No spec reaches it.
  */
-function passOn(method: string, url: string, headers: Record<string, string>, body: Buffer | null): Promise<Passed> {
+function keptAgent(protocol: string): http.Agent {
+  if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
+  const guard = NODE_GUARD;
+  const guarded = <T extends http.Agent>(agent: T): T => {
+    const own = agent as unknown as { createConnection: (...args: unknown[]) => unknown };
+    const create = own.createConnection.bind(agent);
+    own.createConnection = (...args: unknown[]) => guard.allow(() => create(...args));
+    return agent;
+  };
+  const options = {
+    keepAlive: true,
+    maxSockets: CONNECTIONS_PER_HOST,
+    maxFreeSockets: CONNECTIONS_PER_HOST,
+    scheduling: 'lifo' as const,
+    timeout: IDLE_CONNECTION_MS,
+  };
+  keptAgents ??= { http: guarded(new http.Agent(options)), https: guarded(new https.Agent(options)) };
+  return protocol === 'https:' ? keptAgents.https : keptAgents.http;
+}
+
+/**
+ * Sends one request and measures it: connection (name lookup, TCP and TLS; null on a kept connection, which opens
+ * none), waiting time from the sent request to the first byte of the answer, download, total (with the time it waited
+ * for a free kept connection). Never follows a redirect. A read goes out on a kept connection (keepsConnection); when
+ * the server had closed that connection and the request failed before any answer, the guard sends it once more on a
+ * new connection, as a browser does, and says so in its line (`renewed`); a request on a new connection is never sent
+ * twice. Writes into `state` how far it got, so a failure can say it (endUnanswered); a body it cannot decode fails
+ * naming its encoding and size.
+ */
+async function passOn(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: Buffer | null,
+  state: PassState = newPassState(),
+): Promise<Passed> {
+  const limit = requestLimitMs();
+  const start = Date.now();
+  const t0 = performance.now();
+  try {
+    return await passOnce(method, url, headers, body, state, keepsConnection(method, headers), limit);
+  } catch (error) {
+    const closed = (error as { keptConnectionClosed?: string }).keptConnectionClosed;
+    const rest = Math.floor(limit - (performance.now() - t0));
+    if (closed === undefined || rest < 1) throw error;
+    Object.assign(state, newPassState());
+    const first = performance.now() - t0;
+    const renewed =
+      `the kept connection it went out on was closed by the server before any answer (${closed}) after ` +
+      `${Math.round(first)} ms; sent once more on a new connection`;
+    let passed: Passed;
+    try {
+      passed = await passOnce(method, url, headers, body, state, false, rest);
+    } catch (second) {
+      // The line of a resend that failed as well says that it was one.
+      if (second instanceof Error) second.message = `${second.message} (${renewed})`;
+      throw second;
+    }
+    return { ...passed, start, total: passed.total + first, renewed };
+  }
+}
+
+/** One attempt of passOn: on a kept connection (`keep`) or a new one, within `limit` ms. */
+function passOnce(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: Buffer | null,
+  state: PassState,
+  keep: boolean,
+  limit: number,
+): Promise<Passed> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const client = target.protocol === 'https:' ? https : http;
@@ -475,17 +585,33 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     const t0 = performance.now();
     let connected: number | null = null;
     let sent: number | null = null;
-    const limit = requestLimitMs();
+    let reused = false;
+    // The bytes of the answer that came on the connection since this request got it, also of headers never ended
+    // (answerBegun).
+    let answerBytes = 0;
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
-    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass.
+    // A new connection opens inside this call (the kept agent opens its connections inside `allow` too, keptAgent), so
+    // the Node guard lets exactly it pass. The addresses the host cannot reach are left out (guardLookup), every address
+    // but the last gets CONNECT_ATTEMPT_MS, and the last one waits for the kernel's resent SYNs until the request's
+    // limit, as a browser does.
+    const options = {
+      method,
+      headers,
+      agent: keep ? keptAgent(target.protocol) : false,
+      timeout: limit,
+      autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+      lookup: guardLookup,
+    };
     const outgoing = NODE_GUARD.allow(() =>
-      client.request(target, { method, headers, agent: false, timeout: limit }, (response) => {
+      client.request(target, options, (response) => {
         const first = performance.now();
+        state.status = response.statusCode ?? 0;
         const chunks: Buffer[] = [];
         let size = 0;
         response.on('data', (chunk: Buffer) => {
           chunks.push(chunk);
           size += chunk.length;
+          state.bytes = size;
         });
         let done = false;
         const finish = (streamCut: boolean): void => {
@@ -498,11 +624,24 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
             if (value === undefined || HOP_HEADERS.includes(name)) continue;
             answerHeaders[name] = Array.isArray(value) ? value.join(name === 'set-cookie' ? '\n' : ', ') : value;
           }
+          const encoding = response.headers['content-encoding'];
+          let decoded: Buffer;
+          try {
+            decoded = decode(raw, encoding, streamCut);
+          } catch (error) {
+            reject(
+              Object.assign(
+                new Error(`the answer's body (${encoding ?? 'no encoding'}, ${size} bytes) could not be decoded`),
+                { cause: error },
+              ),
+            );
+            return;
+          }
           try {
             resolve({
               status: response.statusCode ?? 0,
               headers: answerHeaders,
-              body: decode(raw, response.headers['content-encoding'], streamCut),
+              body: decoded,
               size,
               start,
               connect: connected === null ? null : connected - t0,
@@ -533,12 +672,28 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
       }),
     );
     outgoing.on('socket', (socket) => {
+      // A kept connection is open already and opens nothing: its connect time stays null (nobody measured one). Also
+      // one a queued request gets as it is freed, which Node's reusedSocket does not mark (socketUsedBefore), and one
+      // Node opened for a queued request that ended before it got it, which only reusedSocket marks. socketUsedBefore
+      // comes first, so every connection is marked.
+      reused = socketUsedBefore(socket) || outgoing.reusedSocket;
+      const counted = (chunk: Buffer): void => {
+        answerBytes += chunk.length;
+      };
+      socket.on('data', counted);
+      outgoing.once('close', () => socket.removeListener('data', counted));
+      if (reused) {
+        state.connected = true;
+        return;
+      }
       socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
         connected = performance.now();
+        state.connected = true;
       });
     });
     outgoing.on('finish', () => {
       sent = performance.now();
+      state.sent = true;
     });
     // `timeout` above is the socket's idle time only: an answer that keeps trickling, or a name lookup that hangs, would
     // keep the request (and the browser's request behind it) open without end. The whole request has the same limit.
@@ -550,7 +705,13 @@ function passOn(method: string, url: string, headers: Record<string, string>, bo
     }, limit);
     outgoing.on('close', () => clearTimeout(deadline));
     outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${limit} ms`)));
-    outgoing.on('error', reject);
+    outgoing.on('error', (error) => {
+      // The server's close of a kept connection before any byte of an answer is marked, so passOn can send a read once
+      // more; a close after part of an answer (a 503 cut in its headers) never is.
+      const begun = answerBegun(state.status, answerBytes);
+      const closed = keptConnectionClosed(reused, begun, error);
+      reject(closed === undefined ? error : Object.assign(error, { keptConnectionClosed: closed }));
+    });
     if (body && body.length > 0) outgoing.end(body);
     else outgoing.end();
   });
@@ -630,8 +791,14 @@ function hopRecord(
     total: passed.total,
     timing: 'guard',
     outcome,
-    reason,
+    reason: withRenewed(reason, passed),
   });
+}
+
+/** A line's reason with what passOn did when a kept connection had been closed (Passed.renewed), when it did. */
+function withRenewed(reason: string | null, passed: Passed): string | null {
+  if (!passed.renewed) return reason;
+  return reason ? `${reason}; ${passed.renewed}` : passed.renewed;
 }
 
 /**
@@ -641,6 +808,8 @@ function hopRecord(
  * that closed, which counts every request the route has not seen. Each request is listed once.
  */
 const guardedContexts = new WeakMap<BrowserContext, (final: boolean) => Request[]>();
+/** The RouteWatch of each guarded context, for the wait at the end of its test (untilRouted). */
+const routeWatches = new WeakMap<BrowserContext, RouteWatch<Request>>();
 let contextsOfThisTest: BrowserContext[] = [];
 
 /** Opens a DevTools session of a guarded context for the guard's own fixtures (set before `newCDPSession` is locked). */
@@ -663,9 +832,12 @@ async function guardContext(
   if (guardedContexts.has(context)) return;
   const routeWatch = new RouteWatch<Request>();
   guardedContexts.set(context, (final) => routeWatch.take(final));
+  routeWatches.set(context, routeWatch);
   contextsOfThisTest.push(context);
 
   const handle = async (route: Route, logNow: () => TestLog): Promise<void> => {
+    // When the handler took the request, before its first await: the line of a request it cannot answer names it.
+    const taken = { at: Date.now(), t0: performance.now() };
     const request = route.request();
     routeWatch.routed(request);
     // Each line goes to the log current when it is written: for a context of one test always that test's log.
@@ -707,17 +879,18 @@ async function guardContext(
         `the browser gave no headers of the request within ${HEADERS_TIMEOUT_MS} ms`,
       );
     } catch (error) {
-      await endUnanswered(route, log, method, url, error);
+      await endUnanswered(route, log, method, url, error, taken, newPassState());
       return;
     }
     let body: Buffer | null = request.postDataBuffer();
     let passed: Passed;
     let redirects = 0;
     for (let hop = 0; ; hop += 1) {
+      const state = newPassState();
       try {
-        passed = await passOn(method, url, headers, body);
+        passed = await passOn(method, url, headers, body, state);
       } catch (error) {
-        await endUnanswered(route, log, method, url, error);
+        await endUnanswered(route, log, method, url, error, taken, { ...state, hop });
         return;
       }
       const location = passed.headers.location;
@@ -876,6 +1049,8 @@ function logUncheckedOf(context: BrowserContext, run: EnvironmentRun, log: TestL
     log.add(record);
     if (violation) log.violation(`${prefix}${violation}`);
   }
+  // What the browser announced only as Playwright closed the context: held there and never sent (RouteWatch.closing).
+  for (const request of routeWatches.get(context)?.takeHeld() ?? []) log.add(heldRecord(request, Date.now()));
 }
 
 /** The start of a refusal on the run's wallet page that happened while no test ran (takeBetweenTests says the same). */
@@ -1539,6 +1714,7 @@ function guardFetch(run: EnvironmentRun): typeof fetch {
         total: passed.total,
         timing: 'guard',
         outcome: 'finished',
+        reason: withRenewed(null, passed),
       }),
     );
     const headers = new Headers();
@@ -1732,7 +1908,7 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
     };
     page.on('response', onResponse);
     page.on('requestfailed', onFailed);
-    // The steps of a customer who creates a wallet (as shared/wallet-sell.spec.ts did it for itself). A step that fails
+    // The steps of a customer who creates a wallet (as the sale's spec, now shared/wallet-z-sell.spec.ts, did it for itself). A step that fails
     // fails the creation with its own message and the last wallet-api call.
     const failure = (what: string): Error =>
       new Error(`The run's wallet could not be created: ${what} (last wallet-api call of the creation: ${lastCall}).`);
@@ -1806,12 +1982,67 @@ async function backToDesk(page: Page): Promise<boolean> {
   return deskShows(page, DESK_WAIT_MS);
 }
 
+/**
+ * How long the close of the run's wallet lets requests the page started before it went quiet be announced (the
+ * browser's `request` event reaches the guard a moment after the page's fetch), before it waits for them to be routed.
+ */
+const QUIET_SETTLE_MS = 250;
+/** How long each DevTools call of quietRunWalletPage may take before the close goes on without it. */
+const QUIET_CALL_MS = 2_000;
+
+/**
+ * Stops the run's wallet page from starting requests before its context closes: the page's JavaScript is paused in
+ * DevTools' debugger (Debugger.enable, Debugger.pause), so no timer, event handler or promise callback of the app runs
+ * any more, and with them no fetch. Without it a page that had just opened the wallet again (the last test signs out
+ * and in) started its polls while the context closed, and each was announced too late to reach the route and was
+ * counted unchecked (a dev trial: seven requests after the last test, no `route-wait:` line). Switching script
+ * execution off (Emulation.setScriptExecutionDisabled) was not enough: promise callbacks still ran and fetched (Review 1,
+ * measured in Chromium). The session stays attached, since the debugger resumes when it detaches; the context's close
+ * ends it. Best effort, each call within QUIET_CALL_MS: a page that is gone or does not answer stays as it is, and no
+ * settle time is spent then.
+ */
+async function quietRunWalletPage(wallet: RunWalletState): Promise<void> {
+  const open = devToolsOf.get(wallet.context);
+  if (!open || wallet.page.isClosed()) return;
+  const within = <T>(work: Promise<T>, what: string): Promise<T | undefined> =>
+    withLimit(work, QUIET_CALL_MS, `${what} took longer than ${QUIET_CALL_MS} ms`).catch(() => undefined);
+  const session = await within(open(wallet.page), 'opening DevTools of the wallet page');
+  if (!session) return;
+  const enabled = await within(
+    session.send('Debugger.enable').then(() => true),
+    'Debugger.enable',
+  );
+  const paused = enabled
+    ? await within(
+        session.send('Debugger.pause').then(() => true),
+        'Debugger.pause',
+      )
+    : undefined;
+  if (!paused) return;
+  await new Promise((resolve) => setTimeout(resolve, QUIET_SETTLE_MS));
+}
+
 /** Closes the run's wallet: at the end of the worker, or when it is lost. What its page still did goes to the logs. */
 async function closeRunWallet(): Promise<void> {
   const wallet = runWalletState;
   runWalletState = undefined;
-  if (wallet) await wallet.context.close().catch(() => undefined);
   const run = CURRENT.run;
+  // Before the context closes: the page starts nothing new (quietRunWalletPage), and a request it announced just now (it
+  // keeps polling between tests) reaches the route, instead of being counted unchecked, as at the end of a test's own
+  // context (untilRouted, at most ROUTE_WAIT_MS once per close).
+  const watch = wallet ? routeWatches.get(wallet.context) : undefined;
+  if (run && wallet && watch) {
+    await quietRunWalletPage(wallet);
+    const { announced, left, waitedMs } = await untilRouted(watch);
+    if (announced > 0) {
+      process.stderr.write(
+        `route-wait: ${announced} request(s) of the run's wallet announced as it closed, ${left} still unrouted after ${waitedMs} ms\n`,
+      );
+    }
+    // From here on Playwright closes the context: what the page announces now is held there, never sent.
+    watch.closing();
+  }
+  if (wallet) await wallet.context.close().catch(() => undefined);
   if (!run) return;
   // The shared page's requests are tracked in betweenTests, which no test's end waits for: here they write their lines
   // (closing the context ends them; also those of a creation that failed), and what the context sent without the route
@@ -2060,11 +2291,26 @@ export const test = base.extend<EnvironmentFixtures, EnvironmentWorkerFixtures>(
     { auto: true },
   ],
 
-  context: async ({ context, environmentLog }, use) => {
+  context: async ({ context, environmentLog }, use, testInfo) => {
     const run = CURRENT.run;
     // The worker's browser guards every new context (guardWorker); this covers a context made before it was guarded.
     if (run && environmentLog) await guardContext(context, run, () => environmentLog);
     await use(run ? shield(context, run) : context);
+    // Before Playwright closes the context: a request the browser announced as the test ended reaches the route now,
+    // instead of being counted unchecked (untilRouted).
+    const watch = routeWatches.get(context);
+    if (run && watch) {
+      // Only where the page had announced requests: what it cost, on stderr (stdout holds the log only).
+      const { announced, left, waitedMs } = await untilRouted(watch);
+      if (announced > 0) {
+        process.stderr.write(
+          `route-wait: ${announced} request(s) announced as "${testInfo.title}" ended, ${left} still unrouted after ${waitedMs} ms\n`,
+        );
+      }
+      // Playwright closes the context next: a request the page announces from now on (a test that ends on a page that is
+      // still rendering, such as the key pair test on /connect) is held there and never sent, so it is logged `held`.
+      watch.closing();
+    }
   },
 
   page: async ({ page, environmentLog }, use, testInfo) => {
