@@ -86,8 +86,10 @@ export default function DashboardFinancialOverviewScreen(): JSX.Element {
     return { totalPlus: plus, totalMinus: minus, totalBalance: plus - minus };
   }, [latestBalance]);
 
+  // This screen is dark in both themes. Its ground is dfxBlue.800 as a fixed value, because the dark mode gives the class
+  // bg-dfxBlue-800 a lighter one (src/styles/dark-mode.css).
   return (
-    <div className="space-y-4 p-4 w-full self-stretch bg-dfxBlue-800 min-h-screen" style={{ color: '#ffffff' }}>
+    <div className="space-y-4 p-4 w-full self-stretch bg-[#072440] min-h-screen" style={{ color: '#ffffff' }}>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <SummaryCard label="Total Balance" value={formatChfOrDash(totalBalance)} dark />
         <SummaryCard label="Plus Balance" value={formatChfOrDash(totalPlus)} color="#22c55e" dark />

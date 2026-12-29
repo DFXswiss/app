@@ -12,8 +12,17 @@ const THEME_CHOICES = new Map([
   ['theme=light', false],
 ]);
 
-function themeChoice(name: string, value: string): boolean | undefined {
-  return THEME_CHOICES.get(`${name}=${value.toLowerCase()}`);
+interface Part {
+  raw: string;
+  name?: string;
+  choice?: boolean;
+}
+
+// One `name=value` of the address, decoded the way URLSearchParams decodes the whole query. The `?` in front keeps one
+// that the part itself starts with.
+function parsePart(raw: string): Part {
+  const [name, value = ''] = Array.from(new URLSearchParams(`?${raw}`))[0] ?? [];
+  return { raw, name, choice: THEME_CHOICES.get(`${name}=${value.toLowerCase()}`) };
 }
 
 /**
@@ -26,20 +35,16 @@ function themeChoice(name: string, value: string): boolean | undefined {
  */
 export function consumeThemeUrl(): void {
   const { origin, pathname, search, hash } = window.location;
-  const params = new URLSearchParams(search);
-  const choices = ['dark', 'theme'].map((name) => themeChoice(name, params.get(name) ?? ''));
-  const dark = choices.find((choice) => choice !== undefined);
-  if (dark === undefined) return;
+  const parts = search.slice(1).split('&').map(parsePart);
+  const chosen = parts.filter(({ choice }) => choice !== undefined);
+  const winner = chosen.find(({ name }) => name === 'dark') ?? chosen[0];
+  if (!winner) return;
 
-  storageSet('localStorage', DARK_MODE_KEY, String(dark));
+  storageSet('localStorage', DARK_MODE_KEY, String(winner.choice));
 
-  const rest = search
-    .slice(1)
-    .split('&')
-    .filter((part) => {
-      const [name, value = ''] = part.split('=');
-      return themeChoice(name, value) === undefined;
-    })
+  const rest = parts
+    .filter(({ choice }) => choice === undefined)
+    .map(({ raw }) => raw)
     .join('&');
   // With the origin: a path such as `//foo` alone would be read as another host, which the browser refuses.
   window.history.replaceState(window.history.state, '', `${origin}${pathname}${rest && `?${rest}`}${hash}`);

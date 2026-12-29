@@ -77,6 +77,26 @@ test.describe('App start', () => {
       await expect(html).not.toHaveClass(/(^|\s)dark(\s|$)/);
       await expect(page.locator('#app-root')).toHaveCSS('background-color', WHITE);
       expect(new URL(page.url()).searchParams.has('theme')).toBe(false);
+
+      // An encoded parameter counts as well, also behind a value that names no theme, which stays in the address.
+      await page.goto('/login?dark=blue&%64ark=%31');
+      await expect(heading).toBeVisible({ timeout: 15000 });
+      await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
+      await expect(page.locator('#app-root')).toHaveCSS('background-color', DARK);
+      expect(new URL(page.url()).search).toBe('?dark=blue');
+
+      await page.reload();
+      await expect(heading).toBeVisible({ timeout: 15000 });
+      await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
+      await expect(page.locator('#app-root')).toHaveCSS('background-color', DARK);
+      expect(new URL(page.url()).search).toBe('?dark=blue');
+
+      // `1=extra` is no value of `dark`: `theme` decides, and the unknown value stays.
+      await page.goto('/login?theme=light&dark=1=extra');
+      await expect(heading).toBeVisible({ timeout: 15000 });
+      await expect(html).not.toHaveClass(/(^|\s)dark(\s|$)/);
+      await expect(page.locator('#app-root')).toHaveCSS('background-color', WHITE);
+      expect(new URL(page.url()).search).toBe('?dark=1=extra');
     },
   );
 });

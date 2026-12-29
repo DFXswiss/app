@@ -944,7 +944,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   after 2 s stays counted. A test whose page announced nothing waits not at all; one that waited writes a line
   `route-wait:` to stderr with the count and the time. The shared context of the run's wallet, whose page keeps
   polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
-  lost).
+  lost), after its page's JavaScript is paused in DevTools' debugger (no timer, event handler or promise callback of the
+  app runs, so it starts no request) and 250 ms passed for the last requests to be announced.
 - A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
   `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
   so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request

@@ -12,9 +12,14 @@
  *   password step;
  * - the password entered in Imported wallets, then the Wallets list shows the name of a key without a prompt.
  *
- * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: built for the local API http://localhost:3015, test.json, where every switch is on) on
- * http://localhost:3005 against wallet-api in DEV, as passkey-wallets.spec.ts and passkey-imports-password.spec.ts do
- * (fixtures/further-wallets.ts): only wallet-api's `dev` environment has `walletManagement` and `passwordWallet` on.
+ * Both cases follow the password wallet on both sides (passwordWalletOn), then the two switches in the switch set of the
+ * run (src/config/features/): while one is off, the settings show no entry of it, and the case ends there. While both are
+ * on and the wallet-api of the run has its feature `walletManagement` off, no key can be added: the case proves that the
+ * Wallets sheet says so and lists nothing, and ends there.
+ *
+ * The cases run on the isolated loc build of the app (compose.yml frontend-locdev: built for the local API
+ * http://localhost:3015, the switch set of the run) on http://localhost:3005 against wallet-api in DEV, as
+ * passkey-wallets.spec.ts and passkey-imports-password.spec.ts do (fixtures/further-wallets.ts).
  *
  * Owns no route: both sheets belong to the /wallet desk, whose routes auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -35,7 +40,9 @@ import {
   submitAdd,
   walletRow,
 } from './fixtures/further-wallets';
-import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
+import { followSwitch } from './fixtures/follow-switch';
+import { expectNoSettingsEntry, loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
+import { passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletApiGet } from './fixtures/wallet-api';
 
 // The launch arguments of the further-wallets specs (fixtures/further-wallets.ts); the isolated loc build calls its
@@ -99,27 +106,58 @@ function expectNotSent(sent: string[], secrets: string[]): void {
   }
 }
 
+/**
+ * Whether the run has both screens (switches walletManagement and walletSeedImport); proves the absence of one it lacks.
+ * With both, the case needs wallet-api's walletManagement to store a key: while that is off, wallet-api refuses the list
+ * and the Wallets sheet says the wallets are not available.
+ */
+async function bothScreensOn(page: Page): Promise<boolean> {
+  const absent = [
+    ...(followSwitch('walletManagement') ? [] : [/^Manage wallets/]),
+    ...(followSwitch('walletSeedImport') ? [] : [/^Imported wallets/]),
+  ];
+  if (absent.length > 0) {
+    await expectNoSettingsEntry(page, absent);
+    return false;
+  }
+  if (await walletApiFeatureOn('walletManagement')) return true;
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: /^Manage wallets/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Wallets' });
+  await expect(sheet.getByRole('alert')).toHaveText('Further wallets are not available yet.', { timeout: 30_000 });
+  await expect(sheet.getByRole('list', { name: 'Wallets' })).toHaveCount(0);
+  return false;
+}
+
 test.describe('Passkey wallet: a password account enters its password once', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
     await setPriceMockMode('ok');
   });
 
-  test('wallet-api in DEV has the password wallet and the further wallets on', async () => {
-    // Each route checks its switch first (403 WalletFeatureDisabled when off); without a session it answers 401 only
-    // while the switch is on.
-    for (const route of ['/v1/wallet/seed', '/v1/wallet/wallets']) {
+  test('wallet-api in DEV guards the password wallet and the further wallets as its config says', async () => {
+    // Each route checks its feature first (403 WalletFeatureDisabled while it is off); without a session it answers 401
+    // only while the feature is on.
+    for (const [feature, route] of [
+      ['passwordWallet', '/v1/wallet/seed'],
+      ['walletManagement', '/v1/wallet/wallets'],
+    ]) {
+      const on = await walletApiFeatureOn(feature);
       const answer = await walletApiGet(route, ENV);
-      expect((answer.body as { code?: string }).code, route).not.toBe('WalletFeatureDisabled');
-      expect(answer.status, route).toBe(401);
+      expect(answer.status, route).toBe(on ? 401 : 403);
+      const code = (answer.body as { code?: string }).code;
+      if (on) expect(code, route).not.toBe('WalletFeatureDisabled');
+      else expect(code, route).toBe('WalletFeatureDisabled');
     }
   });
 
   test('the password entered in Wallets to add a key also opens Imported wallets', async ({ page }) => {
     test.setTimeout(300_000);
+    if (!(await passwordWalletOn(page))) return;
     const password = `E2E password ${Date.now()}`;
     const name = `Once key ${Date.now()}`;
     const { walletAccountId, sent } = await newWallet(page, 'E2E password once wallets', password, true);
+    if (!(await bothScreensOn(page))) return;
     await signInWithKeptKey(page);
 
     // Adding a key asks for the password in place: the session holds no password key.
@@ -153,9 +191,11 @@ test.describe('Passkey wallet: a password account enters its password once', () 
 
   test('the password entered in Imported wallets also shows the names in Wallets', async ({ page }) => {
     test.setTimeout(300_000);
+    if (!(await passwordWalletOn(page))) return;
     const password = `E2E password ${Date.now()}`;
     const name = `Once name ${Date.now()}`;
     const { walletAccountId, sent } = await newWallet(page, 'E2E password once imports', password, true);
+    if (!(await bothScreensOn(page))) return;
 
     // A key added while the session still holds the password key (right after the password was set): no prompt.
     const key = randomRegtestWif();

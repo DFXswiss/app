@@ -13,7 +13,7 @@
  * - DFX Ultra is walked through its explanation and the choice of a setup; its activation is not available yet.
  * The further wallets need wallet-api's feature walletManagement (its GET /v1/wallet/config; off in the test stack's
  * `loc` wallet-api, where the test checks the sheet's notice instead of a list and is then skipped with that reason;
- * on, a refused list fails it with the sheet's alert); the hardware
+ * on, a missing 'Manage wallets' in Settings or a refused list fails it); the hardware
  * wallets page shows its devices or, where wallet-api refuses the wallet list, its notice; both are read from what the
  * wallet shows, never assumed. A test whose app switch is off is skipped with the reason.
  *
@@ -304,6 +304,8 @@ test.describe('DFX Web Wallet: security and export', () => {
       const manage = settings.getByRole('button', { name: /^Manage wallets/ });
       if ((await manage.count()) === 0) {
         await closeSheet(page, settings);
+        // With wallet-api's feature on, Settings must offer the entry: a missing one fails instead of hiding the tile.
+        expect(managed, "wallet-api has walletManagement on, but Settings offer no 'Manage wallets'").toBe(false);
         test.skip(true, "this environment's wallet-api offers no wallet management for this wallet");
       }
       await manage.click();
