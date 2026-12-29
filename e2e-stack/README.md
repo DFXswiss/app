@@ -946,11 +946,14 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
   lost), after its page's JavaScript is paused in DevTools' debugger (no timer, event handler or promise callback of the
   app runs, so it starts no request) and 250 ms passed for the last requests to be announced.
-- Each browser of the run writes Chromium's network log (`netlog-<process id>.json`, capture mode Default: no cookies,
-  no credentials) into the run's output directory, `environment-results/<environment>/`. A load the browser fails
-  before any request event (on dev a script ended with `net::ERR_FAILED` and the guard's log had no line for it) is
-  named only there. A run that passed removes them at its end (`removeNetLogs`); a red run keeps them until the next
-  run empties the directory at its start, so whoever keeps a red run's evidence copies them before that.
+- A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
+  `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
+  so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request
+  says it (`unansweredRecord`): the error with Node's code, system call and causes (`aborted (code ECONNRESET)`, a
+  body it could not decode with its encoding and size), when the guard took the request (`start`, read before the
+  handler's first await), how long it ran (`total_ms`, timing `total-only`), whether a connection was open and the
+  request sent, and the status and bytes of an answer that had begun. Chromium's own network log is not written: on
+  dev it showed for such a script only that the request waited at the interception and was failed there.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
@@ -970,7 +973,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
   duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
-  above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
+  above 100 ms; a server's answer time measured separately only in a line of timing `guard`, while a failed or timed-out line of timing
+  `total-only` counts the guard's whole handling of the request) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
   removed first. An incomplete log fails the run. A failed test keeps its screenshot in
   `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
@@ -1032,11 +1036,6 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   log (`environment-results/<environment>/`, test, step and error lines) carries none. Its test names no word in an
   assertion, message, annotation or locator, and clicks each choice by its place in the page (`evaluateAll`), so no
   failed action writes a choice with its text into Playwright's log of the step, which `redactText` would not hide.
-- **Network logs** (security, low). The `netlog-<process id>.json` of a red run (above) keep every address in full:
-  capture mode Default leaves out cookies and authorization headers, but no query value is redacted there, unlike the
-  run's JSON log (`redactUrl`), so a sensitive value in an address (for example a `?session=` link) stays in the file.
-  The addresses are those of the run's own throwaway accounts on the environment; the files stay on the checker VM
-  with the screenshots, are removed by a green run and are not published.
 - **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
   `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
   the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute

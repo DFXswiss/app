@@ -1023,24 +1023,107 @@ export async function withLimit<T>(work: Promise<T>, limitMs: number, message: s
 }
 
 /**
+ * How far a routed browser request got in the guard before the guard could not answer it: when the route's handler
+ * took it (epoch ms, read before the handler's first await), how long the handler ran until the failure, and what the
+ * guard's own client (passOn in fixtures/environment.ts) had done by then.
+ */
+export interface UnansweredProgress {
+  taken: number;
+  ranMs: number;
+  connected: boolean;
+  sent: boolean;
+  /** The status of the answer, once its headers arrived; null before. */
+  status: number | null;
+  /** The bytes of the answer's body that arrived before the failure. */
+  bytes: number;
+  /** The hop that failed: 0 for the request itself, n for the n-th redirect the guard followed. */
+  hop?: number;
+}
+
+/** At most this many errors of a cause chain are named in a line. */
+const ERROR_CHAIN_LIMIT = 3;
+/** At most this many attempts of an AggregateError are named in a line. */
+const ERROR_ATTEMPT_LIMIT = 4;
+
+/** One error alone: `<name>: <message> (code …, syscall …)`, the name left out for a plain Error. */
+function oneError(error: Error): string {
+  const { code, syscall } = error as Error & { code?: unknown; syscall?: unknown };
+  const facts = [
+    typeof code === 'string' || typeof code === 'number' ? `code ${code}` : null,
+    typeof syscall === 'string' ? `syscall ${syscall}` : null,
+  ].filter((fact): fact is string => fact !== null);
+  const name = error.name && error.name !== 'Error' ? `${error.name}: ` : '';
+  return `${name}${error.message || '(no message)'}${facts.length > 0 ? ` (${facts.join(', ')})` : ''}`;
+}
+
+/**
+ * The message of an error with what Node adds to it: its `code` and `syscall` (for example `code ECONNRESET, syscall
+ * read`), each attempt of an AggregateError (Node's connect to a name with several addresses, autoSelectFamily, fails
+ * with one when no address connected in time: `[connect ETIMEDOUT 192.0.2.1:443 (code ETIMEDOUT, syscall connect) | …]`)
+ * and the chain of its `cause`, so a line says which layer failed, not only `socket hang up` or `aborted`.
+ */
+export function errorDetail(error: unknown): string {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < ERROR_CHAIN_LIMIT && current !== undefined && current !== null; depth += 1) {
+    if (!(current instanceof Error)) {
+      parts.push(String(current));
+      break;
+    }
+    const { errors, cause } = current as Error & { errors?: unknown; cause?: unknown };
+    const attempts = Array.isArray(errors)
+      ? ` [${errors
+          .slice(0, ERROR_ATTEMPT_LIMIT)
+          .map((attempt) => (attempt instanceof Error ? oneError(attempt) : String(attempt)))
+          .join(' | ')}${errors.length > ERROR_ATTEMPT_LIMIT ? ` | ${errors.length - ERROR_ATTEMPT_LIMIT} more` : ''}]`
+      : '';
+    parts.push(`${oneError(current)}${attempts}`);
+    current = cause;
+  }
+  return parts.join('; cause: ');
+}
+
+/** The part of the reason that says how far the request got (UnansweredProgress). */
+function progressText(progress: UnansweredProgress): string {
+  const answer =
+    progress.status === null
+      ? 'no answer had arrived'
+      : `answer ${progress.status} had begun, ${progress.bytes} bytes of its body had arrived`;
+  const hop = progress.hop ? ` at redirect ${progress.hop}` : '';
+  return (
+    `the guard took it at ${new Date(progress.taken).toISOString()} and failed it after ${Math.round(progress.ranMs)} ms${hop}: ` +
+    `${progress.connected ? 'connection open' : 'no connection open'}, ${progress.sent ? 'request sent' : 'request not sent'}, ${answer}`
+  );
+}
+
+/**
  * The line of a routed browser request the guard could not answer (no headers from the browser, or no complete answer
  * from the server within its limits), and the error the browser's request is aborted with: `timed_out` and `timedout`
- * for a limit of the guard (GuardTimeout), `failed` for every other error. The reason is the error's message.
+ * for a limit of the guard (GuardTimeout), `failed` for every other error. The browser reports the abort `failed` as
+ * `net::ERR_FAILED`, so this line is the only place that says why. The reason is the error with its code, system call
+ * and causes (errorDetail); with `progress`, also when the guard took the request, how long it ran and how far it got,
+ * and the line carries that start and that total (timing `total-only`).
  */
 export function unansweredRecord(
   method: string,
   url: string,
   error: unknown,
+  progress?: UnansweredProgress,
 ): { record: LogRecord; abort: 'timedout' | 'failed' } {
   const timedOut = error instanceof GuardTimeout;
+  const detail = errorDetail(error);
   return {
     record: requestRecord({
       source: 'browser',
       method,
       url,
-      timing: 'none',
+      status: progress?.status ?? null,
+      size: progress && progress.status !== null ? progress.bytes : null,
+      start: progress?.taken ?? null,
+      total: progress?.ranMs ?? null,
+      timing: progress ? 'total-only' : 'none',
       outcome: timedOut ? 'timed_out' : 'failed',
-      reason: error instanceof Error ? error.message : String(error),
+      reason: progress ? `${detail}; ${progressText(progress)}` : detail,
     }),
     abort: timedOut ? 'timedout' : 'failed',
   };
@@ -1087,24 +1170,6 @@ export function uncheckedRecord(
     }),
     violation: allowed ? null : `unchecked ${method} ${redactUrl(url)}`,
   };
-}
-
-/** The name of a network log a browser of the run writes (playwright.environments.config.ts): one per worker process. */
-export const NET_LOG_FILE = /^netlog-\d+\.json$/;
-
-/**
- * Removes the network logs of the browsers from the run's output directory (a run that passed keeps none); returns
- * their names. Only files named like NET_LOG_FILE directly in that directory; a missing directory removes nothing.
- */
-export function removeNetLogs(outputDir: string): string[] {
-  let names: string[];
-  try {
-    names = fs.readdirSync(outputDir).filter((name) => NET_LOG_FILE.test(name));
-  } catch {
-    return [];
-  }
-  for (const name of names) fs.rmSync(path.join(outputDir, name), { force: true });
-  return names;
 }
 
 /**
