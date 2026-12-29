@@ -49,9 +49,14 @@ wallet with the functions of the DFX Web Wallet, the key pair login and the comp
 ## The passkey wallet on dev
 
 Owner decision of 2026-12-27: the live check on dev walks the sale of the DFX Web Wallet with a fresh passkey wallet,
-so no person has to test it by hand. `shared/wallet-sell.spec.ts` does it. Since the owner order of 2026-12-28 the
+so no person has to test it by hand. `shared/wallet-z-sell.spec.ts` does it. Since the owner order of 2026-12-28 the
 wallet is the run's one wallet of the fixture `runWallet`, which every test of the area Wallet shares
-([The DFX Web Wallet on dev](#the-dfx-web-wallet-on-dev)).
+([The DFX Web Wallet on dev](#the-dfx-web-wallet-on-dev)). The sale is the one tile of that wallet that also depends
+on the DFX sign-in and on the sale's own code, so its file sorts after every other file of the run's wallet but the
+total balance (`wallet-z-total.spec.ts`, which also depends on wallet-api's prices and comes last): a failed sale ends
+Playwright's worker and the wallet with it, and takes only that last check along. Where the sale page
+shows a failure state instead of the form, the test fails at once and names the state with the failed answers, failed
+loads and console errors of the page since Send.
 
 - It breaks criteria 1 to 3 on purpose, on dev only: a run creates at most one new wallet at wallet-api and, with the
   wallet's sign-in, a new DFX account. It adds no bank account, asks for no offer and sends nothing; no mail, no KYC

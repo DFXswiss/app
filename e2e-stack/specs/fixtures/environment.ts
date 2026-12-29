@@ -1736,7 +1736,7 @@ async function createRunWallet(browser: Browser, testInfo: TestInfo): Promise<Ru
     };
     page.on('response', onResponse);
     page.on('requestfailed', onFailed);
-    // The steps of a customer who creates a wallet (as shared/wallet-sell.spec.ts did it for itself). A step that fails
+    // The steps of a customer who creates a wallet (as the sale's spec, now shared/wallet-z-sell.spec.ts, did it for itself). A step that fails
     // fails the creation with its own message and the last wallet-api call.
     const failure = (what: string): Error =>
       new Error(`The run's wallet could not be created: ${what} (last wallet-api call of the creation: ${lastCall}).`);
