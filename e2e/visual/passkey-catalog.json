@@ -3335,7 +3335,7 @@
     {
       "id": "lightning-restart-wait",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
-      "unreachable": "The restart line (passkey-spark-send-restart) renders only while the send stays failed after the view called retrySend; the package's runSend sets the stage checking in that same call (@dfx.swiss/react spark-wallet.store.js), so the next render is the preparing screen of the payment (lightning-restart-preparing, lightning-restart-preparing-fiat, scan-restart-preparing)",
+      "unreachable": "The restart line (passkey-spark-send-restart) renders only while the send stays failed after the view called retrySend; the package's runSend sets the stage checking in that same call (@dfx.swiss/react spark-wallet.store.js), so the next render is the preparing screen of the payment (lightning-restart-preparing, lightning-restart-preparing-fiat, scan-restart-preparing); a second such end is shown as the failure from its first render",
       "description": "The payment being started again after wallet-api asked for the passkey, as a progress line"
     },
     {
@@ -3493,6 +3493,42 @@
       "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-confirm-expired",
       "description": "Scan to pay: the merchant confirmation after its invoice ran out, with Get a new invoice only"
+    },
+    {
+      "id": "scan-passkey",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-passkey",
+      "description": "Scan to pay after the yes while the passkey is asked: the merchant layout with the confirmed figures, Confirm with your passkey… in the place of the confirm button"
+    },
+    {
+      "id": "scan-passkey-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-passkey-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-swapping",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-swapping",
+      "description": "Scan to pay after the yes while the leaf swap runs: the merchant layout with the confirmed figures, Exchanging sats with the service provider… in the place of the confirm button"
+    },
+    {
+      "id": "scan-swapping-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-swapping-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-preparing-amount",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing-amount",
+      "description": "Scan to pay of an invoice the device fetched and checked itself while its payment is prepared: the merchant layout with the checked sats as a value, the other unknown facts as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "scan-preparing-amount-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-preparing-amount-long",
+      "description": "The same after about ten seconds: This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "scan-renewing",

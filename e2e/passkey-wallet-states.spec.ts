@@ -5668,6 +5668,33 @@ test.describe('Passkey scan to pay states', () => {
     await shot(page, 'passkey-scan-restart-preparing-long.png');
   });
 
+  // After the yes the merchant layout keeps the confirmed payment while the passkey is asked and while the leaf swap
+  // runs, with the stage's own text in the place of the confirm button; after about ten seconds only that it takes
+  // longer.
+  for (const [name, send, testId, text] of [
+    ['passkey', { prepared: 'sats', passkey: 'hold' }, 'passkey-spark-send-verifying', 'Confirm with your passkey…'],
+    [
+      'swapping',
+      { prepared: 'swap', swap: 'hold' },
+      'passkey-spark-send-swapping',
+      'Exchanging sats with the service provider…',
+    ],
+  ] as const) {
+    test(`keeps the merchant layout after the yes while it waits (${name})`, async ({ page }) => {
+      await page.clock.install({ time: new Date('2026-12-01T10:05:55.000Z') });
+      const view = await openLightning(page, { ...SPARK_RUNNING, send }, SCAN_PAY_LINK, {
+        lnurl: { create: confirmLookup },
+      });
+      await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+      await expect(page.getByTestId(testId)).toContainText(text);
+      await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+      await shot(page, `passkey-scan-${name}.png`);
+      await page.clock.runFor(10_000);
+      await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+      await shot(page, `passkey-scan-${name}-long.png`);
+    });
+  }
+
   test('says after about ten seconds of paying that it takes longer, without saying that nothing was sent', async ({
     page,
   }) => {
@@ -5812,6 +5839,24 @@ test.describe('Passkey scan to pay states', () => {
     await expect(fetching.locator('dd').first().getByTestId('passkey-spark-unknown')).toHaveCount(0);
     await expect(fetching.locator('dd').getByTestId('passkey-spark-unknown')).toHaveCount(2);
     await shot(page, 'passkey-scan-address-fetching-amount.png');
+  });
+
+  test('shows the sats of the invoice the device checked while its payment is prepared', async ({ page }) => {
+    await page.clock.install();
+    const view = await openLightning(page, { ...SPARK_RUNNING, lnurl: 'answers', send: 'hold' }, SCAN_ADDRESS);
+    const amount = view.getByTestId('passkey-spark-device-amount');
+    await amount.getByLabel('Amount (sats)').fill('21000');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    const payment = page.getByTestId('passkey-spark-send-payment');
+    await expect(payment.locator('dt').first()).toHaveText('Amount (sats)');
+    await expect(payment.locator('dd').first().getByTestId('passkey-spark-unknown')).toHaveCount(0);
+    await shot(page, 'passkey-scan-preparing-amount.png');
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await shot(page, 'passkey-scan-preparing-amount-long.png');
   });
 
   test('keeps the entered sats when the device fetching that invoice takes longer than usual', async ({ page }) => {

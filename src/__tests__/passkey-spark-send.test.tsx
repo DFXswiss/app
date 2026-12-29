@@ -1237,8 +1237,18 @@ describe('PasskeySparkSend: a failed payment', () => {
     it('shows a second such end as a failure with its sentence and starts no third payment', async () => {
       const view = await show(spark(restart()), invoice);
       rerender(view, spark(confirming()), invoice);
+      // Every node the second end adds, also in a render the effect replaces at once.
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(view.container, { childList: true, subtree: true });
       rerender(view, spark(restart()), invoice);
       await act(async () => undefined);
+      const added = observer
+        .takeRecords()
+        .flatMap((record) => Array.from(record.addedNodes))
+        .filter((node): node is Element => node instanceof Element);
+      observer.disconnect();
+      const restartLine = '[data-testid="passkey-spark-send-restart"]';
+      expect(added.some((node) => node.matches(restartLine) || node.querySelector(restartLine) !== null)).toBe(false);
 
       expect(actions.retrySend).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('alert')).toHaveTextContent(
@@ -2706,6 +2716,22 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(row('Total')).toHaveTextContent('21012 sats');
     expect(screen.queryByTestId('passkey-spark-unknown')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toBe(screen.getByTestId('passkey-spark-send-sending'));
+  });
+
+  it('keeps the receiver and the confirmed total when Check again follows the same send without its request', async () => {
+    const view = await show(spark(confirming()), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, spark(done('unknown')), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(actions.followSend).toHaveBeenCalledWith('send-1');
+    // The package follows the send by its id alone.
+    rerender(view, spark({ stage: 'following', sendId: 'send-1' } as Sending), invoice);
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    expect(screen.queryByTestId('passkey-spark-unknown')).not.toBeInTheDocument();
+    rerender(view, spark(followed('published')), invoice);
+    expect(screen.getByRole('status')).toHaveTextContent('Payment sent');
+    expect(row('To')).toHaveTextContent(INVOICE);
+    expect(row('Total')).toHaveTextContent('21012 sats');
   });
 
   it("keeps the place of a renewal's notice after the yes", async () => {

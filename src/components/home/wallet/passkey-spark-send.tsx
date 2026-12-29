@@ -114,21 +114,25 @@ export function forgetSparkSendConfirmations(): void {
 interface SendIdentity {
   request?: object;
   clientRequestId?: string;
+  sendId?: string;
 }
 
-// What names a send across its stages: its request object and the request id of the package (of the stage, of the
-// prepared send or of the request).
+const textOf = (values: unknown[]): string | undefined =>
+  values.find((value): value is string => typeof value === 'string' && value !== '');
+
+// What names a send across its stages: its request object, the request id of the package (of the stage, of the
+// prepared send or of the request) and wallet-api's id of the send (of the stage or of the prepared send), which a
+// follow of the same send (Check again) names without the request.
 function sendIdentity(sending: unknown): SendIdentity {
   const stage = sending as {
     request?: { clientRequestId?: unknown };
     clientRequestId?: unknown;
-    prepared?: { clientRequestId?: unknown };
+    sendId?: unknown;
+    prepared?: { clientRequestId?: unknown; id?: unknown };
   };
   const request = typeof stage.request === 'object' && stage.request !== null ? stage.request : undefined;
-  const id = [stage.clientRequestId, stage.prepared?.clientRequestId, request?.clientRequestId].find(
-    (value): value is string => typeof value === 'string' && value !== '',
-  );
-  return { request, clientRequestId: id };
+  const id = textOf([stage.clientRequestId, stage.prepared?.clientRequestId, request?.clientRequestId]);
+  return { request, clientRequestId: id, sendId: textOf([stage.sendId, stage.prepared?.id]) };
 }
 
 export function markSparkSendConfirmed(sending: unknown): void {
@@ -341,13 +345,17 @@ interface ConfirmedSend {
   swapValue?: ShownFiatValue;
   swapCurrency?: SendFiat['currency'];
   hint?: string;
+  // The receiver the confirm step named (the destination of the request, or the checked description of scan to pay),
+  // for a follow of the same send that names no request.
+  receiver?: string;
 }
 
 export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
-  // Held by the view, not by the flow: a session that pauses meanwhile (page in the background, offline) shows the notice
-  // below in place of the flow, and the same send keeps its confirmed figures once the session runs again.
+  // Held by the view, not by the flow: a Spark session that pauses meanwhile shows the notice below in place of the
+  // flow, and the same send keeps its confirmed figures once the session runs again. A page that leaves this view (the
+  // desk's offline view replaces the whole send page) drops them, as every exit does.
   const confirmedRef = useRef<ConfirmedSend | undefined>(undefined);
   const status = spark ? sparkStatusText(spark) : DESTINATION_UNSUPPORTED;
   // Without a running Spark session nothing can be paid over Lightning: the page says so and tries nothing.
@@ -424,7 +432,8 @@ export function namesAnotherCode(
 function sameSend(a: SendIdentity, b: SendIdentity): boolean {
   return (
     (a.request !== undefined && a.request === b.request) ||
-    (a.clientRequestId !== undefined && a.clientRequestId === b.clientRequestId)
+    (a.clientRequestId !== undefined && a.clientRequestId === b.clientRequestId) ||
+    (a.sendId !== undefined && a.sendId === b.sendId)
   );
 }
 
@@ -778,6 +787,7 @@ function SparkSendFlow({
       swapValue,
       swapCurrency: fiat?.currency,
       hint: confirmHint(passkeyRequired),
+      receiver: sentRequest?.destination ?? merchant?.description,
     };
     void wallet.confirmSend();
   };
@@ -822,8 +832,9 @@ function SparkSendFlow({
       };
     }
   ).request;
-  // The receiver the request names (a send of a lookup names none).
-  const requestTo = sentRequest?.destination ?? null;
+  // The receiver the request names (a send of a lookup names none), or for a follow of the confirmed send that names no
+  // request (Check again) the receiver of its confirm step.
+  const requestTo = sentRequest?.destination ?? confirmed?.receiver ?? null;
   // A send of a scan to pay: it pays the invoice of a lookup or one the device fetched itself.
   const scanToPay =
     sentRequest?.lookupId !== undefined ||
@@ -1266,8 +1277,9 @@ function SparkSendFlow({
     // The payment where it stood: the receiver of the request, the amounts as wallet-api stored them with the send (a
     // send that was never prepared names none) and the confirmed total; a fact that is not known stays away now.
     const sent: [string, string][] = [];
-    // A scan to pay names no destination: the receiver is the one the device checked and the user confirmed.
-    const to = sentRequest?.destination ?? merchant?.description;
+    // A scan to pay names no destination: the receiver is the one the device checked and the user confirmed. A follow
+    // of the confirmed send (Check again) names no request: the receiver of its confirm step stays.
+    const to = sentRequest?.destination ?? merchant?.description ?? confirmed?.receiver;
     if (to !== undefined) sent.push([t('To'), to]);
     if (result.send.amountSat !== null) sent.push([t('Amount'), sats(result.send.amountSat)]);
     if (result.send.feeSat !== null) sent.push([t('Network fee'), sats(result.send.feeSat)]);
@@ -1388,7 +1400,9 @@ function SparkSendFlow({
     const declined = sending.code === PASSKEY_DECLINED && !byPassword;
     // The first restart is on its way (see above): a step of the payment, not a failure.
     // It came after the user's yes, so its progress never says that nothing was sent (its own text says what holds).
-    if (restartPending && passkeyRestart && !restartEnded) {
+    // A second such end, after the payment started again had left the failed state (`underWay`), is the failure from
+    // its first render on, before the effect records it (`restartEnded`).
+    if (restartPending && passkeyRestart && !restartEnded && !underWay.current) {
       return pendingPayment({ text: restartText, testId: 'passkey-spark-send-restart', nothingSent: false });
     }
     // The confirmed fee is binding: a package that costs more was not signed. A new payment shows the fee that holds.
