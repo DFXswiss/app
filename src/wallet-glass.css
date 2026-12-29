@@ -488,7 +488,7 @@
       button.border.border-dfxGray-500:not([aria-pressed], .text-white),
       .wtk-primary
     ):disabled {
-    --glass-fill: var(--glass-track);
+    --glass-fill: #e3e3e9;
     --glass-control-edge: 0 0 transparent;
     --glass-control-shadow: 0 0 transparent;
     --glass-control-inner: 0 0 transparent;
@@ -1326,7 +1326,12 @@
 
   /* The line between two parts of a card stands in from its edges. */
   .dfx-wallet-glass
-    :is(.passkey-disclosure + .passkey-disclosure, .passkey-words-point + li, .passkey-values > div + div) {
+    :is(
+      .passkey-disclosure + .passkey-disclosure,
+      .passkey-words-point + li,
+      .passkey-values > div + div,
+      .passkey-review dl > div + div
+    ) {
     background: linear-gradient(var(--glass-divider), var(--glass-divider)) 50% 0 / calc(100% - 32px)
       var(--glass-hairline) no-repeat;
   }
@@ -1353,15 +1358,9 @@
     }
   }
 
-  .dfx-wallet-glass .passkey-values {
+  .dfx-wallet-glass :is(.passkey-values, .passkey-review dl) {
     & > div {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 2px 12px;
-      min-block-size: 48px;
-      padding: 8px 16px;
+      border: 0;
     }
 
     & :is(dt, dd) {
@@ -1372,6 +1371,18 @@
 
     & dt {
       color: var(--glass-label);
+    }
+  }
+
+  .dfx-wallet-glass .passkey-values {
+    & > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2px 12px;
+      min-block-size: 48px;
+      padding: 8px 16px;
     }
 
     & dd {
@@ -1541,10 +1552,10 @@
     }
   }
 
-  /* Where the screen is high enough, the buttons of a long page stay in sight. */
+  /* Where the screen is high enough, the buttons of a long page stay in sight; not above a field the customer fills in. */
   @media (min-height: 600px) {
     .dfx-wallet-glass main .passkey-step-foot,
-    .dfx-wallet-glass main.passkey-review-main .passkey-review-actions {
+    .dfx-wallet-glass main.passkey-review-main:not(:has([aria-expanded='true'])) .passkey-review-actions {
       position: sticky;
       z-index: 1;
       inset-block-end: 0;

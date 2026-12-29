@@ -8,7 +8,7 @@ import { GLASS_EYE_ICON } from './passkey-wallet-icons';
 // the paper stands with "I never enter them online".
 export const WORDS_POINTS: { label: string; detail: string }[] = [
   {
-    label: 'Whoever has them has my Bitcoin',
+    label: 'Who has them has my Bitcoin',
     detail: 'With the 12 words, anyone can take everything in this wallet, even without your passkey.',
   },
   {
