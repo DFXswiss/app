@@ -101,6 +101,7 @@ import {
   REFUSED_AFTER_TESTS,
   requestRecord,
   resolveEnvironmentRun,
+  socketUsedBefore,
   unansweredRecord,
   uncheckedRecord,
   withLimit,
@@ -540,23 +541,28 @@ async function passOn(
   state: PassState = newPassState(),
 ): Promise<Passed> {
   const limit = requestLimitMs();
+  const start = Date.now();
   const t0 = performance.now();
   try {
     return await passOnce(method, url, headers, body, state, keepsConnection(method, headers), limit);
   } catch (error) {
     const closed = (error as { keptConnectionClosed?: string }).keptConnectionClosed;
-    const rest = limit - (performance.now() - t0);
+    const rest = Math.floor(limit - (performance.now() - t0));
     if (closed === undefined || rest < 1) throw error;
     Object.assign(state, newPassState());
     const first = performance.now() - t0;
-    const passed = await passOnce(method, url, headers, body, state, false, rest);
-    return {
-      ...passed,
-      total: passed.total + first,
-      renewed:
-        `the kept connection it went out on was closed by the server before any answer (${closed}) after ` +
-        `${Math.round(first)} ms; sent once more on a new connection`,
-    };
+    const renewed =
+      `the kept connection it went out on was closed by the server before any answer (${closed}) after ` +
+      `${Math.round(first)} ms; sent once more on a new connection`;
+    let passed: Passed;
+    try {
+      passed = await passOnce(method, url, headers, body, state, false, rest);
+    } catch (second) {
+      // The line of a resend that failed as well says that it was one.
+      if (second instanceof Error) second.message = `${second.message} (${renewed})`;
+      throw second;
+    }
+    return { ...passed, start, total: passed.total + first, renewed };
   }
 }
 
@@ -577,6 +583,7 @@ function passOnce(
     const t0 = performance.now();
     let connected: number | null = null;
     let sent: number | null = null;
+    let reused = false;
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
     // A new connection opens inside this call (the kept agent opens its connections inside `allow` too, keptAgent), so
     // the Node guard lets exactly it pass. The addresses the host cannot reach are left out (guardLookup), every address
@@ -660,8 +667,10 @@ function passOnce(
       }),
     );
     outgoing.on('socket', (socket) => {
-      // A kept connection is open already and opens nothing: its connect time stays null (nobody measured one).
-      if (outgoing.reusedSocket) {
+      // A kept connection is open already and opens nothing: its connect time stays null (nobody measured one). Also
+      // one a queued request gets as it is freed, which Node's reusedSocket does not mark (socketUsedBefore).
+      reused = socketUsedBefore(socket);
+      if (reused) {
         state.connected = true;
         return;
       }
@@ -686,7 +695,7 @@ function passOnce(
     outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${limit} ms`)));
     outgoing.on('error', (error) => {
       // The server's close of a kept connection before any answer is marked, so passOn can send a read once more.
-      const closed = keptConnectionClosed(outgoing.reusedSocket, state.status !== null, error);
+      const closed = keptConnectionClosed(reused, state.status !== null, error);
       reject(closed === undefined ? error : Object.assign(error, { keptConnectionClosed: closed }));
     });
     if (body && body.length > 0) outgoing.end(body);

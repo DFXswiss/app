@@ -58,6 +58,7 @@ import {
   requestRecord,
   resolveEnvironmentRun,
   selectedSpecs,
+  socketUsedBefore,
   specFilesIn,
   SPECS_DIR,
   unansweredRecord,
@@ -1206,6 +1207,32 @@ test.describe('the run and its log', () => {
     expect(keptConnectionClosed(true, false, new GuardTimeout('no answer within 30000 ms'))).toBeUndefined();
     expect(keptConnectionClosed(true, false, Object.assign(new Error('x'), { code: 'ETIMEDOUT' }))).toBeUndefined();
     expect(keptConnectionClosed(true, false, null)).toBeUndefined();
+  });
+
+  test('a read that waited for a free kept connection counts as on a used one, which Node does not mark', async () => {
+    const server = http.createServer((_request, response) => response.end('ok'));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const { port } = server.address() as net.AddressInfo;
+      const one = (): Promise<boolean> =>
+        new Promise((resolve, reject) => {
+          let usedBefore = false;
+          const request = http.get({ host: '127.0.0.1', port, agent }, (response) => {
+            response.resume();
+            response.on('end', () => resolve(usedBefore));
+          });
+          request.on('socket', (socket) => {
+            usedBefore = socketUsedBefore(socket);
+          });
+          request.on('error', reject);
+        });
+      // Three reads at once on one connection: the first opens it, the two queued ones get it as it is freed.
+      expect(await Promise.all([one(), one(), one()])).toEqual([false, true, true]);
+    } finally {
+      agent.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {

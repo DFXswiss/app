@@ -1055,7 +1055,8 @@ export interface UnansweredProgress {
  * had 20 connects of 8.03 s each: the first address cut at 8 s, the other answering at once. Now the IPv6 addresses
  * are left out where the host has no global IPv6 address (reachableAddresses, as a browser leaves them out where its
  * IPv6 probe fails), so dev's second IPv4 address is the last and waits, and the first gets 2 s: a single lost SYN is
- * sent again after 1 s within it, and an address that does not answer costs 2 s, not 8 s. No request is sent again.
+ * sent again after 1 s within it, and an address that does not answer costs 2 s, not 8 s. A connection that does not
+ * come never sends the request again.
  */
 export const CONNECT_ATTEMPT_MS = 2_000;
 
@@ -1088,12 +1089,25 @@ export function keepsConnection(method: string, headers: Record<string, string>)
   return !accept.toLowerCase().includes('text/event-stream');
 }
 
+const usedSockets = new WeakSet<object>();
+
+/**
+ * Whether a request of the guard's client got a connection that an earlier request used, and marks it as used. Node's
+ * `reusedSocket` is true only for a connection a request takes while it is idle, not for one a queued request (more
+ * than CONNECTIONS_PER_HOST at once) gets as it is freed; this counts both.
+ */
+export function socketUsedBefore(socket: object): boolean {
+  if (usedSockets.has(socket)) return true;
+  usedSockets.add(socket);
+  return false;
+}
+
 /** Node's codes of a connection the server closed. */
 const CLOSED_CODES = ['ECONNRESET', 'EPIPE', 'ECONNABORTED'];
 
 /**
  * Why a request of the guard's client may be sent once more on a new connection, or undefined: only when it went out
- * on a kept connection (`reused`, Node's `reusedSocket`), no answer had begun, and the error is the server's close of
+ * on a connection an earlier request used (`reused`, socketUsedBefore), no answer had begun, and the error is the server's close of
  * that connection (CLOSED_CODES). A request on a new connection, a timeout and every other error are never sent again.
  */
 export function keptConnectionClosed(reused: boolean, answerBegun: boolean, error: unknown): string | undefined {
