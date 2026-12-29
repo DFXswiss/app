@@ -3120,7 +3120,7 @@
       "id": "lightning-preparing",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing",
-      "description": "The steady payment screen while it is prepared: receiver and amount of the invoice, fee, total and offer time as grey bars, Preparing the payment… with a spinner in the place of the confirm button"
+      "description": "The steady payment screen while it is prepared: the receiver and the amount of the invoice shown as values, only fee, total and offer time as grey bars, Preparing the payment… with a spinner in the place of the confirm button"
     },
     {
       "id": "lightning-preparing-long",

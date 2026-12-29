@@ -2106,7 +2106,7 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
   of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; the steady
-  payment screen of a send: while it is prepared the receiver and the amount with fee and total as grey bars, after
+  payment screen of a send: while it is prepared the receiver and the amount as values and fee and total as grey bars, after
   the yes the confirmed total and fee without a grey bar, both waits with the progress and its long-wait line where
   the button will be, and at the end **Payment sent** with the amount (the real answers of the prepared send and of the
   signature reach the page only after the visitor waited); and the refusal
