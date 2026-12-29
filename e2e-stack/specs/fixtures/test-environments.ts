@@ -724,7 +724,7 @@ export const REAL_ENVIRONMENT_METHODS = ['GET', 'HEAD'];
 /**
  * The real environments whose list may also name writes (owner decision of 2026-12-27): dev only, for three tests of
  * the live check: the passkey wallet, which registers a fresh wallet and signs in at DFX on every run
- * (specs/shared/wallet-sell.spec.ts), the key pair login, which opens a new customer on every run
+ * (specs/shared/wallet-z-sell.spec.ts), the key pair login, which opens a new customer on every run
  * (specs/shared/key-pair-new-customer.spec.ts), and the company sign-in of the WalletPartner dashboard with the live
  * check's company wallet, which stores one ip_log row per sign-in (specs/shared/wallet-partner-dashboard.spec.ts).
  * Each write is one entry with its reason; stg and prd keep reads only.
