@@ -2101,7 +2101,9 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   neither a Spark address nor a Lightning address from outside. There the wallet whose invoices are paid and a wallet
   that the faucet pays and that pays the wallets under test at their Spark address show the same build with that one
   switch off: a route of their page changes its value in the served scripts and nothing else (`serveWithoutGlass` of
-  `fixtures/spark.ts`). The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
+  `fixtures/spark.ts`). That rewriting is a stand-in for a build with the switch off: a green run does not prove that such
+  a build, for example the one of Production, shows the same, nor how the app shell's service worker serves it (it is
+  blocked for these pages), and what the two counterparts show says nothing about the glass design. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
   `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
   sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV and is skipped with the
