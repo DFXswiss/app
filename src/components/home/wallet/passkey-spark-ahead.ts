@@ -15,8 +15,14 @@ export type CancellingWallet = SparkWalletInterface & { cancelSend?: () => void 
 // The networks wallet-api offers; unknown before its config answered.
 export type OfferedNetworks = Partial<Record<ScannedFixedPayment['network'], boolean>> | undefined;
 
+/** A payment started beside the check: the network it is paid on and what cancels it. */
+export interface SparkAhead {
+  network: ScannedFixedPayment['network'];
+  cancel: () => void;
+}
+
 /**
- * Starts the payment of `scanned` and answers what cancels it. Undefined, with nothing started, for every text that
+ * Starts the payment of `scanned` and answers it with what cancels it. Undefined, with nothing started, for every text that
  * readScannedFixedPayment names no payment for or whose network is not offered, with a package that cannot cancel, and
  * while the wallet does not run or is still on another send: the payment then starts from its view, after the check.
  */
@@ -24,7 +30,7 @@ export function startSparkSendAhead(
   wallet: SparkWalletInterface,
   scanned: string,
   networks: OfferedNetworks,
-): (() => void) | undefined {
+): SparkAhead | undefined {
   const { cancelSend } = wallet as CancellingWallet;
   if (!cancelSend || wallet.session.status !== 'running' || wallet.sending.stage !== 'idle') return undefined;
   const payment = readScannedFixedPayment(scanned);
@@ -32,17 +38,19 @@ export function startSparkSendAhead(
   void wallet.send({ ...payment.request, scanned });
   // Once: the send page and the Spark scope both hold it, and a second call could end a payment started since.
   let cancelled = false;
-  return () => {
+  const cancel = (): void => {
     if (cancelled) return;
     cancelled = true;
     cancelSend();
     // One that failed already is cleared, so no later view shows it.
     wallet.resetSend();
   };
+  return { network: payment.network, cancel };
 }
 
-// The destination answers whose payment was started ahead, and whether their view has taken that payment over as its
-// own: from then on leaving the view cancels it, until then the send page does.
+// The destination answers whose payment was started ahead, and whether a view has taken that payment over as its own:
+// from then on leaving that view cancels it, until then the send page does. The mark stays, so no view starts the
+// payment of that scan again; it is taken over once, so a later view of the same answer does not own it.
 const aheadAnswers = new WeakMap<WalletDestination, boolean>();
 
 export function markSparkSendAhead(answer: WalletDestination): void {
@@ -54,12 +62,17 @@ export function takeSparkSendAhead(answer: WalletDestination): void {
   if (aheadAnswers.has(answer)) aheadAnswers.set(answer, true);
 }
 
+/** Whether the payment started ahead for `answer` still waits for the view that takes it over. */
+export function sparkSendAheadUntaken(answer: WalletDestination): boolean {
+  return aheadAnswers.get(answer) === false;
+}
+
 /**
  * Whether no view took the payment started ahead for `answer` over (Lightning went off while the check ran). Its mark is
  * then removed, so a view that opens later starts the payment itself.
  */
 export function dropUntakenSparkSendAhead(answer: WalletDestination): boolean {
-  return aheadAnswers.get(answer) === false && aheadAnswers.delete(answer);
+  return sparkSendAheadUntaken(answer) && aheadAnswers.delete(answer);
 }
 
 export function sparkSendStartedAhead(answer: WalletDestination): boolean {

@@ -1304,6 +1304,7 @@ describe('PasskeyDesk', () => {
     type SendProps = {
       checkDestination?: (input: string) => Promise<unknown>;
       prepareAhead?: (scanned: string) => unknown;
+      aheadNetworks?: unknown;
       lightning?: (destination: unknown, back: () => void) => React.ReactElement;
       lightningResume?: boolean;
       lightningOpen?: (show: () => void) => React.ReactElement;
@@ -1400,6 +1401,7 @@ describe('PasskeyDesk', () => {
       await renderDesk({}, '/wallet/send');
       expect(sendProps().prepareAhead?.('lnbcrt1invoice')).toBe(cancel);
       expect(mockSparkAhead).toHaveBeenCalledWith('lnbcrt1invoice', networks);
+      expect(sendProps().aheadNetworks).toEqual(networks);
     });
 
     it('gives the send page the Lightning view only with the spark family of wallet-api', async () => {

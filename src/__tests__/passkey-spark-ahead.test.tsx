@@ -30,7 +30,7 @@ jest.mock('@dfx.swiss/react-components', () => ({ CopyButton: () => null }));
 
 import { PASSKEY_ERROR_FALLBACK } from '../components/home/wallet/passkey-error-text';
 import { DESTINATION_NOT_SCANNED } from '../components/home/wallet/passkey-scanned-destination';
-import { startSparkSendAhead } from '../components/home/wallet/passkey-spark-ahead';
+import { startSparkSendAhead, type SparkAhead } from '../components/home/wallet/passkey-spark-ahead';
 import PasskeySparkSend from '../components/home/wallet/passkey-spark-send';
 import { CODE_GONE_MS, DESTINATION_UNSUPPORTED, PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
 
@@ -69,8 +69,10 @@ let sessionConfirmation: 'passkey' | 'password' = 'passkey';
 
 function setup() {
   const runs: Run[] = [];
-  // Whether the page still offers Lightning (the desk shows its own notice in place of the payment otherwise).
+  // Whether the page still offers Lightning (the desk shows its own notice in place of the payment otherwise), and the
+  // networks wallet-api offers.
   const offered = { current: true };
+  let networks = OFFERED;
   const session = {
     sessionState: { status: 'running', attempt: 0 },
     on: () => () => undefined,
@@ -132,7 +134,9 @@ function setup() {
   // `cancelSend` of the store (DFXswiss/packages#430), or while the installed release has none a stand-in with the
   // same effect, as in passkey-spark-send-back.test.tsx. The mark of the run is the session's own.
   const own = (store as unknown as { cancelSend?: () => void }).cancelSend;
+  const cancelled = jest.fn();
   const cancelSend = (): void => {
+    cancelled();
     if (!['checking', 'preparing', 'confirming'].includes(store.getSnapshot().sending.stage)) return;
     runs[runs.length - 1].cancelled = true;
     if (own) return own();
@@ -175,7 +179,8 @@ function setup() {
           if (destination.status !== 'ready') throw destination;
           return destination.destination;
         }}
-        prepareAhead={(scanned) => startSparkSendAhead(latest.current, scanned, OFFERED)}
+        prepareAhead={(scanned) => startSparkSendAhead(latest.current, scanned, networks)}
+        aheadNetworks={networks}
         lightning={(destination, back) =>
           offered.current ? (
             <PasskeySparkSend
@@ -203,7 +208,12 @@ function setup() {
     offered.current = on;
     view.rerender(<Page />);
   };
-  return { runs, checks, stage, view, offerLightning };
+  // wallet-api withdraws or offers Lightning alone; the network Spark, and so the Spark wallet, stays.
+  const offerNetwork = (on: boolean): void => {
+    networks = { ...OFFERED, Lightning: on };
+    offerLightning(on);
+  };
+  return { runs, checks, stage, view, cancelled, offerLightning, offerNetwork };
 }
 
 async function settle(run: () => void = () => undefined): Promise<void> {
@@ -389,12 +399,14 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       camera.ready = false;
       camera.pass(CODE_GONE_MS);
       await camera.frame();
+      // The first picture after it may miss the code as well: only a second of pictures without it counts.
+      camera.ready = true;
+      await camera.frame();
       camera.code = SCANNED;
       await camera.frame();
       expect([checks.length, runs.length]).toEqual([3, 1]);
 
       // Taken away and shown again: both requests go out together.
-      camera.ready = true;
       camera.code = undefined;
       await settle(() => checks[2].refuse(new TypeError('Failed to fetch')));
       camera.pass(CODE_GONE_MS);
@@ -450,6 +462,40 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     expect(runs).toHaveLength(2);
     await settle(() => runs[1].prepare());
     expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
+  });
+
+  it('is cancelled once when wallet-api withdraws only Lightning while the check is open, and starts anew once it is back', async () => {
+    const { runs, checks, stage, cancelled, offerNetwork } = setup();
+    await enter(SCANNED);
+    await settle(() => offerNetwork(false));
+    expect(checks).toHaveLength(1);
+    expect(runs[0].cancelled).toBe(true);
+    expect(stage()).toBe('idle');
+
+    await settle(() => checks[0].answer(ANSWER));
+    expect(screen.getByText('Lightning is not available')).toBeInTheDocument();
+    expect(cancelled).toHaveBeenCalledTimes(1);
+    expect(runs).toHaveLength(1);
+
+    await settle(() => offerNetwork(true));
+    expect(runs).toHaveLength(2);
+    await settle(() => runs[1].prepare());
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
+  });
+
+  it('belongs to one view only: withdrawn and offered again under the open view, it is cancelled once and waits for Continue', async () => {
+    const { runs, checks, cancelled, offerNetwork } = setup();
+    await enter(SCANNED);
+    await settle(() => checks[0].answer(ANSWER));
+    await settle(() => offerNetwork(false));
+    expect(runs[0].cancelled).toBe(true);
+    await settle(() => offerNetwork(true));
+
+    // One start by itself per scan: the view that comes back offers Continue, and leaving it cancels nothing.
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    expect(runs).toHaveLength(1);
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+    expect(cancelled).toHaveBeenCalledTimes(1);
   });
 
   it('is prepared beside the check as well when a BIP-21 code without an address carries it, with the note on its amount', async () => {
@@ -534,7 +580,7 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
   });
 
   // The page alone, without a way to pay over Lightning: every check ends refused.
-  async function refusedByPage(prepareAhead: () => (() => void) | undefined): Promise<() => Promise<void>> {
+  async function refusedByPage(prepareAhead: () => SparkAhead | undefined): Promise<() => Promise<void>> {
     render(
       <PasskeySendPanel
         loadFees={async () => ({ rates: { fast: 9, normal: 4, slow: 1 } })}
@@ -554,7 +600,7 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
 
   it('is cancelled as well while the page knows no way to pay it', async () => {
     const cancel = jest.fn();
-    const scan = await refusedByPage(() => cancel);
+    const scan = await refusedByPage(() => ({ network: 'Lightning', cancel }));
     await scan();
     expect(cancel).toHaveBeenCalledTimes(1);
   });
@@ -615,14 +661,15 @@ describe('startSparkSendAhead', () => {
 
   it('sends the invoice as the device read it, with the scanned text, and answers what cancels it', () => {
     const wallet = walletOf();
-    const cancel = start(wallet, SCANNED);
+    const ahead = start(wallet, SCANNED);
+    expect(ahead?.network).toBe('Lightning');
     expect(wallet.send).toHaveBeenCalledWith({ destination: INVOICE, scanned: SCANNED });
     expect(wallet.cancelSend).not.toHaveBeenCalled();
-    cancel?.();
+    ahead?.cancel();
     expect(wallet.cancelSend).toHaveBeenCalledTimes(1);
     expect(wallet.resetSend).toHaveBeenCalledTimes(1);
     // Its second holder ends nothing that was started since.
-    cancel?.();
+    ahead?.cancel();
     expect(wallet.cancelSend).toHaveBeenCalledTimes(1);
     expect(wallet.resetSend).toHaveBeenCalledTimes(1);
   });

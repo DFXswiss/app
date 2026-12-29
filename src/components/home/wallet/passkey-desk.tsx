@@ -2528,6 +2528,7 @@ export default function PasskeyDesk({
         }
         // A payment the scanned text alone fixes is prepared beside that check, only while its network is offered.
         prepareAhead={(scanned) => sparkAheadRef.current?.(scanned, networkPolicy)}
+        aheadNetworks={networkPolicy}
         // Lightning needs wallet-api's spark family with the network Spark or Lightning; without it a Spark answer is
         // unsupported. A destination pays only on its own network (sparkNetworkFor): a Spark address needs Spark, an
         // invoice or LNURL needs Lightning; otherwise the page says that network is not available and pays nothing.

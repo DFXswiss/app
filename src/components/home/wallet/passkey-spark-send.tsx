@@ -26,7 +26,12 @@ import { fiatKey, type WalletCurrency } from './passkey-price';
 import { NETWORK_UNAVAILABLE } from './passkey-network-receive';
 import { sparkNetworkFor, sparkStatusText, usePasskeySpark } from './passkey-spark';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED, scannedReceiver } from './passkey-scanned-destination';
-import { sparkSendStartedAhead, takeSparkSendAhead, type CancellingWallet } from './passkey-spark-ahead';
+import {
+  sparkSendAheadUntaken,
+  sparkSendStartedAhead,
+  takeSparkSendAhead,
+  type CancellingWallet,
+} from './passkey-spark-ahead';
 import PasskeySparkDeviceLnurl, { type SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import PasskeySparkLookup, { SPARK_LOOKUP_LOOKING, sparkLookupKind, type SparkLookups } from './passkey-spark-lookup';
 import { PasskeySparkMerchantConfirm, SparkMerchantStatus } from './passkey-spark-merchant';
@@ -345,7 +350,8 @@ function cancelSendOfView(
   wallet: SparkWalletInterface,
   destination: WalletDestination | undefined,
   ownSend: MutableRefObject<boolean>,
-  // Set while the view is on a payment started before this scan ("Show the payment that is on its way").
+  // Set while the view is on a payment started before this scan ("Show the payment that is on its way"), also once that
+  // payment got a new offer here.
   followsOpen: MutableRefObject<boolean>,
 ): boolean {
   const { sending } = wallet;
@@ -362,8 +368,9 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
   // Whether this view started the send the wallet is on (SparkSendFlow), or the send page did for its scan beside the
-  // destination check; kept here, since the flow is not mounted while the session pauses.
-  const ownSend = useRef(props.destination !== undefined && sparkSendStartedAhead(props.destination));
+  // destination check and hands it over, to one view only; kept here, since the flow is not mounted while the session
+  // pauses.
+  const ownSend = useRef(props.destination !== undefined && sparkSendAheadUntaken(props.destination));
   const followsOpen = useRef(false);
   // Whether the send the wallet is on is the payment of this scan: one that was started before it is not, also not one
   // of the same code or one that got a new offer here.
@@ -637,11 +644,11 @@ function SparkSendFlow({
   }, [earlier, followedEarlier, sending.stage]);
   const startSend = (run: () => Promise<void>): void => {
     ownSend.current = true;
-    followsOpen.current = false;
     void run();
   };
   const startSendOfScan = (run: () => Promise<void>): void => {
     ofScan.current = true;
+    followsOpen.current = false;
     startSend(run);
   };
 

@@ -2096,13 +2096,14 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   the wallet's next sync. The Lightning address `shop@merchant.e2e.test` and the LNURL-pay
   `https://merchant.e2e.test/lnurlp/plain` are answered by a route of the browser (`fixtures/third-party.ts`), which
   issues BOLT11 invoices with the description hash of its metadata, signed by a test key of that file; the device
-  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV and is skipped with the
-  reason while one it needs is off (the spark family for every case, `destinationCheck` for every case that starts a
+  sends its own requests to it as to a real server. Each case reads wallet-api's switches in DEV; cases 1 to 10 are skipped with the
+  reason while one they need is off (the spark family for every case, `destinationCheck` for every case that starts a
   payment from a scan, the LNURL lookup `walletLookups.lnurl` for the Lightning address and the LNURL-pay, which
   `GET /v1/wallet/config` does not name and the case reads from the refusal of the lookup route,
-  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
+  `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Cases 11 to 17 skip for none of them: while
+  `destinationCheck` is off they prove that a scanned invoice is refused and starts no Lightning payment. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history; payments started from a QR image
-  in front of the camera to a BOLT11 invoice, BIP-21 with `lightning=` and a Spark address of a second wallet, each
+  in front of the camera to a BOLT11 invoice, BIP-21 with an address and `lightning=` (nothing is prepared before the answer of its held check) and a Spark address of a second wallet, each
   shown paid on that wallet's screen, and to a Lightning address and an LNURL-pay whose invoice the device fetched
   itself; the passkey confirmation of a send with the right key and its refusal with a wrong one; the wallet password
   of an e-mail account as the confirmation of its send; taking up and declining an unfinished payment; and the refusal
@@ -2124,12 +2125,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   unchanged. Case 13 lets the held check ask about another invoice instead, so wallet-api's own answer does not match
   the scan: the prepared payment is closed unsigned, and a new scan is paid. Case 15 proves the same for wallet-api's
   own refusal (the held check asks about an expired invoice) and for a check whose request the browser drops. Case 14
-  leaves and pays again with an e-mail account, whose wallet password confirms, and case 17 with a password wallet,
+  leaves and pays again with an e-mail account, whose wallet password confirms (while `passwordWallet` of the app or
+  `emailPasswordLogin` is off it proves that the sign-in offers no e-mail account), and case 17 with a password wallet,
   whose passkey without PRF confirms (while `passwordWallet` is off it proves that such a passkey holds no wallet).
   Case 16 prepares BIP-21 codes without a Bitcoin address beside their held check
   and pays them: an invoice with its own amount, one without, and a Spark address. A new scan while the left payment is
   still being prepared is not here (`src/__tests__/passkey-spark-send-back.test.tsx`), nor Lightning going off during the
-  check (`src/__tests__/passkey-spark.test.tsx`). Cases 11 and 13 to 17 are skipped while the pinned wallet package has
+  check (`src/__tests__/passkey-spark.test.tsx`, and `passkey-spark-ahead.test.tsx` while the network Spark stays on). Cases 11 and 13 to 17 are skipped while the pinned wallet package has
   no `cancelSend` (DFXswiss/packages#430, the constant `CANCEL_SEND` of the spec); case 12 then proves that such a scan
   creates nothing before Continue. With the wrong value of the constant case 12 or the others fail.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the

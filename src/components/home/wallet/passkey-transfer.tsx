@@ -64,7 +64,12 @@ import {
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { LightningBackContext } from './passkey-send-back';
-import { dropUntakenSparkSendAhead, markSparkSendAhead } from './passkey-spark-ahead';
+import {
+  dropUntakenSparkSendAhead,
+  markSparkSendAhead,
+  type OfferedNetworks,
+  type SparkAhead,
+} from './passkey-spark-ahead';
 import { useSendPageStep } from './passkey-wallet-page';
 import {
   formatFiatValue,
@@ -1671,7 +1676,7 @@ export function PasskeyRecipientCapture({
       // Detection can still work when a test browser rejects assigning the stream.
     }
     let alive = true;
-    // Since when the camera, once it shows a picture, reads no code.
+    // Since when the camera reads no code in the pictures it shows; a time without a picture starts it anew.
     let noneSince: number | undefined;
     async function frame(): Promise<void> {
       if (scanFrameStale(alive, cancelledRef.current)) return;
@@ -1685,7 +1690,9 @@ export function PasskeyRecipientCapture({
       if (found !== undefined) {
         noneSince = undefined;
         onInViewRef.current?.(found);
-      } else if (video.readyState >= HAVE_CURRENT_DATA) {
+      } else if (video.readyState < HAVE_CURRENT_DATA) {
+        noneSince = undefined;
+      } else {
         noneSince ??= Date.now();
         if (Date.now() - noneSince >= CODE_GONE_MS) onInViewRef.current?.(undefined);
       }
@@ -2022,6 +2029,7 @@ export function PasskeySendPanel({
   fiat,
   checkDestination,
   prepareAhead,
+  aheadNetworks,
   lightning,
   lightningResume = false,
   lightningOpen,
@@ -2029,9 +2037,11 @@ export function PasskeySendPanel({
   // With wallet-api's destination check on: asks wallet-api what the text is. Absent, the text is taken as the
   // Bitcoin destination unchanged and no request is made, as before.
   checkDestination?: (input: string) => Promise<WalletDestination>;
-  // Starts the Lightning or Spark payment the scanned text alone fixes beside that check and answers what cancels it;
-  // undefined when nothing was started (passkey-spark-ahead.ts).
-  prepareAhead?: (scanned: string) => (() => void) | undefined;
+  // Starts the Lightning or Spark payment the scanned text alone fixes beside that check and answers it with what cancels
+  // it; undefined when nothing was started (passkey-spark-ahead.ts).
+  prepareAhead?: (scanned: string) => SparkAhead | undefined;
+  // The networks wallet-api offers now: such a payment is cancelled once its network is no longer one of them.
+  aheadNetworks?: OfferedNetworks;
   // The view that pays a destination of the Spark family (Lightning invoice, Spark address), or shows the unfinished
   // Lightning payments wallet-api lists (no destination). Absent, a Spark answer is shown as unsupported.
   lightning?: (destination: WalletDestination | undefined, back: () => void) => ReactNode;
@@ -2139,8 +2149,8 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
-  // What cancels the payment prepared beside the running check (prepareAhead).
-  const cancelAheadRef = useRef<(() => void) | undefined>(undefined);
+  // The payment prepared beside the running check (prepareAhead).
+  const aheadRef = useRef<SparkAhead | undefined>(undefined);
   // The scanned code whose check did not end well, while the camera still sees it: the camera, which starts again then,
   // reads it at once by itself, and only the answer of that check prepares its payment, so none is prepared for ever.
   const refusedScanRef = useRef<string | undefined>(undefined);
@@ -2677,8 +2687,8 @@ export function PasskeySendPanel({
 
   // The check the page no longer waits for changes nothing any more, and the payment prepared beside it is cancelled.
   function dropCheck(): number {
-    cancelAheadRef.current?.();
-    cancelAheadRef.current = undefined;
+    aheadRef.current?.cancel();
+    aheadRef.current = undefined;
     return ++destinationGenRef.current;
   }
 
@@ -2710,7 +2720,7 @@ export function PasskeySendPanel({
     setChecking(true);
     const scanned = byCamera ? value : undefined;
     // Every scan, paste and entry, only not the camera's own next read of the code it was refused for (refusedScanRef).
-    if (scanned === undefined || scanned !== refusedScanRef.current) cancelAheadRef.current = prepareAhead?.(value);
+    if (scanned === undefined || scanned !== refusedScanRef.current) aheadRef.current = prepareAhead?.(value);
     let answer: WalletDestination;
     try {
       answer = await check(value);
@@ -2738,7 +2748,7 @@ export function PasskeySendPanel({
     } else if (answer.family === 'spark' && lightning) {
       refusedScanRef.current = undefined;
       // The view takes the payment prepared beside the check over (the effect below).
-      if (cancelAheadRef.current) markSparkSendAhead(answer);
+      if (aheadRef.current) markSparkSendAhead(answer);
       setHandover(answer);
       setStage('lightning');
     } else {
@@ -2746,12 +2756,20 @@ export function PasskeySendPanel({
     }
   }
 
+  // wallet-api withdrew the network of the payment prepared beside the running check: it is cancelled at once. The check
+  // goes on, and if the network is back by its answer, the view starts the payment itself.
+  useEffect(() => {
+    if (!aheadRef.current || aheadNetworks?.[aheadRef.current.network] === true) return;
+    aheadRef.current.cancel();
+    aheadRef.current = undefined;
+  }, [aheadNetworks]);
+
   // Runs after the effects of the payment view: once it has taken the payment prepared beside the check over, leaving
   // the view cancels it. When something else is shown in its place (Lightning went off meanwhile), it is cancelled here.
   useEffect(() => {
     if (!handover) return;
     if (dropUntakenSparkSendAhead(handover)) dropCheck();
-    else cancelAheadRef.current = undefined;
+    else aheadRef.current = undefined;
   }, [handover]);
 
   // From the hint of the camera page: the Lightning view without a destination. A check that is still on its way

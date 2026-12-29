@@ -1615,6 +1615,13 @@ describe('PasskeySparkSend: a failed payment', () => {
     fireEvent.click(screen.getByRole('button', { name: SPARK_NEW_OFFER }));
     expect(actions.send).toHaveBeenCalledWith(request);
     expectOwnFactsOnly(view);
+
+    // It stays that earlier payment: left while its new offer is prepared, nothing is cancelled.
+    rerender(view, spark(preparing), scan);
+    pressHeaderBack();
+    view.unmount();
+    await act(async () => undefined);
+    expect(actions.cancelSend).not.toHaveBeenCalled();
   });
 });
 

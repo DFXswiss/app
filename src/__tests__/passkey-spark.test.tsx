@@ -391,7 +391,7 @@ describe('PasskeySparkScope', () => {
     mockUseSparkWallet.mockReturnValue(walletAt('idle'));
     view.rerender(ahead(passkey()));
     await settle();
-    ref.current?.(invoice, SPARK_ON.networks)?.();
+    ref.current?.(invoice, SPARK_ON.networks)?.cancel();
     expect(send).toHaveBeenCalledWith({ destination: invoice, scanned: invoice });
     expect(cancelSend).toHaveBeenCalledTimes(1);
 

@@ -19,7 +19,7 @@ import { bitcoinBlockchain } from './passkey-bitcoin';
 import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './passkey-error-text';
 import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
-import { startSparkSendAhead, type OfferedNetworks } from './passkey-spark-ahead';
+import { startSparkSendAhead, type OfferedNetworks, type SparkAhead } from './passkey-spark-ahead';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import type { SparkLookups } from './passkey-spark-lookup';
 import { createWalletClient, type SparkSessionConfig } from './wallet-client';
@@ -135,8 +135,8 @@ export type SparkDestinationCheck = (input: string) => Promise<WalletDestination
 export type SparkDestinationCheckRef = MutableRefObject<SparkDestinationCheck | undefined>;
 
 // Starts the payment a scanned text alone fixes beside that check (startSparkSendAhead), on a network wallet-api offers;
-// answers what cancels it, or undefined when nothing was started.
-export type SparkSendAhead = (scanned: string, networks: OfferedNetworks) => (() => void) | undefined;
+// answers it with what cancels it, or undefined when nothing was started.
+export type SparkSendAhead = (scanned: string, networks: OfferedNetworks) => SparkAhead | undefined;
 export type SparkSendAheadRef = MutableRefObject<SparkSendAhead | undefined>;
 
 interface WaitingCheck {
@@ -248,9 +248,9 @@ function SparkLink({
   useEffect(() => {
     if (!aheadRef) return undefined;
     aheadRef.current = (scanned, networks) => {
-      const cancel = startSparkSendAhead(latestWallet.current, scanned, networks);
-      if (cancel !== undefined) cancelOnClose.current = cancel;
-      return cancel;
+      const ahead = startSparkSendAhead(latestWallet.current, scanned, networks);
+      if (ahead !== undefined) cancelOnClose.current = ahead.cancel;
+      return ahead;
     };
     return () => {
       aheadRef.current = undefined;

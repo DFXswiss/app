@@ -1084,9 +1084,9 @@ gescannten Text noch einmal, bevor es etwas anlegt. Scheitert die Zielprüfung, 
 als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst. Jeder neue Scan und jedes Einfügen
 oder Eingeben beginnt wieder beides gleichzeitig. Nur solange der abgelehnte Code vor der Kamera bleibt, die ihn dann von
 selbst gleich wieder liest, bereitet die App die Zahlung erst nach einer passenden Antwort vor, damit sie nicht endlos neue
-anlegt; der Code gilt als weg, sobald die Kamera einen anderen oder eine Sekunde lang keinen liest. Geht Lightning während der
-Zielprüfung aus, endet sie ebenso, und ist es
-beim Eintreffen der Antwort nicht mehr verfügbar, bricht die App die Zahlung ebenfalls ab. Bestätigen kannst du erst, wenn
+anlegt; der Code gilt als weg, sobald die Kamera einen anderen oder eine Sekunde lang keinen liest; die Sekunde zählt nur, solange sie ein Bild zeigt. Geht Lightning während der
+Zielprüfung aus, endet sie ebenso. Nimmt wallet-api nur das Netzwerk der Zahlung weg, bricht die App sie sofort ab, und die
+Zielprüfung läuft weiter. Bestätigen kannst du erst, wenn
 beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg und
 bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail und Passwort ebenso, es bestätigt mit seinem
 Wallet-Passwort. Ein BIP-21-Code mit Bitcoin-Adresse, bei dem wallet-api entscheidet, welcher Teil
@@ -1106,10 +1106,12 @@ die Zielprüfung noch läuft, bricht die App
 die Zahlung ab, sobald das Wallet-Paket `cancelSend` hat: Es wird nichts signiert, das Paket schliesst sie bei
 wallet-api, sobald sie vorbereitet ist, und dieselbe Rechnung lässt sich gleich wieder scannen. Eine Zahlung nach deiner
 Bestätigung bricht das Verlassen nie ab. Eine, die du aus **Unfinished Lightning payments** oder nach **Show the payment
-that is on its way** fortsetzt, bleibt bestehen,
+that is on its way** fortsetzt, bleibt bestehen, auch nach **Show the new offer**,
 wenn du die Seite während des Vorbereitens verlässt; **Back** an ihrem Angebot lehnt sie ab, und sie wird unsigniert
 geschlossen. Beim Vorbereiten zeigt sie nur **Preparing the payment…**, ihr Angebot nur die eigenen Angaben, nie
 Betrag, Hinweise oder Ablauf des gerade gescannten Codes. Nach einem Neuladen mitten im Vorbereiten kann die Zahlung in dieser Liste stehen, ohne `cancelSend` auch nach dem Verlassen.
+Sperrt oder schliesst sich die Wallet vor deiner Bestätigung, bricht die App die Zahlung ab und signiert sie nie; sie kann aber in
+dieser Liste stehen bleiben, bis sie abläuft, weil die Sitzung endet, bevor wallet-api sie schliesst.
 
 Nennt die vorbereitete Zahlung Betrag,
 Gebühr oder Gesamtbetrag nicht, bleibt **Confirm and send** deaktiviert, und es steht **This payment cannot be
