@@ -68,7 +68,8 @@ async function expectNoteLoggedOnce(userDataId: number, note: string): Promise<v
 /**
  * Lets the app write the KYC log entry of an AML decision itself, as with an API that does not store the note, and
  * refuses the first try, or the first `refusals`, each once `answer` resolves. Counts the entries and the AML requests of
- * the purchase the page sends.
+ * the purchase the page sends. The decision reaches the real API with a stand-in note, which that API logs beside the
+ * entry of the app.
  */
 async function refuseFirstLogEntry(
   page: Page,
@@ -100,6 +101,17 @@ async function refuseFirstLogEntry(
         contentType: 'application/json',
         body: JSON.stringify({ statusCode: 503, message: 'E2E injected 503' }),
       });
+    },
+  );
+  // The app sends such an API no note, but the real one may refuse a decision without it.
+  await page.route(
+    (url) => url.pathname.startsWith(`/v1/buyCrypto/${buyCryptoId}/amlCheck`),
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== 'PUT') return route.fallback();
+      const body = request.postDataJSON() as Record<string, unknown>;
+      expect(body).not.toHaveProperty('note');
+      await route.fallback({ postData: { ...body, note: 'E2E stand-in for an API that stores no note' } });
     },
   );
   page.on('request', (request) => {

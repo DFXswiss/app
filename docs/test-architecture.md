@@ -949,7 +949,11 @@ transaction the clerk chooses`) creates its customer at KYC level 30 with comple
   account and then the same one were opened inside the app, and answers them itself with 503. A green run proves that
   the entry stays, that neither late refusal shows a reason, that the first one does not scroll the page, that the
   third try stores the entry once, and that the reset is sent once. Like the fourth, it does **not** prove when a real
-  API refuses that entry, and neither does it prove how long a real API takes to answer.
+  API refuses that entry, and neither does it prove how long a real API takes to answer. In these three cases the app
+  sends the decision without a note, as to an API that stores none, and the browser's `PUT` to
+  `/v1/buyCrypto/:id/amlCheck` or `/v1/buyCrypto/:id/amlCheck/reviewReset` gets a stand-in note on its way
+  (`refuseFirstLogEntry`), which the real API logs as an entry of its own. A green run does **not** prove that the real
+  API accepts the app's decision without a note.
 - **The full-stack AML hold specs SQL-write the AML comment.**
   `e2e-stack/specs/compliance-cases.spec.ts`
   (`shows the Scorechain hold, its Reset hint and link from the API holds`,
