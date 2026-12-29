@@ -1104,11 +1104,13 @@ solange Betrag, Gebühr oder Gesamtbetrag fehlt oder, bei einer Abfrage oder ein
 sie nicht geprüft hat. Dauert eine Stufe etwa 10 Sekunden, steht darunter **This is taking longer than usual.**, vor
 deiner Bestätigung zusätzlich **Nothing has been sent.**; nach der Bestätigung nie. Endet die Zahlung, steht an
 derselben Stelle **Payment sent** (nur für den Endstatus `published`) oder der Satz, warum nicht bezahlt wurde. Ist
-das Ergebnis noch offen oder nicht bekannt, bleiben Empfänger und die von wallet-api gespeicherten Werte stehen, mit dem
-Stand der Zahlung an derselben Stelle.
-Scheitert eine bestätigte Zahlung, bleiben Empfänger und bestätigte Werte stehen, mit dem Hinweis an der Stelle des
-Fortschritts; **Try again** verwirft die früher bestätigten Werte und zeigt das neue Angebot zur Prüfung, bevor es
-bestätigt wird.
+das Ergebnis noch offen, ausstehend oder nicht bekannt, bleiben Empfänger und die von wallet-api gespeicherten Werte
+stehen, mit dem Stand der Zahlung an derselben Stelle; eine offene Zahlung, die dieses Gerät nur ablehnen kann oder schon
+signiert hat, zeigt nur ihre Warnung mit **Scan the code again**, **Decline this payment** und **Done**.
+Scheitert eine Zahlung nach der Bestätigung des Angebots, das du eben angenommen hast, bleiben Empfänger und bestätigte
+Werte stehen, mit dem Hinweis an der Stelle des Fortschritts. Ein erneuerter Bestätigungsschritt verwirft die früher
+bestätigten Werte vor dem nächsten Ja, auch wenn das Aktualisieren danach scheitert; ebenso **Try again**, das das neue
+Angebot zur Prüfung zeigt, bevor es bestätigt wird.
 
 ![Lightning-Zahlung während der Vorbereitung: Empfänger und Betrag der Rechnung als Werte, nur Gebühr, Gesamtbetrag und Angebotsdauer als graue Balken, der Fortschritt an der Stelle der Schaltfläche](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-lightning-preparing-chromium-linux.png)
 
