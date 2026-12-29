@@ -212,7 +212,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await openSettingsGroup(page, 'Export');
     await openSettingsGroup(page, 'Help');
     await look('settings, groups open');
-    await page.getByRole('button', { name: /Export recovery phrase/ }).click();
+    await page.getByRole('button', { name: 'Recovery words', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Recovery words', exact: true })).toBeVisible();
     await look('recovery words');
     const words = page.getByRole('region', { name: 'Recovery words', exact: true });
@@ -226,7 +226,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await look('recovery words shown');
     await backToSettings(page);
     await openSettingsGroup(page, 'Export');
-    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    await page.getByRole('button', { name: /^Open in another app/ }).click();
     const exit = page.getByRole('region', { name: 'Open in another app', exact: true });
     await expect(exit.getByTestId('passkey-exit-steps')).toBeVisible();
     await look('open in another app');

@@ -614,7 +614,7 @@ export const ADD_WALLET_PAGE = /^(Add wallet|Scan QR code)$/;
 export async function openWordsPage(page: Page): Promise<Locator> {
   await openSettings(page);
   await openSettingsGroup(page, 'Export');
-  await page.getByRole('button', { name: /Export recovery phrase/ }).click();
+  await page.getByRole('button', { name: 'Recovery words', exact: true }).click();
   const words = page.getByRole('region', { name: 'Recovery words', exact: true });
   await expect(words.getByTestId('passkey-recovery-warnings')).toBeVisible();
   return words;
@@ -640,7 +640,7 @@ export async function uncoverWords(words: Locator): Promise<void> {
 export async function openExitPage(page: Page): Promise<Locator> {
   await openSettings(page);
   await openSettingsGroup(page, 'Export');
-  await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+  await page.getByRole('button', { name: /^Open in another app/ }).click();
   const exit = page.getByRole('region', { name: 'Open in another app', exact: true });
   await expect(exit.getByTestId('passkey-exit-steps')).toBeVisible();
   return exit;

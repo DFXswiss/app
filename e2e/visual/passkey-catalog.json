@@ -1404,7 +1404,7 @@
       "id": "settings-export",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-export",
-      "description": "Export opened: Export recovery phrase and Open your wallet outside DFX"
+      "description": "Export opened: Recovery words and Open in another app"
     },
     {
       "id": "settings-reload",

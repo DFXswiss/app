@@ -806,7 +806,7 @@ test.describe('Passkey login', () => {
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await openSettings(page);
     await openSettingsGroup(page, 'Export');
-    await page.getByRole('button', { name: /Export recovery phrase/ }).click();
+    await page.getByRole('button', { name: 'Recovery words', exact: true }).click();
     const words = page.getByRole('region', { name: 'Recovery words', exact: true });
     await confirmWordsPoints(words);
     await expect(words.getByLabel('Password', { exact: true })).toBeVisible();

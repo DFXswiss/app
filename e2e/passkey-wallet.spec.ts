@@ -1520,7 +1520,7 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-settings-danger.png');
   });
 
-  test('shows the Export group of the settings with the recovery phrase and the way out of DFX', async ({ page }) => {
+  test('shows the Export group of the settings with the recovery words and the way out of DFX', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -1528,13 +1528,15 @@ test.describe('Passkey wallet design', () => {
     // Owner order of 2026-12-15: the recovery phrase and the way out of DFX sit under Export, which starts closed and
     // opens in place above Help and the closed danger zone; there is no group Advanced any more.
     await expect(dialog.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeHidden();
+    await expect(dialog.getByRole('button', { name: /^Open in another app/ })).toBeHidden();
     const exportGroup = dialog.getByRole('button', { name: 'Export', exact: true });
     await expect(exportGroup).toHaveAttribute('aria-expanded', 'false');
     await exportGroup.click();
     await expect(exportGroup).toHaveAttribute('aria-expanded', 'true');
-    await expect(dialog.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
-    const exit = dialog.getByRole('button', { name: /Open your wallet outside DFX/ });
+    // Both rows are named like the pages they open.
+    await expect(dialog.getByRole('button', { name: 'Recovery words', exact: true })).toBeVisible();
+    const exit = dialog.getByRole('button', { name: /^Open in another app/ });
+    await expect(exit).toContainText('With your 12 words, also without DFX');
     await exit.scrollIntoViewIfNeeded();
     await expect(exit).toBeInViewport();
     await expect(dialog.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
