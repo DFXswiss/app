@@ -13,8 +13,8 @@
 //   case (specs/shared/) also runs on real environments and skips there by rule (docs/test-environments.md): it is
 //   listed, and counts for no position, so another case has to prove the off position;
 // - when a case was skipped without a reason.
-// A runtime switch-off is no position of the set and counts for none: the annotation `runtime-switch-off`, or `switch`
-// with `<name>=off (runtime override)`.
+// A runtime switch-off is no position of the set: the annotation `runtime-switch-off` with `<name>=off`, or `switch` with
+// `<name>=off (runtime override)`. Such a case counts for no position of that switch, also where it recorded the set's.
 // Listed without failing: a switch with the same position in both sets that no case follows, a pending case (test.fixme)
 // and a case skipped with a reason, such as a wallet-api without the feature or a measurement started on its own.
 //
@@ -68,6 +68,9 @@ const pending = [];
 const skipped = [];
 for (const { name, shared, status, annotations } of cases) {
   const followed = [];
+  const runtimeOff = new Set(
+    annotations.filter((a) => a.type === 'runtime-switch-off').map((a) => (a.description ?? '').replace(/=off$/, '')),
+  );
   for (const { description } of annotations.filter((a) => a.type === 'switch')) {
     if (description?.endsWith('(runtime override)')) continue;
     const [, key, position] = /^(\S.*?)=(on|off)\b/.exec(description ?? '') ?? [];
@@ -91,7 +94,7 @@ for (const { name, shared, status, annotations } of cases) {
     continue;
   }
   if (status !== 'expected') errors.push(`${name} failed (${status})`);
-  for (const { key, position } of followed) {
+  for (const { key, position } of followed.filter((entry) => !runtimeOff.has(entry.key))) {
     if (!positions.has(key)) positions.set(key, { on: new Set(), off: new Set() });
     positions.get(key)[position].add(name);
   }

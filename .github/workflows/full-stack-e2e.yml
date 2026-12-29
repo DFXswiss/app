@@ -923,7 +923,7 @@ jobs:
     concurrency:
       group: heavy-runner-${{ needs.heads.outputs.app_branch || inputs.app || inputs.branch }}
       queue: max
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Stop when the commits were not resolved
         if: needs.heads.result != 'success'

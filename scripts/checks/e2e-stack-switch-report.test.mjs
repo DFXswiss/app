@@ -72,6 +72,17 @@ test('the switch report counts a runtime switch-off for no position', () => {
   assert.ok(!stdout.includes('`always`'), stdout);
   assert.ok(stdout.split('\n').includes('- always'), stdout);
   assert.equal(run('test', [caseOf('one', ['always=on', 'differs=off (runtime override)'])]).status, 1);
+
+  // The fixtures record the position of the set, on, and the switch-off beside it.
+  const beside = caseOf('two', ['differs=on'], 'expected', [
+    { type: 'runtime-switch-off', description: 'differs=off' },
+  ]);
+  const both = run('test', [caseOf('one', ['differs=on']), beside]);
+  assert.equal(both.status, 0, both.stdout);
+  assert.ok(both.stdout.split('\n').includes('| `differs` | on | 1 |'), both.stdout);
+  const alone = run('test', [beside]);
+  assert.equal(alone.status, 1, alone.stdout);
+  assert.ok(alone.stdout.includes('no case followed differs (on in test), in which the sets differ'), alone.stdout);
 });
 
 test('the switch report lists a shared case skipped while its app switch is off, and counts it for no position', () => {
