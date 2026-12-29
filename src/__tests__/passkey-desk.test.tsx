@@ -321,6 +321,7 @@ import PasskeyDesk, {
 } from '../components/home/wallet/passkey-desk';
 import { useSendPageStep } from '../components/home/wallet/passkey-wallet-page';
 import { DfxReplaceNotConfirmed } from '../components/home/wallet/passkey-dfx-account';
+import { GlassChoiceContext } from '../components/home/wallet/passkey-glass/choice';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason, walletClosedInTab } from '../components/home/wallet/passkey-lock';
@@ -583,13 +584,17 @@ function tradeOpened(target: '/wallet/buy' | '/wallet/sell', parent: string): [s
   return [target, { state: { walletParent: parent } }];
 }
 
+// The app gives both to every page of the wallet (layout.tsx).
+const GLASS_CHOICE = { checked: true, effect: true, available: true, toggle: jest.fn(), settle: jest.fn() };
 async function renderDesk(props: Partial<Parameters<typeof PasskeyDesk>[0]> = {}, path = '/wallet', glass = false) {
   const desk = <PasskeyDesk onCancel={onCancel} onRevoked={onRevoked} trade={mockTrade} {...props} />;
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <RouterProbe />
       {glass ? (
-        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>{desk}</GlassDesignContext.Provider>
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <GlassChoiceContext.Provider value={GLASS_CHOICE}>{desk}</GlassChoiceContext.Provider>
+        </GlassDesignContext.Provider>
       ) : (
         desk
       )}
@@ -6974,9 +6979,9 @@ describe('PasskeyDesk', () => {
 
     it.each([
       ['wallets', /Manage wallets/, undefined, '/wallet/wallets', 'Wallets'],
-      ['recovery words', /Export recovery phrase/, 'Export', '/wallet/words', 'Recovery words'],
-      ['exit', /Open your wallet outside DFX/, 'Export', '/wallet/other-app', 'Open your wallet outside DFX'],
-      ['block', 'Block passkey', 'Danger zone', '/wallet/block-passkey', 'Block passkey'],
+      ['recovery words', 'Recovery words', 'Export', '/wallet/words', 'Recovery words'],
+      ['exit', /Open in another app/, 'Export', '/wallet/other-app', 'Open in another app'],
+      ['block', /^Block passkey/, 'Danger zone', '/wallet/block-passkey', 'Block passkey'],
     ] as const)('opens the %s on a page of its own and returns to the settings', async (_, row, group, path, title) => {
       open(ring(), { wallets: walletsOf() });
       await renderDesk({}, '/wallet', true);
@@ -6991,6 +6996,14 @@ describe('PasskeyDesk', () => {
       expect(settings()).toBeInTheDocument();
     });
 
+    it('shows the words from the page for another app', async () => {
+      open();
+      await renderDesk({}, '/wallet/other-app', true);
+      await click(/^Have your words ready/);
+      expect(pathname()).toBe('/wallet/words');
+      expect(page('Recovery words')).toBeInTheDocument();
+    });
+
     it('keeps the sheets without the glass design', async () => {
       open();
       await renderDesk();
@@ -7001,13 +7014,10 @@ describe('PasskeyDesk', () => {
       expect(screen.getByRole('dialog', { name: 'Block passkey' })).toBeInTheDocument();
     });
 
-    it.each([
-      ['Cancel leaves the recovery words', '/wallet/words', 'Recovery words'],
-      ['Cancel leaves the block', '/wallet/block-passkey', 'Block passkey'],
-    ])('%s for the settings', async (_, path, title) => {
+    it('Cancel leaves the block for the settings', async () => {
       open();
-      await renderDesk({}, path, true);
-      await click('Cancel', page(title));
+      await renderDesk({}, '/wallet/block-passkey', true);
+      await click('Cancel', page('Block passkey'));
       expect(pathname()).toBe('/wallet');
       expect(settings()).toBeInTheDocument();
     });
@@ -7023,7 +7033,9 @@ describe('PasskeyDesk', () => {
       within(words)
         .getAllByRole('checkbox')
         .forEach((box) => fireEvent.click(box));
-      await click('Show recovery phrase', words);
+      await click('Show words', words);
+      expect(document.body).not.toHaveTextContent('alpha');
+      await click('Tap to show', words);
       expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
       await click('Done');
       expect(pathname()).toBe('/wallet/block-passkey');
@@ -7041,7 +7053,7 @@ describe('PasskeyDesk', () => {
       fireEvent.click(screen.getByLabelText(unconfirmed));
       const cancel = screen.getByRole('button', { name: 'Cancel' });
       await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Block' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Block passkey' }));
         fireEvent.click(cancel);
       });
       expect(pathname()).toBe('/wallet/block-passkey');

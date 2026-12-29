@@ -72,7 +72,7 @@ it('greets an empty wallet instead of the balance and keeps the settings', () =>
     </GlassDesignContext.Provider>,
   );
   expect(screen.getByTestId('passkey-welcome')).toHaveTextContent('WelcomeYour wallet is ready');
-  expect(screen.getByText('Only you have access to your bitcoin')).toBeVisible();
+  expect(screen.getByText('Only you have access to your Bitcoin')).toBeVisible();
   expect(screen.queryByText('Chart')).toBeNull();
   for (const name of [/^Total balance/, 'Show wallet']) expect(screen.queryByRole('button', { name })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }));

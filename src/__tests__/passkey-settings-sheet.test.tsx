@@ -817,7 +817,7 @@ describe('PasskeySettingsSheet in the glass design', () => {
     );
     for (const [name, line, entry] of [
       ['Security', 'Change password, Imported wallets, DFX Ultra, Hardware wallets', 'DFX Ultra'],
-      ['Export', 'Recovery phrase and exit', 'Export recovery phrase'],
+      ['Export', 'Recovery words and exit', 'Recovery words'],
       ['Help', 'Reload, check the passkey, diagnostic', 'Reload data'],
       ['Danger zone', 'Block passkey', /^Block passkey/],
     ] as const) {
@@ -829,6 +829,10 @@ describe('PasskeySettingsSheet in the glass design', () => {
       const panel = document.getElementById(toggle.getAttribute('aria-controls') as string) as HTMLElement;
       expect(within(panel).getByRole('button', { name: entry })).toBeVisible();
     }
+    // Each row has the name of the page it opens.
+    expect(screen.getByRole('button', { name: /^Open in another app/ })).toHaveTextContent(
+      'With your 12 words, also without DFX',
+    );
     expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
     const block = screen.getByRole('button', { name: /^Block passkey/ });
     expect(block).toHaveTextContent('This passkey then no longer opens your wallet');
@@ -839,7 +843,7 @@ describe('PasskeySettingsSheet in the glass design', () => {
   it('names only what an e-mail account and a wallet without the way out of DFX have', () => {
     renderSheet({ emailAccount: true }, glass);
     expect(screen.getByRole('button', { name: 'Help' })).toHaveTextContent('HelpReload data, Record a diagnostic');
-    expect(screen.getByRole('button', { name: 'Export' })).toHaveTextContent('ExportExport recovery phrase');
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveTextContent('ExportRecovery words');
     expect(screen.queryByRole('button', { name: 'Danger zone' })).not.toBeInTheDocument();
   });
 

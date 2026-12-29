@@ -192,9 +192,9 @@ describe('Passkey wallet history', () => {
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getAllByText('Receive')).toHaveLength(2);
     rerender(view(2, true));
-    expect(screen.getByRole('button', { name: 'Show more' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Show all' })).toHaveAttribute('aria-expanded', 'false');
     rerender(view(3));
-    const fold = screen.getByRole('button', { name: 'Show more' });
+    const fold = screen.getByRole('button', { name: 'Show all' });
     expect(document.getElementById(fold.getAttribute('aria-controls') as string)).toContainElement(
       screen.getAllByTestId('passkey-history-icon')[0],
     );
@@ -221,7 +221,7 @@ describe('Passkey wallet history', () => {
     const { container, rerender } = render(view(10));
     const list = container.querySelector('.passkey-history-rows') as HTMLElement;
     const card = container.querySelector('.passkey-history-card') as HTMLElement;
-    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
     expect(screen.getAllByTestId('passkey-history-icon')).toHaveLength(10);
     expect(list).not.toHaveAttribute('data-long');
     expect(list).not.toHaveAttribute('tabindex');
@@ -295,7 +295,7 @@ describe('Passkey wallet history', () => {
         expect(screen.getByText(`Transaction ${index}`)).toBeInTheDocument();
       }
       expect(screen.queryByText('Transaction 5')).not.toBeInTheDocument();
-      const fold = screen.getByRole('button', { name: 'Show more' });
+      const fold = screen.getByRole('button', { name: glass ? 'Show all' : 'Show more' });
       const section = screen.getByRole('region', { name: 'History' });
       const card = section.querySelector('.passkey-history-card');
       if (glass) {

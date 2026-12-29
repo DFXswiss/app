@@ -801,7 +801,11 @@ export default function PasskeyTxDetail({
   // Sent and in no block yet, with nothing else to say about it: the glass design says so in a sentence, and its title
   // and status stay as short as those of a payment in a block.
   const justSent =
-    glass && !!state?.waiting && !cancelling && !speedUp && !(view.sending && view.sending !== 'broadcast');
+    glass !== null &&
+    !!state?.waiting &&
+    !cancelling &&
+    !speedUp &&
+    !(view.status === 'found' && view.sending && view.sending !== 'broadcast');
   const shown =
     state && justSent && state.status === OUTGOING_TITLES.broadcast
       ? { ...state, title: HISTORY_TITLES[state.row.direction], status: null }
@@ -985,7 +989,7 @@ export default function PasskeyTxDetail({
           <button
             ref={cancelButton}
             type="button"
-            className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+            className={`${button} ${glass ? 'mt-3' : 'mt-4'} flex w-full items-center justify-center border border-dfxGray-500`}
             onClick={() => {
               setCancelNote(undefined);
               setSpeedUpEnd(undefined);
@@ -1016,7 +1020,7 @@ export default function PasskeyTxDetail({
         <button
           ref={speedUpButton}
           type="button"
-          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+          className={`${button} ${glass ? 'mt-3' : 'mt-4'} flex w-full items-center justify-center border border-dfxGray-500`}
           onClick={() => {
             setCancelNote(undefined);
             setSpeedUpEnd(undefined);
@@ -1144,7 +1148,7 @@ export default function PasskeyTxDetail({
           recipients={recipients}
           sale={sale}
           onCopyAddress={(value) => void copyTxid(value, 'Address copied')}
-          glass={glass}
+          glass={glass !== null}
           // When this wallet sent it, while it is in no block.
           sent={sentAt(payment && (liveVersion ?? payment))}
           unconfirmedNote={justSent}

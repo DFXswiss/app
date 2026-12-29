@@ -29,7 +29,7 @@ export default function TxReviewPage({
   id: string;
   testId: string;
   title: string;
-  heading: RefObject<HTMLHeadingElement>;
+  heading: RefObject<HTMLHeadingElement | null>;
   tx: ReviewedTx;
   onBack: () => void;
 }>): JSX.Element {

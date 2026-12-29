@@ -30,7 +30,6 @@ import { CLIPBOARD_EMPTY, CLIPBOARD_REFUSED } from '../components/home/wallet/pa
 import {
   AMOUNT_FROM_CODE,
   PasskeySendPanel,
-  reviewTotal,
   SEND_FALLBACK_TITLE,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
@@ -109,29 +108,32 @@ const type = (field: HTMLElement, text: string) =>
 const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
 const enter = async (text: string) => {
   await type(address(), text);
-  await act(async () => void fireEvent.keyDown(address(), { key: 'Enter' }));
+  // A whole address is taken over while it is typed.
+  const field = screen.queryByRole('textbox', { name: 'Bitcoin address' });
+  if (field) await act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
 };
 
 describe('the form', () => {
-  it('opens on both cards without the camera and names what is missing only after the button', async () => {
+  it('opens on both cards without the camera and leads on only with an amount and an address', async () => {
     const { onFit } = await open();
     expect(screen.queryByTestId('passkey-send-camera')).toBeNull();
     expect(onFit).toHaveBeenLastCalledWith(true);
     expect(amountNote()).toBeEmptyDOMElement();
     expect(addressNote()).toBeEmptyDOMElement();
     expect(screen.getByTestId('passkey-send-available')).toHaveTextContent('Available 0.0015 BTC');
-    expect(screen.getByText('Not binding yet. You check the payment in the next step.')).toBeInTheDocument();
-
-    await press('Continue to review');
-    expect(amountNote()).toHaveTextContent('Enter an amount');
-    expect(addressNote()).toHaveTextContent('Enter an address');
-    expect(amount()).toHaveFocus();
-    expect(amount()).toHaveAttribute('aria-invalid', 'true');
-
+    const next = () => screen.getByRole('button', { name: 'Continue to review' });
+    expect(next()).toBeDisabled();
     await type(amount(), '0.00015');
     expect(amountNote()).toBeEmptyDOMElement();
-    await press('Continue to review');
-    expect(address()).toHaveFocus();
+    expect(next()).toBeDisabled();
+    await enter('nonsense');
+    expect(next()).toBeDisabled();
+    // A whole address is taken over while it is typed: nothing has to be left or confirmed first.
+    await type(address(), ADDR);
+    expect(screen.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', ADDR);
+    expect(next()).toBeEnabled();
+    await type(amount(), '');
+    expect(next()).toBeDisabled();
   });
 
   it('names a wallet without a balance and leads to Receive in the place of Send everything', async () => {
@@ -143,9 +145,8 @@ describe('the form', () => {
     await enter(ADDR);
     await type(amount(), '0.0005');
     expect(amountNote()).toHaveTextContent('You have no balance yet');
-    await press('Continue to review');
+    expect(screen.getByRole('button', { name: 'Continue to review' })).toBeDisabled();
     expect(send).not.toHaveBeenCalled();
-    expect(amount()).toHaveFocus();
     await press('Receive or buy');
     expect(onReceive).toHaveBeenCalledTimes(1);
 
@@ -165,8 +166,7 @@ describe('the form', () => {
     expect(amountNote()).toHaveTextContent("You don't have that much available");
     await type(amount(), '0.00000001');
     expect(amountNote()).toHaveTextContent('0.00000294 BTC');
-    await press('Continue to review');
-    expect(amount()).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Continue to review' })).toBeDisabled();
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -223,11 +223,10 @@ describe('the form', () => {
     expect(screen.queryByTestId('passkey-send-recipient')).toBeNull();
   });
 
-  it('takes a typed address with the button, which then leads on', async () => {
+  it('sends the amount and the address typed into the form', async () => {
     const { send } = await open();
     await type(amount(), '0.00015');
     await type(address(), ADDR);
-    await press('Continue to review');
     expect(screen.getByTestId('passkey-send-recipient')).toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
     await press('Continue to review');
@@ -383,11 +382,7 @@ describe('review and result', () => {
     return view;
   };
 
-  it('adds amount and fee exactly', () => {
-    expect(reviewTotal({ amount: '2099999997689999', fee: 1 })).toBe('2099999997690000');
-  });
-
-  it('shows amount, whole address, fee choice and the highlighted total, then the result', async () => {
+  it('shows amount, whole address, the fee with its value and no total of its own, then the result', async () => {
     const fiat = { chf: { amount: '12.00', fee: '0.23' }, sourceTime: '2026-12-01T00:00:00Z', stale: false };
     await toReview({ send: pays({ ...REVIEW, fiat } as never, { alreadySubmitted: true }), fiat: chf() });
     const review = screen.getByTestId('passkey-send-review');
@@ -395,7 +390,8 @@ describe('review and result', () => {
     expect(within(review).getByTestId('passkey-review-fiat')).toHaveTextContent('≈ CHF 12.00');
     expect(within(review).getByTestId('passkey-review-to')).toHaveAttribute('aria-label', ADDR);
     expect(within(review).getByTestId('passkey-review-fee')).toHaveTextContent('0.00000282 BTC');
-    expect(within(review).getByTestId('passkey-review-total')).toHaveTextContent('0.00015282 BTC');
+    expect(within(review).getByText('≈ CHF 0.23')).toBeInTheDocument();
+    expect(review).not.toHaveTextContent('0.00015282');
     expect(within(review).getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
     // The one way back is the page bar's.
     expect(within(review).queryByRole('button', { name: 'Back' })).toBeNull();
@@ -435,7 +431,6 @@ describe('review and result', () => {
     await toReview({ send: jest.fn().mockRejectedValue(refused) });
     await waitFor(() => expect(screen.getByTestId('passkey-send-review-error')).toBeInTheDocument());
     expect(screen.getByTestId('passkey-review-amount')).toHaveTextContent('0.00015 BTC');
-    expect(screen.queryByTestId('passkey-review-total')).toBeNull();
     fireEvent.click(screen.getByTestId('passkey-send-change-amount'));
     expect(amount()).toHaveValue('0.00015');
     expect(screen.getByTestId('passkey-send-recipient')).toBeInTheDocument();

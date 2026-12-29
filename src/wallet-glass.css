@@ -31,7 +31,6 @@
     --glass-surface: #fff;
     --glass-secondary: #566278;
     --glass-label: #124370;
-    --glass-tint: #eef2f8;
     --glass-menu-shadow: 0 16px 38px rgb(7 36 64 / 16%);
     --glass-divider: rgb(60 60 67 / 18%);
     --glass-veil: rgb(0 0 0 / 18%);
@@ -100,11 +99,20 @@
     color: var(--glass-secondary);
   }
 
+  /* No single word stands alone on the last line of a text. */
+  .dfx-wallet-glass {
+    text-wrap: pretty;
+  }
+
+  .dfx-wallet-glass :is(.dfx-wallet-content, [role='dialog']) .font-mono {
+    font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
   .dfx-wallet-glass
     :is(input, textarea, select):not([type='checkbox'], [type='radio'], [aria-invalid='true'], .border-dfxRedBlue-400) {
     border-color: transparent;
 
-    &::placeholder {
+    &:not(.wtk-amount)::placeholder {
       color: var(--glass-secondary);
       opacity: 1;
     }
@@ -457,7 +465,6 @@
       [data-glass='primary'],
       .dfx-wallet-primary-action,
       button.bg-dfxBlue-800.text-white:not([aria-pressed]),
-      .passkey-custom-fee > button,
       button.bg-dfxRedBlue-400.text-white,
       .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
       .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white,
@@ -480,7 +487,6 @@
       [data-glass='primary'],
       .dfx-wallet-primary-action,
       button.bg-dfxBlue-800.text-white:not([aria-pressed]),
-      .passkey-custom-fee > button,
       button.bg-dfxRedBlue-400.text-white,
       .dfx-wallet-content button:is(.bg-primary-blue, .bg-primary-red):not([aria-pressed]),
       .dfx-wallet-trade-stack button.bg-dfxBlue-400.text-white,
@@ -569,7 +575,6 @@
       [data-glass='primary'],
       .dfx-wallet-primary-action,
       button.bg-dfxBlue-800.text-white:not([aria-pressed]),
-      .passkey-custom-fee > button,
       button.bg-dfxRedBlue-400.text-white,
       :is(button, a[href]).border.border-dfxGray-500:not([aria-pressed], .text-white),
       button.bg-white.text-dfxBlue-800.font-semibold:not([aria-pressed]),
@@ -1196,7 +1201,12 @@
   }
 
   .dfx-wallet-glass main.passkey-choice-main .passkey-action-choice {
-    margin-block-start: 12px;
+    margin-block-start: 8px;
+  }
+
+  /* The arrow of a device has the colour of the arrows of every other row. */
+  .dfx-wallet-glass main button[data-hardware-device] .dfx-wallet-auth-choice-arrow {
+    color: inherit;
   }
 
   /* A page of the settings, or a step of one: its buttons (passkey-step-actions) stand at the lower edge while the content
@@ -1249,14 +1259,19 @@
     justify-content: center;
     gap: 8px;
     inline-size: 100%;
-    min-block-size: 52px;
+    min-block-size: 44px;
     padding-inline: var(--glass-gutter);
     border-radius: var(--glass-pill);
-    background: var(--glass-track);
+    background: var(--glass-ground);
+    font-size: 14px;
     font-weight: 600;
 
     &:disabled {
       color: var(--glass-secondary);
+    }
+
+    &:enabled:active {
+      background: var(--glass-track);
     }
   }
 
@@ -1326,14 +1341,15 @@
 
   /* The line between two parts of a card stands in from its edges. */
   .dfx-wallet-glass
-    :is(
-      .passkey-disclosure + .passkey-disclosure,
-      .passkey-words-point + li,
-      .passkey-values > div + div,
-      .passkey-review dl > div + div
-    ) {
-    background: linear-gradient(var(--glass-divider), var(--glass-divider)) 50% 0 / calc(100% - 32px)
-      var(--glass-hairline) no-repeat;
+    :is(.passkey-disclosure, .passkey-words-point, .passkey-values > div, .passkey-review dl > div):not(:first-child) {
+    position: relative;
+
+    &::before {
+      position: absolute;
+      inset: 0 16px auto;
+      border-block-start: var(--glass-hairline) solid var(--glass-divider);
+      content: '';
+    }
   }
 
   /* The copy icon of a value and the arrow of a fold: an icon with a 44px hit area and no surface. */
@@ -1358,7 +1374,7 @@
     }
   }
 
-  .dfx-wallet-glass :is(.passkey-values, .passkey-review dl) {
+  .dfx-wallet-glass main :is(.passkey-values, .passkey-review dl) {
     & > div {
       border: 0;
     }
@@ -1369,7 +1385,7 @@
       line-height: 1.43;
     }
 
-    & dt {
+    & > div > dt {
       color: var(--glass-label);
     }
   }
@@ -1411,6 +1427,12 @@
         flex: 1 1 auto;
       }
     }
+  }
+
+  /* The sentence a page starts with has one size on every page. */
+  .dfx-wallet-glass main .passkey-lead {
+    font-size: 16px;
+    line-height: 1.5;
   }
 
   .dfx-wallet-glass .passkey-step-label {
@@ -1476,7 +1498,7 @@
     padding: 8px 12px;
     border-radius: 16px;
     background: var(--glass-surface);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: 'Source Code Pro', ui-monospace, SFMono-Regular, Menlo, monospace;
     overflow-wrap: anywhere;
 
     & > span {
@@ -1532,6 +1554,10 @@
       flex: 1 1 auto;
       flex-direction: column;
       gap: 12px;
+    }
+
+    & .passkey-review dl dt {
+      color: var(--glass-label);
     }
 
     & .passkey-review > p {
@@ -1707,12 +1733,12 @@
   }
 
   /* On a phone a support page reaches the screen edges (main.passkey-support-main, wallet-transfer.css), so nothing
-     around its title bar keeps the Back circle away from them: the bar takes the gutter itself (above), and the page
-     the distance from the top edge of the other wallet pages (main.passkey-page-top). */
+     around its title bar keeps the Back circle away from them: the bar takes the gutter itself (above). It and
+     the referral page keep the distance from the top edge of the other wallet pages. */
   @media (max-width: 639px) {
-    .dfx-wallet-glass main.passkey-support-main {
+    .dfx-wallet-glass main:is(.passkey-support-main, .passkey-page-top) {
       box-sizing: border-box;
-      padding-top: calc(env(safe-area-inset-top, 0px) + clamp(8px, 2.6dvh, 28px));
+      padding-top: calc(env(safe-area-inset-top, 0px) + var(--glass-card-top));
     }
   }
 
@@ -2010,6 +2036,10 @@
   .dfx-wallet-glass section:has(.passkey-camera-surface) [data-glass='back'] {
     background: var(--glass-clear);
     color: var(--glass-ink);
+  }
+
+  .dfx-wallet-glass .passkey-camera-surface {
+    font-family: var(--passkey-font);
   }
 
   .dfx-wallet-glass [role='dialog'] .passkey-camera-surface {
@@ -3338,7 +3368,6 @@
       --glass-surface: Canvas;
       --glass-secondary: CanvasText;
       --glass-label: CanvasText;
-      --glass-tint: Canvas;
       --glass-camera-ground: Canvas;
       --glass-camera-ink: CanvasText;
       --glass-divider: CanvasText;

@@ -1084,7 +1084,7 @@
     "History": "Cronologia",
     "Welcome": "Benvenuto",
     "Your wallet is ready": "Il tuo wallet è pronto",
-    "Only you have access to your bitcoin": "Solo tu hai accesso ai tuoi bitcoin",
+    "Only you have access to your Bitcoin": "Solo tu hai accesso ai tuoi bitcoin",
     "How would you like to start?": "Come vuoi iniziare?",
     "Buy Bitcoin": "Acquista bitcoin",
     "With CHF or EUR by bank": "Con CHF o EUR tramite banca",
@@ -1109,7 +1109,6 @@
     "Testnet: these coins have no value": "Testnet: queste monete non hanno valore",
     "Wallet and support": "Wallet e supporto",
     "Security and help": "Sicurezza e aiuto",
-    "Recovery phrase and exit": "Frase di recupero e uscita",
     "Reload, check the passkey, diagnostic": "Ricarica, verifica la passkey, diagnostica",
     "This passkey then no longer opens your wallet": "Questa passkey non apre più il tuo wallet",
     "Show more": "Mostrare altro",
@@ -2111,7 +2110,9 @@
     "From the clipboard": "Dagli appunti",
     "Words, key or address": "Parole, chiave o indirizzo",
     "By kind": "Per tipo",
-    "Full access": "Accesso completo"
+    "Full access": "Accesso completo",
+    "Recovery words and exit": "Parole di recupero e uscita",
+    "With your 12 words, also without DFX": "Con le 12 parole, anche senza DFX"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",

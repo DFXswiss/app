@@ -399,7 +399,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       busy={busy}
       onBack={guide ? () => choose(undefined) : leave}
     >
-      <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+      <p className={glass ? 'passkey-lead' : 'mt-2 text-sm leading-[1.43] text-dfxGray-800'}>
         {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
       </p>
       {!open ? (

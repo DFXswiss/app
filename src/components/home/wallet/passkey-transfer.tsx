@@ -2381,7 +2381,7 @@ export function PasskeySendPanel({
         : amountText(availableSats, unit, separator)) ?? '';
   // wallet-api's value of the fee below it (glass design).
   const feeFiat = (value: string) => (
-    <small className="passkey-send-fee-fiat">{`≈ ${formatFiatValue(value, (fiat as SendFiat).currency, locale)}`}</small>
+    <small className="passkey-send-fee-fiat">{formatFiatValue(value, (fiat as SendFiat).currency, locale)}</small>
   );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
@@ -2893,7 +2893,7 @@ export function PasskeySendPanel({
             },
             { label: t('Status'), value: t('Waiting for confirmation') },
             {
-              label: t('Transaction'),
+              label: t('Transaction ID'),
               value: result.txid,
               copy: copyOf(result.txid, 'Copy transaction ID', TXID_COPIED),
               testId: 'passkey-send-txid',
@@ -3272,7 +3272,11 @@ export function PasskeySendPanel({
                     disabled={!hasCustomFeeEntry(customEntry)}
                     onClick={applyCustom}
                     className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
-                      hasCustomFeeEntry(customEntry) ? 'bg-dfxBlue-800 text-white' : 'bg-dfxGray-400 text-dfxGray-800'
+                      glass
+                        ? 'border border-dfxGray-500 bg-white'
+                        : hasCustomFeeEntry(customEntry)
+                          ? 'bg-dfxBlue-800 text-white'
+                          : 'bg-dfxGray-400 text-dfxGray-800'
                     }`}
                   >
                     {t('Apply')}

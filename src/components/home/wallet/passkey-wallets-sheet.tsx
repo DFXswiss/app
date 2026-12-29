@@ -971,7 +971,11 @@ export default function PasskeyWalletsSheet({
   // What was recognised, as a row like the ones of the list.
   function recognisedRow(kind: WalletImportTarget['kind'], access: string): JSX.Element {
     return (
-      <div role="status" data-testid="passkey-wallet-recognised" className="passkey-row-card mt-4">
+      <div
+        role="status"
+        data-testid="passkey-wallet-recognised"
+        className="passkey-row-card [&:not(:first-child)]:mt-4"
+      >
         <GlassRow icon={KIND_ICONS[kind]} title={t(TARGET_LABELS[kind])} sub={`${t('Recognised')} · ${t(access)}`} />
       </div>
     );
@@ -1298,7 +1302,11 @@ export default function PasskeyWalletsSheet({
       );
       return (
         <div className={step}>
-          {secret && <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">{encryptedText}</p>}
+          {secret && (
+            <p className={page ? 'passkey-lead mb-4' : 'mb-4 text-sm leading-[1.43] text-dfxBlue-400'}>
+              {encryptedText}
+            </p>
+          )}
           {page ? (
             <>
               <div className="passkey-step-card p-4">
@@ -1434,7 +1442,10 @@ export default function PasskeyWalletsSheet({
             </button>
           )}
           {wallet.kind !== 'passkey' && (
-            <button className={`${secondary} mt-6 text-dfxRedBlue-400`} onClick={() => show({ name: 'remove', item })}>
+            <button
+              className={`${secondary} ${page && central ? 'mt-3' : 'mt-6'} text-dfxRedBlue-400`}
+              onClick={() => show({ name: 'remove', item })}
+            >
               {t('Remove wallet')}
             </button>
           )}

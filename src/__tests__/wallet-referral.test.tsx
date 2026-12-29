@@ -39,7 +39,8 @@ import {
   RecommendationType,
   Utils,
 } from '@dfx.swiss/react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import WalletReferral, { NOT_VERIFIED, RECOMMENDATION_ERRORS } from '../components/home/wallet-referral';
 import { invitationLink, referralLink } from '../util/referral-link';
 import { formatSwissDate } from '../util/utils';
@@ -715,5 +716,41 @@ describe('WalletReferral', () => {
       await act(async () => late.reject({ message: 'Missing KYC' }));
       expect(within(sheet()).queryByRole('alert')).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('the referral page in the glass design', () => {
+  const renderGlass = async () => {
+    render(
+      <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+        <WalletReferral />
+      </GlassDesignContext.Provider>,
+    );
+    await act(async () => undefined);
+  };
+
+  // The page of the glass design has its own margins.
+  it('adds no margin of its own, with a code or without', async () => {
+    mockGetUser.mockResolvedValue(user(30));
+    mockGetRef.mockResolvedValue({ ...REFERRAL, code: undefined });
+    await renderGlass();
+    expect(screen.getByTestId('wallet-referral-not-verified').parentElement).not.toHaveClass('px-4');
+    cleanup();
+    mockGetRef.mockResolvedValue(REFERRAL);
+    await renderGlass();
+    expect(screen.getByTestId('wallet-referral')).not.toHaveClass('px-4');
+    cleanup();
+    mockGetUser.mockRejectedValue(new Error('offline'));
+    await renderGlass();
+    expect(screen.getByTestId('wallet-referral-failed')).not.toHaveClass('px-4');
+  });
+
+  it('marks the e-mail of an invitation as optional', async () => {
+    mockGetUser.mockResolvedValue(user(50));
+    mockGetRef.mockResolvedValue(REFERRAL);
+    mockGetRecommendations.mockResolvedValue([]);
+    await renderGlass();
+    await click(screen.getByRole('button', { name: 'R:Create Invitation' }));
+    expect(within(sheet()).getByLabelText('Email (optional)')).toBeInTheDocument();
   });
 });

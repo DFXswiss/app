@@ -147,9 +147,9 @@ export default function PasskeyCancelPayment({
   send,
   sale,
   t,
-  tx = {},
-  onLeave = onClose,
+  tx,
   onClose,
+  onLeave,
   onSent,
   onRefused,
 }: {
@@ -161,8 +161,8 @@ export default function PasskeyCancelPayment({
   t: Translate;
   // Glass design, where the review is a page of its own: what it shows of the payment, and Back while the cancellation
   // is being sent, which leaves the transaction.
-  tx?: ReviewedTx;
-  onLeave?: () => void;
+  tx: ReviewedTx;
+  onLeave: () => void;
   onClose: () => void;
   onSent: () => void;
   // wallet-api refused the cancellation for the payment's state (one of CANCEL_CODES, for example PaymentConfirmed):

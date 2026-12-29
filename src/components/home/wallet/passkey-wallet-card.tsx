@@ -176,7 +176,7 @@ export default function PasskeyWalletCard({
             >
               <path d={GLASS_PASSKEY_ICON} />
             </svg>
-            {t('Only you have access to your bitcoin')}
+            {t('Only you have access to your Bitcoin')}
           </p>
         </>
       ) : (

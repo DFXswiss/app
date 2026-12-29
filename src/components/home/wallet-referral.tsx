@@ -300,7 +300,7 @@ export default function WalletReferral(): JSX.Element {
   if (state.status === 'loading') return <WalletReferralSkeleton />;
   if (state.status === 'failed' || (state.level50 && list.loadFailed)) {
     return (
-      <div className="grid gap-4 px-4 pt-4" data-testid="wallet-referral-failed">
+      <div className={`grid gap-4${glass ? '' : ' px-4 pt-4'}`} data-testid="wallet-referral-failed">
         <div role="alert" className="rounded-[16px] bg-[#f7ecef] p-3 text-left text-dfxRedBlue-400">
           <strong className="mb-1 block text-base font-semibold leading-[24px]">{t('DFX could not be reached')}</strong>
           <p className="text-sm font-normal leading-[20px] text-dfxBlue-800">
@@ -322,7 +322,7 @@ export default function WalletReferral(): JSX.Element {
   // added together with that page.
   if (!code && !level50) {
     return (
-      <div className="px-4">
+      <div className={glass ? undefined : 'px-4'}>
         <p
           className="mt-3 rounded-[16px] bg-dfxBlue-100 px-4 py-[14px] text-base leading-[1.5] text-dfxBlue-800"
           data-testid="wallet-referral-not-verified"
@@ -339,7 +339,7 @@ export default function WalletReferral(): JSX.Element {
   const createError = inviting ? list.createError : undefined;
 
   return (
-    <div className="px-4" data-testid="wallet-referral">
+    <div className={glass ? undefined : 'px-4'} data-testid="wallet-referral">
       {referral && code && (
         <>
           <h2 className={groupHeading(true)}>{t('Referral')}</h2>

@@ -698,22 +698,24 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           toggle={toggleOf('export')}
           fold={
             glass
-              ? { icon: icons.words, sub: t(props.onExit ? 'Recovery phrase and exit' : 'Export recovery phrase') }
+              ? { icon: icons.words, sub: t(props.onExit ? 'Recovery words and exit' : 'Recovery words') }
               : undefined
           }
         >
           <div className={glass ? undefined : card}>
             <button className={line} disabled={props.busy} onClick={props.onWords}>
               <Icon path={icons.words} />
-              <span className={text}>{t('Export recovery phrase')}</span>
+              <span className={text}>{t(glass ? 'Recovery words' : 'Export recovery phrase')}</span>
               <Chevron />
             </button>
             {props.onExit && (
               <button className={line} disabled={props.busy} onClick={props.onExit}>
                 <Icon path={icons.exit} />
                 <span className={text}>
-                  {t('Open your wallet outside DFX')}
-                  <small className={sub}>{t('Standard wallets and watch-only')}</small>
+                  {t(glass ? 'Open in another app' : 'Open your wallet outside DFX')}
+                  <small className={sub}>
+                    {t(glass ? 'With your 12 words, also without DFX' : 'Standard wallets and watch-only')}
+                  </small>
                 </span>
                 <Chevron />
               </button>

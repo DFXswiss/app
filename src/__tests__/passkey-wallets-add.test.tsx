@@ -1468,7 +1468,7 @@ describe('Add wallet as a page of the glass design', () => {
     expect(mockCaptureMounts).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1);
     click('Enter');
-    expect(heading('Enter wallet')).toBeInTheDocument();
+    expect(screen.getByLabelText('Words, key or address')).toBeInTheDocument();
     click('Back');
     click(/^Scan QR code/);
     click('Choose type');
@@ -1478,6 +1478,40 @@ describe('Add wallet as a page of the glass design', () => {
     expect(leave).not.toHaveBeenCalled();
     click('Back');
     expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives each wallet one gray line, and its page one line without pills', async () => {
+    FeatureFlags.walletDataCentral = true;
+    const wallets = management();
+    const watched = {
+      wallet: { ...passkey.wallet, id: 'address-1', kind: 'address', watchOnly: true } as ManagedWallet['wallet'],
+      name: 'Savings',
+      readable: true,
+    };
+    wallets.list.mockResolvedValue([passkey, watched]);
+    await openChoice(wallets);
+    click('Back');
+    const [own, further] = within(screen.getByRole('list', { name: 'Wallets' })).getAllByRole('button');
+    expect(own).toHaveTextContent('Shown on the wallet home');
+    expect(further).toHaveTextContent('Watch-only · ');
+    fireEvent.click(further);
+    expect(screen.getByText(/· Watch-only$/)).toBeInTheDocument();
+    const [rename, remove] = ['Rename wallet', 'Remove wallet'].map((name) => screen.getByRole('button', { name }));
+    expect(rename.nextElementSibling).toBe(remove);
+  });
+
+  it('names a key as full access before it is added', async () => {
+    await openChoice();
+    click(/^Enter/);
+    mockRecognize.mockReturnValue({ kind: 'private-key' });
+    mockPreview.mockReturnValue({ kind: 'private-key', watchOnly: false, canSend: true });
+    fireEvent.change(screen.getByLabelText('Words, key or address'), { target: { value: 'key' } });
+    expect(screen.getByTestId('passkey-wallet-recognised')).toHaveTextContent('Full access');
+    fireEvent.blur(screen.getByLabelText('Words, key or address'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Words, key or address'), { target: { value: ' ' } });
+    fireEvent.blur(screen.getByLabelText('Words, key or address'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('leads the steps of a listed wallet back one by one', async () => {
@@ -1514,15 +1548,24 @@ describe('Add wallet as a page of the glass design', () => {
     await openChoice();
     click(/^Enter/);
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    const field = screen.getByLabelText(ADD_WALLET_TEXTS.manualLabel);
+    const field = screen.getByLabelText('Words, key or address');
+    mockRecognize.mockReturnValue({ kind: 'unsupported', reason: 'wrong-network' });
     fireEvent.change(field, { target: { value: ' nothing ' } });
-    mockRecognize.mockReturnValueOnce({ kind: 'unsupported', reason: 'wrong-network' });
-    click('Continue');
+    // Half an entry is no mistake yet: the reason comes when the field is left.
     expect(mockRecognize).toHaveBeenCalledWith('nothing', 'regtest');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.blur(field);
     expect(screen.getByRole('alert')).toHaveTextContent('This belongs to another network.');
-    recognised();
+
+    mockRecognize.mockReturnValue({ kind: 'addresses', addresses: ['bcrt1qone'] });
+    mockPreview.mockReturnValue({ kind: 'addresses', watchOnly: true, canSend: false });
+    fireEvent.change(field, { target: { value: 'bcrt1qone' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-wallet-recognised')).toHaveTextContent('Addresses');
+    expect(screen.getByTestId('passkey-wallet-recognised')).toHaveTextContent('Watch-only');
     click('Continue');
-    expect(screen.getByText('Recognised')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name (optional)')).toBeInTheDocument();
     click('Back');
     expect(screen.getByRole('heading', { name: 'By kind' })).toBeInTheDocument();
   });
@@ -1538,14 +1581,26 @@ describe('Add wallet as a page of the glass design', () => {
     readText.mockResolvedValueOnce(' bcrt1qone ');
     await act(async () => click(/^Paste/));
     expect(mockRecognize).toHaveBeenCalledWith('bcrt1qone', 'regtest');
-    expect(screen.getByText('Recognised')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-wallet-recognised')).toHaveTextContent('Recognised');
+  });
+
+  it('pastes into the field, names what it cannot use, and leads from the field to the camera', async () => {
+    await openChoice();
+    click(/^Enter/);
+    mockRecognize.mockReturnValue({ kind: 'unsupported', reason: 'wrong-network' });
+    readText.mockResolvedValueOnce(' other ');
+    await act(async () => click('Paste'));
+    expect(screen.getByLabelText('Words, key or address')).toHaveValue('other');
+    expect(screen.getByRole('alert')).toHaveTextContent('This belongs to another network.');
+    click('Scan');
+    expect(heading('Scan QR code')).toBeInTheDocument();
   });
 
   it('leads to the field when the browser does not hand over the clipboard', async () => {
     await openChoice();
     readText.mockRejectedValueOnce(new Error('denied'));
     await act(async () => click(/^Paste/));
-    expect(heading('Enter wallet')).toBeInTheDocument();
+    expect(screen.getByLabelText('Words, key or address')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Paste is not available in this browser.');
   });
 

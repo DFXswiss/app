@@ -446,6 +446,102 @@ describe('PasskeyTxDetail', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  describe('the facts in the glass design', () => {
+    async function renderGlass(id: string) {
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyTxDetail id={id} onBack={onBack} onUnknown={onUnknown} />
+        </GlassDesignContext.Provider>,
+      );
+      await act(async () => undefined);
+    }
+
+    it('gives the confirmations a line and an incoming payment no fee', async () => {
+      mockGetAccount.mockImplementation(answer([{ ...incoming, fee: 141, confirmations: 6, height: 900000 }]));
+      open();
+      await renderGlass('in1');
+      expect(fact('Status')).toHaveTextContent(/^Confirmed$/);
+      expect(fact('Confirmations')).toHaveTextContent(/^6$/);
+      expect(fact('Block height')).toHaveTextContent('900,000');
+      expect(screen.queryByText('Network fee')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-tx-unconfirmed')).not.toBeInTheDocument();
+    });
+
+    it('says of a payment in no block that nothing has to be done', async () => {
+      mockGetAccount.mockImplementation(
+        answer([{ ...outgoing, confirmed: false, confirmations: 0, height: null, time: null }]),
+      );
+      open();
+      await renderGlass('out1');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+      expect(fact('Status')).toHaveTextContent(/^Unconfirmed$/);
+      expect(screen.getByTestId('passkey-tx-unconfirmed')).toHaveTextContent('You do not have to do anything.');
+    });
+
+    it('keeps what it says of a payment wallet-api did not send yet', async () => {
+      mockGetAccount.mockImplementation(
+        answer([], undefined, { unresolvedPayment: payment('q1', 'queued'), outgoing: [payment('q1', 'queued')] }),
+      );
+      open();
+      await renderGlass('q1');
+      expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent('Sent Bitcoin');
+      expect(screen.queryByTestId('passkey-tx-unconfirmed')).not.toBeInTheDocument();
+    });
+
+    it('says of an incoming payment in no block that nothing has to be done', async () => {
+      mockGetAccount.mockImplementation(
+        answer([{ ...incoming, confirmed: false, confirmations: 0, height: null, time: null }]),
+      );
+      open();
+      await renderGlass('in1');
+      expect(screen.getByTestId('passkey-tx-unconfirmed')).toBeInTheDocument();
+      expect(screen.queryByText('Confirmations')).not.toBeInTheDocument();
+    });
+
+    it('shows the recipient in groups of four and copies it as it is', async () => {
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      try {
+        mockGetAccount.mockImplementation(
+          answer([outgoing], undefined, {
+            outgoing: [payment('out1', 'broadcast')],
+          }),
+        );
+        open();
+        await renderGlass('out1');
+        expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent('bc1q dest inat ion');
+        await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Copy address' })));
+        expect(writeText).toHaveBeenCalledWith('bc1qdestination');
+        expect(screen.getByText('Address copied')).toBeInTheDocument();
+      } finally {
+        if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+      }
+    });
+
+    it('takes the line that says what was copied away after four seconds', async () => {
+      jest.useFakeTimers();
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      try {
+        open();
+        await renderGlass('in1');
+        await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Copy transaction ID' })));
+        expect(writeText).toHaveBeenCalledWith('in1');
+        act(() => void jest.advanceTimersByTime(3_900));
+        expect(screen.getByText('Transaction ID copied')).toBeInTheDocument();
+        act(() => void jest.advanceTimersByTime(200));
+        expect(screen.queryByText('Transaction ID copied')).not.toBeInTheDocument();
+      } finally {
+        if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+        else Reflect.deleteProperty(navigator, 'clipboard');
+        jest.useRealTimers();
+      }
+    });
+  });
+
   it('says clearly when the txid is not in the history and leads back to the wallet', async () => {
     open();
     await renderDetail('unknown');

@@ -471,7 +471,7 @@ describe('PasskeyAssetList', () => {
           <PasskeyAssetList rows={[mainnetRow]} currency="EUR" addresses={shown} />
         </GlassDesignContext.Provider>,
       );
-      expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Show all' })).toBeNull();
       expect(screen.queryByTestId('passkey-asset-address')).toBeNull();
       fireEvent.click(within(list()).getByRole('button', { name: /^Bitcoin/ }));
       const panel = screen.getByTestId('passkey-asset-address');
@@ -492,7 +492,7 @@ describe('PasskeyAssetList', () => {
         </GlassDesignContext.Provider>,
       );
       expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(2);
-      const fold = screen.getByRole('button', { name: 'Show more' });
+      const fold = screen.getByRole('button', { name: 'Show all' });
       expect(fold).toHaveAttribute('aria-expanded', 'false');
       fireEvent.click(fold);
       expect(screen.getAllByTestId('passkey-asset-row')).toHaveLength(3);
