@@ -14,6 +14,10 @@ export type WalletPage =
   | 'send-choice'
   | 'sell'
   | 'ultra'
+  | 'wallets'
+  | 'words'
+  | 'exit'
+  | 'revoke'
   | 'referral'
   | 'support'
   | 'support-new'
@@ -38,6 +42,13 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   sell: `${WALLET_ROOT}/sell`,
   // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
   ultra: `${WALLET_ROOT}/ultra`,
+  // The entries of the settings that are pages of their own in the glass design (switch `walletGlassDesign`, App.tsx
+  // answers 404 for them when it is off): the wallets, the recovery words, the wallet in another app, blocking the
+  // passkey. Without the glass design they are sheets over /wallet.
+  wallets: `${WALLET_ROOT}/wallets`,
+  words: `${WALLET_ROOT}/words`,
+  exit: `${WALLET_ROOT}/other-app`,
+  revoke: `${WALLET_ROOT}/block-passkey`,
   // The DFX referral link and invitations (the referral and recommendation system of /account), behind the switch
   // `walletReferral`: App.tsx answers 404 for it when the switch is off.
   referral: `${WALLET_ROOT}/referral`,
@@ -64,6 +75,10 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   'send-choice': 'home',
   sell: 'send',
   ultra: 'home',
+  wallets: 'home',
+  words: 'home',
+  exit: 'home',
+  revoke: 'home',
   referral: 'home',
   support: 'home',
   'support-new': 'support',
@@ -82,6 +97,10 @@ export const WALLET_TITLES: Record<WalletSubpage, string> = {
   'send-choice': 'Send',
   sell: 'Sell',
   ultra: 'DFX Ultra',
+  wallets: 'Wallets',
+  words: 'Recovery words',
+  exit: 'Open your wallet outside DFX',
+  revoke: 'Block passkey',
   referral: 'Recommendations',
   support: 'Support',
   'support-new': 'Create ticket',
@@ -115,6 +134,10 @@ export function walletKycPath(from: WalletPage): string {
 export const WALLET_PAGE_SWITCHES: Partial<Record<WalletPage, Feature>> = {
   'receive-choice': 'walletGlassDesign',
   'send-choice': 'walletGlassDesign',
+  wallets: 'walletGlassDesign',
+  words: 'walletGlassDesign',
+  exit: 'walletGlassDesign',
+  revoke: 'walletGlassDesign',
   ultra: 'ultra',
   referral: 'walletReferral',
   support: 'walletSupport',
@@ -136,6 +159,20 @@ export function walletKycReturn(search: string, isOn: WalletSwitchOn = everySwit
   if (page === undefined || page === 'kyc') return 'home';
   const name = WALLET_PAGE_SWITCHES[page];
   return name === undefined || isOn(name) ? page : 'home';
+}
+
+// The pages the settings open in the glass design. Back leads from each to the settings, open again over the wallet home.
+// Support joins them only when the settings opened it (passkey-desk.tsx).
+export type SettingsPage = 'wallets' | 'words' | 'exit' | 'revoke';
+const SETTINGS_PAGES: readonly string[] = ['wallets', 'words', 'exit', 'revoke'];
+const FROM_SETTINGS: readonly string[] = [...SETTINGS_PAGES, 'referral', 'ultra'];
+
+export function isSettingsPage(page: string): page is SettingsPage {
+  return SETTINGS_PAGES.includes(page);
+}
+
+export function opensFromSettings(page: WalletPage): boolean {
+  return FROM_SETTINGS.includes(page);
 }
 
 // The pages the selections of the glass design open.
@@ -250,6 +287,8 @@ export function openedFromParent(
   if (!glass) return parent === WALLET_PATHS[target];
   if (typeof parent !== 'string') return false;
   const from = findPage(trimSlash(parent));
+  // Blocking the last passkey offers the recovery words first: from there Back leads to that page again.
+  if (page === 'words' && from === 'revoke') return true;
   const choice = GLASS_CHOICE[page];
   return from === target || (choice !== undefined && (from === 'home' || from === choice));
 }

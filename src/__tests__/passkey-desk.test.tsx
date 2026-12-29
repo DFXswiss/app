@@ -337,6 +337,7 @@ import {
   settleSellPayment,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import { askSettings } from '../components/home/wallet/passkey-settings-return';
 import {
   forgetTransactionConfirmationState,
   transactionConfirmationOn,
@@ -6963,6 +6964,164 @@ describe('PasskeyDesk', () => {
     await click('Settings');
     await click('Use another passkey');
     expect(imports.wipe).toHaveBeenCalledTimes(1);
+  });
+
+  describe('the settings pages of the glass design', () => {
+    const settings = () => screen.getByRole('dialog', { name: 'Settings' });
+    const walletsOf = () =>
+      ({ list: jest.fn().mockResolvedValue([]), wipe: jest.fn() }) as unknown as OpenPasskey['wallets'];
+    const unconfirmed = 'I understand that this cannot be undone.';
+
+    it.each([
+      ['wallets', /Manage wallets/, undefined, '/wallet/wallets', 'Wallets'],
+      ['recovery words', /Export recovery phrase/, 'Export', '/wallet/words', 'Recovery words'],
+      ['exit', /Open your wallet outside DFX/, 'Export', '/wallet/other-app', 'Open your wallet outside DFX'],
+      ['block', 'Block passkey', 'Danger zone', '/wallet/block-passkey', 'Block passkey'],
+    ] as const)('opens the %s on a page of its own and returns to the settings', async (_, row, group, path, title) => {
+      open(ring(), { wallets: walletsOf() });
+      await renderDesk({}, '/wallet', true);
+      await click('Settings');
+      if (group) await click(group);
+      await click(row);
+      expect(pathname()).toBe(path);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(page(title)).toBeInTheDocument();
+      await click('Back', page(title));
+      expect(pathname()).toBe('/wallet');
+      expect(settings()).toBeInTheDocument();
+    });
+
+    it('keeps the sheets without the glass design', async () => {
+      open();
+      await renderDesk();
+      await click('Settings');
+      await click('Danger zone');
+      await click('Block passkey');
+      expect(pathname()).toBe('/wallet');
+      expect(screen.getByRole('dialog', { name: 'Block passkey' })).toBeInTheDocument();
+    });
+
+    it.each([
+      ['Cancel leaves the recovery words', '/wallet/words', 'Recovery words'],
+      ['Cancel leaves the block', '/wallet/block-passkey', 'Block passkey'],
+    ])('%s for the settings', async (_, path, title) => {
+      open();
+      await renderDesk({}, path, true);
+      await click('Cancel', page(title));
+      expect(pathname()).toBe('/wallet');
+      expect(settings()).toBeInTheDocument();
+    });
+
+    it('shows the words from the block of the last passkey and returns to it, unconfirmed', async () => {
+      mockClient.exportMnemonic.mockResolvedValue(['alpha', 'beta']);
+      open();
+      await renderDesk({}, '/wallet/block-passkey', true);
+      fireEvent.click(screen.getByLabelText(unconfirmed));
+      await click('Show recovery words now');
+      expect(pathname()).toBe('/wallet/words');
+      const words = page('Recovery words');
+      within(words)
+        .getAllByRole('checkbox')
+        .forEach((box) => fireEvent.click(box));
+      await click('Show recovery phrase', words);
+      expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
+      await click('Done');
+      expect(pathname()).toBe('/wallet/block-passkey');
+      expect(page('Block passkey')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
+      expect(screen.getByLabelText(unconfirmed)).not.toBeChecked();
+      expect(mockClient.revoke).not.toHaveBeenCalled();
+    });
+
+    it('holds the block page while it blocks and leaves it for the wallet afterwards', async () => {
+      let finish: () => void = () => undefined;
+      mockClient.revoke.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+      open();
+      await renderDesk({}, '/wallet/block-passkey', true);
+      fireEvent.click(screen.getByLabelText(unconfirmed));
+      const cancel = screen.getByRole('button', { name: 'Cancel' });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Block' }));
+        fireEvent.click(cancel);
+      });
+      expect(pathname()).toBe('/wallet/block-passkey');
+      expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+      await act(async () => finish());
+      expect(onRevoked).toHaveBeenCalledTimes(1);
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(pathname()).toBe('/wallet');
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    });
+
+    it('opens a page again for another session', async () => {
+      const first = { list: jest.fn().mockResolvedValue([]), wipe: jest.fn() };
+      const second = { list: jest.fn().mockResolvedValue([]), wipe: jest.fn() };
+      open(ring(), { wallets: first as unknown as OpenPasskey['wallets'] });
+      await renderDesk({}, '/wallet/wallets', true);
+      expect(first.list).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        open(ring(), { token: 'other', wallets: second as unknown as OpenPasskey['wallets'] });
+      });
+      expect(page('Wallets')).toBeInTheDocument();
+      expect(second.list).toHaveBeenCalledTimes(1);
+    });
+
+    describe('what this wallet does not have', () => {
+      const walletExit = FeatureFlags.walletExit;
+      afterEach(() => {
+        FeatureFlags.walletExit = walletExit;
+      });
+
+      const wiped = () => {
+        const keys = ring();
+        keys.bitcoinAccount = () => {
+          throw new Error('The key ring has been wiped');
+        };
+        return keys;
+      };
+      it.each([
+        ['no further wallets', '/wallet/wallets', () => void open()],
+        ['the words of a locked wallet', '/wallet/words', () => void open(undefined, { keys: undefined })],
+        ['the exit data of a locked wallet', '/wallet/other-app', () => void open(undefined, { keys: undefined })],
+        ['the exit data of a wiped ring', '/wallet/other-app', () => void open(wiped())],
+        [
+          'the exit data with the switch off',
+          '/wallet/other-app',
+          () => {
+            FeatureFlags.walletExit = false;
+            open();
+          },
+        ],
+        [
+          'the block of an e-mail account',
+          '/wallet/block-passkey',
+          () => void open(ring(), { email: 'somebody@example.com' }),
+        ],
+      ])('leads to the wallet without the settings: %s', async (_, path, start) => {
+        start();
+        await renderDesk({}, path, true);
+        expect(pathname()).toBe('/wallet');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        // The next page returns to the settings again.
+        await browse('/wallet/referral');
+        await browse('/wallet');
+        expect(settings()).toBeInTheDocument();
+      });
+    });
+
+    it('opens the settings for the way back from the hardware wallets, once and only in the glass design', async () => {
+      open();
+      askSettings();
+      const first = await renderDesk({}, '/wallet', true);
+      expect(settings()).toBeInTheDocument();
+      first.unmount();
+      const second = await renderDesk({}, '/wallet', true);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      second.unmount();
+      askSettings();
+      await renderDesk();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
   });
 
   describe('the last passkey', () => {

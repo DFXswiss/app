@@ -4,10 +4,10 @@ import {
   RECOVERY_CHALLENGE_SIZE,
   recoveryWordOptions,
 } from '@dfx.swiss/wallet';
-import { Fragment, useCallback, useState } from 'react';
+import { Fragment, useCallback, useContext, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyPasswordUsername } from './passkey-password';
-import PasskeySheet from './passkey-sheet';
+import PasskeySheet, { SheetPageContext } from './passkey-sheet';
 
 // The voluntary self-check after the words were shown (gap analysis M-22): a few positions, each answered by choosing
 // among words of the same list (nothing is typed, so no keyboard learns a word). It is only an offer: Done closes the
@@ -93,6 +93,7 @@ export default function PasskeyWordsSheet({
 }: PasskeyWordsSheetProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
+  const page = useContext(SheetPageContext);
   // Lives only as long as this sheet: closing or cancelling unmounts it and every confirmation is gone.
   const [confirmed, setConfirmed] = useState<boolean[]>(() => WARNINGS.map(() => false));
   const [revealed, setRevealed] = useState(false);
@@ -107,7 +108,8 @@ export default function PasskeyWordsSheet({
     if (!node) return;
     const sheet = node.closest<HTMLElement>('[role="dialog"]');
     if (sheet) sheet.scrollTop = 0;
-    node.focus({ preventScroll: true });
+    // On a page the browser scrolls to the heading itself.
+    node.focus({ preventScroll: sheet !== null });
   }, []);
   // The note sits above the warnings while the reveal button is at the bottom, so a note that appears after the
   // reveal is scrolled into view (as in the revoke sheet; scroll-mt keeps it clear of the sticky title, which is
@@ -152,7 +154,12 @@ export default function PasskeyWordsSheet({
   }
 
   return (
-    <PasskeySheet title={t('Export recovery phrase')} onClose={onClose} busy={busy} returnFocus={returnFocus}>
+    <PasskeySheet
+      title={t(page ? 'Recovery words' : 'Export recovery phrase')}
+      onClose={onClose}
+      busy={busy}
+      returnFocus={returnFocus}
+    >
       {/* With the password field, a failure shows under that field instead, next to the button that caused it. */}
       {note && !(askPassword && !shown) && (
         <p ref={scrollIntoViewOnMount} role="alert" className="my-3 scroll-mt-[84px] text-dfxRedBlue-400">

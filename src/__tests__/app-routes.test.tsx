@@ -344,9 +344,16 @@ describe('App routes', () => {
     });
   });
 
-  describe('selection pages of the glass wallet (switch walletGlassDesign)', () => {
+  describe('selection and settings pages of the glass wallet (switch walletGlassDesign)', () => {
     const original = FeatureFlags.walletGlassDesign;
-    const PATHS = ['wallet/receive/choice', 'wallet/send/choice'];
+    const PATHS = [
+      'wallet/receive/choice',
+      'wallet/send/choice',
+      'wallet/wallets',
+      'wallet/words',
+      'wallet/other-app',
+      'wallet/block-passkey',
+    ];
 
     afterEach(() => {
       FeatureFlags.walletGlassDesign = original;

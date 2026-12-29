@@ -17,6 +17,11 @@ chart. Where the wallet offers Show wallet, the control sits at the bottom of th
 The kind is Receive, Send, Buy, Sell, Payment or Swap. Bank deposits (including unassigned ones), bank payouts,
 referral rewards, transfers to yourself, Waystone change and welcome grants show their own title once instead.
 
+The settings stay a sheet; their entries open as pages: `/wallet/wallets`, `/wallet/words`, `/wallet/other-app` and
+`/wallet/block-passkey`, besides the pages of the recommendations, support and hardware wallets. Back returns to the
+settings. A page this wallet does not have leads to the wallet home. Add wallet starts with a choice (scan, paste, enter
+or by kind); the camera starts only after Scan QR code. The address of a hardware wallet account is a page of its own.
+
 Settings → Display → Glass effect changes the surfaces across the wallet. Off keeps the dock, sheets and history with
 opaque surfaces and no optical effects; sizes, edges and shadows stay the same.
 Without a choice the effect follows reduced transparency and increased contrast, either of which turns it off. A saved

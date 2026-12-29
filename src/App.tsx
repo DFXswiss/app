@@ -225,6 +225,27 @@ export const Routes = [
         element: <HomeScreen />,
       },
       {
+        // The entries of the settings that are pages in the glass design, behind the same switch.
+        path: 'wallet/wallets',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/words',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/other-app',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
+        path: 'wallet/block-passkey',
+        loader: () => featureRoute('walletGlassDesign'),
+        element: <HomeScreen />,
+      },
+      {
         path: 'wallet/buy',
         element: <HomeScreen />,
       },

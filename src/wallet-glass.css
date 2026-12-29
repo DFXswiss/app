@@ -1206,8 +1206,60 @@
     margin-block-start: 12px;
   }
 
+  /* A page of the settings, or a step of one: its buttons (passkey-step-actions) stand at the lower edge while the content
+     is short, and follow it when it is longer than the screen. */
+  .dfx-wallet-glass main.passkey-step-main {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-block-size: calc(100dvh - var(--dfx-page-padding-top, 20px));
+    padding-block-end: max(var(--glass-gutter), env(safe-area-inset-bottom, 0px));
+
+    & > section,
+    & > section > div:last-child,
+    & .passkey-step,
+    & .passkey-step > div:only-child {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      padding-block-end: 0;
+    }
+
+    & .passkey-step-actions {
+      margin-block-start: auto;
+      padding-block-start: 20px;
+    }
+  }
+
+  #app-root.dfx-wallet-glass .dfx-wallet-content[data-dfx-padding]:has(main.passkey-step-main) {
+    padding-block-end: 0;
+  }
+
+  .dfx-wallet-glass .passkey-step-card {
+    border-radius: var(--glass-group-radius);
+    background: var(--glass-surface);
+  }
+
+  /* A second action inside a white card: flat and gray, no glass. */
+  .dfx-wallet-glass .passkey-step-button {
+    inline-size: 100%;
+    min-block-size: 52px;
+    padding-inline: var(--glass-gutter);
+    border-radius: var(--glass-pill);
+    background: var(--glass-track);
+    font-weight: 600;
+
+    &:disabled {
+      color: var(--glass-secondary);
+    }
+  }
+
   @media (max-width: 639px) {
-    .dfx-wallet-glass main:is(.passkey-choice-main, .passkey-receive-main) {
+    .dfx-wallet-glass main.passkey-step-main {
+      min-block-size: 100dvh;
+    }
+
+    .dfx-wallet-glass main:is(.passkey-choice-main, .passkey-receive-main, .passkey-step-main) {
       box-sizing: border-box;
       padding-block-start: calc(env(safe-area-inset-top, 0px) + var(--glass-card-top));
     }

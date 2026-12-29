@@ -2065,7 +2065,15 @@
     "Recommendations": "Recommandations",
     "Referral link and invitations": "Lien de parrainage et invitations",
     "Check the sale": "Vérifier la vente",
-    "Postal code": "Code postal"
+    "Postal code": "Code postal",
+    "Connect {{device}} with {{transport}}": "Connecter {{device}} par {{transport}}",
+    "Show address": "Afficher l'adresse",
+    "Hardware wallet address": "Adresse du portefeuille matériel",
+    "Add a wallet you already have.": "Ajoutez un wallet que vous avez déjà.",
+    "From the clipboard": "Depuis le presse-papiers",
+    "Words, key or address": "Mots, clé ou adresse",
+    "By kind": "Par type",
+    "Full access": "Accès complet"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",

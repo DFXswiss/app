@@ -1,9 +1,11 @@
 import {
+  isSettingsPage,
   isWalletNewPath,
   isWalletPath,
   isWalletRootPath,
   isWalletTxPath,
   openedFromParent,
+  opensFromSettings,
   walletKycPath,
   walletKycReturn,
   walletPage,
@@ -31,6 +33,10 @@ describe('passkey wallet routes', () => {
       'send-address': '/wallet/send/address',
       sell: '/wallet/sell',
       ultra: '/wallet/ultra',
+      wallets: '/wallet/wallets',
+      words: '/wallet/words',
+      exit: '/wallet/other-app',
+      revoke: '/wallet/block-passkey',
       referral: '/wallet/referral',
       support: '/wallet/support',
       'support-new': '/wallet/support/new',
@@ -51,6 +57,11 @@ describe('passkey wallet routes', () => {
       'send-address': 'send',
       sell: 'send',
       ultra: 'home',
+      // The settings pages of the glass design: the desk opens the settings again on the way back.
+      wallets: 'home',
+      words: 'home',
+      exit: 'home',
+      revoke: 'home',
       // The referral page opens from the settings; Back returns to the wallet, as from DFX Ultra.
       referral: 'home',
       support: 'home',
@@ -86,9 +97,29 @@ describe('passkey wallet routes', () => {
     expect(walletTitle('send-address', false)).toBe('Send Bitcoin to an address');
   });
 
-  it('has the two selections only with the glass design', () => {
-    expect(WALLET_PAGE_SWITCHES['receive-choice']).toBe('walletGlassDesign');
-    expect(WALLET_PAGE_SWITCHES['send-choice']).toBe('walletGlassDesign');
+  it('has the two selections and the settings pages only with the glass design', () => {
+    for (const page of ['receive-choice', 'send-choice', 'wallets', 'words', 'exit', 'revoke'] as const) {
+      expect(WALLET_PAGE_SWITCHES[page]).toBe('walletGlassDesign');
+    }
+  });
+
+  it('names the settings pages and tells them from the other pages', () => {
+    expect([WALLET_TITLES.wallets, WALLET_TITLES.words, WALLET_TITLES.exit, WALLET_TITLES.revoke]).toEqual([
+      'Wallets',
+      'Recovery words',
+      'Open your wallet outside DFX',
+      'Block passkey',
+    ]);
+    const pages = Object.keys(WALLET_PATHS) as (keyof typeof WALLET_PATHS)[];
+    expect(pages.filter(isSettingsPage).sort()).toEqual(['exit', 'revoke', 'wallets', 'words']);
+    expect(pages.filter(opensFromSettings).sort()).toEqual(['exit', 'referral', 'revoke', 'ultra', 'wallets', 'words']);
+  });
+
+  it('walks back from the recovery words to the page that blocks the passkey', () => {
+    const from = (walletParent: string) => ({ walletParent });
+    expect(openedFromParent(from('/wallet/block-passkey'), 'words', '', undefined, true)).toBe(true);
+    expect(openedFromParent(from('/wallet'), 'words', '', undefined, true)).toBe(true);
+    expect(openedFromParent(from('/wallet/block-passkey'), 'exit', '', undefined, true)).toBe(false);
   });
 
   it('reads the page from the path, with or without a trailing slash', () => {

@@ -1,5 +1,5 @@
 import { useWalletApi } from '@dfx.swiss/react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   DEVICE_ERROR_TEXT,
@@ -13,6 +13,7 @@ import type { DeviceSigner } from '../../../hardware/hardware-signer';
 import {
   DEVICE_NAMES,
   HARDWARE_DEVICES,
+  TRANSPORT_NAME,
   TRANSPORT_TEXT,
   UNSUPPORTED_TEXT,
   deviceSupport,
@@ -37,8 +38,10 @@ import {
   type HardwareWalletBackend,
   type HardwareWalletEntry,
 } from './passkey-hardware-api';
+import { GlassDesignContext } from './passkey-glass/context';
 import { walletEnvForHost } from './passkey-host';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
+import { askSettings } from './passkey-settings-return';
 import { WalletChoice } from './passkey-wallet-choice';
 import PasskeyWalletPage from './passkey-wallet-page';
 
@@ -93,6 +96,10 @@ function DeviceLogo({ device }: { device: HardwareDevice }): JSX.Element {
   return <img className="dfx-wallet-auth-choice-logo" src="/images/wallets/bitbox.svg" alt="" />;
 }
 
+// The frame of the wallet's other settings pages (passkey-desk.tsx).
+const GLASS_MAIN =
+  'relative mx-auto w-full max-w-[560px] text-left text-dfxBlue-800 passkey-step-main max-sm:-mt-[var(--dfx-page-padding-top,1.25rem)] [font-family:var(--passkey-font)]';
+
 // One connected device per wallet-api wallet, for this tab only.
 interface ConnectedDevice {
   device: HardwareDevice;
@@ -124,6 +131,7 @@ function errorMessage(error: unknown): string {
 }
 
 export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwarePageProps): JSX.Element {
+  const glass = useContext(GlassDesignContext) !== null;
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const t = (key: string, params?: Record<string, string>) => translate('screens/home', key, params);
@@ -277,6 +285,12 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     }
   }
 
+  // Back leads to the settings, which opened this screen, in the glass design.
+  function leave(): void {
+    if (glass) askSettings();
+    navigate('/wallet');
+  }
+
   const button =
     'min-h-[52px] rounded-[12px] px-4 text-base focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const busy = connect.step === 'connecting' || verify.step === 'verifying';
@@ -287,11 +301,103 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
     : [];
   const shownAccounts = guide ? guideAccounts : (accounts ?? []);
 
-  return (
+  const action = guide?.supported ? (glass ? TRANSPORT_NAME : TRANSPORT_TEXT)[guide.transport] : '';
+  const accountName = (wallet: HardwareWalletEntry): string => {
+    const fingerprint = descriptorFingerprint(wallet.descriptor);
+    return fingerprint ? t('Bitcoin account {{fingerprint}}', { fingerprint }) : t('Bitcoin account');
+  };
+  const receiveOf = (wallet: HardwareWalletEntry) =>
+    wallet.addresses.find((entry) => entry.chain === 0 && entry.index === 0);
+
+  // What the check of the address on the device says, or that it runs.
+  const verifyNote = (
+    <>
+      {verify.step === 'verifying' && (
+        <p role="status" className="mt-2 text-sm">
+          {t('Compare the address on the device with the one shown here.')}
+        </p>
+      )}
+      {verify.step === 'matched' && (
+        <p role="status" className="mt-2 text-sm">
+          {t('The device shows the same address.')}
+        </p>
+      )}
+      {verify.step === 'mismatch' && (
+        <p role="alert" className="mt-2 text-sm text-dfxRed-100">
+          {t('The device shows another address. Do not use this address.')}
+        </p>
+      )}
+      {verify.step === 'error' && (
+        <p role="alert" className="mt-2 text-sm text-dfxRed-100">
+          {t(verify.message)}
+        </p>
+      )}
+    </>
+  );
+  const connectFirst = (
+    <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
+      {t('Connect the device of this account to check the address on it.')}
+    </p>
+  );
+  const noAddress = (
+    <p className="text-sm leading-[1.43] text-dfxGray-800">
+      {t('This account has no address yet. Try again in a moment.')}
+    </p>
+  );
+  const checkButton = (device: ConnectedDevice, address: string, className: string) => (
+    <button
+      className={`${button} ${className} w-full bg-dfxBlue-800 text-white`}
+      disabled={busy}
+      onClick={() => void verifyAddress(device, address, 0)}
+    >
+      {t('Check the address on the device')}
+    </button>
+  );
+
+  // Glass design: the address of the chosen account is a page of its own, with the check at its lower edge.
+  const account = glass ? accounts?.find((wallet) => wallet.id === selected) : undefined;
+  if (account) {
+    const receive = receiveOf(account);
+    const device = connected.current.get(account.id);
+    return (
+      <main className={GLASS_MAIN}>
+        <PasskeyWalletPage
+          key="address"
+          title={t('Hardware wallet address')}
+          busy={busy}
+          onBack={() => {
+            setSelected(undefined);
+            setVerify({ step: 'idle' });
+          }}
+        >
+          {receive ? (
+            <>
+              <dl className="passkey-step-card px-4 py-3">
+                <dt className="text-sm font-semibold leading-[1.43] text-dfxBlue-400">{accountName(account)}</dt>
+                <dd className="break-all font-mono text-base leading-[1.5]" data-testid="hardware-receive-address">
+                  {receive.address}
+                </dd>
+              </dl>
+              {/* The room of two lines stays free, so the text that comes with the check moves nothing. */}
+              <div className="min-h-[48px]">{device ? verifyNote : connectFirst}</div>
+              {device && (
+                <div className="passkey-step-actions">{checkButton(device, receive.address, 'font-semibold')}</div>
+              )}
+            </>
+          ) : (
+            noAddress
+          )}
+        </PasskeyWalletPage>
+      </main>
+    );
+  }
+
+  const content = (
     <PasskeyWalletPage
+      key="devices"
       title={t('Hardware wallets')}
       busy={busy}
-      onBack={guide ? () => choose(undefined) : () => navigate('/wallet')}
+      onBack={guide ? () => choose(undefined) : leave}
     >
       <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
         {t('Your device keeps its keys. Every address check and every payment is confirmed on the device.')}
@@ -368,7 +474,7 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                     {t(step, {
                       device: DEVICE_NAMES[guide.device],
                       app: 'Bitcoin',
-                      action: t(TRANSPORT_TEXT[guide.transport]),
+                      action: t(action),
                     })}
                   </li>
                 ))}
@@ -401,8 +507,16 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                   className={`${button} mt-4 w-full bg-dfxBlue-800 text-white`}
                   disabled={busy}
                   onClick={() => void connectDevice(guide, open, backend)}
+                  aria-label={
+                    glass
+                      ? t('Connect {{device}} with {{transport}}', {
+                          device: DEVICE_NAMES[guide.device],
+                          transport: action,
+                        })
+                      : undefined
+                  }
                 >
-                  {t(TRANSPORT_TEXT[guide.transport])}
+                  {t(action)}
                 </button>
               )}
             </>
@@ -423,29 +537,40 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
               </h2>
               <ul className="mt-2 flex flex-col gap-2">
                 {shownAccounts.map((wallet) => {
-                  const fingerprint = descriptorFingerprint(wallet.descriptor);
-                  const receive = wallet.addresses.find((entry) => entry.chain === 0 && entry.index === 0);
+                  const receive = receiveOf(wallet);
                   const isSelected = selected === wallet.id;
                   const device = connected.current.get(wallet.id);
                   return (
                     <li key={wallet.id} className="rounded-[16px] bg-dfxGray-300 p-4" data-hardware-account={wallet.id}>
-                      <p className="text-base font-bold">
-                        {fingerprint ? t('Bitcoin account {{fingerprint}}', { fingerprint }) : t('Bitcoin account')}
-                      </p>
+                      <p className="text-base font-bold">{accountName(wallet)}</p>
                       <p className="text-sm text-dfxGray-800">
                         {t(wallet.syncState === 'synced' ? 'Up to date' : 'Still loading this account')}
                       </p>
-                      <button
-                        className={`${button} mt-3 w-full border border-dfxGray-500 bg-white`}
-                        disabled={busy}
-                        aria-expanded={isSelected}
-                        onClick={() => {
-                          setSelected(isSelected ? undefined : wallet.id);
-                          setVerify({ step: 'idle' });
-                        }}
-                      >
-                        {t('Receive')}
-                      </button>
+                      {glass ? (
+                        <button
+                          className="passkey-step-button mt-3"
+                          aria-label={`${t('Show address')}: ${accountName(wallet)}`}
+                          disabled={busy}
+                          onClick={() => {
+                            setSelected(wallet.id);
+                            setVerify({ step: 'idle' });
+                          }}
+                        >
+                          {t('Show address')}
+                        </button>
+                      ) : (
+                        <button
+                          className={`${button} mt-3 w-full border border-dfxGray-500 bg-white`}
+                          disabled={busy}
+                          aria-expanded={isSelected}
+                          onClick={() => {
+                            setSelected(isSelected ? undefined : wallet.id);
+                            setVerify({ step: 'idle' });
+                          }}
+                        >
+                          {t('Receive')}
+                        </button>
+                      )}
                       {isSelected && (
                         <div className="mt-3">
                           {receive ? (
@@ -453,44 +578,11 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
                               <p className="break-all font-mono text-sm" data-testid="hardware-receive-address">
                                 {receive.address}
                               </p>
-                              {device ? (
-                                <button
-                                  className={`${button} mt-3 w-full bg-dfxBlue-800 text-white`}
-                                  disabled={busy}
-                                  onClick={() => void verifyAddress(device, receive.address, 0)}
-                                >
-                                  {t('Check the address on the device')}
-                                </button>
-                              ) : (
-                                <p className="mt-2 text-sm leading-[1.43] text-dfxGray-800">
-                                  {t('Connect the device of this account to check the address on it.')}
-                                </p>
-                              )}
-                              {verify.step === 'verifying' && (
-                                <p role="status" className="mt-2 text-sm">
-                                  {t('Compare the address on the device with the one shown here.')}
-                                </p>
-                              )}
-                              {verify.step === 'matched' && (
-                                <p role="status" className="mt-2 text-sm">
-                                  {t('The device shows the same address.')}
-                                </p>
-                              )}
-                              {verify.step === 'mismatch' && (
-                                <p role="alert" className="mt-2 text-sm text-dfxRed-100">
-                                  {t('The device shows another address. Do not use this address.')}
-                                </p>
-                              )}
-                              {verify.step === 'error' && (
-                                <p role="alert" className="mt-2 text-sm text-dfxRed-100">
-                                  {t(verify.message)}
-                                </p>
-                              )}
+                              {device ? checkButton(device, receive.address, 'mt-3') : connectFirst}
+                              {verifyNote}
                             </>
                           ) : (
-                            <p className="text-sm leading-[1.43] text-dfxGray-800">
-                              {t('This account has no address yet. Try again in a moment.')}
-                            </p>
+                            noAddress
                           )}
                         </div>
                       )}
@@ -504,4 +596,5 @@ export default function PasskeyHardwarePage({ platform, policy }: PasskeyHardwar
       )}
     </PasskeyWalletPage>
   );
+  return glass ? <main className={GLASS_MAIN}>{content}</main> : content;
 }

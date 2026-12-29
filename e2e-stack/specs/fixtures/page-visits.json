@@ -568,6 +568,10 @@
     "text": "Your assets",
     "keeps": "Updated "
   },
+  "/wallet/block-passkey": {
+    "as": "wallet",
+    "text": "I understand that this cannot be undone."
+  },
   "/wallet/buy": {
     "as": "wallet",
     "text": "You spend"
@@ -588,6 +592,10 @@
   "/wallet/new": {
     "as": "wallet",
     "text": "Create a new wallet"
+  },
+  "/wallet/other-app": {
+    "as": "wallet",
+    "text": "First receive address"
   },
   "/wallet/receive": {
     "as": "wallet",

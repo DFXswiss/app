@@ -42,6 +42,17 @@ it('keeps the glass labels separate from Expert mode', () => {
 });
 
 const addedHomeKeys = [
+  // The choice of how to add a wallet in the glass design.
+  'Add a wallet you already have.',
+  'With the camera',
+  'From the clipboard',
+  'Words, key or address',
+  'By kind',
+  'Full access',
+  // The hardware wallets in the glass design.
+  'Connect {{device}} with {{transport}}',
+  'Show address',
+  'Hardware wallet address',
   // The recipient of a transfer in the glass design.
   'Postal code',
   // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).

@@ -1,27 +1,45 @@
-import { PropsWithChildren, useContext, useEffect, useId, useRef, type JSX } from 'react';
+import { createContext, PropsWithChildren, useContext, useEffect, useId, useRef, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassDesignContext } from './passkey-glass/context';
+import { useSendPageStep, type SendPageStep } from './passkey-wallet-page';
+
+// The content of a settings sheet stands on a page of the wallet (glass design): no dialog around it, the page's bar has
+// the title and the way back.
+export const SheetPageContext = createContext(false);
 
 // The dialog is focused on open unless a child, such as an auto-focused field, already has the cursor.
 export function focusSheetUnlessInside(node: HTMLElement | null): void {
   if (node !== null && !node.contains(document.activeElement)) node.focus();
 }
 
-export default function PasskeySheet({
-  title,
-  onClose,
-  busy,
-  returnFocus,
-  mark = '',
-  children,
-}: PropsWithChildren<{
+type PasskeySheetProps = PropsWithChildren<{
   title: string;
   onClose: () => void;
   busy?: boolean;
   returnFocus?: HTMLElement | null;
   // A class that names the sheet for its styles.
   mark?: string;
-}>): JSX.Element {
+  // On a page: the way back of a step inside it. Without it Back leaves the page.
+  onBack?: () => void;
+}>;
+
+export default function PasskeySheet(props: PasskeySheetProps): JSX.Element {
+  return useContext(SheetPageContext) ? <SheetPage {...props} /> : <SheetDialog {...props} />;
+}
+
+function SheetPage({ title, busy = false, onBack, children }: PasskeySheetProps): JSX.Element {
+  // PasskeyWalletPage frames every page that sets SheetPageContext.
+  const { name, setBack, setBusy } = useSendPageStep() as Required<SendPageStep>;
+  const back = useRef(onBack);
+  back.current = onBack;
+  const step = onBack !== undefined;
+  useEffect(() => name(title), [name, title]);
+  useEffect(() => setBusy(busy), [setBusy, busy]);
+  useEffect(() => setBack(step ? () => back.current?.() : undefined), [setBack, step]);
+  return <div className="passkey-step">{children}</div>;
+}
+
+function SheetDialog({ title, onClose, busy, returnFocus, mark = '', children }: PasskeySheetProps): JSX.Element {
   const glass = useContext(GlassDesignContext);
   const { translate } = useSettingsContext();
   const dialog = useRef<HTMLDivElement>(null);

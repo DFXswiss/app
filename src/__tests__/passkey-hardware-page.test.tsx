@@ -23,9 +23,11 @@ jest.mock('../hardware/device-transport', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
 import PasskeyHardwarePage from '../components/home/wallet/passkey-hardware-page';
 import type { HardwareWalletEntry } from '../components/home/wallet/passkey-hardware-api';
 import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { takeSettingsAsk } from '../components/home/wallet/passkey-settings-return';
 import { DeviceTransportError } from '../hardware/device-transport';
 import type { DeviceSigner } from '../hardware/hardware-signer';
 import type { PlatformNavigator } from '../hardware/platform-support';
@@ -464,6 +466,84 @@ describe('PasskeyHardwarePage', () => {
     const trezor = choose('Trezor');
     expect(within(trezor).queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Your hardware wallet accounts' })).not.toBeInTheDocument();
+  });
+
+  describe('in the glass design', () => {
+    const renderGlass = (platform = CHROME) =>
+      render(
+        <GlassDesignContext.Provider value={{ current: new Set<string>() }}>
+          <PasskeyHardwarePage platform={platform} />
+        </GlassDesignContext.Provider>,
+      );
+    const address = () => screen.getByRole('region', { name: 'Hardware wallet address' });
+    const show = () => screen.getByRole('button', { name: /^Show address: / });
+
+    it('returns to the settings from the selection, and without the glass design only to the wallet', async () => {
+      setOpenPasskey(session());
+      const glass = renderGlass();
+      await waitFor(() => expect(getWallets).toHaveBeenCalled());
+      expect(screen.getByRole('main')).toContainElement(screen.getByRole('region', { name: 'Hardware wallets' }));
+      back();
+      expect(mockNavigate.mock.calls).toEqual([['/wallet']]);
+      expect(takeSettingsAsk()).toBe(true);
+      expect(takeSettingsAsk()).toBe(false);
+      glass.unmount();
+
+      render(<PasskeyHardwarePage platform={CHROME} />);
+      await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(2));
+      expect(screen.queryByRole('main')).not.toBeInTheDocument();
+      back();
+      expect(takeSettingsAsk()).toBe(false);
+    });
+
+    it('names a connect button by its way alone and opens the address of the connected account on its own page', async () => {
+      const device = opened;
+      getWallets.mockResolvedValueOnce({ items: [] }).mockResolvedValue({ items: [wallet()] });
+      setOpenPasskey(session());
+      renderGlass();
+      await waitFor(() => expect(getWallets).toHaveBeenCalledTimes(1));
+      const connect = within(choose('Ledger')).getByRole('button', { name: 'Connect Ledger with USB' });
+      expect(connect).toHaveTextContent(/^USB$/);
+      await act(async () => fireEvent.click(connect));
+
+      expect(within(address()).getByTestId('hardware-receive-address')).toHaveTextContent(ADDRESS);
+      expect(screen.queryByRole('group', { name: 'Devices' })).not.toBeInTheDocument();
+      const checking = deferred<string>();
+      device.showAddress.mockReturnValueOnce(checking.promise);
+      const check = within(address()).getByRole('button', { name: 'Check the address on the device' });
+      fireEvent.click(check);
+      expect(address()).toHaveTextContent('Compare the address on the device with the one shown here.');
+      expect(check).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+      await act(async () => checking.resolve(ADDRESS));
+      expect(address()).toHaveTextContent('The device shows the same address.');
+
+      // Back to the guide; the account is listed there and opens its address again, without the last answer.
+      back();
+      expect(guideOf('Ledger')).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(show()).toHaveTextContent(/^Show address$/);
+      fireEvent.click(show());
+      expect(address()).not.toHaveTextContent('The device shows the same address.');
+    });
+
+    it('shows the address without its check while the device is not connected, and says when there is none', async () => {
+      getWallets.mockResolvedValue({ items: [wallet()] });
+      setOpenPasskey(session());
+      const first = renderGlass();
+      await waitFor(() => expect(show()).toBeInTheDocument());
+      fireEvent.click(show());
+      expect(address()).toHaveTextContent(ADDRESS);
+      expect(screen.queryByRole('button', { name: 'Check the address on the device' })).not.toBeInTheDocument();
+      expect(within(address()).getAllByRole('button')).toHaveLength(1);
+      first.unmount();
+
+      getWallets.mockResolvedValue({ items: [wallet({ addresses: [] })] });
+      renderGlass();
+      await waitFor(() => expect(show()).toBeInTheDocument());
+      fireEvent.click(show());
+      expect(address()).toHaveTextContent('This account has no address yet. Try again in a moment.');
+    });
   });
 
   it('keeps the connected note of a device when another device did not connect, and hides it while it connects again', async () => {

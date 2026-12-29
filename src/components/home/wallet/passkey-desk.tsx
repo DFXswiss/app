@@ -189,7 +189,12 @@ import {
   type WalletSubpage,
   type WalletSwitchOn,
   walletTitle,
+  isSettingsPage,
+  opensFromSettings,
+  type SettingsPage,
 } from './passkey-wallet-routes';
+import { SheetPageContext } from './passkey-sheet';
+import { takeSettingsAsk } from './passkey-settings-return';
 import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
 import PasskeyImportsSheet, {
@@ -665,7 +670,8 @@ export default function PasskeyDesk({
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words, the exit data, the wallet list, the imported wallets, the password change and revoke stay
-  // sheets over /wallet; Receive and Send are pages with routes.
+  // sheets over /wallet; Receive and Send are pages with routes. In the glass design the words, the exit data, the
+  // wallet list and revoke are pages too (isSettingsPage): the page opens the sheet of its name, whose content it shows.
   const [sheet, setSheet] = useState<'settings' | 'words' | 'exit' | 'revoke' | 'wallets' | 'imports' | 'password'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
@@ -746,6 +752,8 @@ export default function PasskeyDesk({
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // Back from the support list opened from the settings (supportFromSettings) carries that to the wallet home.
   const reopenSettings = useRef(false);
+  // A settings page this wallet does not have left for the wallet home: the settings stay closed.
+  const settingsRefused = useRef(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
   // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx,
@@ -898,6 +906,7 @@ export default function PasskeyDesk({
 
   useEffect(() => {
     if (shownPage.current === page) return;
+    const left = shownPage.current;
     shownPage.current = page;
     // Leaving a page ends what it was doing: an open sheet, its note, the question it asked and the result of a run it
     // started.
@@ -905,10 +914,25 @@ export default function PasskeyDesk({
     closeSheet();
     setTradeRun(undefined);
     if (!isSupportPage(page)) supportFromSettings = undefined;
+    if (glass && opensFromSettings(left)) reopenSettings.current = !settingsRefused.current;
+    settingsRefused.current = false;
     // Only a render past the early return without a passkey (below) has declared openSheet.
     if (page === 'home' && reopenSettings.current && open) openSheet('settings');
     reopenSettings.current = false;
   }, [page]);
+
+  // Back from the hardware wallets, a screen of its own, leads to the settings (passkey-settings-return.ts).
+  useEffect(() => {
+    if (takeSettingsAsk() && glass && open && page === 'home') openSheet('settings');
+  }, []);
+
+  // A settings page of the glass design opens its content once the wallet is there, and again for another session. What
+  // this wallet does not have leads to the wallet home.
+  useEffect(() => {
+    if (!open || !isSettingsPage(page) || sheet === page || openSettingsPage(page)) return;
+    settingsRefused.current = true;
+    navigate(WALLET_PATHS.home, { replace: true });
+  }, [page, open?.token, sheet]);
 
   function isLive(session: OpenPasskey): boolean {
     return mounted.current && sameSession(getOpenPasskey(), session);
@@ -1785,10 +1809,12 @@ export default function PasskeyDesk({
   // marks no passkey of this account as the last active one (`lastActive`); the app never counts the list itself. A
   // failed list keeps the warning: it is the safe side. While the feature lastPasskeyWarning is off, the sheet is the
   // one of develop: no warning, no list request, no confirmLast.
+  // The confirmation itself can revoke the session. Do not open it over an outstanding send, also not over a payment
+  // of an imported wallet.
+  const revokeHeld = () =>
+    busyRef.current || getDeskSend()?.operation !== undefined || importPaymentInFlight(getOpenPasskey());
   const openRevoke = () => {
-    // The confirmation itself can revoke the session. Do not open it over an outstanding send, also not over a payment
-    // of an imported wallet.
-    if (busyRef.current || getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
+    if (revokeHeld()) return;
     setRevokeAcknowledged(false);
     const warn = FeatureFlags.lastPasskeyWarning;
     setRevokeLast(warn);
@@ -1817,6 +1843,33 @@ export default function PasskeyDesk({
       })
       .catch(() => undefined);
   };
+  // Opens the content of a settings page (glass design); false for what this wallet does not have.
+  const openSettingsPage = (target: SettingsPage): boolean => {
+    if (target === 'wallets') {
+      if (!open.wallets) return false;
+      openSheet('wallets');
+      return true;
+    }
+    if (target === 'revoke') {
+      if (open.email !== undefined || revokeHeld()) return false;
+      openRevoke();
+      return true;
+    }
+    if (!canUseKeys(open)) return false;
+    if (target === 'words') {
+      openSheet('words');
+      return true;
+    }
+    if (!FeatureFlags.walletExit) return false;
+    try {
+      const details = exitDetails(open.keys);
+      openSheet('exit');
+      setExit(details);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const revoke = () => {
     // A payment of an imported wallet runs on this session: no revoke until it ended.
     if (importPaymentInFlight(getOpenPasskey())) return;
@@ -1842,6 +1895,8 @@ export default function PasskeyDesk({
         if (sameSession(getOpenPasskey(), session)) {
           endSession();
           onRevoked();
+          // The page of a blocked passkey is no place to sign in again.
+          if (page !== 'home') navigate(WALLET_PATHS.home, { replace: true });
         }
       });
     });
@@ -2028,6 +2083,14 @@ export default function PasskeyDesk({
     } else {
       navigate(WALLET_PATHS[walletParent(current, location.search, walletSwitchOn, Boolean(glass))], { replace: true });
     }
+  };
+  // An entry of the settings: its page in the glass design, else its sheet.
+  const openSettingsEntry = (target: SettingsPage): void => {
+    if (glass) {
+      closeSheet();
+      openPage(target);
+    } else if (target === 'revoke') openRevoke();
+    else openSheet(target);
   };
   // Support of the settings (switch walletSupport): the list of the support tickets, a page of the wallet. The settings
   // show only on the wallet home, and leaving the home closes them (the page change above).
@@ -2446,7 +2509,85 @@ export default function PasskeyDesk({
     );
   }
 
+  // The recovery words, the exit data, the wallets and blocking the passkey: a sheet over the wallet home, or the content
+  // of the page of that name (`current`), which Back and Cancel leave.
+  function settingsContent(shown: SettingsPage, session: OpenPasskey, current?: SettingsPage): JSX.Element {
+    const leave = () => {
+      if (current === undefined) requestCloseSheet();
+      else if (!busyRef.current) leavePage(current);
+    };
+    if (shown === 'words') {
+      return (
+        <PasskeyWordsSheet
+          words={words}
+          note={note}
+          busy={busy}
+          returnFocus={sheetOrigin.current}
+          askPassword={session.password !== undefined}
+          accountId={session.accountId}
+          onReveal={(password) => void showWords(password)}
+          onClose={leave}
+          onDone={current === undefined ? closeSheet : leave}
+        />
+      );
+    }
+    if (shown === 'exit') {
+      return (
+        <PasskeyExitSheet
+          details={exit as ExitDetails}
+          showEvm={shownFamilies.includes('evm')}
+          guideUrl={passkeyExitGuideUrl(language?.symbol)}
+          returnFocus={sheetOrigin.current}
+          onCopy={(value) => void copyText(value, 'Copied')}
+          onClose={leave}
+        />
+      );
+    }
+    if (shown === 'wallets') {
+      return (
+        <PasskeyWalletsSheet
+          session={session}
+          wallets={session.wallets as NonNullable<OpenPasskey['wallets']>}
+          returnFocus={sheetOrigin.current}
+          onClose={leave}
+        />
+      );
+    }
+    return (
+      <PasskeyRevokeSheet
+        importNames={revokeImports}
+        note={note}
+        acknowledged={revokeAcknowledged}
+        busy={busy || submissionPending || importSending}
+        last={revokeLast}
+        returnFocus={sheetOrigin.current}
+        onAcknowledged={setRevokeAcknowledged}
+        onClose={leave}
+        onRevoke={revoke}
+        // The words open on their own sheet; blocking stays possible without looking at them.
+        onWords={
+          canUseKeys(session)
+            ? () => {
+                if (busyRef.current) return;
+                setRevokeAcknowledged(false);
+                revokeList.current = undefined;
+                if (current === undefined) openSheet('words');
+                else openPage('words');
+              }
+            : undefined
+        }
+      />
+    );
+  }
+
   function subpage(current: WalletSubpage): JSX.Element {
+    if (isSettingsPage(current)) {
+      return (
+        <SheetPageContext.Provider value>
+          {sheet === current && settingsContent(current, open as OpenPasskey, current)}
+        </SheetPageContext.Provider>
+      );
+    }
     if (current === 'ultra') return <PasskeyUltra />;
     if (current === 'receive-choice' || current === 'send-choice') return choicePage(current);
     // The referral, support and KYC pages hold DFX account data, not the wallet's chain: they show in every mode.
@@ -2703,9 +2844,10 @@ export default function PasskeyDesk({
     // The referral page is in the wallet font like the desk itself, its sheet and its sign-in states included, and on a
     // phone its title bar keeps the distance from the top edge of passkey-page-top (wallet-transfer.css) in every state.
     const choice = current === 'receive-choice' || current === 'send-choice';
+    const step = isSettingsPage(current);
     const pageFont = `${current === 'referral' ? ' passkey-page-top' : ''}${choice ? ' passkey-choice-main' : ''}${
-      current === 'referral' || choice ? ' [font-family:var(--passkey-font)]' : ''
-    }`;
+      step ? ' passkey-step-main' : ''
+    }${current === 'referral' || choice || step ? ' [font-family:var(--passkey-font)]' : ''}`;
     // Rendered before the toast below, so it knows whether the failed config read stands in the frame.
     const content = subpage(current);
     return withSpark(
@@ -2872,7 +3014,7 @@ export default function PasskeyDesk({
         collapsible={bitcoinHome && !assetListShown}
         onSettings={() => openSheet('settings')}
         // DFX Ultra and the referral page open from the settings; coming back from them focuses Settings again.
-        focusSettings={leftPage === 'ultra' || leftPage === 'referral'}
+        focusSettings={leftPage !== undefined && opensFromSettings(leftPage)}
         onReload={homeReload ? refreshHome : undefined}
         reloading={refreshing}
       />
@@ -3089,7 +3231,7 @@ export default function PasskeyDesk({
             noteKind === 'refresh' || noteKind === 'status' || noteKind === 'diagnostics' ? noteKind : 'message'
           }
           onWords={() => {
-            if (canUseKeys(open)) openSheet('words');
+            if (canUseKeys(open)) openSettingsEntry('words');
           }}
           onImports={() => openSheet('imports')}
           // The CoinTracking exports belong to the merged history: only while the home page shows it for this session.
@@ -3109,12 +3251,12 @@ export default function PasskeyDesk({
                     setNote(passkeyMessage(caught));
                     return;
                   }
-                  openSheet('exit');
-                  setExit(details);
+                  openSettingsEntry('exit');
+                  if (!glass) setExit(details);
                 }
               : undefined
           }
-          onWallets={open.wallets ? () => openSheet('wallets') : undefined}
+          onWallets={open.wallets ? () => openSettingsEntry('wallets') : undefined}
           onPassword={open.password ? () => openSheet('password') : undefined}
           onRefresh={() =>
             void run(async (_client, session, isCurrent) => {
@@ -3169,43 +3311,15 @@ export default function PasskeyDesk({
           }
           // The switch walletSupport decides whether the row exists at all; off, the support pages answer 404.
           onSupport={walletSupportEntryOn() ? openSupport : undefined}
-          onRevoke={openRevoke}
+          onRevoke={() => {
+            if (!revokeHeld()) openSettingsEntry('revoke');
+          }}
           // The X at the top left, Escape and a click beside the sheet close the sheet; they do not leave the wallet.
           onClose={requestCloseSheet}
         />
       )}
-      {sheet === 'words' && (
-        <PasskeyWordsSheet
-          words={words}
-          note={note}
-          busy={busy}
-          returnFocus={sheetOrigin.current}
-          askPassword={open.password !== undefined}
-          accountId={open.accountId}
-          onReveal={(password) => void showWords(password)}
-          onClose={requestCloseSheet}
-          onDone={closeSheet}
-        />
-      )}
       {sheet === 'imports' && <PasskeyImportsSheet session={open} onClose={requestCloseSheet} />}
-      {sheet === 'exit' && (
-        <PasskeyExitSheet
-          details={exit as ExitDetails}
-          showEvm={shownFamilies.includes('evm')}
-          guideUrl={passkeyExitGuideUrl(language?.symbol)}
-          returnFocus={sheetOrigin.current}
-          onCopy={(value) => void copyText(value, 'Copied')}
-          onClose={requestCloseSheet}
-        />
-      )}
-      {sheet === 'wallets' && open.wallets && (
-        <PasskeyWalletsSheet
-          session={open}
-          wallets={open.wallets}
-          returnFocus={sheetOrigin.current}
-          onClose={requestCloseSheet}
-        />
-      )}
+      {sheet !== undefined && isSettingsPage(sheet) && settingsContent(sheet, open)}
       {sheet === 'password' && (
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
@@ -3226,30 +3340,6 @@ export default function PasskeyDesk({
           loadDeviceUntil={() => createWalletClient().deviceUnlockUntil(open)}
           onForgetDevice={() => createWalletClient().forgetOnDevice(open)}
           onClose={closeSheet}
-        />
-      )}
-      {sheet === 'revoke' && (
-        <PasskeyRevokeSheet
-          importNames={revokeImports}
-          note={note}
-          acknowledged={revokeAcknowledged}
-          busy={busy || submissionPending || importSending}
-          last={revokeLast}
-          returnFocus={sheetOrigin.current}
-          onAcknowledged={setRevokeAcknowledged}
-          onClose={requestCloseSheet}
-          onRevoke={revoke}
-          // The words open on their own sheet; blocking stays possible without looking at them.
-          onWords={
-            canUseKeys(open)
-              ? () => {
-                  if (busyRef.current) return;
-                  setRevokeAcknowledged(false);
-                  revokeList.current = undefined;
-                  openSheet('words');
-                }
-              : undefined
-          }
         />
       )}
     </main>,

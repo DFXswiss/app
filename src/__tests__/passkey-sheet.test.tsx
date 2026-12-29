@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { GlassDesignContext } from '../components/home/wallet/passkey-glass/context';
-import PasskeySheet, { focusSheetUnlessInside } from '../components/home/wallet/passkey-sheet';
+import PasskeySheet, { focusSheetUnlessInside, SheetPageContext } from '../components/home/wallet/passkey-sheet';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({ translate: (_: string, text: string) => text }),
@@ -16,6 +17,45 @@ describe('PasskeySheet', () => {
     const close = screen.getByRole('button', { name: 'Close' });
     expect(close).toHaveAttribute('data-glass', 'close');
     expect(close.parentElement).toHaveAttribute('data-glass', 'sheet-head');
+  });
+
+  it('is the content of a wallet page with the title and the way back of the page', () => {
+    const leave = jest.fn();
+    const stepBack = jest.fn();
+    const onClose = jest.fn();
+    const view = (props: { title: string; busy?: boolean; onBack?: () => void }) => (
+      <PasskeyWalletPage title="Page" onBack={leave}>
+        <SheetPageContext.Provider value>
+          <PasskeySheet onClose={onClose} {...props}>
+            <p>Content</p>
+          </PasskeySheet>
+        </SheetPageContext.Provider>
+      </PasskeyWalletPage>
+    );
+    const { rerender } = render(view({ title: 'Wallets' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.getByText('Content').parentElement).toHaveClass('passkey-step');
+    const back = () => screen.getByRole('button', { name: 'Back' });
+    expect(screen.getByRole('region', { name: 'Wallets' })).toBeInTheDocument();
+    fireEvent.click(back());
+    expect(leave).toHaveBeenCalledTimes(1);
+
+    rerender(view({ title: 'Wallet', onBack: stepBack }));
+    expect(screen.getByRole('region', { name: 'Wallet' })).toBeInTheDocument();
+    fireEvent.click(back());
+    expect(stepBack).toHaveBeenCalledTimes(1);
+    const other = jest.fn();
+    rerender(view({ title: 'Wallet', onBack: other, busy: true }));
+    expect(back()).toBeDisabled();
+    rerender(view({ title: 'Wallet', onBack: other }));
+    fireEvent.click(back());
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(stepBack).toHaveBeenCalledTimes(1);
+    rerender(view({ title: 'Wallets' }));
+    fireEvent.click(back());
+    expect(leave).toHaveBeenCalledTimes(2);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('focuses the dialog, traps Tab and restores focus after close', () => {

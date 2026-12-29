@@ -244,6 +244,7 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'deviceSupport',
     'HARDWARE_DEVICES',
     'DEVICE_NAMES',
+    'TRANSPORT_NAME',
     'TRANSPORT_TEXT',
     'UNSUPPORTED_TEXT',
   ]),

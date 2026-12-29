@@ -14,6 +14,9 @@ import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { GlassDesignContext } from './passkey-glass/context';
 
+// The heading of the page, which takes the focus when a step of the page has no field.
+export const WALLET_PAGE_TITLE = 'passkey-wallet-page-title';
+
 interface PasskeyWalletPageProps {
   // Already translated. Accessible page name and the start of the document title.
   title: string;
@@ -160,7 +163,7 @@ export default function PasskeyWalletPage({
     <SendPageStepContext.Provider value={sendPageStep}>
       <section
         ref={section}
-        {...(splitName ? { 'aria-label': title } : { 'aria-labelledby': 'passkey-wallet-page-title' })}
+        {...(splitName ? { 'aria-label': title } : { 'aria-labelledby': WALLET_PAGE_TITLE })}
         className={`passkey-page${fit ? ' flex min-h-0 flex-1 flex-col overflow-x-hidden' : ''}${
           deskStageInset ? ' sm:mt-[calc(24px_-_var(--dfx-page-padding-top,20px))]' : ''
         } text-left text-dfxBlue-800`}
@@ -201,7 +204,7 @@ export default function PasskeyWalletPage({
                 choice, a camera, a form or only a note), so it never falls back to the regular weight of the app font. */}
             {!titleInContent ? (
               <h1
-                id="passkey-wallet-page-title"
+                id={WALLET_PAGE_TITLE}
                 ref={heading}
                 tabIndex={-1}
                 aria-label={splitName && !ownName ? title : undefined}
