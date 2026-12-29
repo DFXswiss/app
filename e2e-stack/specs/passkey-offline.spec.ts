@@ -1,8 +1,9 @@
 /**
  * The offline view of the passkey wallet against the real wallet-api (switch `walletOfflineView`, its value in
  * `src/config/features/`; owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized on"). The
- * real frontend (switches of test.json), wallet-api with its own Postgres behind front-api, and a Chromium virtual
- * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
+ * real frontend (the switch set of the run), wallet-api with its own Postgres behind front-api, and a Chromium virtual
+ * authenticator with the PRF extension (fixtures/passkey-wallet.ts). Both cases follow the switch: while it is off, they
+ * prove that a drop of the connection after a finished load shows no offline view and nothing is kept.
  *
  * Covered: a wallet that loaded from wallet-api goes offline (the browser context loses its network): the desk shows
  * the last synced state with "Last synchronized on <date time>", Receive and Send open nothing and no request leaves
@@ -37,6 +38,7 @@ import {
   registerWallet,
   SIGN_IN,
 } from './fixtures/passkey-wallet';
+import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 
 const OFFLINE_LINE = /^Last synchronized on .+/;
@@ -70,6 +72,13 @@ async function keptDisplayCopies(page: Page): Promise<number> {
         };
       }),
   );
+}
+
+/** The switch walletOfflineView of the run: on, the case goes on; off, there is no offline view and no display copy. */
+async function offlineViewOn(page: Page): Promise<boolean> {
+  if (followAppSwitch('walletOfflineView')) return true;
+  await expectNoOfflineView(page, async () => (await keptDisplayCopies(page)) || undefined);
+  return false;
 }
 
 /** Counts the requests the page sends below /v1/wallet/ from now on. */
@@ -117,6 +126,7 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await registerWallet(page, 'E2E offline wallet');
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
     await expectSynced(page);
+    if (!(await offlineViewOn(page))) return;
 
     // The connection drops.
     const requests = countWalletRequests(page);
@@ -178,6 +188,7 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     release();
     await page.unroute(accountRoute);
     await expectSynced(page);
+    if (!(await offlineViewOn(page))) return;
 
     const notice = page.getByTestId('passkey-offline');
     for (let drop = 1; drop <= 3; drop += 1) {

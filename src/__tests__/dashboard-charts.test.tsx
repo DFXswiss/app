@@ -67,6 +67,34 @@ describe('dashboard charts', () => {
     delete (global as { IntersectionObserver?: unknown }).IntersectionObserver;
   });
 
+  it.each([
+    ['net total', <FinancialChangesTotalChart key="c" entries={changes()} dark />],
+    ['income', <FinancialChangesPlusChart key="c" entries={changes()} dark />],
+    ['expenses', <FinancialChangesMinusChart key="c" entries={changes()} dark onDetails={jest.fn()} />],
+    ['plus balance', <ShortTermPlusChart key="c" entries={log()} dark />],
+    ['minus balance', <ShortTermMinusChart key="c" entries={log()} dark />],
+    ['total balance', <ShortTermTotalChart key="c" entries={log()} dark />],
+    ['plus balance by type', <BalanceByTypePlusChart key="c" entries={[]} dark />],
+    ['minus balance by type', <BalanceByTypeMinusChart key="c" entries={[]} dark />],
+    ['net balance by type', <BalanceByTypeTotalChart key="c" entries={[]} dark />],
+  ])('%s: draws dark when asked', (_name, chart) => {
+    render(chart);
+
+    expect(charts[0].options.theme).toEqual({ mode: 'dark' });
+    expect(charts[0].options.grid).toEqual({ borderColor: '#0A355C' });
+  });
+
+  it('keeps the options of a light chart without a theme and gives the details button the colours of the theme', () => {
+    render(<FinancialChangesMinusChart entries={changes()} onDetails={jest.fn()} />);
+    render(<FinancialChangesMinusChart entries={changes()} onDetails={jest.fn()} dark />);
+
+    expect(charts[0].options).not.toHaveProperty('theme');
+    expect(charts[0].options.grid).toEqual({ borderColor: '#e5e7eb' });
+    const [light, dark] = screen.getAllByRole('button', { name: 'Details' });
+    expect(light).toHaveStyle({ color: '#3b82f6', background: '#eff6ff' });
+    expect(dark).toHaveStyle({ color: '#93c5fd', background: '#0A355C' });
+  });
+
   describe('financial changes', () => {
     it('draws the net total with its heading, series and a short range format', () => {
       const timeRange = { min: ms(T1), max: ms(T1) + 60 * 60 * 1000 };

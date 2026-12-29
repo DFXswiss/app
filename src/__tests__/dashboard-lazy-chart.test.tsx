@@ -1,6 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import { ApexOptions } from 'apexcharts';
+import { ComponentProps } from 'react';
 import LazyChart, { LAZY_CHART_MARGIN, scrollParent } from 'src/components/dashboard/lazy-chart';
+import { ThemeContextProvider } from 'src/contexts/theme.context';
 
 const drawn: ApexOptions[] = [];
 
@@ -123,6 +125,49 @@ describe('LazyChart', () => {
 
     mount(drawn[0]);
     expect(screen.getByTestId('apex-chart').parentElement).not.toHaveAttribute('data-drawing');
+  });
+
+  describe('in dark mode', () => {
+    beforeEach(() => {
+      delete (global as { IntersectionObserver?: unknown }).IntersectionObserver;
+      window.localStorage.setItem('dfx.srv.darkMode', 'true');
+    });
+
+    afterEach(() => window.localStorage.clear());
+
+    const theme = (props: Partial<ComponentProps<typeof LazyChart>>): ApexOptions['theme'] => {
+      render(<LazyChart type="area" height={250} series={[]} {...props} />, { wrapper: ThemeContextProvider });
+      return drawn[0].theme;
+    };
+
+    it('draws a chart without options dark', () => {
+      expect(theme({})).toEqual({ mode: 'dark' });
+    });
+
+    const monochrome = { color: '#092f62', enabled: true, shadeIntensity: 0.5 };
+
+    it('gives a single-colour chart a colour that shows on the dark ground and keeps its other theme options', () => {
+      const options: ApexOptions = { theme: { palette: 'palette2', monochrome } };
+      expect(theme({ options })).toEqual({
+        mode: 'dark',
+        palette: 'palette2',
+        monochrome: { color: '#5A81BB', enabled: true, shadeIntensity: 0.5 },
+      });
+      expect(options.theme?.monochrome).toEqual({ color: '#092f62', enabled: true, shadeIntensity: 0.5 });
+    });
+
+    it('leaves a chart that chose its theme alone', () => {
+      expect(theme({ options: { theme: { mode: 'light', monochrome } } })).toEqual({ mode: 'light', monochrome });
+    });
+
+    it('keeps the colour of a single-colour chart in light mode', () => {
+      window.localStorage.setItem('dfx.srv.darkMode', 'false');
+      expect(theme({ options: { theme: { monochrome } } })).toEqual({ monochrome });
+    });
+
+    it('leaves a chart on an always light surface alone', () => {
+      expect(theme({ alwaysLight: true })).toBeUndefined();
+    });
   });
 
   it('holds the place with the chart height until the chart comes near the visible area of the window', () => {

@@ -298,7 +298,7 @@ export function WalletPartnerChart(props: WalletPartnerChartProps): JSX.Element 
         ) : (
           <>
             <div className="wallet-partner-chart__plot">
-              <Chart key={fontRevision} height="100%" options={options} series={series} type="area" />
+              <Chart key={fontRevision} alwaysLight height="100%" options={options} series={series} type="area" />
             </div>
             <div className="wallet-partner-chart__table-control">
               <button

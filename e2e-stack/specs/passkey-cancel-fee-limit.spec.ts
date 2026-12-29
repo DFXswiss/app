@@ -1,6 +1,6 @@
 /**
  * The device's own limit of the fee of a cancellation (SEC-276), against the real wallet-api (switch
- * `walletBitcoinCancel` of the app, on in test.json; wallet-api's features `bitcoinCancel` and `customFeeRate`, on in
+ * `walletBitcoinCancel` of the app, src/config/features/; wallet-api's features `bitcoinCancel` and `customFeeRate`, on in
  * its `dev` environment). wallet-api builds the replacement of an unconfirmed payment and its fee; before the review
  * shows it, the device checks that fee (passkey-send-review.ts, checkCancelFee) against the higher of two limits: the
  * fast limit (what a payment over the same inputs with one more output paid at the current Fast rate, plus 1 sat/vB of
@@ -12,8 +12,8 @@
  *
  * Every case runs once with a PRF passkey and once with a passkey without PRF, a password account (CONTRIBUTING.md,
  * "Password wallets are equal to PRF wallets"): the check needs no key and no login state, so both accounts get it alike.
- * - A payment sent at Normal is cancelled: the review shows the refund, the new fee and, when proven, the fee paid so
- *   far (the payment's fee in wallet-api's outbox); the replacement goes out.
+ * - A payment sent at the preselected rate (Fast, or Normal while the switch `walletUltraFee` is off) is
+ *   cancelled: the review shows the refund, the new fee and, when proven, the fee paid so far (the payment's fee in wallet-api's outbox); the replacement goes out.
  * - A payment sent at the highest Custom rate wallet-api allows (five times Fast, at least 10 sat/vB) is cancelled too:
  *   its replacement pays more than that rate, far above Fast, and stays inside the replacement limit. With the switch
  *   `walletUltraFee` on, the review asks for an explicit confirmation of such a high fee, which the visitor gives.
@@ -31,7 +31,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -43,6 +43,9 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import { cancelOn, customFeeOn, fillAmount, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
+import { passwordWalletOn } from './fixtures/password-wallet';
+import { recordRequests } from './fixtures/switch-off';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   setWalletApiReachable,
@@ -84,14 +87,19 @@ function rateOf(line: string): number {
 }
 
 /**
- * A funded wallet of the given kind on the isolated loc build that sent 15 000 sats, unconfirmed, at Normal or at the highest
- * Custom rate wallet-api allows: its account and the payment's txid.
+ * A funded wallet of the given kind on the isolated loc build that sent 15 000 sats, unconfirmed, at the preselected rate or at the highest
+ * Custom rate wallet-api allows: its account and the payment's txid. The switches of the case are followed here: the
+ * password wallet (passwordWalletOn), the unit of the amount (fillAmount), the Custom rate (customFeeOn) and Cancel
+ * payment (cancelOn). While one the case needs is off, its helper proves that position and the result is undefined, so
+ * the case ends there.
  */
 async function walletWithUnconfirmedPayment(
   page: Page,
   kind: Account,
   rate: 'normal' | 'highest-custom',
-): Promise<{ accountId: string; txid: string }> {
+): Promise<{ accountId: string; txid: string } | undefined> {
+  if (kind === 'password' && !(await passwordWalletOn(page))) return undefined;
+  const outgoingRequests = recordRequests(page, OUTGOING_ROUTES);
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
   await openWalletAt(page, await ensureLocalBuildPage(ENV));
@@ -111,7 +119,7 @@ async function walletWithUnconfirmedPayment(
   await waitForAccountSynced(accountId, 90_000, ENV);
 
   const amount = await openSendAmount(page, await receiverAddress(), ENV);
-  await amount.getByLabel('Amount (BTC)').fill('0.00015');
+  await fillAmount(amount, 15_000);
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   const review = page.getByTestId('passkey-send-review');
@@ -128,6 +136,7 @@ async function walletWithUnconfirmedPayment(
     await page.getByRole('button', { name: 'Try again' }).click();
   }
   if (rate === 'highest-custom') {
+    if (!(await customFeeOn(review, accountId))) return undefined;
     // wallet-api's narrow bound of a Custom rate: 0.1 sat/vB to five times Fast, at least 10; with its feature
     // nextBlockFee on the bound is 1000, so this rate lies inside the bounds either way.
     const fastOption = review.getByRole('button', { name: /^Fast/ });
@@ -152,7 +161,9 @@ async function walletWithUnconfirmedPayment(
     const ultraRate = (await ultra.count()) > 0 ? rateOf((await rateLine(ultra).textContent()) ?? '') : undefined;
     const offered = Math.max(fast, ultraRate !== undefined && Number.isFinite(ultraRate) ? ultraRate : 0);
     const highFee = page.getByTestId('passkey-send-high-fee');
-    if (testSwitch('walletUltraFee') && max > Math.max(10, 2 * offered)) await expect(highFee).toBeVisible();
+    // While the switch is off nothing warns of a high fee: the review above has arrived, so it would show by now.
+    if (!followSwitch('walletUltraFee')) await expect(highFee).toHaveCount(0);
+    else if (max > Math.max(10, 2 * offered)) await expect(highFee).toBeVisible();
     if (await highFee.isVisible()) {
       await expect(confirm).toBeDisabled();
       await highFee.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
@@ -170,6 +181,7 @@ async function walletWithUnconfirmedPayment(
   expect(await mempoolTxids()).toContain(sent.txid);
   await done.getByRole('button', { name: 'Done' }).click();
   await expectDesk(page);
+  if (!(await cancelOn(page, outgoingRequests))) return undefined;
   return { accountId, txid: sent.txid };
 }
 
@@ -243,11 +255,13 @@ test.describe('Passkey wallet: the device limits the fee of a cancellation', () 
 
   for (const kind of ['prf', 'password'] as const) {
     for (const rate of ['normal', 'highest-custom'] as const) {
-      test(`a payment sent at ${rate === 'normal' ? 'Normal' : 'the highest Custom rate'} is cancelled inside the limit (${kind} account)`, async ({
+      test(`a payment sent at ${rate === 'normal' ? 'the preselected rate' : 'the highest Custom rate'} is cancelled inside the limit (${kind} account)`, async ({
         page,
       }) => {
         test.setTimeout(360_000);
-        const { accountId, txid } = await walletWithUnconfirmedPayment(page, kind, rate);
+        const sent = await walletWithUnconfirmedPayment(page, kind, rate);
+        if (!sent) return;
+        const { accountId, txid } = sent;
         const answer = cancelPrepareAnswer(page);
         const card = await startCancel(page);
         const prepare = await answer;

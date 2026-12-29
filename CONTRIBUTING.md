@@ -37,6 +37,10 @@ alone. In this repository:
   16 GiB built and ran it with one app build after the other, as `e2e-stack/scripts/lib.sh` does there,
   tr-5ea3379e34d7; two at once ran out of memory, tr-6c7c96c4c7ae). On a smaller one the call ends with every run as no test ran and a red
   `e2e/stack setup` line, never with a green row.
+- A visual run (`visual/...`) needs a test VM of 8 cores with 16 GiB. The dev server and the browsers of these runs used
+  up to 10.4 GiB there (tr-ba659ddda081). On 4 cores with 8 GiB the dev server can stop during the run
+  (tr-149ba42beae2, tr-c5468a6004ed): every later test then fails with `net::ERR_CONNECTION_REFUSED` before it compares
+  a picture, so such a red result says nothing about a screen and is no reason to renew a baseline.
 - `node scripts/test-runs/touched.js origin/develop` names the test runs a branch touches that have no newer green result
   than its base and none of the branch itself. `topics` in `runs.json` says which code a run belongs to; code in no
   topic is only named. PR CI runs it on a pull request into `develop` (step `Judge the rows of the touched test runs`)
@@ -104,12 +108,15 @@ tests:
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
   [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of three tests: the passkey wallet, which registers a fresh
-  wallet on every run, the key pair login, which opens a new customer on every
+  names the writes of three tests: the passkey wallet, which registers at most
+  one fresh wallet per run (at most seven an hour) that the tests of the DFX Web Wallet's
+  functions share, the key pair login, which opens a new customer on every
   run, and the company sign-in of the WalletPartner dashboard, which stores one
-  `ip_log` row per sign-in (owner decisions and order of 2026-12-27); stg and
-  prd keep reads only; see
+  `ip_log` row per sign-in (owner decisions and order of 2026-12-27, the
+  functions of the wallet by owner order of 2026-12-28); stg and prd keep reads
+  only; see
   [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
+  [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
   [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
   and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
 - A new end-to-end test that only reads and needs no test data is written as a
@@ -428,7 +435,11 @@ build with the switch off has it.
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
   to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
-  tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
+  tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it. Point 5
+  is not met for one request: a password change (`PasswordWallet.changePassword` of `@dfx.swiss/wallet`) reads
+  `GET /v1/wallet/wallets` whatever the position of this switch, so that it never leaves out a private key wallet-api
+  holds, unless wallet-api's config says that its own feature `walletManagement` is off.
+  Whether this read stays is open (https://github.com/DFXswiss/app/issues/2115).
 - The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
   links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports
   before any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
@@ -611,12 +622,13 @@ build with the switch off has it.
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
-  way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab with it off
-  (`window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
+  way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab and Back from
+  another site with it off (as the switch set of the run has it, or by `window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
   `e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test
-  `walletReload` with the switch on, as the test switch set has it; a step that is an opening with the switch on (a
-  load of a wallet page, a new tab, a reload whose restore got no answer) runs in both positions, the position off with
-  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/passkey-open.ts`).
+  `walletReload` with the switch as the switch set of the run has it; a step that is an opening with the switch on (a
+  load of a wallet page, a new tab, a reload whose restore got no answer) runs in each position the run can reach
+  (`onOpenPositions` and `setOnOpen` in `e2e-stack/specs/fixtures/passkey-open.ts`): with the test switch set in both,
+  the position off with the same switch-off, else in the position of the set alone.
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -649,11 +661,11 @@ build with the switch off has it.
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
   and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
-  also needs `walletManagement`) depend on this switch: the first two follow it in the switch set of the run (while it is
-  off they prove that the settings show no "Imported wallets" row and nothing reaches the imported-seed routes), the last
-  runs with the test switch set `test.json` (see [Feature configuration](#feature-configuration)). Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
-  `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
-  no option to leave it out.
+  also needs `walletManagement`) follow this switch in the switch set of the run (see
+  [Feature configuration](#feature-configuration)): while it is off they prove that the settings show no "Imported wallets"
+  row, and the first two also that nothing reaches the imported-seed routes. Point 5 is not met for one request: a
+  password change (`PasswordWallet.changePassword` of `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds`
+  whatever the position of this switch, and the package has no option to leave it out.
 - The pre-computed portfolio of the passkey desk has no switch in this app, because it depends on wallet-api
   ([A38 method](https://github.com/DFXswiss/agent/blob/develop/docs/a38.md#feature-switches)). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
@@ -1339,7 +1351,8 @@ How the tests cover both states:
   The evidence for an app pull request is a run that overrides only `app`; a run that also names a backend pull request
   (`backend`, `wallet_api`, `front_api`) may be made in addition and is no evidence for the merge.
 - A full-stack case reads the position from the harness's backend and checks the app in the position it finds: for
-  wallet-api with `walletApiFeature` of `e2e-stack/specs/fixtures/wallet-api.ts`, as `passkey-cancel.spec.ts` (one
+  wallet-api with `walletApiFeatures` of `e2e-stack/specs/fixtures/wallet-api.ts` and `followWalletApiFeature` of
+  `e2e-stack/specs/fixtures/follow-switch.ts`, as `passkey-cancel.spec.ts` (one
   passkey confirmation when `transactionPasskeyConfirmation` is on, none when it is off) and
   `passkey-speed-up-switch.spec.ts` (its on case checks the off position when the harness answers off) do. A case that
   can run only in the available position is skipped with its reason and records the position (`test.skip` with the
@@ -1751,7 +1764,8 @@ person started by hand.
   `workflow_run` list);
 - `.github/pr-guard.json` or `.github/a38.json` makes `Release source branch` a required check, or a canceller is
   missing from `lifecycle.ignored_workflows` of `.github/pr-guard.json` or from the exclusions of `.github/a38.json`,
-  or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`);
+  or `lifecycle.light_workflows` of `.github/pr-guard.json` is not exactly the light workflows (`.github/workflows/pr.yml`),
+  or a `reason` in the exclusions of `.github/a38.json` has more than the 500 characters the A38 policy allows;
 - a heavy suite lacks exactly its group per branch with `cancel-in-progress: true` or its canceller, or a workflow by
   hand outside the heavy list builds or tests; or a job of a heavy workflow lacks exactly the group
   `heavy-runner-<branch>` with `queue: max`, a matrix there lacks `max-parallel: 1`, or a job there that calls another
@@ -4244,8 +4258,8 @@ The two defined terms:
 - **VipPartner** is the privileged role of the onboarding-fee dashboard (`/partner/onboarding-fee`: the customer list,
   the customer details, the commission, and assigning and removing an onboarding fee). The API issues it as the role
   value `VipPartner`; the app names it `VIP_PARTNER_ROLE` in `src/util/vip-partner-role.util.ts`, because `UserRole`
-  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP` and from the legacy role
-  `Partner`.
+  of `@dfx.swiss/react` has no member for it yet. It is a role of its own, distinct from `VIP`. The former role
+  value `Partner` is gone from the API, which refuses a session that carries it (DFXswiss/backend#7348).
 - **WalletPartner** is a non-custodial wallet that collaborates with DFX (for example one that opens the app with its
   `wallet` parameter, embeds it, or hands its customer over through a redirect).
 
@@ -4263,7 +4277,7 @@ one of them keeps the name, uses a precise term around it, and says in its text 
 
 - the API routes `partner/customers`, `partner/customer`, `partner/commission` and `partner/onboardingFee`, the
   capabilities `canManagePartnerOnboardingFee`, `partnerOnboardingFeeAttributesToCaller` and
-  `canViewPartnerCustomerOverview`, and the role value `Partner` (`UserRole.PARTNER`) the API still issues;
+  `canViewPartnerCustomerOverview`;
 - the route `/partner/onboarding-fee`, which `LOGIN_RETURN_PATHS`, the navigation, the sitemap, bookmarks and the
   sign-in return of the DFX Web Wallet use;
 - the translation namespace `screens/partner`, whose keys the catalogs share;
@@ -4278,8 +4292,7 @@ The audit of 2026-12-17 found the bare term in about 30 source files under `src/
 specs and in their documents. Besides the names above it means different things there, which a change replaces with
 the precise term:
 
-- the dashboard's caller (the role value `Partner` in synthetic sessions and in the full-stack specs, "Partner-like
-  caller" in tests): VipPartner where the dashboard role is meant;
+- the dashboard's caller (the role value `Partner` in synthetic sessions, "Partner-like caller" in tests): VipPartner where the dashboard role is meant;
 - the site or wallet that embeds the app, passes `redirect-uri` or hides the receiving address (comments in
   `buy-info.screen.tsx`, `sell-info.screen.tsx`, `login-redirect.ts`, `link.screen.tsx`, `store.hook.ts`,
   `app-handling.context.tsx`, `receiving-address.tsx`, `installable-app.ts`, `connect-mail.tsx`,
@@ -4528,6 +4541,23 @@ transparent and a border is drawn in `currentColor`.
   baselines you regenerate for a UI change (see
   [Visual regression tests (Playwright)](#visual-regression-tests-playwright)).
 
+### Dark mode
+
+A link with `?dark=1` or `?theme=dark` turns the standalone app dark
+(`src/util/theme-url.ts`, `src/contexts/theme.context.tsx`): `html` and `body`
+carry the class `dark`. `src/styles/dark-mode.css` gives the theme's colour
+classes their dark value, so a screen built from theme colours needs nothing of
+its own.
+
+- A colour the theme does not define (an arbitrary value or an inline style) has
+  no dark value: give it one with a `dark:` variant or `useThemeContext`. A
+  component `/wallet` shows as well takes a rule in that file instead, because a
+  `dark:` variant would reach the light wallet.
+- A new light surface, dark text or line class needs its rule in that file.
+- A design that stays light carries `data-dfx-theme="light"` on its root, as
+  `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.
+- The widget is always light. Light mode never changes through these rules.
+
 ### Tailwind CSS 4 with the Tailwind 3 rendering
 
 The app builds with Tailwind CSS 4 (`@tailwindcss/postcss`, swapped in by
@@ -4750,6 +4780,13 @@ red case with `prd` is no proof of a defect of the app. A new or changed case fo
 `followWalletApiFeature` for a feature of wallet-api (`e2e-stack/specs/fixtures/follow-switch.ts`), and never skips.
 What a case proves while its switch is off, for example that a route shows what the app shows for an unknown path, is in
 `e2e-stack/specs/fixtures/switch-off.ts`.
+
+The last job of a whole run lists per switch how many cases ran in which position
+(`e2e-stack/scripts/switch-report.mjs`). It fails when a case failed, ran a switch in another position than the set has,
+or was skipped without a reason or while an app switch it follows is off, when no case followed a switch in which the
+two sets differ, and when the report of a shard is missing. A case skipped with a reason, such as a wallet-api without the feature or a shared case whose page is
+switched off, is listed: it is no evidence.
+
 Start a run with `prd` for the files in question:
 
 ```

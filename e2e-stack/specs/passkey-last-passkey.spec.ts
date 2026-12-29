@@ -7,13 +7,14 @@
  * Covered:
  * - PW-LP-005 (PRF wallet, the loc build against the harness's wallet-api): the warning's "Show recovery words now"
  *   opens the words sheet, which asks for the passkey; the 12 words it shows are those of this wallet (the first
- *   receive address derived from them is the address the wallet shows), nothing is blocked on the way, and the
- *   passkey stays active;
+ *   receive address derived from them is the one the app registered with wallet-api, and the one Receive shows where
+ *   the build serves the regtest chain, only with the test switch set), nothing is blocked on the way, and the passkey
+ *   stays active;
  * - PW-LP-006 (its only case; password wallet, a passkey without PRF): the warning names no PRF, and the same way
  *   leads to a words sheet that asks for the password of the wallet instead of the passkey; a wrong password shows "This
  *   password is not correct." and no word, the right one shows this wallet's words; the block then sends the
  *   confirmation and wallet-api revokes the passkey. It runs on the isolated loc build
- *   (test.json) on http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The hosted relying
+ *   on http://localhost:3005 against wallet-api-locdev behind front-api-locdev (compose.yml, "The hosted relying
  *   parties").
  *
  * Both cases follow the app switch `lastPasskeyWarning` (fixtures/switch-positions.ts) and wallet-api's feature
@@ -41,6 +42,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
+import { runSwitchSet } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -53,7 +55,13 @@ import {
 } from './fixtures/passkey-wallet';
 import { LOC_WALLET_API_URL, passwordWalletOn, walletApiFeatureOn, WRONG_PASSWORD } from './fixtures/password-wallet';
 import { followAppSwitch } from './fixtures/switch-positions';
-import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
+import {
+  registeredAddresses,
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  walletAccountOfCredential,
+} from './fixtures/wallet-api';
 import type { WalletApiEnv } from './fixtures/wallet-api';
 
 // The password case run on the isolated loc build, which calls its local API; the browser still resolves the hosted names.
@@ -243,7 +251,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await openWallet(page);
     await registerWallet(page, 'E2E last passkey words wallet');
     const credentialId = await device.onlyCredentialId();
-    await accountOfDevice(credentialId, 'loc');
+    const account = await accountOfDevice(credentialId, 'loc');
     // The warning comes from wallet-api's mark of the last active passkey, which it sets in every position of
     // lastPasskeyConfirmation; that feature decides only whether a block without the confirmation is refused, which
     // matters only while the app shows no warning.
@@ -252,8 +260,19 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
         ? expectRefusalThenWarning(page, credentialId, 'loc')
         : expectBlockWithoutWarning(page, credentialId, 'loc');
     }
-    const address = await openReceiveAddress(page);
-    await backToDesk(page, 'Receive');
+    // The wallet's first receive address, as the app registered it with wallet-api. Receive shows the same one where the
+    // build serves the chain of the session, regtest: only one of the test switch set (CONTRIBUTING.md, "The switch set
+    // of a run").
+    const { bitcoin: address } = await waitFor(
+      'wallet-api loc to store the addresses of the account',
+      () => registeredAddresses(account!.wallet_account_id),
+      (addresses) => addresses.bitcoin !== undefined,
+    );
+    expect(address).toMatch(/^bcrt1q/);
+    if (runSwitchSet() === 'test') {
+      expect(await openReceiveAddress(page)).toBe(address);
+      await backToDesk(page, 'Receive');
+    }
     const finishes: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/v1/wallet/revoke/finish')) finishes.push(request.url());
@@ -268,7 +287,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show recovery phrase' }).click();
     const words = await shownWords(page);
-    // The words open this wallet: their first receive address is the one the wallet shows.
+    // The words open this wallet: their first receive address is the wallet's own.
     expect(regtestReceiveAddress(words, 0)).toBe(address);
 
     await page.getByRole('button', { name: 'Done' }).click();

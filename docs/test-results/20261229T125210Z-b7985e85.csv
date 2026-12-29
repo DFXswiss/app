@@ -1,0 +1,7 @@
+b7985e85,2026-12-29T12:48:20Z,176.766,8,pass,,e2e/harness
+b7985e85,2026-12-29T11:52:22Z,498.201,8,pass,,e2e/lightning
+b7985e85,2026-12-29T12:04:12Z,102.415,8,pass,,e2e/passkey offline
+b7985e85,2026-12-29T12:05:55Z,1339.985,8,fail,2027-01-24T00:00:00Z,e2e/passkey wallet
+b7985e85,2026-12-29T12:32:03Z,1008.344,8,pass,,e2e/stack setup
+b7985e85,2026-12-29T12:00:41Z,82.076,8,pass,,e2e/transactions
+b7985e85,2026-12-29T12:02:04Z,127.418,8,pass,,e2e/wallet support

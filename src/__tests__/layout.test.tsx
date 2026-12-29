@@ -562,6 +562,16 @@ describe('Layout', () => {
     expect(screen.queryAllByRole('button', { name: 'Scan' })).toHaveLength(glass ? 1 : 0);
   });
 
+  it.each([
+    ['/wallet', 'light'],
+    ['/wallet/receive', 'light'],
+    ['/buy', null],
+    ['/login/wallet', null],
+  ])('keeps only the wallet light in dark mode (%s)', (path, theme) => {
+    renderLayout({ path });
+    expect(appRoot().getAttribute('data-dfx-theme')).toBe(theme);
+  });
+
   it('omits glass when the wallet is embedded even with the switch on', () => {
     FeatureFlags.walletGlassDesign = true;
     mockIsEmbedded = true;

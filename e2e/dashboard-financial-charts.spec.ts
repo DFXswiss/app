@@ -9,7 +9,12 @@ import { withStaffCapabilities } from './helpers/staff-capabilities';
  * spec. The history page is photographed twice: as it opens, with the charts below the visible area still holding
  * their place, and after scrolling to its end, with every chart drawn. A green run proves only that these screens
  * render in these states; the real test of the history page is in e2e-stack/specs/dashboard-financial.spec.ts.
+ *
+ * The overview shows how long ago its figures were taken ("460h 28m ago"), so the page's clock is fixed at NOW.
  */
+
+// The time of the page: 460 hours and 28 minutes after the last of DAYS, the age the overview's baseline shows.
+const NOW = new Date('2026-12-27T04:28:00.000Z');
 
 function jwt(): string {
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -18,7 +23,7 @@ function jwt(): string {
     user: 1,
     role: 'Admin',
     hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
-    exp: Math.floor(Date.now() / 1000) + 3600,
+    exp: Math.floor(NOW.getTime() / 1000) + 3600,
   })}.synthetic`;
 }
 
@@ -99,6 +104,7 @@ async function installRoutes(page: Page): Promise<void> {
 }
 
 async function open(page: Page, path: string, heading: string): Promise<void> {
+  await page.clock.setFixedTime(NOW);
   await installRoutes(page);
   await page.goto(`${path}?session=${encodeURIComponent(jwt())}&lang=en`);
   await page.waitForLoadState('networkidle');
@@ -134,6 +140,7 @@ test.describe('Financial dashboard charts - Visual Regression Tests', () => {
   test('overview and expenses', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 1400 });
     await open(page, '/dashboard/financial/overview', 'Total Balance vs BTC Price');
+    await expect(page.getByText('460h 28m ago', { exact: true })).toBeVisible();
     await expect(page.getByTestId('lazy-chart-placeholder')).toHaveCount(0);
     await page.waitForTimeout(500);
 

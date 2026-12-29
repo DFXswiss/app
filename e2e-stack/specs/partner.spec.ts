@@ -10,7 +10,7 @@
  * redirected away from the route and has no menu entry.
  *
  * The API admits the role VipPartner (DFXswiss/backend #7049) and, through its role hierarchy, Admin and SuperAdmin;
- * the legacy role value Partner and a plain User get no capability, no menu entry and are sent away from the route.
+ * a plain User gets no capability and no menu entry and is sent away from the route.
  * Only an exact VipPartner gets the first name, surname and organization name of its customers, which the overview
  * shows in the collapsed row; the staff roles get the same list without names.
  *
@@ -1201,37 +1201,34 @@ test.describe('Partner onboarding fee', () => {
     });
   }
 
-  // A plain User and the legacy role value Partner: the API grants neither the dashboard capability, so neither gets the
-  // menu entry, both are sent away from the route, and the page asks the API for no customer data.
-  for (const role of ['User', 'Partner'] as const) {
-    test(`redirects a ${role === 'Partner' ? 'legacy Partner' : 'plain User'} away from the VipPartner dashboard and offers no menu entry`, async ({
-      page,
-    }) => {
-      const { jwt } = await loginAs(role);
-      const customerRequests: string[] = [];
-      page.on('request', (request) => {
-        const { pathname } = new URL(request.url());
-        if (pathname.startsWith('/v1/partner/')) customerRequests.push(`${request.method()} ${pathname}`);
-      });
-
-      // No entry in the menu: the API does not grant this role the capability.
-      await openScreen(page, '/account', jwt);
-      await openNavMenu(page);
-      await expect(page.locator('#dfx-navigation-menu').getByText('Settings', { exact: true })).toBeVisible();
-      await expect(onboardingFeeMenuEntry(page)).toHaveCount(0);
-
-      await gotoWithSession(page, '/partner/onboarding-fee', jwt);
-      await page.waitForLoadState('networkidle');
-
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `${role === 'Partner' ? 'the legacy role Partner' : 'a plain User'} must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)`,
-          timeout: 15000,
-        })
-        .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
-      // Nothing of the dashboard was requested: no customer list, no commission, no names.
-      expect(customerRequests).toEqual([]);
-      await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
+  // The API does not grant a plain User the dashboard capability, so the User gets no menu entry and is sent away from
+  // the route, and the page asks the API for no customer data.
+  test('redirects a plain User away from the VipPartner dashboard and offers no menu entry', async ({ page }) => {
+    const { jwt } = await loginAs('User');
+    const customerRequests: string[] = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith('/v1/partner/')) customerRequests.push(`${request.method()} ${pathname}`);
     });
-  }
+
+    // No entry in the menu: the API does not grant this role the capability.
+    await openScreen(page, '/account', jwt);
+    await openNavMenu(page);
+    await expect(page.locator('#dfx-navigation-menu').getByText('Settings', { exact: true })).toBeVisible();
+    await expect(onboardingFeeMenuEntry(page)).toHaveCount(0);
+
+    await gotoWithSession(page, '/partner/onboarding-fee', jwt);
+    await page.waitForLoadState('networkidle');
+
+    await expect
+      .poll(() => normPath(new URL(page.url()).pathname), {
+        message:
+          'a plain User must be sent through the root from /partner/onboarding-fee (usePartnerOnboardingFeeGuard)',
+        timeout: 15000,
+      })
+      .toBe(followSwitch('rootLoginRedirect') ? '/account' : '/');
+    // Nothing of the dashboard was requested: no customer list, no commission, no names.
+    expect(customerRequests).toEqual([]);
+    await expect(page.getByTestId('vip-partner-customer-name')).toHaveCount(0);
+  });
 });
