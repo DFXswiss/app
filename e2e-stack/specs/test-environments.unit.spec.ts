@@ -1172,9 +1172,10 @@ test.describe('the run and its log', () => {
     const lo = { address: '::1', family: 'IPv6', internal: true };
     const linkLocal = { address: 'fe80::1', family: 'IPv6', internal: false };
     const v4 = { address: '192.168.5.15', family: 'IPv4', internal: false };
+    const global = { address: '2001:db8::5', family: 'IPv6', internal: false };
     expect(hasGlobalIpv6({ lo: [lo], eth0: [v4, linkLocal] })).toBe(false);
-    expect(hasGlobalIpv6({ eth0: [v4, { address: '2001:db8::5', family: 'IPv6', internal: false }] })).toBe(true);
-    expect(hasGlobalIpv6({ eth0: [{ address: '2001:db8::5', family: 6, internal: false }], none: undefined })).toBe(true);
+    expect(hasGlobalIpv6({ eth0: [v4, global] })).toBe(true);
+    expect(hasGlobalIpv6({ eth0: [{ ...global, family: 6 }], none: undefined })).toBe(true);
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {
