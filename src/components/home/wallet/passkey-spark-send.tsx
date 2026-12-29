@@ -26,7 +26,7 @@ import { fiatKey, type WalletCurrency } from './passkey-price';
 import { NETWORK_UNAVAILABLE } from './passkey-network-receive';
 import { sparkNetworkFor, sparkStatusText, usePasskeySpark } from './passkey-spark';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED, scannedReceiver } from './passkey-scanned-destination';
-import { sparkSendStartedAhead, type CancellingWallet } from './passkey-spark-ahead';
+import { sparkSendStartedAhead, takeSparkSendAhead, type CancellingWallet } from './passkey-spark-ahead';
 import PasskeySparkDeviceLnurl, { type SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import PasskeySparkLookup, { SPARK_LOOKUP_LOOKING, sparkLookupKind, type SparkLookups } from './passkey-spark-lookup';
 import { PasskeySparkMerchantConfirm, SparkMerchantStatus } from './passkey-spark-merchant';
@@ -369,6 +369,7 @@ export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
+    if (props.destination) takeSparkSendAhead(props.destination);
     return () => {
       mounted.current = false;
       void Promise.resolve().then(() => {

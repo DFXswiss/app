@@ -35,14 +35,16 @@ export function bindScannedDestination(
 }
 
 /**
- * The BOLT11 invoice of a scanned text that is exactly an invoice with its own amount, as the package reads it on this
- * device; undefined for everything else (a BIP-21 code, a Spark address, an LNURL, an invoice without an amount, a text
- * it cannot read).
+ * The BOLT11 invoice with its own amount that a scanned text can only mean, as the package reads it on this device: the
+ * text is that invoice, or a BIP-21 code that carries it and no on-chain address. Undefined for everything else (a
+ * BIP-21 code with an address, where wallet-api decides which of the two is paid, a Spark address, an LNURL, an invoice
+ * without an amount, a text it cannot read).
  */
 export function readScannedFixedInvoice(input: string): string | undefined {
   try {
     const read = readSparkScannedDestination(input, { env: walletEnvForHost(window.location.hostname) });
-    return read.kind === 'bolt11' && read.amountSats !== undefined ? read.invoice : undefined;
+    const only = read.kind === 'bip21' && read.address === undefined ? read.lightning : read;
+    return only?.kind === 'bolt11' && only.amountSats !== undefined ? only.invoice : undefined;
   } catch {
     return undefined;
   }

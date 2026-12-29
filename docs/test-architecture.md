@@ -2121,11 +2121,13 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   nothing before its answer, that wallet-api closes it unsigned when it is left while preparing or at the offer, and
   that the same invoice, scanned again while that close is still on its way, is paid by a send of its own. It holds the
   device's own requests in the browser for that (the check, the reads of the send, then its refusal) and lets them go on
-  unchanged. That a check that fails, refuses or names something else cancels the payment is covered in
-  `src/__tests__/passkey-spark-ahead.test.tsx`. A new scan while the left payment is still being prepared is not here
-  (`src/__tests__/passkey-spark-send-back.test.tsx`). The case is skipped while the pinned wallet package has no
+  unchanged. Case 13 lets the held check ask about another invoice instead, so wallet-api's own answer does not match
+  the scan: the prepared payment is closed unsigned, and a new scan is paid. A check that fails or refuses is covered in
+  `src/__tests__/passkey-spark-ahead.test.tsx`. Case 14 leaves and pays again with an e-mail account, whose wallet
+  password confirms. A new scan while the left payment is still being prepared is not here
+  (`src/__tests__/passkey-spark-send-back.test.tsx`). The three cases are skipped while the pinned wallet package has no
   `cancelSend` (DFXswiss/packages#430, the constant `CANCEL_SEND` of the spec); case 12 then proves that such a scan
-  creates nothing before Continue. With the wrong value of the constant one of the two fails.
+  creates nothing before Continue. With the wrong value of the constant case 12 or the three fail.
   Cases 9 and 10 also open the QR code's `/pl` link in a second page, as a phone camera does, with the stand-in of the
   Lightning wallet of `e2e-stack/specs/pl-lightning-address.spec.ts` (next entry).
 - **`e2e-stack/specs/pl-lightning-address.spec.ts`: `/pl` with the Lightning address of a DFX Web Wallet, the

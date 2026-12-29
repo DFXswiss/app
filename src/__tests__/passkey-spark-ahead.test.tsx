@@ -39,6 +39,9 @@ const INVOICE =
   'lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh';
 const NO_AMOUNT =
   'lnbc1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdpl2pkx2ctnv5sxxmmwwd5kgetjypeh2ursdae8g6twvus8g6rfwvs8qun0dfjkxaq9qrsgq357wnc5r2ueh7ck6q93dj32dlqnls087fxdwk8qakdyafkq3yap9us6v52vjjsrvywa6rt52cm9r9zqt8r2t7mlcwspyetp5h2tztugp9lfyql';
+// Another one of the same document, over 2,000,000 sats.
+const OTHER_INVOICE =
+  'lnbc20m1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqhp58yjmdan79s6qqdhdzgynm4zwqd5d7xmw5fk98klysy043l2ahrqs9qrsgq7ea976txfraylvgzuxs8kgcw23ezlrszfnh8r6qtfpr6cxga50aj6txm9rxrydzd06dfeawfk6swupvz4erwnyutnjq7x39ymw6j38gp7ynn44';
 const SPARK_ADDRESS = 'spark1pgss9wdyrkavuyyv32hv5zyqqjp8d5zsrj4z2s8c5uzf6x9lg6t6qn8gdpffdh';
 const BITCOIN = 'bc1qqk2fea3uc4egh7y4uwlrcvm5szefwncl7qmdeh';
 const SCANNED = `lightning:${INVOICE.toUpperCase()}`;
@@ -59,9 +62,13 @@ interface Run {
 }
 
 let ids = 0;
+// What confirms the sends of the session: the passkey, or the wallet password of an e-mail account.
+let sessionConfirmation: 'passkey' | 'password' = 'passkey';
 
 function setup() {
   const runs: Run[] = [];
+  // Whether the page still offers Lightning (the desk shows its own notice in place of the payment otherwise).
+  const offered = { current: true };
   const session = {
     sessionState: { status: 'running', attempt: 0 },
     on: () => () => undefined,
@@ -150,7 +157,7 @@ function setup() {
       }),
       [state],
     ) as unknown as SparkWalletInterface;
-    mockSpark.current = { status: 'open', wallet, confirmation: 'passkey' };
+    mockSpark.current = { status: 'open', wallet, confirmation: sessionConfirmation };
     const latest = useRef(wallet);
     latest.current = wallet;
     return (
@@ -167,15 +174,19 @@ function setup() {
           return destination.destination;
         }}
         prepareAhead={(scanned) => startSparkSendAhead(latest.current, scanned)}
-        lightning={(destination, back) => (
-          <PasskeySparkSend
-            destination={destination}
-            currency="CHF"
-            networks={{ Spark: true, Lightning: true }}
-            onBack={back}
-            onDone={jest.fn()}
-          />
-        )}
+        lightning={(destination, back) =>
+          offered.current ? (
+            <PasskeySparkSend
+              destination={destination}
+              currency="CHF"
+              networks={{ Spark: true, Lightning: true }}
+              onBack={back}
+              onDone={jest.fn()}
+            />
+          ) : (
+            <p>Lightning is not available</p>
+          )
+        }
         lightningOpen={(show) => (
           <button type="button" onClick={show}>
             Unfinished payment
@@ -186,7 +197,11 @@ function setup() {
   }
   const view = render(<Page />);
   const stage = (): string => store.getSnapshot().sending.stage;
-  return { runs, checks, stage, view };
+  const offerLightning = (on: boolean): void => {
+    offered.current = on;
+    view.rerender(<Page />);
+  };
+  return { runs, checks, stage, view, offerLightning };
 }
 
 async function settle(run: () => void = () => undefined): Promise<void> {
@@ -196,11 +211,11 @@ async function settle(run: () => void = () => undefined): Promise<void> {
   });
 }
 
-async function enter(text: string): Promise<void> {
+async function enter(text: string, label = 'Address or invoice'): Promise<void> {
   await settle();
   fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
   const dialog = screen.getByRole('dialog', { name: 'Enter address' });
-  fireEvent.change(within(dialog).getByLabelText('Address or invoice'), { target: { value: text } });
+  fireEvent.change(within(dialog).getByLabelText(label), { target: { value: text } });
   fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 }
 
@@ -209,7 +224,12 @@ function expectNothingToConfirm(): void {
   expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
 }
 
-describe('a scanned invoice with its own amount', () => {
+// The two kinds of session take the same path (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+describe.each(['passkey', 'password'] as const)('a scanned invoice with an amount (%s session)', (confirmation) => {
+  beforeEach(() => {
+    sessionConfirmation = confirmation;
+  });
+
   it('starts the destination check and the payment without waiting for each other, and offers no confirmation before the answer', async () => {
     const { runs, checks, stage } = setup();
     await enter(SCANNED);
@@ -296,6 +316,69 @@ describe('a scanned invoice with its own amount', () => {
     expect(screen.getByTestId('passkey-spark-send-payment')).toBeInTheDocument();
   });
 
+  it('remembers every refused invoice, not only the last one, however its code is written', async () => {
+    const { runs, checks } = setup();
+    await enter(SCANNED);
+    await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
+    await enter(OTHER_INVOICE);
+    await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
+    expect(runs).toHaveLength(2);
+
+    await enter(INVOICE);
+    await settle(() => checks[2].refuse(new TypeError('Failed to fetch')));
+    await enter(OTHER_INVOICE);
+    await settle(() => checks[3].refuse(new TypeError('Failed to fetch')));
+    expect(checks).toHaveLength(4);
+    expect(runs).toHaveLength(2);
+  });
+
+  it('prepares an invoice beside its check again once an answer matched it', async () => {
+    const { runs, checks } = setup();
+    await enter(SCANNED);
+    await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
+    await enter(SCANNED);
+    await settle(() => checks[1].answer(ANSWER));
+    await settle(() => runs[1].prepare());
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+
+    await enter(SCANNED);
+    expect(checks).toHaveLength(3);
+    expect(runs).toHaveLength(3);
+  });
+
+  it('is cancelled when Lightning is no longer offered as the answer arrives, and starts anew once it is again', async () => {
+    const { runs, checks, stage, offerLightning } = setup();
+    await enter(SCANNED);
+    await settle(() => offerLightning(false));
+    await settle(() => checks[0].answer(ANSWER));
+
+    expect(screen.getByText('Lightning is not available')).toBeInTheDocument();
+    expect(runs[0].cancelled).toBe(true);
+    expect(stage()).toBe('idle');
+    await settle(() => runs[0].prepare());
+    expect(runs.map((run) => run.decision)).toEqual([false]);
+
+    await settle(() => offerLightning(true));
+    expect(runs).toHaveLength(2);
+    await settle(() => runs[1].prepare());
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toBeInTheDocument();
+  });
+
+  it('is prepared beside the check as well when a BIP-21 code without an address carries it, with the note on its amount', async () => {
+    const { runs, checks } = setup();
+    const code = `bitcoin:?amount=0.001&lightning=${INVOICE}`;
+    await enter(code);
+    expect(checks).toHaveLength(1);
+    expect(runs.map((run) => run.request)).toEqual([{ destination: INVOICE, scanned: code }]);
+    await settle(() => runs[0].prepare());
+    expectNothingToConfirm();
+
+    await settle(() => checks[0].answer({ ...ANSWER, uriAmountSats: 100000 }));
+    expect(screen.getByTestId('passkey-spark-send-amount-other')).toHaveTextContent('100000 sats');
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent('250007 sats');
+    expect(runs).toHaveLength(1);
+  });
+
   it('clears a payment that failed before its text was refused', async () => {
     const { runs, checks, stage } = setup();
     await enter(SCANNED);
@@ -345,8 +428,8 @@ describe('a scanned invoice with its own amount', () => {
     expect(stage()).toBe('idle');
   });
 
-  it('is cancelled as well while the page knows no way to pay it', async () => {
-    const cancel = jest.fn();
+  // The page alone, without a way to pay over Lightning: every check ends refused.
+  async function refusedByPage(prepareAhead: () => (() => void) | undefined): Promise<() => Promise<void>> {
     render(
       <PasskeySendPanel
         loadFees={async () => ({ rates: { fast: 9, normal: 4, slow: 1 } })}
@@ -354,17 +437,29 @@ describe('a scanned invoice with its own amount', () => {
         onDone={jest.fn()}
         network="mainnet"
         checkDestination={async () => ANSWER}
-        prepareAhead={() => cancel}
+        prepareAhead={prepareAhead}
       />,
     );
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
-    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
-    fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: SCANNED } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
-    await settle();
-    expect(screen.getByTestId('passkey-send-destination-error')).toHaveTextContent(DESTINATION_UNSUPPORTED);
+    return async () => {
+      await enter(SCANNED, 'Bitcoin address');
+      await settle();
+      expect(screen.getByTestId('passkey-send-destination-error')).toHaveTextContent(DESTINATION_UNSUPPORTED);
+    };
+  }
+
+  it('is cancelled as well while the page knows no way to pay it', async () => {
+    const cancel = jest.fn();
+    const scan = await refusedByPage(() => cancel);
+    await scan();
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('is remembered as refused also when nothing was started for it', async () => {
+    const prepareAhead = jest.fn(() => undefined);
+    const scan = await refusedByPage(prepareAhead);
+    await scan();
+    await scan();
+    expect(prepareAhead).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -381,7 +476,8 @@ describe('startSparkSendAhead', () => {
     startSparkSendAhead(wallet as unknown as SparkWalletInterface, text);
 
   it.each([
-    ['a BIP-21 code', `bitcoin:${BITCOIN}?amount=0.0025&lightning=${INVOICE}`],
+    ['a BIP-21 code around an invoice without an amount', `bitcoin:?amount=0.0025&lightning=${NO_AMOUNT}`],
+    ['a BIP-21 code with an address', `bitcoin:${BITCOIN}?amount=0.0025&lightning=${INVOICE}`],
     ['a Spark address', SPARK_ADDRESS],
     ['a Lightning address', 'alice@pay.example.com'],
     ['an LNURL-pay link', 'http://localhost:3000/v1/lnurlp/pl_1'],

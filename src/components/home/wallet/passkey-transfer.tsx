@@ -46,7 +46,11 @@ import {
   recipientOf,
 } from './passkey-send-recipient';
 import { passkeyMessage } from './passkey-host';
-import { bindScannedDestination, DESTINATION_NOT_SCANNED } from './passkey-scanned-destination';
+import {
+  bindScannedDestination,
+  DESTINATION_NOT_SCANNED,
+  readScannedFixedInvoice,
+} from './passkey-scanned-destination';
 import {
   LightningAddressNote,
   LightningAddressSwitch,
@@ -64,7 +68,7 @@ import {
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { LightningBackContext } from './passkey-send-back';
-import { markSparkSendAhead } from './passkey-spark-ahead';
+import { dropUntakenSparkSendAhead, markSparkSendAhead } from './passkey-spark-ahead';
 import { useSendPageStep } from './passkey-wallet-page';
 import {
   formatFiatValue,
@@ -2116,10 +2120,10 @@ export function PasskeySendPanel({
   // silently; the amount step and "Check the payment" say that it goes on-chain, not over Lightning).
   const [onChainFallback, setOnChainFallback] = useState<SendFallbackReason>();
   const destinationGenRef = useRef(0);
-  // What cancels the payment prepared beside the running check (prepareAhead), and the text whose payment was cancelled
-  // because its check did not end well: a camera that still sees that code prepares nothing for it again and again.
+  // What cancels the payment prepared beside the running check (prepareAhead), and the invoices whose check did not end
+  // well: a camera that still sees such codes prepares nothing for them again and again.
   const cancelAheadRef = useRef<(() => void) | undefined>(undefined);
-  const refusedAheadRef = useRef<string | undefined>(undefined);
+  const refusedInvoicesRef = useRef(new Set<string>());
   // A refused destination mounts a new recipient field, which starts its camera again.
   const [captureKey, setCaptureKey] = useState(0);
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -2660,8 +2664,8 @@ export function PasskeySendPanel({
 
   // The check did not name what was scanned as something this page pays: the payment prepared beside it is cancelled, and
   // the recipient field comes back (a new mount, which starts the camera again) with the reason as a notice.
-  function refuseDestination(value: string, reason: string): void {
-    if (cancelAheadRef.current) refusedAheadRef.current = value;
+  function refuseDestination(invoice: string | undefined, reason: string): void {
+    if (invoice !== undefined) refusedInvoicesRef.current.add(invoice);
     dropCheck();
     setDestinationError(reason);
     setCaptureKey((key) => key + 1);
@@ -2677,7 +2681,10 @@ export function PasskeySendPanel({
     const generation = dropCheck();
     setDestinationError(undefined);
     setChecking(true);
-    if (value !== refusedAheadRef.current) cancelAheadRef.current = prepareAhead?.(value);
+    const invoice = readScannedFixedInvoice(value);
+    if (invoice !== undefined && !refusedInvoicesRef.current.has(invoice)) {
+      cancelAheadRef.current = prepareAhead?.(value);
+    }
     let answer: WalletDestination;
     try {
       answer = await check(value);
@@ -2685,7 +2692,7 @@ export function PasskeySendPanel({
       if (generation !== destinationGenRef.current) return;
       // wallet-api's sentence for the user, as for a refused payment; the app reads no code.
       setChecking(false);
-      refuseDestination(value, paymentErrorText(caught));
+      refuseDestination(invoice, paymentErrorText(caught));
       return;
     }
     if (generation !== destinationGenRef.current) return;
@@ -2697,21 +2704,29 @@ export function PasskeySendPanel({
     try {
       bound = bindScannedDestination(value, answer, network);
     } catch {
-      refuseDestination(value, DESTINATION_NOT_SCANNED);
+      refuseDestination(invoice, DESTINATION_NOT_SCANNED);
       return;
     }
+    if (invoice !== undefined) refusedInvoicesRef.current.delete(invoice);
     if (bound.paid.kind === 'bitcoinAddress') {
       acceptDestination(bound.paid.address, bound.uriAmountSats, sendFallbackOf(answer));
     } else if (answer.family === 'spark' && lightning) {
-      // The view takes the payment prepared beside the check over: from here on leaving the view cancels it.
+      // The view takes the payment prepared beside the check over (the effect below).
       if (cancelAheadRef.current) markSparkSendAhead(answer);
-      cancelAheadRef.current = undefined;
       setHandover(answer);
       setStage('lightning');
     } else {
-      refuseDestination(value, DESTINATION_UNSUPPORTED);
+      refuseDestination(invoice, DESTINATION_UNSUPPORTED);
     }
   }
+
+  // Runs after the effects of the payment view: once it has taken the payment prepared beside the check over, leaving
+  // the view cancels it. When something else is shown in its place (Lightning went off meanwhile), it is cancelled here.
+  useEffect(() => {
+    if (!handover) return;
+    if (dropUntakenSparkSendAhead(handover)) dropCheck();
+    else cancelAheadRef.current = undefined;
+  }, [handover]);
 
   // From the hint of the camera page: the Lightning view without a destination. A check that is still on its way
   // no longer changes the page.

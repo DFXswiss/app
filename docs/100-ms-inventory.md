@@ -192,11 +192,13 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 
 - **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
   payment, `POST /v1/wallet/spark/send`.** With a wallet package that has `cancelSend` (DFXswiss/packages#430) the send
-  page sends the call for a scanned invoice with its own amount side by side with `POST /v1/wallet/destination`: the
-  device reads the invoice in the scanned text itself. A check that fails, refuses or does not match cancels the
-  payment, and it can be confirmed only once both answers are there. For a code around an invoice or an address that
-  names the amount, and for an invoice whose check did not end well before, the view sends the call by itself after the
-  answer of the check. Receiver and amount show with the answer of the check; only the fee and the total wait for the
+  page sends the call for a scanned invoice with its own amount, alone or in a BIP-21 code without a Bitcoin address,
+  side by side with `POST /v1/wallet/destination`: the device reads the invoice in the scanned text itself. That needs
+  a Spark wallet that runs and is on no other payment. A check that fails, refuses or does not match cancels the
+  payment, and it can be confirmed only once both answers are there. The view sends the call by itself after the
+  answer of the check for a BIP-21 code with an address (wallet-api decides which part is paid), for any other code
+  that names the amount, for an invoice whose check did not end well before, and while the wallet did not run or was on
+  another payment at the scan. Receiver and amount show with the answer of the check; only the fee and the total wait for the
   preparation. Reason: the view needs a signed-in passkey wallet, a
   scanned code and wallet-api's Spark service, which the stack of `scripts/response-times/measure.js` does not have; at
   a volume like production's only the full-stack harness delivers the figure, a heavy run the owner holds. Run that
