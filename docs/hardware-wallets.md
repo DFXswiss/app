@@ -47,6 +47,10 @@ its own files and uses no network global. The signers load their device SDK them
 `ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen. npm marks `bitbox-api` as
 deprecated in favour of `@bitboxswiss/bitbox-api`; the signer uses `bitbox-api`.
 
+`close` of `bitbox-api` 0.13.0 throws while a request waits at the device, and `disconnect` of `BitBox02Signer` drops
+that error. By its code the signer then leaves the device open, and the page cannot connect it again. The signers of
+`docs/own-key-wallets.md`, PKG-3, are therefore planned on `@bitboxswiss/bitbox-api` (proof 11 of its section 8.2).
+
 ## Device and platform
 
 | Platform                                                | Ledger                             | Trezor                | BitBox02                     |

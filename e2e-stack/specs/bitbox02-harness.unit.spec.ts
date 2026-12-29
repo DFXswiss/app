@@ -19,6 +19,7 @@ import {
   strangerKey,
   type AccountKey,
 } from './fixtures/bitbox02-multisig';
+import { successorBundle } from './fixtures/bitbox02-page';
 import { BitBox02Relay, REPORT_BYTES, type PageSocket, type SimulatorAddress } from './fixtures/bitbox02-relay';
 import { readScreens } from './fixtures/bitbox02-screens';
 import { Display, PUBLISHED_TEST_MNEMONIC, simulator } from './fixtures/bitbox02-simulators';
@@ -107,7 +108,9 @@ test.describe('The relay of the BitBox02 simulators', () => {
   }
 
   test('passes whole reports in both directions', async () => {
+    expect(relay.connected).toBe(false);
     await open();
+    expect(relay.connected).toBe(true);
     expect(page.got).toEqual([UNPLUGGED, PLUGGED, OPENED]);
     page.say(report(1));
     await expect.poll(() => device.received().length).toBe(REPORT_BYTES);
@@ -172,6 +175,7 @@ test.describe('The relay of the BitBox02 simulators', () => {
       page.say(report(1));
       await relay.requestHeld();
       end();
+      expect(relay.connected).toBe(false);
       relay.release();
       const next = new FakePage();
       relay.serve(next);
@@ -230,6 +234,14 @@ test.describe('The relay of the BitBox02 simulators', () => {
     await open();
     expect(() => page.say(Buffer.alloc(63))).toThrow('a report of 63 bytes, not 64');
   });
+});
+
+test("the page of the harness gets the maker's successor library in one file", async () => {
+  const bundle = await successorBundle();
+  expect(bundle).toMatch(/export \{[^}]*\bbitbox02ConnectWebHID\b[^}]*\bensureError\b/);
+  // Nothing is left for the browser to resolve.
+  expect(bundle).not.toMatch(/^\s*(import\b[^(]|export\b.*\bfrom\b)/m);
+  expect(successorBundle()).toBe(successorBundle());
 });
 
 test.describe('The screens of the BitBox02 simulators', () => {

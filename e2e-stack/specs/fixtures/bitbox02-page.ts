@@ -1,21 +1,44 @@
 /**
- * A page of the harness that runs `bitbox-api`, the maker's library in the version the app uses, on the
- * `navigator.hid` of fixtures/bitbox02-hid.ts. It proves what the library and the firmware do where the product has no
- * code for it yet; it is no page of the app. The library is served from node_modules as published.
+ * A page of the harness that runs a library of the maker on the `navigator.hid` of fixtures/bitbox02-hid.ts. It proves
+ * what the library and the firmware do where the product has no code for it yet; it is no page of the app.
+ *
+ * It loads one of two libraries, each in the version package.json pins: `@bitboxswiss/bitbox-api`, the maker's
+ * successor, or `bitbox-api`, which the app and its signer use today. Both have the same methods.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Page } from '@playwright/test';
+import { build } from 'esbuild';
 
 const ORIGIN = 'http://bitbox02-harness.e2e.test';
-const LIBRARY = path.dirname(require.resolve('bitbox-api'));
-const FILES: Record<string, string> = {
-  'bitbox_api_bg.js': 'text/javascript',
-  'webhid.js': 'text/javascript',
-  'bitbox_api_bg.wasm': 'application/wasm',
+
+export type Library = '@bitboxswiss/bitbox-api' | 'bitbox-api';
+
+const published = (name: string) => async (): Promise<Buffer> =>
+  fs.readFileSync(path.join(path.dirname(require.resolve('bitbox-api')), name));
+
+let bundle: Promise<string> | undefined;
+
+/** The successor with its dependencies in one file, because it is published as modules a browser cannot resolve. */
+export const successorBundle = (): Promise<string> =>
+  (bundle ??= build({
+    stdin: { contents: `export * from '@bitboxswiss/bitbox-api';`, resolveDir: __dirname },
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    write: false,
+  }).then(({ outputFiles }) => outputFiles[0].text));
+
+/** The files the page loads: their content type and content. */
+const FILES: Record<string, { contentType: string; body: () => Promise<string | Buffer> }> = {
+  'successor.js': { contentType: 'text/javascript', body: successorBundle },
+  // `bitbox-api` is served as published.
+  'bitbox_api_bg.js': { contentType: 'text/javascript', body: published('bitbox_api_bg.js') },
+  'webhid.js': { contentType: 'text/javascript', body: published('webhid.js') },
+  'bitbox_api_bg.wasm': { contentType: 'application/wasm', body: published('bitbox_api_bg.wasm') },
 };
 
-type Outcome = 'waiting' | 'answered' | 'failed';
+export type Outcome = 'waiting' | 'answered' | 'failed';
 
 interface PageBitBox {
   /** Connects, unlocks and pairs; answers the pairing code the page would show. */
@@ -26,16 +49,20 @@ interface PageBitBox {
   closed(): number;
 }
 
-// A bundler turns the library's import of its WebAssembly file into these steps; here the page takes them itself.
-const SCRIPT = `
+const LOAD: Record<Library, string> = {
+  '@bitboxswiss/bitbox-api': `import * as library from './successor.js';`,
+  // A bundler turns the library's import of its WebAssembly file into these steps; here the page takes them itself.
+  'bitbox-api': `
 import * as library from './bitbox_api_bg.js';
 import * as webhid from './webhid.js';
 const { instance } = await WebAssembly.instantiateStreaming(fetch('./bitbox_api_bg.wasm'), {
   './bitbox_api_bg.js': library,
   './webhid.js': webhid,
 });
-library.__wbg_set_wasm(instance.exports);
+library.__wbg_set_wasm(instance.exports);`,
+};
 
+const SCRIPT = `
 let device;
 let closed = 0;
 const outcomes = [];
@@ -96,17 +123,18 @@ export const bytes = (text: string): { bytes: number[] } => ({ bytes: [...Buffer
 export class BitBox02Page {
   private constructor(private readonly page: Page) {}
 
-  /** Opens the page of the harness; `installBitBox02Hid` comes first. */
-  static async open(page: Page): Promise<BitBox02Page> {
+  /** Opens the page of the harness with `library`; `installBitBox02Hid` comes first. */
+  static async open(page: Page, library: Library = '@bitboxswiss/bitbox-api'): Promise<BitBox02Page> {
     await page.route(`${ORIGIN}/**`, async (route) => {
       const name = path.basename(new URL(route.request().url()).pathname);
       if (name === 'bitbox02-harness') {
         await route.fulfill({
           contentType: 'text/html',
-          body: `<!doctype html><title>BitBox02</title><script type="module">${SCRIPT}</script>`,
+          body: `<!doctype html><title>BitBox02</title><script type="module">${LOAD[library]}${SCRIPT}</script>`,
         });
       } else if (FILES[name]) {
-        await route.fulfill({ contentType: FILES[name], body: fs.readFileSync(path.join(LIBRARY, name)) });
+        const { contentType, body } = FILES[name];
+        await route.fulfill({ contentType, body: await body() });
       } else {
         await route.fulfill({ status: 404, body: '' });
       }

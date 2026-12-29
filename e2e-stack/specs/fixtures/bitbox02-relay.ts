@@ -40,6 +40,11 @@ export class BitBox02Relay {
   private held: Buffer[] = [];
   private heldWaiters: (() => void)[] = [];
 
+  /** Whether a page has the device open. */
+  get connected(): boolean {
+    return this.owner !== undefined;
+  }
+
   /** Reports passed to the device since the relay exists. */
   passed = 0;
 

@@ -2677,8 +2677,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **The BitBox02 full-stack cases run the maker's firmware simulators, and replace the USB cable, the browser's WebHID
   and the user of the device.** The BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts` connects the app's own
   `/wallet/hardware`; `e2e-stack/specs/bitbox02-simulator.spec.ts` shows on a page of the harness
-  (`e2e-stack/specs/fixtures/bitbox02-page.ts`, `bitbox-api` in the app's version) what the device and the library do
-  where the app has no code yet, as `docs/own-key-wallets.md`, section 8.2, asks.
+  (`e2e-stack/specs/fixtures/bitbox02-page.ts`) what the device and the maker's library do where the app has no code
+  yet, as `docs/own-key-wallets.md`, section 8.2, asks.
+  - _Library._ The app's page uses `bitbox-api` 0.13.0. The page of the harness runs the proofs on
+    `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor, bundled in the test process. One case, "limit of bitbox-api
+    0.13.0", loads the older library there: it shows that a page cannot close the connection while a request waits, and
+    turns red once that library can. It proves nothing of proof 11.
   - _Simulators._ A simulator is the device's firmware with a TCP socket in place of USB, published by the maker for
     linux/amd64; `e2e-stack/compose.yml` pins each by address and SHA-256. Four instances (`bitbox02-a` to `-d`) run
     9.29.0, the lowest firmware the wallet supports and the newest one with a published simulator, and `bitbox02-old`
@@ -2691,20 +2695,19 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Connection._ `e2e-stack/specs/fixtures/bitbox02-hid.ts` replaces `navigator.hid`, and
     `e2e-stack/specs/fixtures/bitbox02-relay.ts` passes its 64-byte reports between the page and one instance. The test
     plugs an instance in and out, and the relay holds a request back on its order, which stands for a device that waits
-    for its user. `bitbox-api`, the signer and the page above them are the product.
+    for its user. On the app's page, `bitbox-api`, the signer and the page above them are the product.
   - _Display._ The simulator writes each screen to its output, and the tests read it there
     (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
     the case.
   - _Machine._ On another architecture, such as the arm64 test VM and the arm64 runner of the full-stack workflow, the
     simulators run under emulation, which `e2e-stack/scripts/up.sh` registers where it is missing.
-  - _Red with `bitbox-api` 0.13.0._ The two cases of proof 11 in which the page closes the connection fail: the library
-    cannot close while a request is pending (`docs/own-key-wallets.md`, section 8.2, with the ways left).
 
-  A green run does not prove a USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two
-  pinned ones; the unlock of a locked device with its password, because a simulator is unlocked from its seeding on; the
-  time a person takes at the device, because the simulator answers at once; a refusal on the device,
-  because the simulator confirms every prompt (the case is `test.fixme`); that a hardware BitBox02 leaves the prompt of
-  a request the page gave up; or two BitBox02 plugged in at once.
+  A green run does not prove that the app's signer can give up a waiting request, because it uses the older library; a
+  USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two pinned ones; the unlock of a
+  locked device with its password, because a simulator is unlocked from its seeding on; the time a person takes at the
+  device, because the simulator answers at once; a refusal on the device, because the simulator confirms every prompt
+  (the case is `test.fixme`); that a hardware BitBox02 leaves the prompt of a request the page gave up; or two BitBox02
+  plugged in at once.
 
 - **`e2e-stack/specs/passkey-wallet.spec.ts`: Bitcoin Core stands in for the other wallet of "Open your wallet
   outside DFX".** The case gives the descriptors of the sheet to the harness's bitcoind, which plays the standard

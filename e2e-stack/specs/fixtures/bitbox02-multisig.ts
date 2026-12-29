@@ -29,7 +29,7 @@ export function multisigDescriptor(coin: Coin, keys: AccountKey[], chain: '<0;1>
   return withDescriptorChecksum(`wsh(sortedmulti(2,${written.join(',')}))`);
 }
 
-/** The account as `bitbox-api` takes it, with the keys in the given order, for the device that holds `own`. */
+/** The account as the maker's library takes it, with the keys in the given order, for the device that holds `own`. */
 export function multisigScriptConfig(keys: AccountKey[], own: AccountKey) {
   const ourXpubIndex = keys.findIndex(({ xpub }) => xpub === own.xpub);
   if (ourXpubIndex < 0) throw new Error('the device holds no key of the account');

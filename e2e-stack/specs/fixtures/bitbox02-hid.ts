@@ -1,7 +1,7 @@
 /**
  * `navigator.hid` with one BitBox02, whose reports go through the relay (fixtures/bitbox02-relay.ts) to a firmware
- * simulator. Everything above it is the product: `bitbox-api`, the signers of @dfx.swiss/wallet/hardware and the pages.
- * It behaves as a browser does where `bitbox-api` depends on it: an unplugged device is not listed, opening a device
+ * simulator. Everything above it is real: the maker's library, the signers of @dfx.swiss/wallet/hardware and the pages.
+ * It behaves as a browser does where the library depends on it: an unplugged device is not listed, opening a device
  * that is open rejects with `InvalidStateError`, pulling the cable closes the device and fires `disconnect` on
  * `navigator.hid`, closing the device itself fires nothing, and a device that is plugged in again is a new object, so
  * what still listens to the earlier one hears nothing of it.

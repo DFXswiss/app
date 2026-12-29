@@ -652,8 +652,9 @@ the running stack has no route to the download.
   the user who has not confirmed yet. One instance is connected at a time.
 - A simulator confirms every prompt by itself. `new Display('a')` (`specs/fixtures/bitbox02-simulators.ts`) reads the
   screens it showed.
-- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs `bitbox-api` alone, for what the app has no code for. Its
-  version in `package.json` is the one the app uses; change both together.
+- `BitBox02Page` (`specs/fixtures/bitbox02-page.ts`) runs a library of the maker alone, for what the app has no code for:
+  `@bitboxswiss/bitbox-api`, which `esbuild` bundles in the test process, or with `BitBox02Page.open(page, 'bitbox-api')`
+  the one the app uses. `package.json` pins both; the version of `bitbox-api` is the app's, so change these two together.
 
 What these cases replace and do not prove is in `docs/test-architecture.md`, "The BitBox02 full-stack cases run the
 maker's firmware simulators".

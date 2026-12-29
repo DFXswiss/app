@@ -5,11 +5,13 @@
     "test": "playwright test"
   },
   "dependencies": {
+    "@bitboxswiss/bitbox-api": "0.4.0",
     "@playwright/test": "1.56.0",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.10",
     "@types/qrcode": "1.5.5",
     "bitbox-api": "0.13.0",
+    "esbuild": "0.28.2",
     "ethers": "5.8.0",
     "jsqr": "1.4.0",
     "pg": "^8.13.1",

@@ -1,8 +1,9 @@
 /**
- * What a BitBox02 and `bitbox-api` do, shown with the maker's firmware simulators (compose.yml, bitbox02-*) before the
- * wallet builds on it: the proofs of docs/own-key-wallets.md, section 8.2, whose numbers the titles carry. The page is
- * one of the harness (fixtures/bitbox02-page.ts), because the app has no code for these functions yet. Proof 1 is the
- * BitBox02 case of hardware-wallet.spec.ts, on the app's own page.
+ * What a BitBox02 and the maker's library do, shown with the maker's firmware simulators (compose.yml, bitbox02-*)
+ * before the wallet builds on it: the proofs of docs/own-key-wallets.md, section 8.2, whose numbers the titles carry.
+ * The page is one of the harness (fixtures/bitbox02-page.ts), because the app has no code for these functions yet. The
+ * proofs run on `@bitboxswiss/bitbox-api`; the last case shows the limit of `bitbox-api`, which the signer uses today
+ * and on which proof 11 failed. Proof 1 is the BitBox02 case of hardware-wallet.spec.ts, on the app's own page.
  *
  * Owns no route. Every case prints what it saw as `proof <number>: …`, so the output of a run is the evidence.
  */
@@ -22,7 +23,7 @@ import {
   type AccountKey,
   type Coin,
 } from './fixtures/bitbox02-multisig';
-import { BitBox02Page, bytes } from './fixtures/bitbox02-page';
+import { BitBox02Page, bytes, type Library, type Outcome } from './fixtures/bitbox02-page';
 import type { BitBox02Relay } from './fixtures/bitbox02-relay';
 import type { Screen } from './fixtures/bitbox02-screens';
 import {
@@ -61,9 +62,9 @@ class Desk {
     readonly device: BitBox02Page,
   ) {}
 
-  static async open(page: Page): Promise<Desk> {
+  static async open(page: Page, library?: Library): Promise<Desk> {
     const relay = await installBitBox02Hid(page);
-    return new Desk(relay, await BitBox02Page.open(page));
+    return new Desk(relay, await BitBox02Page.open(page, library));
   }
 
   /** Connects the page to one simulator, as a person moves the one cable, and answers its display. */
@@ -103,6 +104,25 @@ class Desk {
   async register(coin: Coin, keys: AccountKey[], own: AccountKey, name = accountName(coin, keys)): Promise<void> {
     const config = multisigScriptConfig(keys, own);
     await this.device.call('btcRegisterScriptConfig', coin, config, multisigPath(coin), 'autoXpubTpub', name);
+  }
+
+  /**
+   * Asks the connected device to sign `message` and holds the request back, after `passing` requests of it went
+   * through: with none the device has not seen it, with one it has begun and cannot end.
+   */
+  async beginHeld(message: string, passing = 0): Promise<() => Promise<Outcome>> {
+    this.relay.hold(passing);
+    const passedBefore = this.relay.passed;
+    const outcome = await this.device.begin(
+      'btcSignMessage',
+      'rbtc',
+      { scriptConfig: { simpleType: 'p2wpkh' }, keypath: `m/84'/1'/0'/0/0` },
+      bytes(message),
+    );
+    await this.relay.requestHeld();
+    if (passing > 0) expect(this.relay.passed).toBeGreaterThan(passedBefore);
+    else expect(this.relay.passed).toBe(passedBefore);
+    return outcome;
   }
 }
 
@@ -286,14 +306,7 @@ test.describe('A BitBox02 firmware simulator', () => {
     const message = proofMessage(multisigDescriptor('rbtc', await desk.accountKeys('rbtc')));
     await desk.connect('a');
     await display.shown();
-    desk.relay.hold();
-    const outcome = await desk.device.begin(
-      'btcSignMessage',
-      'rbtc',
-      { scriptConfig: { simpleType: 'p2wpkh' }, keypath: `m/84'/1'/0'/0/0` },
-      bytes(message),
-    );
-    await desk.relay.requestHeld();
+    const outcome = await desk.beginHeld(message);
     // Longer than the minute section 6.3 of docs/own-key-wallets.md plans as the confirmation lifetime of these stacks
     // (API-15). Today a confirmation lives five minutes there, which this hold does not reach.
     await new Promise((resolve) => setTimeout(resolve, 70_000));
@@ -345,21 +358,12 @@ test.describe('A BitBox02 firmware simulator', () => {
         const fingerprint = await desk.device.call<string>('rootFingerprint');
         const message = proofMessage(multisigDescriptor('rbtc', [await desk.accountKey('rbtc')]));
         await display.shown();
-        desk.relay.hold(passing);
-        const passedBefore = desk.relay.passed;
-        const outcome = await desk.device.begin(
-          'btcSignMessage',
-          'rbtc',
-          { scriptConfig: { simpleType: 'p2wpkh' }, keypath: `m/84'/1'/0'/0/0` },
-          bytes(message),
-        );
-        await desk.relay.requestHeld();
-        // The device has begun exactly when reports of the request reached it.
-        if (passing > 0) expect(desk.relay.passed).toBeGreaterThan(passedBefore);
-        else expect(desk.relay.passed).toBe(passedBefore);
+        const outcome = await desk.beginHeld(message, passing);
         if (how === 'unplugged') desk.relay.unplug();
         else await desk.device.call('close');
         await expect.poll(() => desk.device.closed()).toBe(1);
+        // The relay has seen the end of the connection too, so releasing sends nothing of the request on.
+        await expect.poll(() => desk.relay.connected).toBe(false);
         desk.relay.release();
         const shownBefore = await display.shown();
 
@@ -374,9 +378,33 @@ test.describe('A BitBox02 firmware simulator', () => {
         expect(await outcome()).toBe('waiting');
         expect(bodies(shownAfter).filter((body) => body.includes(message))).toEqual([]);
         if (passing === 0) expect(shownBefore).toEqual([]);
-        // `bitbox-api` does not reset the firmware's session on a new connection.
+        // The library does not reset the firmware's session on a new connection.
         expect(opcodes).not.toContain(SESSION_RESET);
       });
     }
   }
+});
+
+test("limit of bitbox-api 0.13.0, not proof 11: today's library cannot close the connection while a request waits", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const desk = await Desk.open(page, 'bitbox-api');
+  await desk.connect('a');
+  const outcome = await desk.beginHeld(proofMessage(multisigDescriptor('rbtc', [await desk.accountKey('rbtc')])), 1);
+  const refusal = (work: Promise<unknown>) => work.then(() => 'none', String);
+  const seen = {
+    close: await refusal(desk.device.call('close')),
+    reconnect: await refusal(desk.device.connect()),
+    deviceOpen: desk.relay.connected,
+    closeCallbacks: await desk.device.closed(),
+    abandoned: await outcome(),
+  };
+  console.log(`limit of bitbox-api 0.13.0: ${JSON.stringify(seen)}`);
+  expect(seen.close).toContain('recursive use of an object');
+  // The device is still open, so the page gets no new connection to it, and the library reports no end of the old one.
+  expect(seen.reconnect).toContain('could-not-open');
+  expect(seen.deviceOpen).toBe(true);
+  expect(seen.closeCallbacks).toBe(0);
+  expect(seen.abandoned).toBe('waiting');
 });
