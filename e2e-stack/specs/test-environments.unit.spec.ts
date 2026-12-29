@@ -33,6 +33,7 @@ import {
   checkEnvironmentSpecs,
   checkTestEnvironments,
   checkTestLog,
+  CONNECT_ATTEMPT_MS,
   entryLine,
   environmentCheckedSpecs,
   errorDetail,
@@ -1136,6 +1137,16 @@ test.describe('the run and its log', () => {
       `${errorDetail(connect)}; the guard took it at 2026-12-29T01:53:16.407Z and failed it after 1003 ms at redirect 2: ` +
         'no connection open, request not sent, no answer had arrived',
     );
+  });
+
+  test("the guard's client gives each address time for three lost SYNs, far more than Node's own attempt time", () => {
+    // The kernel sends a lost SYN again after 1 s and keeps resending it (Linux 6.8 at 1, 2, 3, 4, 5 and 7 s, older
+    // kernels at 1, 3 and 7 s): an attempt that ends before that fails a connection a browser would get. Node's default
+    // (250 ms on the checker) did so on dev.
+    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(7_000);
+    expect(CONNECT_ATTEMPT_MS).toBeGreaterThan(net.getDefaultAutoSelectFamilyAttemptTimeout());
+    // Two IPv4 addresses (as dev's names have) cut at this time still fail within the guard's 30 s for a request.
+    expect(2 * CONNECT_ATTEMPT_MS).toBeLessThan(30_000);
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {

@@ -87,6 +87,7 @@ import {
 import {
   allowedEntry,
   blockedReason,
+  CONNECT_ATTEMPT_MS,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
@@ -506,9 +507,17 @@ function passOn(
     let sent: number | null = null;
     const limit = requestLimitMs();
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
-    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass.
+    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass. Each
+    // address of the name gets CONNECT_ATTEMPT_MS to connect, so a lost SYN is sent again instead of the attempt ending.
+    const options = {
+      method,
+      headers,
+      agent: false,
+      timeout: limit,
+      autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+    };
     const outgoing = NODE_GUARD.allow(() =>
-      client.request(target, { method, headers, agent: false, timeout: limit }, (response) => {
+      client.request(target, options, (response) => {
         const first = performance.now();
         state.status = response.statusCode ?? 0;
         const chunks: Buffer[] = [];
