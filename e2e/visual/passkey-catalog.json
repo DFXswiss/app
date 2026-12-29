@@ -3123,6 +3123,18 @@
       "description": "Lightning payment to a Spark address: amount required, sats only while wallet-api names no price"
     },
     {
+      "id": "lightning-address-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-preparing",
+      "description": "A payment to a Spark address while it is prepared: the address and the entered sats as values, fee, total and offer time as grey bars, no expiry row, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-address-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-preparing-long",
+      "description": "The same after about ten seconds of preparing: This is taking longer than usual. Nothing has been sent."
+    },
+    {
       "id": "lightning-preparing",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-preparing",
@@ -3294,6 +3306,30 @@
       "id": "lightning-sending-long",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-check-stored",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-stored",
+      "description": "Check again follows a confirmed payment whose stored fee differs from the confirmed one: the receiver and the stored amount and fee, the total as a grey bar, Sending… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-check-stored-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-stored-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-check-stored",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-check-stored",
+      "description": "Check again follows a confirmed scan to pay whose stored fee differs from the confirmed one: the checked merchant details, the stored amount and fee, the total as a grey bar, Paying … in the place of the confirm button"
+    },
+    {
+      "id": "scan-check-stored-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-check-stored-long",
       "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {

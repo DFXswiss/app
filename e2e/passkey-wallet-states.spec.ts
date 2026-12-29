@@ -3927,6 +3927,8 @@ interface SparkFixture {
         // After the yes wallet-api closes the send for a new confirmation (`transaction-confirmation-restart`); the
         // payment the view starts again stays in preparation.
         restartHold?: boolean;
+        // The result names this fee as stored by wallet-api instead of the confirmed one.
+        storedFee?: number;
       };
   // The device's own requests of a third-party Lightning address (owner decision D2, window.__dfxHandbookSparkLnurl):
   // the pay request answers and the invoice of the entered amount follows ('answers'), or the server cannot be asked
@@ -4204,7 +4206,7 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
         if (outcome === undefined) return new Promise(() => undefined);
         const notPaid = outcome === 'failed' || outcome === 'refused' || outcome === 'expired';
         return {
-          send: { id: sendId, amountSat, feeSat, errorCode: mode.errorCode ?? null },
+          send: { id: sendId, amountSat, feeSat: mode.storedFee ?? feeSat, errorCode: mode.errorCode ?? null },
           outcome,
           final: notPaid || outcome === 'published',
           mayPayAgain: notPaid,
@@ -4986,6 +4988,31 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-address.png');
   });
 
+  // A payment to a Spark address while it is prepared: the address and the entered sats as values, fee, total and offer
+  // time as grey bars and no expiry row (a Spark address names none); after about ten seconds the long line.
+  for (const long of [false, true]) {
+    test(`says that a payment to a Spark address is being prepared${long ? ', after ten seconds' : ''}`, async ({
+      page,
+    }) => {
+      if (long) await page.clock.install();
+      const view = await openLightning(page, { ...SPARK_RUNNING, send: 'hold' }, LN_ADDRESS);
+      await view.getByLabel('Amount (sats)').fill('1000');
+      await view.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+      const payment = page.getByTestId('passkey-spark-send-payment');
+      await expect(payment.locator('dt')).toHaveText(['To', 'Amount', 'Network fee', 'Total', 'Offer valid until']);
+      await expect(payment.getByText('1000 sats', { exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+      if (long) {
+        await page.clock.runFor(10_000);
+        await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText(
+          'This is taking longer than usual. Nothing has been sent.',
+        );
+      }
+      await shot(page, `passkey-lightning-address-preparing${long ? '-long' : ''}.png`);
+    });
+  }
+
   // The steady screen: the payment keeps its place from the first known fact, what is not known yet is a grey bar, and
   // the progress stands where the confirm button will be.
   test('says that the payment is being prepared, on the screen of the payment', async ({ page }) => {
@@ -5043,6 +5070,36 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
     await shot(page, 'passkey-lightning-sending-long.png');
   });
+
+  // A confirmed payment whose result is not known yet and whose stored fee differs from the confirmed one, followed by
+  // Check again (the follow of the fixture never ends): the receiver and the stored amount and fee stand, the total is
+  // a grey bar and Sending… stands in the place of the confirm button; after about ten seconds the long line.
+  for (const long of [false, true]) {
+    test(`shows the stored figures without a total while Check again follows a payment${long ? ' after ten seconds' : ''}`, async ({
+      page,
+    }) => {
+      if (long) await page.clock.install();
+      const view = await startLightning(page, {
+        ...SPARK_RUNNING,
+        send: { prepared: 'sats', outcome: 'unknown', storedFee: 15 },
+      });
+      await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+      const done = page.getByTestId('passkey-spark-send-done');
+      await expect(done).toHaveAttribute('data-outcome', 'unknown');
+      await done.getByRole('button', { name: 'Check again', exact: true }).click();
+      const payment = page.getByTestId('passkey-spark-send-payment');
+      await expect(payment.getByTestId('passkey-spark-send-sending')).toHaveText('Sending…');
+      await expect(payment.getByText('21000 sats', { exact: true })).toBeVisible();
+      await expect(payment.getByText('15 sats', { exact: true })).toBeVisible();
+      await expect(payment.getByText('21012 sats', { exact: true })).toHaveCount(0);
+      await expect(payment.getByTestId('passkey-spark-unknown').first()).toBeVisible();
+      if (long) {
+        await page.clock.runFor(10_000);
+        await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+      }
+      await shot(page, `passkey-lightning-check-stored${long ? '-long' : ''}.png`);
+    });
+  }
 
   // wallet-api closes the confirmed send for a new confirmation and the view starts it again at once (the package's
   // retrySend sets `checking` in the same call, so its restart line is never held): the wait is the preparing screen,
@@ -5692,6 +5749,36 @@ test.describe('Passkey scan to pay states', () => {
       await page.clock.runFor(10_000);
       await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
       await shot(page, `passkey-scan-${name}-long.png`);
+    });
+  }
+
+  // A confirmed scan to pay whose result is not known yet and whose stored fee differs from the confirmed one, followed
+  // by Check again (the follow of the fixture never ends): the checked merchant details, the stored amount and fee and
+  // the total as a grey bar, Paying … in the place of the confirm button; after about ten seconds the long line.
+  for (const long of [false, true]) {
+    test(`keeps the merchant layout with the stored figures while Check again follows${long ? ' after ten seconds' : ''}`, async ({
+      page,
+    }) => {
+      await page.clock.install({ time: new Date('2026-12-01T10:05:55.000Z') });
+      const view = await openLightning(
+        page,
+        { ...SPARK_RUNNING, send: { prepared: 'sats', outcome: 'unknown', storedFee: 15 } },
+        SCAN_PAY_LINK,
+        { lnurl: { create: confirmLookup } },
+      );
+      await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+      const done = page.getByTestId('passkey-spark-send-done');
+      await expect(done).toHaveAttribute('data-outcome', 'unknown');
+      await done.getByRole('button', { name: 'Check again', exact: true }).click();
+      const paying = page.getByTestId('passkey-spark-merchant-paying');
+      await expect(paying.getByTestId('passkey-spark-send-sending')).toContainText('Paying');
+      await expect(paying.getByText('15 sats', { exact: true })).toBeVisible();
+      await expect(paying.getByText('21012 sats', { exact: true })).toHaveCount(0);
+      if (long) {
+        await page.clock.runFor(10_000);
+        await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+      }
+      await shot(page, `passkey-scan-check-stored${long ? '-long' : ''}.png`);
     });
   }
 

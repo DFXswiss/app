@@ -1097,7 +1097,9 @@ Werte, die das Gerät genau so signiert; im Endstatus Betrag und Gebühr, wie wa
 hat, und den bestätigten Gesamtbetrag nur, solange beide gleich den bestätigten sind. Die App rechnet nichts um. Den
 Fortschritt zeigt die Seite an der Stelle von **Confirm and send**: ein Drehsymbol mit dem Text der Stufe
 (**Preparing the payment…**, **Confirm with your passkey…**, **Exchanging sats with the service provider…**,
-**Sending…**), als Status angesagt. Ein E-Mail-Konto bekommt dieselbe Seite; an der Stelle von **Confirm with your
+**Sending…**), als Status angesagt. Die Sätze, die erst der Schritt der Bestätigung über der Schaltfläche zeigt (Passkey,
+Wallet-Passwort, Tausch), können die Schaltfläche gegenüber dem Fortschritt der Vorbereitung noch nach unten
+verschieben; nach deiner Bestätigung behalten sie ihren Platz. Ein E-Mail-Konto bekommt dieselbe Seite; an der Stelle von **Confirm with your
 passkey…** steht dort **Enter the password of your wallet to confirm this payment.**, während der Passwortdialog
 offen ist. Die Schaltfläche selbst erscheint im Schritt der Bestätigung und bleibt deaktiviert,
 solange Betrag, Gebühr oder Gesamtbetrag fehlt oder, bei einer Abfrage oder einer vom Gerät geholten Rechnung, das Gerät
