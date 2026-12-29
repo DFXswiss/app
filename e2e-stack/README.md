@@ -945,8 +945,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   `route-wait:` to stderr with the count and the time. The shared context of the run's wallet, whose page keeps
   polling between tests, waits the same way once before it closes (at the end of the worker, or when the wallet is
   lost).
-- A request the guard takes but cannot answer is aborted in the browser, `failed` (or `timedout` at a limit of the
-  guard), and the browser reports it as `net::ERR_FAILED`: the guard's own client in Node sends every allowed request,
+- A request the guard takes but cannot answer is aborted in the browser, `failed` (the browser reports
+  `net::ERR_FAILED`) or, at a limit of the guard, `timedout` (`net::ERR_TIMED_OUT`): the guard's own client in Node sends every allowed request,
   so the browser's network stack never opens a connection for it and cannot say why. The guard's line of that request
   says it (`unansweredRecord`): the error with Node's code, system call and causes (`aborted (code ECONNRESET)`, a
   body it could not decode with its encoding and size), when the guard took the request (`start`, read before the
@@ -972,7 +972,8 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
 - The log is JSON lines on stdout, also for a passed run: one line for the run (id, environment, start, end,
   duration, result, app and API version), one per test (with its `topic`: area, group, label, order), per test step, per request (method, address, status, size,
   start, connection, waiting for the first byte, download and total time; `null` where nobody measured it; `slow`
-  above 100 ms) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
+  above 100 ms; a server's answer time only in a line of timing `guard`, while a failed or timed-out line of timing
+  `total-only` counts the guard's whole handling of the request) and per console error or warning. Tokens, cookies, authorization headers and sensitive query values are
   removed first. An incomplete log fails the run. A failed test keeps its screenshot in
   `environment-results/<environment>/`; no trace is recorded (with its recording on, a page on dev stopped answering
   after a navigation). A blocked error report of the app (`POST /v1/log/clientError`) names in its line what the app
