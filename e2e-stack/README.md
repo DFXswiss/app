@@ -506,7 +506,7 @@ the harness" there).
 ### The wallet networks wallet-api offers
 
 `specs/passkey-wallet-networks.spec.ts` (loc build, wallet-api's `loc` profile: one network on Mainnet) and
-`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: several networks per mode) read `networks` of
+`specs/passkey-wallet-networks-dev.spec.ts` (DEV build: the networks of each mode) read `networks` of
 GET /v1/wallet/config from the answer the app loads and check the desk, Receive, Send and links against it. They need
 a wallet-api that serves `networks` (DFXswiss/wallet-api#233).
 
