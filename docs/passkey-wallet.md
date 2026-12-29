@@ -1083,8 +1083,9 @@ gescannten Text noch einmal, bevor es etwas anlegt. Scheitert die Zielprüfung, 
 als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst; jede so abgelehnte Rechnung
 bereitet sie, solange die Seite offen ist, erst nach einer passenden Antwort wieder vor. Ist Lightning
 beim Eintreffen der Antwort nicht mehr verfügbar, bricht sie die Zahlung ebenso ab. Bestätigen kannst du erst, wenn
-beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg; nur die Bestätigung verlangt das
-Wallet-Passwort statt des Passkeys. Ein BIP-21-Code mit Bitcoin-Adresse, bei dem wallet-api entscheidet, welcher Teil
+beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg und
+bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail und Passwort ebenso, es bestätigt mit seinem
+Wallet-Passwort. Ein BIP-21-Code mit Bitcoin-Adresse, bei dem wallet-api entscheidet, welcher Teil
 bezahlt wird, eine Spark-Adresse, ein LNURL, eine Lightning-Adresse und eine Rechnung ohne Betrag warten wie bisher auf
 die Zielprüfung. Das installierte `@dfx.swiss/react` 2.0.0-beta.15 hat `cancelSend` noch nicht (DFXswiss/packages#430): Bis dahin beginnt das Vorbereiten
 auch bei festem Betrag erst mit **Continue**. Fehlt der Betrag, gibst du ihn ein, und das Vorbereiten beginnt erst mit
