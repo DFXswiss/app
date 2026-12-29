@@ -467,7 +467,7 @@ from the checkout every time; there is no prebuilt image of them.
   address outside the wallet and what arrived there.
 - `fixtures/wallet-api.ts`: queries wallet-api's database (`walletDb`, `walletAccountOfCredential`,
   `registeredAddresses`, `outgoingTransactions`), waits for the sync service (`waitForChainTip`,
-  `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
+  `waitForConfirmedCoin`, `waitForAccountSynced`, `waitForSyncJobSuccess`, `waitForSyncJobError`), and switches the outside world:
   `whileWalletApiUnreachable(run)` makes front-api's connection to wallet-api fail for the duration of
   `run` (the browser gets front-api's 503 `wallet-api unavailable`), and
   `whilePriceSource('error' | 'malformed' | 'rate-limited', run)` changes the price source's answer
@@ -486,7 +486,9 @@ visible again. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with
-`waitForAccountSynced` before it sends.
+`waitForAccountSynced` before it sends. Neither that nor `waitForChainTip` says that a payment to the wallet is
+stored: the sync service writes the tip and the coins apart. The sell page reads the balance only once, when it
+opens, so a case that sells pays the wallet with `payForSale` (`fixtures/wallet-sell.ts`), which waits for the coin.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
 starting state; it does not write wallet-api's tables. Four exceptions: the case with a failing price source
