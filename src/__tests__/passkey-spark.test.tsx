@@ -330,6 +330,43 @@ describe('PasskeySparkScope', () => {
     });
   });
 
+  // The payment of a scanned invoice beside that check (passkey-spark-ahead.test.tsx holds its cases).
+  it('gives the send page the start of a payment through the wallet as it is now, and takes it away with the wallet', async () => {
+    mockSparkSession.mockReturnValue(device());
+    const ref: { current: ((scanned: string) => (() => void) | undefined) | undefined } = { current: undefined };
+    const invoice =
+      'lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh';
+    const send = jest.fn(() => Promise.resolve());
+    const cancelSend = jest.fn();
+    const walletAt = (stage: string) => ({
+      ...walletState(),
+      send,
+      cancelSend,
+      resetSend: jest.fn(),
+      sending: { stage },
+    });
+    const ahead = (open: OpenPasskey) => (
+      <PasskeySparkScope open={open} config={SPARK_ON} aheadRef={ref}>
+        <Probe />
+      </PasskeySparkScope>
+    );
+    mockUseSparkWallet.mockReturnValue(walletAt('following'));
+    const view = render(ahead(passkey()));
+    await settle();
+    expect(ref.current?.(invoice)).toBeUndefined();
+
+    mockUseSparkWallet.mockReturnValue(walletAt('idle'));
+    view.rerender(ahead(passkey()));
+    await settle();
+    ref.current?.(invoice)?.();
+    expect(send).toHaveBeenCalledWith({ destination: invoice, scanned: invoice });
+    expect(cancelSend).toHaveBeenCalledTimes(1);
+
+    view.rerender(ahead(passkey({ keys: undefined })));
+    await settle();
+    expect(ref.current).toBeUndefined();
+  });
+
   it('closes the session when the desk unmounts', async () => {
     const session = device();
     mockSparkSession.mockReturnValue(session);

@@ -2117,10 +2117,12 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   origin (`LNURL_LOCAL_ORIGINS`); that a deployed wallet-api lists its own host is wallet-api's own unit test. A DFX payment link
   paid over Lightning is not here: the DFX API of the harness issues no Lightning invoice for a payment link (that needs a change of the private DFX API for its local environment); the lookup view of a paid
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
-  Case 11 proves that a payment with a fixed amount starts by itself, that wallet-api closes it unsigned when it is left
-  while preparing or at the offer, and that the same invoice, scanned again while that close is still on its way, is
-  paid by a send of its own. It holds the device's own requests in the browser for that (the reads of the send, then its
-  refusal) and lets them go on unchanged. A new scan while the left payment is still being prepared is not here
+  Case 11 proves that the payment of an invoice with an amount starts by itself beside the destination check and shows
+  nothing before its answer, that wallet-api closes it unsigned when it is left while preparing or at the offer, and
+  that the same invoice, scanned again while that close is still on its way, is paid by a send of its own. It holds the
+  device's own requests in the browser for that (the check, the reads of the send, then its refusal) and lets them go on
+  unchanged. That a check that fails, refuses or names something else cancels the payment is covered in
+  `src/__tests__/passkey-spark-ahead.test.tsx`. A new scan while the left payment is still being prepared is not here
   (`src/__tests__/passkey-spark-send-back.test.tsx`). The case is skipped while the pinned wallet package has no
   `cancelSend` (DFXswiss/packages#430, the constant `CANCEL_SEND` of the spec); case 12 then proves that such a scan
   creates nothing before Continue. With the wrong value of the constant one of the two fails.

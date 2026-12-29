@@ -26,6 +26,7 @@ import { fiatKey, type WalletCurrency } from './passkey-price';
 import { NETWORK_UNAVAILABLE } from './passkey-network-receive';
 import { sparkNetworkFor, sparkStatusText, usePasskeySpark } from './passkey-spark';
 import { bindScannedDestination, DESTINATION_NOT_SCANNED, scannedReceiver } from './passkey-scanned-destination';
+import { sparkSendStartedAhead, type CancellingWallet } from './passkey-spark-ahead';
 import PasskeySparkDeviceLnurl, { type SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import PasskeySparkLookup, { SPARK_LOOKUP_LOOKING, sparkLookupKind, type SparkLookups } from './passkey-spark-lookup';
 import { PasskeySparkMerchantConfirm, SparkMerchantStatus } from './passkey-spark-merchant';
@@ -96,6 +97,11 @@ const confirmedIds = new Set<string>();
 // by itself once per scan. The set outlives the view, so neither a second render, a second mount (StrictMode, a session
 // that paused) nor a failed preparation starts one again; the same code scanned again is a new answer.
 let startedScans = new WeakSet<WalletDestination>();
+
+// Whether the payment of a scan was started: by its view, or by the send page beside the destination check.
+function scanStarted(scan: WalletDestination): boolean {
+  return startedScans.has(scan) || sparkSendStartedAhead(scan);
+}
 
 // Forgets every mark (each test starts without the confirmed sends and the started scans of another).
 export function forgetSparkSendConfirmations(): void {
@@ -324,10 +330,6 @@ function SparkSwap({ sats, fiat }: { sats: number; fiat?: SendFiat }): JSX.Eleme
 // was just started still shows as `idle` until the next render, and with no send at all `cancelSend` does nothing.
 const CANCELLABLE_STAGES: readonly string[] = ['idle', 'checking', 'preparing', 'confirming'];
 
-// `cancelSend` of useSparkWallet: ends a send before the yes, frees the page at once and closes the send unsigned once
-// it is prepared. Optional while a release of @dfx.swiss/react without it is installed.
-type CancellingWallet = SparkWalletInterface & { cancelSend?: () => void };
-
 // The scanned text of `destination`, while its answer is the one the Spark wallet checked last.
 function scannedTextOf(wallet: SparkWalletInterface, destination: WalletDestination | undefined): string | undefined {
   const checked = wallet.destination;
@@ -356,9 +358,9 @@ function cancelSendOfView(
 export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
   const { translate } = useSettingsContext();
   const spark = usePasskeySpark();
-  // Whether this view started the send the wallet is on (SparkSendFlow); kept here, since the flow is not mounted while
-  // the session pauses.
-  const ownSend = useRef(false);
+  // Whether this view started the send the wallet is on (SparkSendFlow), or the send page did for its scan beside the
+  // destination check; kept here, since the flow is not mounted while the session pauses.
+  const ownSend = useRef(props.destination !== undefined && sparkSendStartedAhead(props.destination));
   // However the view is left (its Back, the page header, Home, another page), a payment without the user's yes is
   // cancelled. A session that pauses keeps the view, and React's second mount in StrictMode is no leaving: it follows
   // before the promise does.
@@ -595,7 +597,7 @@ function SparkSendFlow({
   // A send the user confirmed that has ended is not cleared: its end is shown first (SparkEarlierEnd). Neither is the
   // end of this scan's own payment when the view opens again after the session paused.
   useEffect(() => {
-    if (destination && !startedScans.has(destination) && !sparkSendConfirmed(sending)) wallet.resetSend();
+    if (destination && !scanStarted(destination) && !sparkSendConfirmed(sending)) wallet.resetSend();
   }, []);
   useEffect(() => {
     if (!earlier || followedEarlier) return;
@@ -624,7 +626,8 @@ function SparkSendFlow({
     startSend(() => wallet.sendDestination(entered));
   };
   // A destination whose amount is fixed is prepared by itself, once per scan, as soon as the view shows it: the fee is
-  // there earlier, and nothing is signed before the user confirms the prepared amount, fee and total. A lookup asks its
+  // there earlier, and nothing is signed before the user confirms the prepared amount, fee and total. A scanned invoice
+  // with its own amount is started already, beside the destination check (passkey-spark-ahead.ts). A lookup asks its
   // server first, and an amount to enter waits for Continue. So does every payment with a package that cannot cancel:
   // what starts by itself must end when the view is left.
   const prepares =
@@ -635,9 +638,9 @@ function SparkSendFlow({
     scannedNow !== undefined &&
     !read.refused &&
     sending.stage === 'idle' &&
-    !startedScans.has(destination);
+    !scanStarted(destination);
   useEffect(() => {
-    if (prepares && !startedScans.has(destination)) pay(destination, {});
+    if (prepares && !scanStarted(destination)) pay(destination, {});
   }, [prepares, destination]);
 
   useEffect(() => {

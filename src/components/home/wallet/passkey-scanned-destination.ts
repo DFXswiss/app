@@ -1,5 +1,9 @@
 import type { WalletDestination } from '@dfx.swiss/core';
-import { bindSparkScannedDestination, type SparkBoundDestination } from '@dfx.swiss/wallet';
+import {
+  bindSparkScannedDestination,
+  readSparkScannedDestination,
+  type SparkBoundDestination,
+} from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import { PASSKEY_ERROR_DESTINATION_NOT_SCANNED } from './passkey-error-text';
 import { walletEnvForHost } from './passkey-host';
@@ -28,6 +32,20 @@ export function bindScannedDestination(
     env: walletEnvForHost(window.location.hostname),
     ...(network ? { bitcoinNetwork: network } : {}),
   });
+}
+
+/**
+ * The BOLT11 invoice of a scanned text that is exactly an invoice with its own amount, as the package reads it on this
+ * device; undefined for everything else (a BIP-21 code, a Spark address, an LNURL, an invoice without an amount, a text
+ * it cannot read).
+ */
+export function readScannedFixedInvoice(input: string): string | undefined {
+  try {
+    const read = readSparkScannedDestination(input, { env: walletEnvForHost(window.location.hostname) });
+    return read.kind === 'bolt11' && read.amountSats !== undefined ? read.invoice : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The receiver the device read, in full: the invoice, the Spark or Bitcoin address, or the Lightning address or link. */

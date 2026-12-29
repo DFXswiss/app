@@ -41,7 +41,7 @@
  *    build's own domain `dev.dfx.swiss` (compose.yml, wallet-sync-dev); the case is skipped only while the feature is off;
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
- * 11. an invoice with an amount is prepared by itself; left while it is prepared, its send is closed unsigned; left at
+ * 11. an invoice with an amount is prepared by itself, beside the destination check; left while it is prepared, its send is closed unsigned; left at
  *    the offer and scanned again while that close is still on its way, the same invoice is paid; skipped while the app's
  *    pinned wallet package cannot cancel (`CANCEL_SEND` below);
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
@@ -113,6 +113,7 @@ const CANCEL_SEND = false;
 const SIGNATURE = /^\/v1\/wallet\/spark\/send\/[^/]+\/signature$/;
 const CONFIRM = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm$/;
 const CONFIRM_BEGIN = /^\/v1\/wallet\/spark\/send\/[^/]+\/confirm\/begin$/;
+const DESTINATION = /^\/v1\/wallet\/destination$/;
 const SEND = /^\/v1\/wallet\/spark\/send\/[^/]+$/;
 const REFUSAL = /^\/v1\/wallet\/spark\/send\/[^/]+\/refusal$/;
 
@@ -692,13 +693,21 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     const sendsBefore = (await sparkSends(a.accountId)).length;
     const { invoice, receive } = await invoiceOfR(1_700, 'left and scanned again');
 
-    // The scan starts the preparation without Continue. The device's reads of the send are held, so it is still being
-    // prepared for the wallet when the view is left; once they go on, the device closes it unsigned.
+    // The scan starts the preparation without Continue, beside the destination check: wallet-api holds the send while the
+    // check is still held, and no payment is shown before its answer. The device's reads of the send are held too, so it
+    // is still being prepared for the wallet when the view is left; once they go on, the device closes it unsigned.
     const payment = page.getByTestId('passkey-spark-send-payment');
     const offer = page.getByTestId('passkey-spark-send-confirm');
     const preparation = await holdRequests(page, 'GET', SEND);
+    const check = await holdRequests(page, 'POST', DESTINATION);
     await showOnCamera(invoice);
     await scan(page);
+    await expect.poll(check.held, { timeout: 90_000 }).toBe(1);
+    await expect
+      .poll(async () => (await sparkSendsSince(a.accountId, sendsBefore)).length, { timeout: 60_000 })
+      .toBe(1);
+    await expect(payment.or(offer)).toHaveCount(0);
+    await check.release();
     await expect(payment).toBeVisible({ timeout: 90_000 });
     await expect.poll(preparation.held, { timeout: 60_000 }).toBeGreaterThan(0);
     await expect(offer).toHaveCount(0);

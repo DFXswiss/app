@@ -191,10 +191,13 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
 | `GET /v2/kyc/client/payments/summary` (the statistics of the company's payments) | the statistics of `/partner-dashboard` | as above                                                                                                                                         | as above; `e2e-stack/specs/partner-dashboard.spec.ts` then needs a case with the signal                                                                                                                      | DFXswiss/app#2477 |
 
 - **The Lightning send view of `/wallet/send` after a scan (its preparing screen) and the call that prepares the
-  payment, `POST /v1/wallet/spark/send`.** With a wallet package that has `cancelSend` (DFXswiss/packages#430) the view
-  sends the call by itself for a code with a fixed amount, after `POST /v1/wallet/destination` answered: the call pays
-  only the destination that answer checked, so the two cannot run side by side. Receiver and amount show with the first
-  answer; only the fee and the total wait for the preparation. Reason: the view needs a signed-in passkey wallet, a
+  payment, `POST /v1/wallet/spark/send`.** With a wallet package that has `cancelSend` (DFXswiss/packages#430) the send
+  page sends the call for a scanned invoice with its own amount side by side with `POST /v1/wallet/destination`: the
+  device reads the invoice in the scanned text itself. A check that fails, refuses or does not match cancels the
+  payment, and it can be confirmed only once both answers are there. For a code around an invoice or an address that
+  names the amount, and for an invoice whose check did not end well before, the view sends the call by itself after the
+  answer of the check. Receiver and amount show with the answer of the check; only the fee and the total wait for the
+  preparation. Reason: the view needs a signed-in passkey wallet, a
   scanned code and wallet-api's Spark service, which the stack of `scripts/response-times/measure.js` does not have; at
   a volume like production's only the full-stack harness delivers the figure, a heavy run the owner holds. Run that
   delivers the figure: a run of `full-stack-e2e.yml` on `develop` at a volume like production's that records these

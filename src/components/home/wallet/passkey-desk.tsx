@@ -129,6 +129,7 @@ import {
   sparkNetworkFor,
   sparkOn,
   type SparkDestinationCheck,
+  type SparkSendAhead,
 } from './passkey-spark';
 import PasskeySparkHistory from './passkey-spark-history';
 import { askSparkOpenSends, PasskeySparkOpenHint, sparkOpenSendsAsked } from './passkey-spark-open';
@@ -684,6 +685,7 @@ export default function PasskeyDesk({
   }, [page]);
   // The destination check of the Spark wallet, set by the Spark scope while Lightning is on.
   const sparkCheckRef = useRef<SparkDestinationCheck | undefined>(undefined);
+  const sparkAheadRef = useRef<SparkSendAhead | undefined>(undefined);
   const [account, setAccount] = useState<BitcoinAccount>();
   // Whether wallet-api offers the EUR and CHF balances (its switch fiatBalances in GET /v1/wallet/config), from the same
   // config answer as the families; the app has no switch of its own for them.
@@ -2524,6 +2526,8 @@ export default function PasskeyDesk({
                 walletApiRef.current.checkDestination({ input, blockchain: bitcoinBlockchain(network) })
             : undefined
         }
+        // A scanned invoice with its own amount is prepared beside that check, only while its network is offered.
+        prepareAhead={networkPolicy?.Lightning === true ? (scanned) => sparkAheadRef.current?.(scanned) : undefined}
         // Lightning needs wallet-api's spark family with the network Spark or Lightning; without it a Spark answer is
         // unsupported. A destination pays only on its own network (sparkNetworkFor): a Spark address needs Spark, an
         // invoice or LNURL needs Lightning; otherwise the page says that network is not available and pays nothing.
@@ -2589,7 +2593,7 @@ export default function PasskeyDesk({
   // The Spark session of the open wallet lives around both views, so it survives a change of page; with wallet-api's
   // spark family off the scope only renders the view.
   const withSpark = (view: JSX.Element): JSX.Element => (
-    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef}>
+    <PasskeySparkScope open={open} config={walletConfig} checkRef={sparkCheckRef} aheadRef={sparkAheadRef}>
       {view}
     </PasskeySparkScope>
   );

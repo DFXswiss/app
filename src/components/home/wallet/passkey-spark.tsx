@@ -18,6 +18,7 @@ import { bitcoinBlockchain } from './passkey-bitcoin';
 import { PASSKEY_ERROR_CLAIM_PENDING, PASSKEY_ERROR_CLAIM_TOO_LARGE } from './passkey-error-text';
 import { currencySymbol, fiatKey, type WalletCurrency } from './passkey-price';
 import type { OpenPasskey } from './passkey-session';
+import { startSparkSendAhead } from './passkey-spark-ahead';
 import type { SparkLnurlDevice } from './passkey-spark-device-lnurl';
 import type { SparkLookups } from './passkey-spark-lookup';
 import { createWalletClient, type SparkSessionConfig } from './wallet-client';
@@ -129,6 +130,11 @@ type UnlockedPasskey = OpenPasskey & { keys: KeyRing };
 export type SparkDestinationCheck = (input: string) => Promise<WalletDestination>;
 export type SparkDestinationCheckRef = MutableRefObject<SparkDestinationCheck | undefined>;
 
+// Starts the payment of a scanned invoice with its own amount beside that check (startSparkSendAhead); answers what
+// cancels it, or undefined when nothing was started.
+export type SparkSendAhead = (scanned: string) => (() => void) | undefined;
+export type SparkSendAheadRef = MutableRefObject<SparkSendAhead | undefined>;
+
 interface WaitingCheck {
   input: string;
   resolve: (destination: WalletDestination) => void;
@@ -142,11 +148,13 @@ function SparkLink({
   sparkNetwork,
   onChange,
   checkRef,
+  aheadRef,
 }: {
   open: UnlockedPasskey;
   sparkNetwork: unknown;
   onChange: (spark: PasskeySpark | undefined) => void;
   checkRef?: SparkDestinationCheckRef;
+  aheadRef?: SparkSendAheadRef;
 }): null {
   const [session, setSession] = useState<SparkWalletSession>();
   // The device's own requests of scan to pay for a third-party server (owner decision D2), for the same config.
@@ -219,6 +227,17 @@ function SparkLink({
     else asked.reject(destination);
   }, [destination]);
 
+  // The send page's start of a payment beside that check, through the same wallet as it is now.
+  const latestWallet = useRef(wallet);
+  latestWallet.current = wallet;
+  useEffect(() => {
+    if (!aheadRef) return undefined;
+    aheadRef.current = (scanned) => startSparkSendAhead(latestWallet.current, scanned);
+    return () => {
+      aheadRef.current = undefined;
+    };
+  }, [aheadRef]);
+
   // The lookup routes of scan to pay, with the session of this wallet (GET and POST /v1/wallet/lnurl/lookups).
   const { createLnurlLookup, getLnurlLookup, renewLnurlLookup } = useWalletApi(token);
   const confirmation = sparkConfirmationOf(open);
@@ -247,12 +266,15 @@ export function PasskeySparkScope({
   open,
   config,
   checkRef,
+  aheadRef,
   children,
 }: {
   open: OpenPasskey;
   config?: SparkSessionConfig;
   // Receives the destination check of the Spark wallet while Lightning is on; undefined otherwise.
   checkRef?: SparkDestinationCheckRef;
+  // Receives, likewise, what starts the payment of a scanned invoice beside that check.
+  aheadRef?: SparkSendAheadRef;
   children: ReactNode;
 }): JSX.Element {
   const [spark, setSpark] = useState<PasskeySpark>();
@@ -265,6 +287,7 @@ export function PasskeySparkScope({
           sparkNetwork={config?.sparkNetwork}
           onChange={setSpark}
           checkRef={checkRef}
+          aheadRef={aheadRef}
         />
       ) : null}
       {children}
