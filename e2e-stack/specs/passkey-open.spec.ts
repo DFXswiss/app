@@ -112,6 +112,7 @@ import {
 } from './fixtures/passkey-wallet';
 import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
+import { IF_APP_SHELL } from './fixtures/switch-positions';
 import { setWalletApiReachable, walletDb } from './fixtures/wallet-api';
 import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
 
@@ -445,8 +446,9 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-open-profile-'));
       const { defaultBrowserType: _type, ...desktop } = devices['Desktop Chrome'];
       const launch = () => chromium.launchPersistentContext(profile, { ...desktop, args: [...HOSTED_RESOLVER_ARGS] });
+      let browser: BrowserContext | undefined;
       try {
-        let browser = await launch();
+        browser = await launch();
         await isolateContextFromExternalHosts(browser);
         const first = browser.pages()[0] ?? (await browser.newPage());
         await setOnOpen(browser, 'on');
@@ -466,8 +468,9 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         await restored.goto(`${origin}/wallet?lang=en`);
         await expectAsksForPasskey(restored, accountId, signIns);
         await signInWithPasskey(restored, kind, signIns);
-        await browser.close();
       } finally {
+        // A close that fails (the browser is gone already) must not replace the error of the case itself.
+        await browser?.close().catch(() => undefined);
         fs.rmSync(profile, { recursive: true, force: true });
       }
     });
@@ -577,7 +580,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
     // The installed app opened without a network: the app-shell worker (switch pwaAppShell) starts the app from its cache,
     // and wallet-api cannot be reached. Back online, the page sends the sign-out it held at the browser's online event,
     // before any sign-in.
-    test('the installed app opened offline shows the sign-in only; back online the sign-out follows', async ({
+    test(`${IF_APP_SHELL}the installed app opened offline shows the sign-in only; back online the sign-out follows`, async ({
       page,
       context,
     }) => {
