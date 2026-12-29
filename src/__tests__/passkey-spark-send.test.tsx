@@ -1238,14 +1238,18 @@ describe('PasskeySparkSend: a failed payment', () => {
       const view = await show(spark(restart()), invoice);
       rerender(view, spark(confirming()), invoice);
       // Every node the second end adds, also in a render the effect replaces at once.
-      const observer = new MutationObserver(() => undefined);
+      const added: Element[] = [];
+      const collect = (records: MutationRecord[]): void =>
+        records.forEach((record) =>
+          record.addedNodes.forEach((node) => {
+            if (node instanceof Element) added.push(node);
+          }),
+        );
+      const observer = new MutationObserver(collect);
       observer.observe(view.container, { childList: true, subtree: true });
       rerender(view, spark(restart()), invoice);
       await act(async () => undefined);
-      const added = observer
-        .takeRecords()
-        .flatMap((record) => Array.from(record.addedNodes))
-        .filter((node): node is Element => node instanceof Element);
+      collect(observer.takeRecords());
       observer.disconnect();
       const restartLine = '[data-testid="passkey-spark-send-restart"]';
       expect(added.some((node) => node.matches(restartLine) || node.querySelector(restartLine) !== null)).toBe(false);
