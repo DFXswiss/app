@@ -1172,12 +1172,15 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Received Bitcoin' })
       .filter({ hasText: '+0.0005 BTC' });
 
+    const streams = streamRequests.length;
     await payTo(address, 50_000);
     await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
     await mineBlocks(1);
     await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
 
     expect(loads).toBe(0);
+    // A stream opened again loads the data once by itself, so the open one must have brought both steps.
+    expect(streamRequests, 'no stream opened again since the payment').toHaveLength(streams);
   });
 
   it('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
