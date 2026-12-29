@@ -635,15 +635,14 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
 
   test('the end of a test waits until announced requests reached the route, at most its limit', async () => {
     // As the key pair test on dev: the test ends on /connect while the page announces the pictures of its tiles; the
-    // route's handler takes them a moment later. The wait ends as soon as none is waiting, and nothing is counted.
+    // route's handler takes them a moment later. The wait ends as soon as none is waiting, and nothing is counted. Its
+    // limit here is longer than this test may run, so only the routed requests can end it.
     const watch = new RouteWatch<{ name: string }>();
     const pictures = [{ name: 'metamask.svg' }, { name: 'rabby.svg' }];
     for (const picture of pictures) watch.seen(picture);
     expect(watch.waiting()).toEqual(pictures);
     setTimeout(() => pictures.forEach((picture) => watch.routed(picture)), 100);
-    const started = Date.now();
-    const settled = await untilRouted(watch, 2_000, 10);
-    expect(Date.now() - started).toBeLessThan(1_000);
+    const settled = await untilRouted(watch, 24 * 60 * 60_000, 10);
     expect(settled).toMatchObject({ announced: 2, left: 0 });
     expect(watch.waiting()).toEqual([]);
     expect(watch.take(true)).toEqual([]);
