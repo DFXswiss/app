@@ -1,6 +1,7 @@
 {
   "account.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "auth.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
+  "bitbox02-harness.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "buy-payment-chain.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "buy.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
   "chain-state.unit.spec.ts": { "ci": true, "dev": false, "stg": false, "prd": false },
