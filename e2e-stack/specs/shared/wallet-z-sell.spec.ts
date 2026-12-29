@@ -54,8 +54,12 @@ const SALE_FAILED = [
   'wallet-sell-load-failed',
 ];
 
-/** How long the sale page may take to show its form or a failure state, from the click on "To bank" or "Sell". */
-const SALE_OPEN_MS = 60_000;
+/**
+ * Until when, counted from the start of the test body, the sale page may take to reach /wallet/sell and show its form
+ * or a failure state: below the test timeout of 60 s (playwright.environments.config.ts), so a wait that runs out
+ * still fails with its own message and what failed on the page, not with Playwright's test timeout.
+ */
+const SALE_DEADLINE_MS = 50_000;
 
 test.describe('Passkey wallet: the sale for a new customer', () => {
   test(
@@ -67,6 +71,8 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       ],
     },
     async ({ runWallet }) => {
+      const deadline = Date.now() + SALE_DEADLINE_MS;
+      const left = (): number => Math.max(1, deadline - Date.now());
       // The wallet's own sale needs both switches: walletTradePages opens /wallet/sell from "To bank", walletSellFlow
       // shows the two steps there (fixtures/wallet-sell.ts, walletSellFlowOn). Without them the environment has no
       // sale to check: the test is skipped and never passes as a sale check.
@@ -146,13 +152,13 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
           throw new Error(`The sale did not open: ${step} (${first}). What failed on the page since Send: ${named()}.`);
         };
         await expect(page)
-          .toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: SALE_OPEN_MS })
+          .toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: left() })
           .catch(orNamed('the page did not reach /wallet/sell'));
 
         // The form, or a state that says it will not come: the test ends as soon as either shows.
         const failed = SALE_FAILED.map((id) => page.getByTestId(id)).reduce((all, state) => all.or(state));
         await expect(form.or(failed).first())
-          .toBeVisible({ timeout: SALE_OPEN_MS })
+          .toBeVisible({ timeout: left() })
           .catch(orNamed('/wallet/sell showed neither its form nor a failure state'));
         if (!(await form.isVisible())) {
           const shown: string[] = [];
