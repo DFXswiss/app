@@ -86,7 +86,7 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       // What went wrong on the page from Send on, for the message of a sale that does not open: answers of 4xx and 5xx
       // (method, path and the API's code, never a query or a body otherwise), loads that failed, and console errors,
       // which also name a load the browser failed without a request event (net::ERR_FAILED of a script).
-      const failures: string[] = [];
+      const failures: { line: string; code?: string }[] = [];
       const pathOf = (url: string): string => {
         try {
           const parsed = new URL(url);
@@ -99,27 +99,32 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
         const status = response.status();
         if (status < 400) return;
         const request = response.request();
-        const line = `${request.method()} ${pathOf(response.url())} answered ${status}`;
-        const index = failures.push(line) - 1;
+        const entry: { line: string; code?: string } = {
+          line: `${request.method()} ${pathOf(response.url())} answered ${status}`,
+        };
+        failures.push(entry);
         void response
           .json()
           .then((body: unknown) => {
             const code = (body as { code?: unknown } | null)?.code;
-            if (typeof code === 'string' || typeof code === 'number') failures[index] = `${line} ${code}`;
+            if (typeof code === 'string' || typeof code === 'number') entry.code = String(code);
           })
           .catch(() => undefined);
       };
       const onFailed = (request: Request): void => {
         const reason = request.failure()?.errorText ?? 'no answer';
-        failures.push(`${request.method()} ${pathOf(request.url())} failed: ${reason}`);
+        failures.push({ line: `${request.method()} ${pathOf(request.url())} failed: ${reason}` });
       };
       const onConsole = (message: ConsoleMessage): void => {
         if (message.type() !== 'error') return;
         const source = message.location().url;
-        failures.push(
-          `console error: ${redactText(message.text().split('\n')[0])}${source ? ` (${pathOf(source)})` : ''}`,
-        );
+        const text = redactText(message.text().split('\n')[0]);
+        failures.push({ line: `console error: ${text}${source ? ` (${pathOf(source)})` : ''}` });
       };
+      const named = (): string =>
+        failures.length > 0
+          ? failures.map(({ line, code }) => (code ? `${line} ${code}` : line)).join('; ')
+          : 'nothing the page reported';
       page.on('response', onResponse);
       page.on('requestfailed', onFailed);
       page.on('console', onConsole);
@@ -141,18 +146,14 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
         if (!(await form.isVisible())) {
           const shown: string[] = [];
           for (const id of SALE_FAILED) if (await page.getByTestId(id).isVisible()) shown.push(id);
-          const text = (
-            await failed
-              .first()
-              .innerText()
-              .catch(() => '')
-          )
-            .replace(/\s+/g, ' ')
-            .trim();
+          const notice = await failed
+            .first()
+            .innerText()
+            .catch(() => '');
+          const text = notice.replace(/\s+/g, ' ').trim();
           throw new Error(
             `The sale did not open: /wallet/sell shows ${shown.join(', ') || 'a failure state'} ("${text}") ` +
-              `instead of its form. What failed on the page since Send: ` +
-              `${failures.length > 0 ? failures.join('; ') : 'nothing the page reported'}.`,
+              `instead of its form. What failed on the page since Send: ${named()}.`,
           );
         }
       } finally {
