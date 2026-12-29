@@ -44,7 +44,8 @@ The device transport module is not wallet code. The wallet client rule allows th
 exports, and `src/__tests__/passkey-wallet-api-only.test.ts` checks that the module loads only the hardware signers of
 `@dfx.swiss/wallet` (`@dfx.swiss/wallet/hardware` and its subpaths `ledger`, `ledger-ble`, `trezor`, `bitbox02`) and
 its own files and uses no network global. The signers load their device SDK themselves (`@ledgerhq/hw-transport-*` with
-`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen.
+`ledger-bitcoin`, `@trezor/connect-web`, `bitbox-api`), each only when its device is chosen. npm marks `bitbox-api` as
+deprecated in favour of `@bitboxswiss/bitbox-api`; the signer uses `bitbox-api`.
 
 ## Device and platform
 
