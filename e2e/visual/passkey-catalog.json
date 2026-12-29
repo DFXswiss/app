@@ -3312,7 +3312,7 @@
       "id": "lightning-check-stored",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-stored",
-      "description": "Check again follows a confirmed payment whose stored fee differs from the confirmed one: the receiver and the stored amount and fee, the total as a grey bar, Sending… in the place of the confirm button"
+      "description": "Check again follows a confirmed payment whose stored fee differs from the confirmed one: the receiver and the stored amount and fee, the total as a grey bar, the expiry rows of the confirmed offer in their place, Sending… in the place of the confirm button"
     },
     {
       "id": "lightning-check-stored-long",
@@ -3331,6 +3331,30 @@
       "source": "src/components/home/wallet/passkey-spark-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-check-stored-long",
       "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-result-unknown",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-unknown",
+      "description": "A confirmed scan to pay whose result is not known yet, before Check again: the checked receiver under To, the amount and the fee wallet-api stored, no total, the state where the progress was"
+    },
+    {
+      "id": "scan-result-failed",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-failed",
+      "description": "A confirmed scan to pay that failed: the checked receiver under To, the amount and the fee wallet-api stored, no total, the failure where the progress was"
+    },
+    {
+      "id": "scan-result-refused",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-refused",
+      "description": "A confirmed scan to pay the receiver refused: the checked receiver under To, the amount and the fee wallet-api stored, no total, the refusal where the progress was"
+    },
+    {
+      "id": "scan-result-expired",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-result-expired",
+      "description": "A confirmed scan to pay whose invoice ran out: the checked receiver under To, the amount and the fee wallet-api stored, no total, the end where the progress was"
     },
     {
       "id": "lightning-check-following",
@@ -3354,6 +3378,18 @@
       "id": "lightning-restart-preparing-long",
       "source": "src/components/home/wallet/passkey-spark-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-address-restart-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-restart-preparing",
+      "description": "A confirmed payment to a Spark address, closed by wallet-api for a new confirmation and started again at once: the address and the entered sats, fee, total and offer time as grey bars, no expiry row, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-address-restart-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-restart-preparing-long",
       "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {

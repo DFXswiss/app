@@ -782,7 +782,9 @@ function SparkSendFlow({
   const stored = confirmed?.stored;
   // The value of the leaf swap in the display currency, asked only on the confirm step. After the yes the stages show
   // exactly the estimate the confirm step showed at the click, or none when it showed none: nothing is asked again.
-  const swapSats = sending.stage === 'confirming' ? sending.prepared.swapSats : undefined;
+  // Not while the view shows an earlier send or gets a new invoice instead of the confirm step.
+  const swapSats =
+    sending.stage === 'confirming' && !earlier && renewing === undefined ? sending.prepared.swapSats : undefined;
   const swapValue = useFiatValue(fiat, typeof swapSats === 'number' ? String(swapSats) : undefined);
 
   // The user's yes: the send is marked as confirmed before the hook's confirmSend runs in the same click (it opens the
@@ -873,10 +875,22 @@ function SparkSendFlow({
     </p>
   );
   // The rows of a prepared send: amount, fee and total only while all three are numbers of sats (`preparedShown`), what
-  // the user entered in fiat with wallet-api's price, and the expiries.
-  const preparedRows = (prepared: SparkWalletPreparedSend, to: SparkFact): [string, SparkFact][] => {
+  // the user entered in fiat with wallet-api's price, and the expiries. With `held` (the stored figures of a followed
+  // send that differ from the confirmed ones) amount and fee are the stored ones, a figure not stored and the total
+  // as not known yet.
+  const preparedRows = (
+    prepared: SparkWalletPreparedSend,
+    to: SparkFact,
+    held?: { amountSat: number | null; feeSat: number | null },
+  ): [string, SparkFact][] => {
     const rows: [string, SparkFact][] = [[t('To'), to]];
-    if (preparedShown(prepared)) {
+    if (held !== undefined) {
+      rows.push(
+        [t('Amount'), held.amountSat === null ? null : sats(held.amountSat)],
+        [t('Network fee'), held.feeSat === null ? null : sats(held.feeSat)],
+        [t('Total'), null],
+      );
+    } else if (preparedShown(prepared)) {
       rows.push(
         [t('Amount'), sats(prepared.amountSat)],
         [t('Network fee'), sats(prepared.feeSat)],
@@ -1565,21 +1579,14 @@ function SparkSendFlow({
       notices={renewedPlace}
       headline={confirmedNow !== undefined && stored === undefined ? sats(confirmedNow.totalSat) : null}
       rows={
-        stored !== undefined
-          ? [
+        confirmedNow !== undefined
+          ? preparedRows(confirmedNow, requestTo, stored)
+          : [
               [t('To'), requestTo],
-              [t('Amount'), stored.amountSat === null ? null : sats(stored.amountSat)],
-              [t('Network fee'), stored.feeSat === null ? null : sats(stored.feeSat)],
+              [t('Amount'), null],
+              [t('Network fee'), null],
               [t('Total'), null],
             ]
-          : confirmedNow !== undefined
-            ? preparedRows(confirmedNow, requestTo)
-            : [
-                [t('To'), requestTo],
-                [t('Amount'), null],
-                [t('Network fee'), null],
-                [t('Total'), null],
-              ]
       }
       details={confirmedDetails}
       action={<SparkProgress text={waiting ?? 'Sending…'} testId={testId} nothingSent={false} />}

@@ -1981,6 +1981,20 @@ describe('PasskeySparkSend: scan to pay', () => {
     expect(row('Amount (sats)').querySelector('dd')?.textContent).not.toMatch(/\d/);
   });
 
+  it('asks no value of the swap while a new invoice is got instead of the confirm step', async () => {
+    const load = jest.fn().mockResolvedValue({ value: '4.00', testValue: false });
+    const sending = lookupConfirming({ expiresAt: '2026-12-01T10:00:00.000Z' }) as Sending & { prepared: object };
+    await show(
+      withLookups(spark({ ...sending, prepared: { ...sending.prepared, swapSats: 5000 } } as Sending)),
+      payLink,
+      { currency: 'CHF', load },
+    );
+    fireEvent.click(screen.getByRole('button', { name: SPARK_LOOKUP_RENEW }));
+    expect(screen.getByTestId('passkey-spark-send-renewing')).toBeInTheDocument();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('keeps the sats the lookup asked for while the payment of its invoice is prepared, for that lookup only', async () => {
     const view = await show(withLookups(spark()), payLink);
     const { onInvoice } = mockLookupView.mock.calls[mockLookupView.mock.calls.length - 1][0];
@@ -2399,6 +2413,23 @@ describe('PasskeySparkSend: a send of an earlier code on its way', () => {
     expect(sparkSendConfirmed({ stage: 'failed', clientRequestId: 'x-1' })).toBe(false);
   });
 
+  it('asks no value of the swap of an earlier send at its confirm step, which this view does not show', async () => {
+    const load = jest.fn().mockResolvedValue({ value: '4.00', testValue: false });
+    await show(
+      spark({
+        stage: 'confirming',
+        request: { destination: other },
+        prepared: prepared({ swapSats: 5000, destination: { kind: 'bolt11', invoice: other } }),
+        passkeyRequired: false,
+      } as unknown as Sending),
+      invoice,
+      { currency: 'CHF', load },
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(screen.getByTestId('passkey-spark-send-earlier')).toBeInTheDocument();
+    expect(load).not.toHaveBeenCalled();
+  });
+
   it('keeps a send confirmed at the confirm step the yes was given to', async () => {
     const confirming = {
       stage: 'confirming',
@@ -2767,6 +2798,7 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     unknown('Network fee');
     unknown('Total');
     expect(screen.queryByText('21012 sats')).not.toBeInTheDocument();
+    expect(terms()).toContain('Offer valid until');
     rerender(view, spark(done('unknown', { amountSat: null, feeSat: 15 })), invoice);
     rerender(view, spark(following), invoice);
     unknown('Amount');
