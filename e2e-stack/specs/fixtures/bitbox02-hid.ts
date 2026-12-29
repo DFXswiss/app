@@ -130,6 +130,7 @@ function installHid(url: string): void {
 /** Gives every document this page opens from now on a `navigator.hid` on a new relay with nothing plugged in. */
 export async function installBitBox02Hid(page: Page): Promise<BitBox02Relay> {
   const relay = new BitBox02Relay();
+  page.once('close', () => relay.close());
   await page.routeWebSocket(RELAY_URL, (socket) => relay.serve(socket));
   await page.addInitScript(installHid, RELAY_URL);
   return relay;

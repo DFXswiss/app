@@ -184,6 +184,23 @@ test.describe('The relay of the BitBox02 simulators', () => {
     });
   }
 
+  test('the end of its page ends the connection, so the next page gets the device', async () => {
+    await open();
+    await expect.poll(() => device.connections.length).toBe(1);
+    const messages = page.got.length;
+    relay.close();
+    await expect.poll(() => device.connections[0].closed).toBe(true);
+    // The page is gone, so nothing is sent to it.
+    expect(page.got.length).toBe(messages);
+    const next = new BitBox02Relay();
+    page = new FakePage();
+    next.serve(page);
+    next.plugIn(device.address);
+    page.open();
+    await expect.poll(() => page.got.at(-1)).toBe(OPENED);
+    next.close();
+  });
+
   test('holds from the request after the ones that may pass, and records the opcode of every request', async () => {
     // The first report of a request has the highest bit of its command set; the opcode follows the two length bytes.
     const request = (opcode: number) => {

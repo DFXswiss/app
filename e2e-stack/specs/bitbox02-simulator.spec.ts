@@ -198,6 +198,10 @@ test.describe('A BitBox02 firmware simulator', () => {
     );
     expect(funded.changepos).toBeGreaterThanOrEqual(0);
     const fee = Math.round(funded.fee * SATS_PER_BTC);
+    const { tx } = await bitcoinRpc<{ tx: { vout: { scriptPubKey: { address: string } }[] } }>('decodepsbt', [
+      funded.psbt,
+    ]);
+    const change = tx.vout[funded.changepos].scriptPubKey.address;
 
     const signed: string[] = [];
     for (const [index, name] of (['a', 'b'] as const).entries()) {
@@ -214,8 +218,10 @@ test.describe('A BitBox02 firmware simulator', () => {
         ),
       );
       const screens = await display.shown();
-      evidence(4, { device: name, recipient, amount, fee, screens });
-      // One recipient and one fee: the change output has no screen.
+      evidence(4, { device: name, recipient, amount, fee, change, screens });
+      // One recipient and one fee, and no screen of any type names the change output.
+      const texts = screens.flatMap(({ fields }) => Object.values(fields));
+      expect(texts.filter((text) => withoutSpaces(text).includes(change) || /change/i.test(text))).toEqual([]);
       const recipients = screens.filter(({ type }) => type === 'address');
       expect(recipients.map(({ fields }) => withoutSpaces(fields.ADDRESS))).toEqual([recipient]);
       expect(sats(recipients[0].fields.AMOUNT)).toBe(amount);
@@ -275,7 +281,7 @@ test.describe('A BitBox02 firmware simulator', () => {
     expect(after).toBe(true);
   });
 
-  test('proof 9: a request completes after the relay has held it longer than a confirmation lives', async () => {
+  test('proof 9: a request completes after the relay has held it for longer than a minute', async () => {
     const display = await desk.connect('a');
     const message = proofMessage(multisigDescriptor('rbtc', await desk.accountKeys('rbtc')));
     await desk.connect('a');
@@ -288,7 +294,8 @@ test.describe('A BitBox02 firmware simulator', () => {
       bytes(message),
     );
     await desk.relay.requestHeld();
-    // The confirmation lifetime of these stacks is one minute (docs/own-key-wallets.md, 6.3).
+    // Longer than the minute section 6.3 of docs/own-key-wallets.md plans as the confirmation lifetime of these stacks
+    // (API-15). Today a confirmation lives five minutes there, which this hold does not reach.
     await new Promise((resolve) => setTimeout(resolve, 70_000));
     expect(await outcome()).toBe('waiting');
     expect(await display.shown()).toEqual([]);

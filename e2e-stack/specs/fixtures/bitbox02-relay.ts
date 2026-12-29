@@ -84,6 +84,16 @@ export class BitBox02Relay {
     for (const report of reports) this.pass(report);
   }
 
+  /**
+   * Ends the cable with its page. A simulator serves one connection at a time, so one that outlives its test would keep
+   * the next test from the instance; the end of a browser context does not close the sockets a test routes.
+   */
+  close(): void {
+    this.pages.clear();
+    this.instance = undefined;
+    this.disconnect();
+  }
+
   /** Serves the socket of one document. */
   serve(page: PageSocket): void {
     this.pages.add(page);

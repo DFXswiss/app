@@ -27,8 +27,8 @@
  * - without Suite desktop, Connect falls back to Suite Web by itself, whose stand-in refuses the handshake of its
  *   bootstrap frame; the page shows that the device did not answer and sends wallet-api nothing.
  * The retry with coreMode `suite-web` after the browser refused the local network access
- * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The hardware wallet full-stack
- * cases replace Trezor Suite and have no device".
+ * (`Browser_LocalNetworkPermissionMissing`) has no case: see docs/test-architecture.md, "The Trezor cases of the
+ * hardware wallet page replace Trezor Suite and have no device".
  *
  * BitBox02: the real `bitbox-api` of the page's signer talks to a firmware simulator of the maker (compose.yml,
  * bitbox02-a) through a `navigator.hid` whose reports the test process relays (fixtures/bitbox02-hid.ts). The page

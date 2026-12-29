@@ -2645,7 +2645,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `npm run start:stg` or `start:dev` (port 3001, `loc.json` feature switches), and wallet-api's `PASSKEY_LOCAL_ORIGIN`
   names those ports; that the development server on port 3001 works against the deployed STG or DEV wallet-api is
   not proven by them.
-- **The hardware wallet full-stack cases replace Trezor Suite and have no device.**
+- **The Trezor cases of the hardware wallet page replace Trezor Suite and have no device.**
   `e2e-stack/specs/hardware-wallet.spec.ts` opens `/wallet/hardware` from the settings of a real DFX Web Wallet in the
   same harness. It follows the app's `hardwareWallets` and wallet-api's `walletManagement`; while `hardwareWallets` is
   off it proves that Settings has no entry and the route shows what the app shows for an unknown path, and ends. It
@@ -2699,7 +2699,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
     emulation, which `e2e-stack/scripts/up.sh` registers where it is missing.
 
   A green run does not prove a USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two
-  pinned ones; the time a person takes at the device, because the simulator answers at once; a refusal on the device,
+  pinned ones; the unlock of a locked device with its password, because a simulator is unlocked from its seeding on; the
+  time a person takes at the device, because the simulator answers at once; a refusal on the device,
   because the simulator confirms every prompt (the case is `test.fixme`); that a hardware BitBox02 leaves the prompt of
   a request the page gave up; or two BitBox02 plugged in at once.
 
@@ -3793,8 +3794,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   (the API's clock stays where it is). Without Suite desktop it
   answers `https://suite.trezor.io` (the Suite Web popup and its hidden bootstrap frame) with a page that refuses the
   handshake of the bootstrap frame (`storage-access-denied`). `e2e-stack/specs/trezor-suite.spec.ts` uses it, and so
-  does `e2e-stack/specs/hardware-wallet.spec.ts` (see "The hardware wallet full-stack cases replace Trezor Suite and
-  have no device"). A green
+  do the Trezor cases of `e2e-stack/specs/hardware-wallet.spec.ts` (see "The Trezor cases of the hardware wallet page
+  replace Trezor Suite and have no device"). A green
   run proves, through the real frontend, the real Trezor Connect 10 in the page, the API's signature check and
   Postgres, that a Trezor signs in on Bitcoin with an address chosen from the loaded address list and on an EVM chain
   (Arbitrum), that a closed Suite dialog returns to the wallet selection with no error, no `POST /v1/log/clientError`,

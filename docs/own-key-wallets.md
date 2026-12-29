@@ -1038,29 +1038,49 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 ### 8.2 Proofs before anything is built on them
 
-**No proof has a result.** The cases have not run against a simulator, so nothing of steps 2 to 8 may rest on one of
-them. What the maker's published packages (`bitbox-api` 0.13.0 and its Go library `bitbox02-api-go`) say about three of
-them, read and not observed on a device:
+**Proofs 1, 2, 3, 8 and 10 have passed.** Proofs 4, 5, 7, 9 and 11 have no full result, and proof 6 cannot be shown with
+the published simulator, so nothing of steps 2 to 8 may rest on one of these six. The results are those of the test run
+`tr-d91ca70414d8` of commit `bd814229` (2026-12-29, an arm64 machine with 8 cores, the simulators under emulation). Its
+five red device cases did not reach what they prove: the harness kept the connection of the case before open, and a
+simulator serves one connection at a time.
 
-- **Proof 1.** From firmware 9.28.0 on the Go library unlocks a device after the pairing, inside the encrypted channel;
-  before that version it sends the unlock first. `bitbox-api` 0.13.0 always sends the unlock first, and the newest
-  simulator in its own test list is that of 9.26.3. Whether 9.29.0 still takes that order is open. The successor
-  `@bitboxswiss/bitbox-api` 0.4.0 sends the unlock first as well, so changing the library does not answer it.
-- **Proof 6.** The simulator confirms every prompt, and the published packages name no option and no input that makes it
-  refuse one. The ways left need the firmware's source: an input the simulator may have, or a simulator built from the
-  maker's source at the pinned release with a prompt that refuses, pinned by SHA-256. Without one of them the refusal on
-  the device stays unproven, and the functions that wait for it (6.7) do not count as done.
-- **Proof 11.** `bitbox-api` 0.13.0 never sends the session reset that firmware 9.28.0 introduced; the Go library sends
-  it on every new connection, "so an unfinished workflow cannot consume the request". A request that `bitbox-api` gives
-  up is never ended by the library: it stays pending. The cases therefore give up two kinds of request, one that has not
-  reached the device and one the device has begun. If the device does not answer after the second kind, the ways are a
-  reset the signer of PKG-3 sends itself, or a release of the library that sends it.
+- **Proof 1: passed.** Today's `/wallet/hardware` paired with a simulator of 9.29.0, whose only screen was the pairing
+  code, and sent wallet-api the account key of the published test seed with its origin `[4c00739d/84'/1'/0']`. So 9.29.0
+  accepts the order of `bitbox-api` 0.13.0, which sends the unlock before the pairing, although the maker's Go library
+  sends it after the pairing from 9.28.0 on. The simulator is unlocked since its seeding, so this does not show that a
+  locked device asks for its password in that order; that needs a hardware BitBox02.
+- **Proof 2: passed.** Fingerprints `4c00739d`, `570698b3`, `8d5162ca` and `ca330ca6` on firmware 9.29.0, and `4c00739d`
+  again on the instance of 9.27.1, which has the published seed too. The firmware's setup of a new wallet gives each
+  instance its own seed.
+- **Proof 3: passed.** The device showed the coin, the address of the key and the whole message, below `m/84'` and below
+  `m/48'`; there it adds "External service key" to the coin. Both signatures belong to the key derived from the account
+  key.
+- **Proof 4: no result.** No device was asked to sign.
+- **Proof 5: not passed.** The five simulators started, were seeded and answered under emulation on an arm64 machine,
+  but not every device case is green, and the arm64 runner of the full-stack workflow has not run them.
+- **Proof 6: not possible with the published simulator.** The program of 9.29.0 takes one option, `--port`, imports no
+  function that reads the standard input, and names no setting for its prompts in its texts; it confirms every prompt.
+  What is left is a simulator built from the maker's source at the pinned release with a prompt that refuses, pinned by
+  SHA-256. Until then the refusal on the device is unproven, and the functions that wait for it (6.7) do not count as
+  done.
+- **Proof 7: passed on mainnet, no result on regtest.** The device showed "2-of-3", the name of the account, its script
+  type and path and the three keys, each equal to the key of the descriptor, and no screen for reading the key.
+- **Proof 8: passed.** The device answered that the key set is not registered before, and that it is registered after,
+  a registration in the reverse order under another name.
+- **Proof 9: no result.** Its case holds a request for 70 seconds, longer than the minute section 6.3 plans for these
+  stacks; a confirmation lives five minutes there until API-15 is set so.
+- **Proof 10: passed.** Two receive addresses and one change address on the display equal those Bitcoin Core derives.
+- **Proof 11: passed for the unplugged device, no result for the connection the page closes.** After the unplug the close
+  callback fired, the next connection paired and answered, and the request given up stayed without an answer and showed
+  nothing more, both for a request that had not reached the device and for one it had begun. `bitbox-api` sent no
+  session reset (`0x03`) on the new connection, which the maker's Go library sends from 9.28.0 on; the device answered
+  without it. The library never ends a request it gave up: the call stays pending, so the signer of PKG-3 has to end it.
 
 Step 1 of section 7 proves each of these in the harness, with `bitbox-api` on a page of the harness where the product
 has no code for it yet. Proof 1 is the BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the others are the
 cases of `e2e-stack/specs/bitbox02-simulator.spec.ts` that carry their numbers, and proof 5 is a green run of both on
-the arm64 runner of the full-stack workflow. Where one fails, the work stops there and the finding goes to the owner with the alternatives;
-nothing is built on an assumption.
+the arm64 runner of the full-stack workflow. Where one fails, the work stops there and the finding goes to the owner
+with the alternatives; nothing is built on an assumption.
 
 | #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                               |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
