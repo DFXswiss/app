@@ -293,7 +293,7 @@
   }
 
   .dfx-wallet-glass
-    :is(.bg-dfxGray-300, .passkey-history-card, .dfx-wallet-auth, [data-glass='sheet-head'] + div)
+    :is(.bg-dfxGray-300, .passkey-history-card, .dfx-wallet-auth, [data-glass='sheet-head'] + div, .passkey-step-main)
     .text-dfxBlue-400 {
     color: var(--glass-secondary);
   }

@@ -541,7 +541,8 @@ test.describe('the sliding selection', () => {
     expect(travelling.moving).toBeLessThan(travelling.eur - 5);
     await expect(group.locator('[data-glass-lens-layer]')).toHaveCount(1);
     await expect(group.locator('[data-glass-lens-layer]')).toHaveCSS('background-color', WHITE);
-    await page.clock.runFor(256);
+    // 250ms to the new option and 80ms on it.
+    await page.clock.runFor(288);
     await expect(group).not.toHaveAttribute('data-glass-sliding');
   });
 
