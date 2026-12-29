@@ -1112,15 +1112,24 @@ test.describe('Passkey wallet with wallet-api', () => {
   // Live updates follow the app switch walletLiveUpdates (fixtures/feature-switches.ts) and the feature liveUpdates of the
   // loc build's wallet-api (its GET /v1/wallet/config), both recorded on the case. While both are on, the open wallet
   // follows wallet-api's event stream, so a payment shows up without a page reload, unconfirmed while it is in the
-  // mempool and confirmed once it is in a block. Without the stream the wallet would load only every 60 seconds (its
-  // safety poll), so each step must show within 20 seconds. The time from the send to the screen is recorded. While one
-  // of the two is off, the wallet never asks for the stream (passkey-live.ts), and while wallet-api's feature is off,
-  // wallet-api refuses the stream route itself (403 WalletFeatureDisabled); the payment still shows, unconfirmed and
-  // confirmed, once the visitor reloads the data.
+  // mempool and confirmed once it is in a block. Without the stream the wallet would load every 60 seconds (its safety
+  // poll); the case starts no such poll, so only the stream can bring the payment. While one of the two is off, the
+  // wallet never asks for the stream (passkey-live.ts), and while wallet-api's feature is off, wallet-api refuses the
+  // stream route itself (403 WalletFeatureDisabled); the payment still shows, unconfirmed and confirmed, once the
+  // visitor reloads the data.
   it('a payment shows up live, without a page reload, first unconfirmed, then confirmed', async ({ page }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(480_000);
     const appLive = switchOn('walletLiveUpdates');
     const apiLive = await walletApiFeatureOn('liveUpdates', LOC_WALLET_API_URL);
+    if (appLive && apiLive) {
+      // The safety poll (LIVE_FALLBACK_POLL_MS, passkey-live.ts) is the one repeated load beside the stream: no interval
+      // of 30 seconds or more starts on this page.
+      await page.addInitScript(() => {
+        const start = window.setInterval.bind(window) as (...args: unknown[]) => number;
+        window.setInterval = ((handler: unknown, delay = 0, ...args: unknown[]) =>
+          delay >= 30_000 ? 0 : start(handler, delay, ...args)) as typeof window.setInterval;
+      });
+    }
     const streamRequests: string[] = [];
     page.on('request', (request) => {
       if (new URL(request.url()).pathname.endsWith('/v1/wallet/events')) streamRequests.push(request.url());
@@ -1163,22 +1172,12 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Received Bitcoin' })
       .filter({ hasText: '+0.0005 BTC' });
 
-    const sent = Date.now();
     await payTo(address, 50_000);
-    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
-    const unconfirmedMs = Date.now() - sent;
-
-    const mined = Date.now();
+    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
     await mineBlocks(1);
-    await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
-    const confirmedMs = Date.now() - mined;
+    await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 120_000 });
 
     expect(loads).toBe(0);
-    test.info().annotations.push({
-      type: 'live latency',
-      description: `send -> unconfirmed shown ${unconfirmedMs} ms, block -> confirmed shown ${confirmedMs} ms`,
-    });
-    console.log(`live latency: send -> unconfirmed ${unconfirmedMs} ms, block -> confirmed ${confirmedMs} ms`);
   });
 
   it('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
