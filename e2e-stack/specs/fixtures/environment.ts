@@ -88,10 +88,14 @@ import {
   allowedEntry,
   blockedReason,
   CONNECT_ATTEMPT_MS,
+  CONNECTIONS_PER_HOST,
   ENVIRONMENT_LOG,
   fulfilOrAborted,
   GuardTimeout,
   guardLookup,
+  IDLE_CONNECTION_MS,
+  keepsConnection,
+  keptConnectionClosed,
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
@@ -363,6 +367,11 @@ interface Passed {
   total: number;
   /** An event stream (text/event-stream) the guard ended after EVENT_STREAM_WINDOW_MS; body is what arrived. */
   streamCut: boolean;
+  /**
+   * Set when the request went out on a kept connection that the server had closed, and the guard sent it once more on a
+   * new one (passOn): what happened, for the reason of its line.
+   */
+  renewed?: string;
 }
 
 /**
@@ -487,17 +496,79 @@ function newPassState(): PassState {
   return { connected: false, sent: false, status: null, bytes: 0 };
 }
 
+let keptAgents: { http: http.Agent; https: https.Agent } | undefined;
+
 /**
- * Sends one request on a new connection and measures it: connection (name lookup, TCP and TLS), waiting time from
- * the sent request to the first byte of the answer, download, total. Never follows a redirect. Writes into `state`
- * how far it got, so a failure can say it (endUnanswered); a body it cannot decode fails naming its encoding and size.
+ * The agent of the guard's client for kept connections of one protocol, made once per worker. It opens a connection
+ * only for a request passOn sends (each checked against the list before), also when it opens it later for a request
+ * that waited for a free one: so its connections open inside the guard's `allow` (node-guard.cjs). No spec reaches it.
  */
-function passOn(
+function keptAgent(protocol: string): http.Agent {
+  if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
+  const guard = NODE_GUARD;
+  const guarded = <T extends http.Agent>(agent: T): T => {
+    const own = agent as unknown as { createConnection: (...args: unknown[]) => unknown };
+    const create = own.createConnection.bind(agent);
+    own.createConnection = (...args: unknown[]) => guard.allow(() => create(...args));
+    return agent;
+  };
+  const options = {
+    keepAlive: true,
+    maxSockets: CONNECTIONS_PER_HOST,
+    maxFreeSockets: CONNECTIONS_PER_HOST,
+    scheduling: 'lifo' as const,
+    timeout: IDLE_CONNECTION_MS,
+  };
+  keptAgents ??= { http: guarded(new http.Agent(options)), https: guarded(new https.Agent(options)) };
+  return protocol === 'https:' ? keptAgents.https : keptAgents.http;
+}
+
+/**
+ * Sends one request and measures it: connection (name lookup, TCP and TLS; null on a kept connection, which opens
+ * none), waiting time from the sent request to the first byte of the answer, download, total (with the time it waited
+ * for a free kept connection). Never follows a redirect. A read goes out on a kept connection (keepsConnection); when
+ * the server had closed that connection and the request failed before any answer, the guard sends it once more on a
+ * new connection, as a browser does, and says so in its line (`renewed`); a request on a new connection is never sent
+ * twice. Writes into `state` how far it got, so a failure can say it (endUnanswered); a body it cannot decode fails
+ * naming its encoding and size.
+ */
+async function passOn(
   method: string,
   url: string,
   headers: Record<string, string>,
   body: Buffer | null,
   state: PassState = newPassState(),
+): Promise<Passed> {
+  const limit = requestLimitMs();
+  const t0 = performance.now();
+  try {
+    return await passOnce(method, url, headers, body, state, keepsConnection(method, headers), limit);
+  } catch (error) {
+    const closed = (error as { keptConnectionClosed?: string }).keptConnectionClosed;
+    const rest = limit - (performance.now() - t0);
+    if (closed === undefined || rest < 1) throw error;
+    Object.assign(state, newPassState());
+    const first = performance.now() - t0;
+    const passed = await passOnce(method, url, headers, body, state, false, rest);
+    return {
+      ...passed,
+      total: passed.total + first,
+      renewed:
+        `the kept connection it went out on was closed by the server before any answer (${closed}) after ` +
+        `${Math.round(first)} ms; sent once more on a new connection`,
+    };
+  }
+}
+
+/** One attempt of passOn: on a kept connection (`keep`) or a new one, within `limit` ms. */
+function passOnce(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: Buffer | null,
+  state: PassState,
+  keep: boolean,
+  limit: number,
 ): Promise<Passed> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
@@ -506,15 +577,15 @@ function passOn(
     const t0 = performance.now();
     let connected: number | null = null;
     let sent: number | null = null;
-    const limit = requestLimitMs();
     if (!NODE_GUARD) throw new Error('passOn runs only in a run on a real environment or a stand-in');
-    // The connection opens inside this call (a new agent per request), so the Node guard lets exactly it pass. The
-    // addresses the host cannot reach are left out (guardLookup), every address but the last gets CONNECT_ATTEMPT_MS,
-    // and the last one waits for the kernel's resent SYNs until the request's limit, as a browser does.
+    // A new connection opens inside this call (the kept agent opens its connections inside `allow` too, keptAgent), so
+    // the Node guard lets exactly it pass. The addresses the host cannot reach are left out (guardLookup), every address
+    // but the last gets CONNECT_ATTEMPT_MS, and the last one waits for the kernel's resent SYNs until the request's
+    // limit, as a browser does.
     const options = {
       method,
       headers,
-      agent: false,
+      agent: keep ? keptAgent(target.protocol) : false,
       timeout: limit,
       autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
       lookup: guardLookup,
@@ -589,6 +660,11 @@ function passOn(
       }),
     );
     outgoing.on('socket', (socket) => {
+      // A kept connection is open already and opens nothing: its connect time stays null (nobody measured one).
+      if (outgoing.reusedSocket) {
+        state.connected = true;
+        return;
+      }
       socket.once(target.protocol === 'https:' ? 'secureConnect' : 'connect', () => {
         connected = performance.now();
         state.connected = true;
@@ -608,7 +684,11 @@ function passOn(
     }, limit);
     outgoing.on('close', () => clearTimeout(deadline));
     outgoing.on('timeout', () => outgoing.destroy(new GuardTimeout(`no answer within ${limit} ms`)));
-    outgoing.on('error', reject);
+    outgoing.on('error', (error) => {
+      // The server's close of a kept connection before any answer is marked, so passOn can send a read once more.
+      const closed = keptConnectionClosed(outgoing.reusedSocket, state.status !== null, error);
+      reject(closed === undefined ? error : Object.assign(error, { keptConnectionClosed: closed }));
+    });
     if (body && body.length > 0) outgoing.end(body);
     else outgoing.end();
   });
@@ -688,8 +768,14 @@ function hopRecord(
     total: passed.total,
     timing: 'guard',
     outcome,
-    reason,
+    reason: withRenewed(reason, passed),
   });
+}
+
+/** A line's reason with what passOn did when a kept connection had been closed (Passed.renewed), when it did. */
+function withRenewed(reason: string | null, passed: Passed): string | null {
+  if (!passed.renewed) return reason;
+  return reason ? `${reason}; ${passed.renewed}` : passed.renewed;
 }
 
 /**
@@ -1603,6 +1689,7 @@ function guardFetch(run: EnvironmentRun): typeof fetch {
         total: passed.total,
         timing: 'guard',
         outcome: 'finished',
+        reason: withRenewed(null, passed),
       }),
     );
     const headers = new Headers();

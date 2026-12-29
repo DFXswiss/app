@@ -34,12 +34,16 @@ import {
   checkTestEnvironments,
   checkTestLog,
   CONNECT_ATTEMPT_MS,
+  CONNECTIONS_PER_HOST,
   entryLine,
   environmentCheckedSpecs,
   errorDetail,
   fulfilOrAborted,
   GuardTimeout,
   hasGlobalIpv6,
+  IDLE_CONNECTION_MS,
+  keepsConnection,
+  keptConnectionClosed,
   loadAllowedRequests,
   loadRunTestEnvironments,
   loadTestEnvironments,
@@ -1176,6 +1180,32 @@ test.describe('the run and its log', () => {
     expect(hasGlobalIpv6({ lo: [lo], eth0: [v4, linkLocal] })).toBe(false);
     expect(hasGlobalIpv6({ eth0: [v4, global] })).toBe(true);
     expect(hasGlobalIpv6({ eth0: [{ ...global, family: 6 }], none: undefined })).toBe(true);
+  });
+
+  test("the guard's client keeps connections of reads only, at most 6 per host, and closes them first", () => {
+    // Chromium keeps 6 per host over HTTP/1.1; a Node server closes an idle connection after 5 s by default.
+    expect(CONNECTIONS_PER_HOST).toBe(6);
+    expect(IDLE_CONNECTION_MS).toBeLessThan(5_000);
+    expect(keepsConnection('GET', { accept: 'application/json' })).toBe(true);
+    expect(keepsConnection('head', {})).toBe(true);
+    expect(keepsConnection('OPTIONS', {})).toBe(true);
+    // A write is never sent twice, so it never goes out on a kept connection the server may close as it is sent.
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect(keepsConnection(method, {})).toBe(false);
+    // An event stream would hold a kept connection for the guard's window.
+    expect(keepsConnection('GET', { Accept: 'text/event-stream' })).toBe(false);
+  });
+
+  test('only a read on a kept connection that the server closed before any answer is sent once more', () => {
+    const reset = Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+    expect(keptConnectionClosed(true, false, reset)).toBe('code ECONNRESET');
+    const pipe = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    expect(keptConnectionClosed(true, false, pipe)).toBe('code EPIPE');
+    // A new connection, an answer that had begun, a timeout and any other error: never sent again.
+    expect(keptConnectionClosed(false, false, reset)).toBeUndefined();
+    expect(keptConnectionClosed(true, true, reset)).toBeUndefined();
+    expect(keptConnectionClosed(true, false, new GuardTimeout('no answer within 30000 ms'))).toBeUndefined();
+    expect(keptConnectionClosed(true, false, Object.assign(new Error('x'), { code: 'ETIMEDOUT' }))).toBeUndefined();
+    expect(keptConnectionClosed(true, false, null)).toBeUndefined();
   });
 
   test('a request sent without the guard is logged unchecked with its start and wait; outside the list it is a violation', () => {
