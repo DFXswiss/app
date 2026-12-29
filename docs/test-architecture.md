@@ -2665,7 +2665,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   open wallet with the pinned wallet management client: the connect buttons this Chromium offers, only
   `GET wallet/wallets` asked on opening, and the load error, because the harness runs wallet-api in its local
   environment, whose switch `walletManagement` is off (403 `WalletFeatureDisabled`; the xpub wallets of wallet-api#93
-  are merged); that "Connect with USB" of the Trezor runs the real Trezor Connect 10 of the page's signer (coreMode
+  are merged); that "Connect with USB" of the Trezor (named "Connect Trezor with USB" in the glass design) runs the real Trezor Connect 10 of the page's signer (coreMode
   `auto`) through Suite desktop, asks it for exactly these two public keys, sends wallet-api exactly one
   `POST wallet/wallets/xpub` with the account key and its origin, and shows wallet-api's refusal of it; and that
   without Suite desktop Connect falls back to Suite Web by itself and the page shows the refused handshake of its
