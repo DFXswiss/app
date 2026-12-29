@@ -1123,8 +1123,9 @@ dort dieser Betrag schon vor der Prüfung der Rechnung. Zwischen den Zeilen und 
 Satzes zur geprüften Rechnung frei; Zeilen, die erst die geprüfte Rechnung nennt (Fiat-Betrag des Rechnungstexts,
 Server), und die Sätze unter der Bestätigung können den Fortschritt noch verschieben. Nach der Bestätigung stehen die geprüfte Beschreibung, die bestätigten Werte,
 der Fiat-Betrag des Rechnungstexts und der Server an ihrem Platz, mit **Paying …** an der Stelle der Schaltfläche und
-am Ende **Paid to …**; endet sie ohne Zahlung, bleiben Beschreibung und Werte stehen, mit dem Hinweis an der Stelle
-des Fortschritts. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
+am Ende **Paid to …**; scheitert sie nach der Bestätigung, bleiben Beschreibung und bestätigte Werte stehen, mit dem
+Hinweis an der Stelle des Fortschritts. Endet sie unbezahlt, steht unter **To** der geprüfte Empfänger mit Betrag und
+Gebühr, die wallet-api speicherte, und an der Stelle der Schaltfläche der Satz, warum nicht bezahlt wurde. Wartet die Ansicht eines neuen Codes darauf, dass eine frühere Zahlung geschlossen wird (**The
 earlier payment is being closed.**) oder endet (**The earlier payment is on its way.**), steht das als Karte mit
 Fortschritt und dem Satz, wie es weitergeht (**Then you can go on with this payment.** bzw. **Its result is shown here
 first. Then you can go on with this payment.**).
