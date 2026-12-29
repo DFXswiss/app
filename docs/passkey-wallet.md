@@ -1098,8 +1098,9 @@ die Zielprüfung. Das installierte `@dfx.swiss/react` 2.0.0-beta.15 hat `cancelS
 auch bei festem Betrag erst mit **Continue**. Fehlt der Betrag, gibst du ihn ein, und das Vorbereiten beginnt erst mit
 **Continue**, nie beim Tippen. Scheitert das Vorbereiten, beginnt es nicht von selbst neu, sondern nur mit **Try again**.
 
-Währenddessen stehen Empfänger, Betrag und Ablauf schon da, **Network fee** und **Total** mit **Not known yet**, und
-darunter **Preparing the payment…**; zurück führt der Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
+Währenddessen stehen bei einer gescannten Rechnung oder Spark-Adresse Empfänger und Betrag schon da, der Ablauf, wenn die
+Zielprüfung einen nennt, **Network fee** und **Total** mit **Not known yet**, und darunter **Preparing the payment…**; bei
+einem LNURL und einer Lightning-Adresse steht nur **Preparing the payment…**. Zurück führt der Pfeil der Kopfzeile. Danach folgt die vorbereitete Zahlung: der Gesamtbetrag gross, darunter
 **Amount**, **Network fee**, **Total**, bei einem Betrag in der Anzeigewährung **Amount you entered** und **Price of 1
 BTC** mit dem Kurs und Zeitpunkt von wallet-api, **Expires** (fehlt der Ablauf in der vorbereiteten Zahlung, der, den das Gerät
 selbst aus der gescannten Rechnung liest) und **Offer valid until**. Die Hinweise zum Betrag des Codes
