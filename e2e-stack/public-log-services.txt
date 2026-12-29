@@ -41,5 +41,11 @@ bitcoind
 bitcoind-payments
 electrs
 price-mock
+# the BitBox02 firmware simulators (the maker's published programs) with test seeds only
+bitbox02-a
+bitbox02-b
+bitbox02-c
+bitbox02-d
+bitbox02-old
 # the Playwright container (compose.tests.yml), whose output the job log shows anyway
 tests

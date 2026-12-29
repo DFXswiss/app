@@ -98,15 +98,19 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 - `@dfx.swiss/core` has the five Ultra calls and the wallet list calls.
 - `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects with `bitbox02ConnectAuto` of `bitbox-api`, reads the
   BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only account;
-  it sends the caller's addresses and change address and checks the prepared payment against them.
+  it sends the caller's addresses and change address and checks the prepared payment against them. While a request waits
+  at the device, `disconnect` of the signer leaves the device open: `close` of `bitbox-api` 0.13.0 throws then
+  (section 8.2, proof 11), and the signer drops that error.
 - `@dfx.swiss/wallet` derives no BIP-48 key and signs no multisig input. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
 
 **Tests**
 
 - `e2e-stack/specs/hardware-wallet.spec.ts` drives `/wallet/hardware` with a Trezor through a stand-in of Trezor
-  Suite; its cases of a registered device account and of a payment from it are `test.fixme`. The harness has no
-  BitBox02 and no Ledger, and no full-stack case signs a multisig payment.
+  Suite and with a BitBox02 through a firmware simulator of the maker; its cases of a registered device account and of a
+  payment from it are `test.fixme`. `docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware
+  simulators", describes the simulators, their seeds, the relay and the `navigator.hid` of the harness.
+  `e2e-stack/specs/bitbox02-simulator.spec.ts` holds the cases of the proofs of section 8.2. The harness has no Ledger.
 - The live check of a deployed environment (`docs/test-environments.md`, "The DFX Web Wallet on dev") opens each of the
   two pages whose app switch is on, with the run's one wallet: `e2e-stack/specs/shared/wallet-security.spec.ts` has the
   tiles "Hardware wallets page offers the devices" and "DFX Ultra explains its setups". Connecting a hardware wallet and
@@ -627,16 +631,16 @@ payment of one or sends from an `xpub` wallet today.
   multisig input (`SIGHASH_ALL`) and the signed message of POP-3. It signs a message only when it has exactly the form
   of POP-2 with the checksum the package computed from its own descriptor, and only for a key set that holds the wallet
   key. The private key stays in the key ring and is wiped with it.
-- **PKG-3 BitBox02 signers** in `@dfx.swiss/wallet/hardware`: the signer of the single-key account also signs the
-  message of POP-3. A multisig signer reads fingerprint and key, asks whether the account is registered and registers it
-  (MS-3) with the key form `autoXpubTpub`, so the device shows the keys as the wallet sheet writes them, shows an
-  address of the registered account, signs a payment with the multisig script configuration, and signs the message of
-  POP-3 with its key below `m/48'`. Both hand a message to the device only when it has exactly the form of POP-2 with
-  the checksum the package computed, and both refuse a firmware below PLT-2. Both end every pending device call
-  themselves with the device error when the close callback of the connection fires, which is when a BitBox02 is
-  unplugged, and when the caller disconnects the signer, whatever `bitbox-api` does with that call; the same BitBox02
-  connects again afterwards (proof 11 of 8.2). Both tell a refusal typed on the device apart from a device chooser that
-  was closed, with a code for each, so the page shows the sentence of 4.9 for the refusal.
+- **PKG-3 BitBox02 signers** in `@dfx.swiss/wallet/hardware`, on `@bitboxswiss/bitbox-api` (proof 11 of 8.2): the signer
+  of the single-key account also signs the message of POP-3. A multisig signer reads fingerprint and key, asks whether
+  the account is registered and registers it (MS-3) with the key form `autoXpubTpub`, so the device shows the keys as
+  the wallet sheet writes them, shows an address of the registered account, signs a payment with the multisig script
+  configuration, and signs the message of POP-3 with its key below `m/48'`. Both hand a message to the device only when
+  it has exactly the form of POP-2 with the checksum the package computed, and both refuse a firmware below PLT-2. Both
+  end every pending device call themselves with the device error when the close callback of the connection fires, which
+  is when a BitBox02 is unplugged, and when the caller disconnects the signer, whatever the library does with that
+  call; the same BitBox02 connects again afterwards (proof 11 of 8.2). Both tell a refusal typed on the device apart
+  from a device chooser that was closed, with a code for each, so the page shows the sentence of 4.9 for the refusal.
 - **PKG-4 Check before a signature of a multisig payment.** No key signs before all of this holds for the prepared
   payment: the outputs are exactly the recipient with the amount the user entered and at most one change output, or
   for "send all" the recipient alone with the sum of the inputs less the fee; the change script is the wallet's own
@@ -744,25 +748,11 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
 
 ### 6.3 Full-stack tests with the BitBox02 simulator
 
-- **Simulator.** The harness runs the firmware simulators the maker publishes
-  (`bitbox02-multi-<version>-simulator…-linux-amd64`), each pinned by URL and SHA-256 as the test list of
-  `bitbox-api-rs` pins them: the one of the lowest supported firmware (PLT-2) for the cases and one below it for the
-  firmware refusal. Once the maker publishes the simulator of a newer release, the newest one is pinned as well, and the
-  device cases run on the lowest and on the newest. A simulator is the device's firmware with a TCP socket in place of
-  USB; it confirms every prompt and writes each screen it would show to its output.
-- **Seeds.** A simulator starts without a seed. A seeding step of the harness, built on the maker's library with its
-  simulator connection, sets each instance up before the page connects: one with the simulator's published test seed,
-  the others with a seed of their own, through the firmware's setup of a new wallet or through a BIP-39 passphrase of
-  their own. Three instances with three different seeds stand for three BitBox02 and a fourth for a foreign device.
-  Proof 2 of section 8.2 decides which of the two means the simulator takes.
-- **Connection.** The harness adds a relay that passes the 64-byte reports between a WebSocket and the socket of one
-  instance, and a fixture that gives the page a `navigator.hid` whose single device talks to that relay. Everything
-  above it is the product: `bitbox-api`, the signers, `src/hardware/`, the pages. The test plugs a device in and out by
-  telling the relay which instance is connected, as a person does with one cable, and the fixture then fires the
-  `disconnect` event of `navigator.hid` and refuses to open a device that is open, as a browser does. On the test's
-  order the relay holds the reports of a request back, which stands for a device that waits for its user (PW-HW-002,
-  PW-HW-004, PW-HW-008, PW-HW-016, PW-HW-019, PW-HW-029, PW-HW-030, PW-HW-033, PW-MS-009, PW-MS-031, PW-MS-036,
-  PW-MS-042, PW-MS-044; proof 9 of 8.2).
+- **Devices.** The harness has the simulators, their seeds, the relay with its hold and the `navigator.hid` of the page
+  (`docs/test-architecture.md`, "The BitBox02 full-stack cases run the maker's firmware simulators"). `bitbox02-a` to
+  `-c` stand for the three BitBox02 of a wallet, `bitbox02-d` for a foreign device and `bitbox02-old` for the firmware
+  refusal of PLT-2. The hold stands for a device that waits for its user in PW-HW-002, PW-HW-004, PW-HW-008, PW-HW-016,
+  PW-HW-019, PW-HW-029, PW-HW-030, PW-HW-033, PW-MS-009, PW-MS-031, PW-MS-036, PW-MS-042 and PW-MS-044.
 - **Stacks.** The cases run on the regtest chain of the harness, on its isolated loc builds (`frontend-locdev` with
   `wallet-api-locdev`, `frontend-locstg` with `wallet-api-locstg`) and on the loc pair, each in the position that stack
   has (6.1). The pending cases of `e2e-stack/specs/hardware-wallet.spec.ts` (a registered device account, a payment from
@@ -776,13 +766,11 @@ The address vectors are made with Bitcoin Core (`deriveaddresses`) and say so.
 - **Stream.** For PW-HW-021 and PW-MS-040 the case cuts the event stream of the page in the browser and nothing else,
   which stands for a connection that drops the stream: the poll of RCV-4 is then the one thing that loads the wallet
   again by itself.
-- **Runner.** The full-stack workflow runs on arm64; the simulator is an amd64 program and runs in its own container
-  under emulation.
 - **What a case asserts.** The address on the page, the address the device printed and the address Bitcoin Core derives
   from the descriptor (`deriveaddresses` of the harness's node) are equal. The recipient, the amount and the fee the
   device printed are those of the page, and it printed no screen for the change output. The node accepts and mines the
   submitted payment, and the recipient wallet of the node holds the amount.
-- **Declared** in `docs/test-architecture.md` with what a green run does not prove (6.7).
+- **Declared.** Each step enters its cases in `docs/test-architecture.md` with what a green run does not prove (6.7).
 
 ### 6.4 Scenarios
 
@@ -971,10 +959,11 @@ exactly.
   every prompt. This is an open gap that the unit tests of 6.2 do not close: proof 6 of section 8.2 has to close it. The
   scenarios PW-HW-020 and PW-MS-037 to 039 and the refusal of PW-HW-002 wait for it, and the functions that show such a
   refusal count as done only with them.
-- A request that waits at a BitBox02 when the device is unplugged or the page gives the signer up: `bitbox-api` as read
-  does not end such a request by itself. Proof 11 of section 8.2 has to show that a page can give it up and connect the
-  same device again, which the signer of PKG-3 builds on; PW-HW-002, PW-HW-008, PW-HW-019, PW-HW-029, PW-HW-030,
-  PW-MS-031, PW-MS-036, PW-MS-042 and PW-MS-044 wait for it, and the functions they cover count as done only with them.
+- A request that waits at a BitBox02 when the device is unplugged or the page gives the signer up: neither library of
+  the maker ends such a request by itself. Proof 11 of section 8.2 has shown with `@bitboxswiss/bitbox-api` that a page
+  can give it up and connect the same device again, which the signer of PKG-3 builds on. The functions covered by
+  PW-HW-002, PW-HW-008, PW-HW-019, PW-HW-029, PW-HW-030, PW-MS-031, PW-MS-036, PW-MS-042 and PW-MS-044 count as done
+  only with these cases.
   A hardware BitBox02 that still shows the prompt of a request the page gave up is not proven by it: the simulator has
   confirmed by then.
 - A position of the switches and signals that no stack of a run has: a case proves the position of its stack (6.1). That
@@ -1012,7 +1001,7 @@ them as `Requires` in its pull request text.
 
 | Step | Repository          | Content                                                                                                                            | Scenarios it makes runnable                 |
 | ---- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| 1    | DFXswiss/app        | harness: simulator instances, seeding, the relay with its hold, `navigator.hid` fixture, the proofs of 8.2                         | the BitBox02 on today's page                |
+| 1    | DFXswiss/app        | a result for every proof of 8.2 in the harness of 6.3                                                                              | the BitBox02 on today's page                |
 | 2    | DFXswiss/wallet-api | API-2, API-4 to API-7, API-11 to API-15 for a device account                                                                       |                                             |
 | 3    | DFXswiss/packages   | PKG-3 for the single-key signer, PKG-8 to PKG-10, their client types of PKG-6                                                      |                                             |
 | 4    | DFXswiss/app        | APP-1 and, for that page, APP-3 to APP-7; the entries of PLT-4 and SWI-2; the existing live tile (6.5)                             | PW-HW-001 to 030 and 033, PW-OFF-012 to 014 |
@@ -1052,20 +1041,83 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 ### 8.2 Proofs before anything is built on them
 
-Step 1 of section 7 proves each of these in the harness, with `bitbox-api` on a page of the harness where the product
-has no code for it yet. Where one fails, the work stops there and the finding goes to the owner with the alternatives;
-nothing is built on an assumption.
+**Every proof but proof 6 has passed, proofs 2 to 5 and 7 to 11 with `@bitboxswiss/bitbox-api` 0.4.0.** Proof 6 cannot
+be shown with the published simulator, so nothing of steps 2 to 8 may rest on a refusal at the device, nor on a hold
+longer than proof 9 shows. **Proof 11 has failed on `bitbox-api` 0.13.0**, the library of today's signer: the signers of
+PKG-3 (steps 3 and 6 of section 7) have to be built on `@bitboxswiss/bitbox-api`, the maker's successor package. That
+version pins `bitcoinjs-lib` 7.0.1, which has a published advisory; PKG-3 settles it before the library reaches the
+product (`e2e-stack/README.md`, "BitBox02 simulators").
 
-| #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                               |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | The `navigator.hid` fixture and the relay connect the page's `bitbox-api` to a simulator                                               | today's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                                 |
-| 2   | Three simulator instances hold three different seeds                                                                                   | their master fingerprints differ                                                                                                                                                                                                                                                                                                          |
-| 3   | The firmware shows the message of POP-2 and signs it with the keys of POP-3, below `m/84'` and `m/48'`                                 | the simulator printed the message, and a verification against the key derived from the account key accepts both signatures                                                                                                                                                                                                                |
-| 4   | The firmware registers the account of KEY-4, signs its payment on regtest and takes its change as the wallet's own                     | Bitcoin Core accepts a payment signed by two instances, and each instance printed the recipient, the amount and the fee and no screen for the change output                                                                                                                                                                               |
-| 5   | The amd64 simulator runs under emulation on the arm64 runner within the time of a case                                                 | a full run of the device cases ends green there                                                                                                                                                                                                                                                                                           |
-| 6   | The harness can make a simulator refuse a prompt                                                                                       | a case sees the refusal of the device on the page                                                                                                                                                                                                                                                                                         |
-| 7   | A registration shows the threshold and the three keys, and the simulator prints them; reading the account key of KEY-1 shows no prompt | the printed keys equal the three keys of the wallet sheet, character for character, and the simulator printed no screen for reading the key, on mainnet and on regtest                                                                                                                                                                    |
-| 8   | A BitBox02 holds an account that another coordinator registered, whatever its key order and its name                                   | the device answers that the key set is registered after a registration in another order under another name                                                                                                                                                                                                                                |
-| 9   | The relay holds the reports of a request back and passes them on later                                                                 | `bitbox-api` and the firmware complete a request that was held for longer than the confirmation lifetime of the harness                                                                                                                                                                                                                   |
-| 10  | The firmware shows an address of the registered account of KEY-4 on regtest                                                            | the simulator prints the address, and it equals the one Bitcoin Core derives from the descriptor                                                                                                                                                                                                                                          |
-| 11  | A page can give up a request that waits at the device, after the relay unplugs the instance and by closing the connection itself       | the close callback of `bitbox-api` fires on the unplug and after the page's own close, a later connection of the page to the same instance pairs and answers in both cases, and the request that was given up changes nothing afterwards; the proof records whether `bitbox-api` sends the firmware's session reset on the new connection |
+Results of the test run `tr-bced037fd92b` of commit `5bcf4d2f` (2026-12-29, an arm64 test VM with 8 cores, the
+simulators under emulation; 41 cases passed, none failed, 3 are `test.fixme`):
+
+- **Proof 1: passed, on `bitbox-api` 0.13.0,** because today's product page uses it. `/wallet/hardware` paired with a
+  simulator of 9.29.0, whose only screen was the pairing code, and sent wallet-api the account key of the published test
+  seed with its origin `[4c00739d/84'/1'/0']`. So 9.29.0 accepts the order of that library, which sends the unlock
+  before the pairing, although the maker's Go library sends it after the pairing from 9.28.0 on. The simulator is
+  unlocked since its seeding, so this does not show that a locked device asks for its password in that order; that needs
+  a hardware BitBox02.
+- **Proof 2: passed.** Fingerprints `4c00739d`, `5d633474`, `54f8257b` and `5560a7be` on firmware 9.29.0, and `4c00739d`
+  again on the instance of 9.27.1, which has the published seed too. The firmware's setup of a new wallet gives each
+  instance its own seed.
+- **Proof 3: passed.** The device showed the coin, the address of the key and the whole message, below `m/84'` and below
+  `m/48'`; there it adds "External service key" to the coin. Both signatures belong to the key derived from the account
+  key.
+- **Proof 4: passed.** Two devices registered the account and signed its payment of 1,234,567 sats; Bitcoin Core
+  accepted and mined it (`e4507076bb7e95bbcf24fd2f9db341d5bd16647e3aa7c021d789aedb2d261cc4` on regtest). Each showed
+  "2-of-3" with the name of the account, the recipient with the amount, and the total with the fee of 945 sats; no
+  screen named the change output.
+- **Proof 5: passed.** The run of the device cases was green, each within its limit of 180 seconds: the case of proof 9
+  with its hold of 70 seconds took 1.3 minutes, that of proof 4 7.1 seconds, that of proof 10 5.2 seconds and each other
+  one less than 4 seconds.
+- **Proof 6: not possible with the published simulator.** The program of 9.29.0 takes one option, `--port`, and imports
+  no function that reads the standard input. It imports `getenv`, but no text in it names a setting for prompts; it
+  confirms every prompt. What is left is a simulator built from the maker's source at the pinned release with a prompt
+  that refuses, pinned by SHA-256. Until then the refusal on the device is unproven, and the functions that wait for it
+  (6.7) do not count as done.
+- **Proof 7: passed on mainnet and on regtest.** The device showed "2-of-3", the name of the account, its script type
+  and path and the three keys, each equal to the key of the descriptor, and no screen for reading the key.
+- **Proof 8: passed.** The device answered that the key set is not registered before, and that it is registered after, a
+  registration in the reverse order under another name.
+- **Proof 9: passed for the planned one-minute lifetime (API-15).** The device answered a request the relay had held for
+  70 seconds, and showed its message only then. A confirmation lives five minutes on these stacks until API-15 is set
+  so; a hold of that length is not shown.
+- **Proof 10: passed.** Two receive addresses and one change address on the display equal those Bitcoin Core derives.
+- **Proof 11: passed,** after the unplug and after the page's own close, both for a request that had not reached the
+  device and for one it had begun, whose message was on the display. The close callback fired once, the next connection
+  paired and answered, and the request given up showed nothing more. **Record of the session reset:** the library sends
+  none (`0x03`) on the new connection, only its question for the device (`0x69`) and five requests with the opcode
+  `0x00`; the maker's Go library sends one from 9.28.0 on, and the device answered without it. The library never ends a
+  request it gave up: the call stays pending, so the signer of PKG-3 has to end it.
+
+Results on `bitbox-api` 0.13.0:
+
+- **Proof 11: failed.** In the run `tr-c45e781c72de` of commit `f12e7cf0` (2026-12-29, the same kind of machine) the
+  cases with the unplugged device passed and the two in which the page closes the connection failed. The case "limit of
+  bitbox-api 0.13.0" of `e2e-stack/specs/bitbox02-simulator.spec.ts` showed why in the run `tr-bced037fd92b`: while a
+  request of the same connection is pending, `close` throws "recursive use of an object detected which would lead to
+  unsafe aliasing in rust", the close callback does not fire, the device stays open, and the next connection is refused.
+  The case is no proof 11, and it turns red once that library can close.
+- **Proofs 2 to 4 and 7 to 10: passed** in the run `tr-c45e781c72de`, proof 9 with the same hold. Proof 5 did not pass
+  there, because the two cases of proof 11 were red; every case ended within its limit.
+
+Step 1 of section 7 proves each of these in the harness, with `@bitboxswiss/bitbox-api` on a page of the harness where
+the product has no code for it yet. Proof 1 is the BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the
+others are the cases of `e2e-stack/specs/bitbox02-simulator.spec.ts` that carry their numbers, and proof 5 is a green
+run of both on the arm64 machine that makes the row of `e2e/wallet connections` (`CONTRIBUTING.md`, "Heavy tests and
+response times"): the test VM of `scripts/test-runs/start.js`. Where one fails, the work stops there and the finding
+goes to the owner with the alternatives; nothing is built on an assumption.
+
+| #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                             |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | The `navigator.hid` fixture and the relay connect the page's `bitbox-api` to a simulator                                               | today's `/wallet/hardware` pairs and reads the account key of a simulator                                                                                                                                                                                                                                                               |
+| 2   | Three simulator instances hold three different seeds                                                                                   | their master fingerprints differ                                                                                                                                                                                                                                                                                                        |
+| 3   | The firmware shows the message of POP-2 and signs it with the keys of POP-3, below `m/84'` and `m/48'`                                 | the simulator printed the message, and a verification against the key derived from the account key accepts both signatures                                                                                                                                                                                                              |
+| 4   | The firmware registers the account of KEY-4, signs its payment on regtest and takes its change as the wallet's own                     | Bitcoin Core accepts a payment signed by two instances, and each instance printed the recipient, the amount and the fee and no screen for the change output                                                                                                                                                                             |
+| 5   | The amd64 simulator runs under emulation on the arm64 runner within the time of a case                                                 | a full run of the device cases ends green there                                                                                                                                                                                                                                                                                         |
+| 6   | The harness can make a simulator refuse a prompt                                                                                       | a case sees the refusal of the device on the page                                                                                                                                                                                                                                                                                       |
+| 7   | A registration shows the threshold and the three keys, and the simulator prints them; reading the account key of KEY-1 shows no prompt | the printed keys equal the three keys of the wallet sheet, character for character, and the simulator printed no screen for reading the key, on mainnet and on regtest                                                                                                                                                                  |
+| 8   | A BitBox02 holds an account that another coordinator registered, whatever its key order and its name                                   | the device answers that the key set is registered after a registration in another order under another name                                                                                                                                                                                                                              |
+| 9   | The relay holds the reports of a request back and passes them on later                                                                 | the library and the firmware complete a request that was held for longer than the confirmation lifetime of the harness                                                                                                                                                                                                                  |
+| 10  | The firmware shows an address of the registered account of KEY-4 on regtest                                                            | the simulator prints the address, and it equals the one Bitcoin Core derives from the descriptor                                                                                                                                                                                                                                        |
+| 11  | A page can give up a request that waits at the device, after the relay unplugs the instance and by closing the connection itself       | the close callback of the library fires on the unplug and after the page's own close, a later connection of the page to the same instance pairs and answers in both cases, and the request that was given up changes nothing afterwards; the proof records whether the library sends the firmware's session reset on the new connection |
