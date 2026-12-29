@@ -1,10 +1,11 @@
 import { useSessionContext } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useMemo, useState } from 'react';
+import { type JSX, useEffect, useMemo, useState } from 'react';
 import { BalanceByTypeMinusChart, BalanceByTypePlusChart, BalanceByTypeTotalChart } from 'src/components/dashboard/balance-by-type-area-chart';
 import { FinancialChangesMinusChart, FinancialChangesPlusChart, FinancialChangesTotalChart } from 'src/components/dashboard/financial-changes-chart';
 import { TotalBalanceLongChart } from 'src/components/dashboard/total-balance-long-chart';
 import { ShortTermMinusChart, ShortTermPlusChart, ShortTermTotalChart } from 'src/components/dashboard/total-balance-short-chart';
+import { useThemeContext } from 'src/contexts/theme.context';
 import { FinancialChangesEntry, FinancialLogEntry, FinancialLogEntryWithBalancesByType } from 'src/dto/dashboard.dto';
 import { useDashboard } from 'src/hooks/dashboard.hook';
 import { useAdminGuard } from 'src/hooks/guard.hook';
@@ -25,6 +26,7 @@ export default function DashboardFinancialLogScreen(): JSX.Element {
   const { navigate } = useNavigation();
   const { isLoggedIn } = useSessionContext();
   const { getFinancialLog, getFinancialChanges } = useDashboard();
+  const { isDark, tokens } = useThemeContext();
 
   const [timeframe, setTimeframe] = useState<Timeframe>(Timeframe.DAY);
   const [logEntries, setLogEntries] = useState<FinancialLogEntry[]>([]);
@@ -36,8 +38,7 @@ export default function DashboardFinancialLogScreen(): JSX.Element {
 
     setIsLoading(true);
 
-    const fromTimestamp = getFromDateByTimeframe(timeframe);
-    const from = fromTimestamp > 0 ? new Date(fromTimestamp).toISOString() : undefined;
+    const from = new Date(getFromDateByTimeframe(timeframe)).toISOString();
     const dailySample = isDailySample(timeframe);
 
     Promise.all([getFinancialLog(from, dailySample), getFinancialChanges(from, dailySample)])
@@ -57,6 +58,9 @@ export default function DashboardFinancialLogScreen(): JSX.Element {
     return { min: Math.min(...allTimestamps), max: Math.max(...allTimestamps) };
   }, [logEntries, changesEntries]);
 
+  const inactiveBtnBg = isDark ? '#082948' : '#f3f4f6';
+  const inactiveBtnColor = isDark ? '#D6DBE2' : '#374151';
+
   const balanceByTypeLogEntries = useMemo((): FinancialLogEntryWithBalancesByType[] | undefined => {
     const result: FinancialLogEntryWithBalancesByType[] = [];
     for (const entry of logEntries) {
@@ -67,7 +71,7 @@ export default function DashboardFinancialLogScreen(): JSX.Element {
   }, [logEntries]);
 
   return (
-    <div className="space-y-4 p-4 w-full self-stretch" style={{ color: '#111827' }}>
+    <div className="space-y-4 p-4 w-full self-stretch" style={{ color: tokens.textPrimary }}>
       {/* Timeframe Selector */}
       <div className="flex gap-2">
         {TIMEFRAME_OPTIONS.map((tf) => (
@@ -76,8 +80,8 @@ export default function DashboardFinancialLogScreen(): JSX.Element {
             onClick={() => setTimeframe(tf)}
             className="px-4 py-1.5 rounded text-sm font-medium transition-colors"
             style={{
-              background: tf === timeframe ? '#3b82f6' : '#f3f4f6',
-              color: tf === timeframe ? '#ffffff' : '#374151',
+              background: tf === timeframe ? '#3b82f6' : inactiveBtnBg,
+              color: tf === timeframe ? '#ffffff' : inactiveBtnColor,
             }}
           >
             {tf}
@@ -92,47 +96,47 @@ export default function DashboardFinancialLogScreen(): JSX.Element {
       ) : (
         <>
           {/* Fee Income */}
-          <div className="bg-white rounded-lg shadow p-4">
-            <FinancialChangesPlusChart entries={changesEntries} timeRange={timeRange} />
+          <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+            <FinancialChangesPlusChart entries={changesEntries} timeRange={timeRange} dark={isDark} />
           </div>
-          <div className="bg-white rounded-lg shadow p-4">
-            <FinancialChangesMinusChart entries={changesEntries} timeRange={timeRange} onDetails={() => navigate('/dashboard/financial/history/expenses')} />
+          <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+            <FinancialChangesMinusChart entries={changesEntries} timeRange={timeRange} dark={isDark} onDetails={() => navigate('/dashboard/financial/history/expenses')} />
           </div>
-          <div className="bg-white rounded-lg shadow p-4">
-            <FinancialChangesTotalChart entries={changesEntries} timeRange={timeRange} />
+          <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+            <FinancialChangesTotalChart entries={changesEntries} timeRange={timeRange} dark={isDark} />
           </div>
 
           {/* Total Balance vs BTC */}
-          <div className="bg-white rounded-lg shadow p-4">
-            <TotalBalanceLongChart entries={logEntries} timeRange={timeRange} />
+          <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+            <TotalBalanceLongChart entries={logEntries} timeRange={timeRange} dark={isDark} />
           </div>
 
           {/* Balance Breakdown */}
-          <div className="bg-white rounded-lg shadow p-4">
-            <ShortTermPlusChart entries={logEntries} timeRange={timeRange} />
+          <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+            <ShortTermPlusChart entries={logEntries} timeRange={timeRange} dark={isDark} />
           </div>
-          <div className="bg-white rounded-lg shadow p-4">
-            <ShortTermMinusChart entries={logEntries} timeRange={timeRange} />
+          <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+            <ShortTermMinusChart entries={logEntries} timeRange={timeRange} dark={isDark} />
           </div>
-          <div className="bg-white rounded-lg shadow p-4">
-            <ShortTermTotalChart entries={logEntries} timeRange={timeRange} />
+          <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+            <ShortTermTotalChart entries={logEntries} timeRange={timeRange} dark={isDark} />
           </div>
 
           {/* Balance by Financial Type */}
           {balanceByTypeLogEntries ? (
             <>
-              <div className="bg-white rounded-lg shadow p-4">
-                <BalanceByTypePlusChart entries={balanceByTypeLogEntries} timeRange={timeRange} />
+              <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+                <BalanceByTypePlusChart entries={balanceByTypeLogEntries} timeRange={timeRange} dark={isDark} />
               </div>
-              <div className="bg-white rounded-lg shadow p-4">
-                <BalanceByTypeMinusChart entries={balanceByTypeLogEntries} timeRange={timeRange} />
+              <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+                <BalanceByTypeMinusChart entries={balanceByTypeLogEntries} timeRange={timeRange} dark={isDark} />
               </div>
-              <div className="bg-white rounded-lg shadow p-4">
-                <BalanceByTypeTotalChart entries={balanceByTypeLogEntries} timeRange={timeRange} />
+              <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
+                <BalanceByTypeTotalChart entries={balanceByTypeLogEntries} timeRange={timeRange} dark={isDark} />
               </div>
             </>
           ) : (
-            <div className="bg-white rounded-lg shadow p-4">
+            <div className="bg-white dark:bg-dfxBlue-700 rounded-lg shadow p-4">
               Balance by financial type is unavailable because the response did not include balancesByType.
             </div>
           )}

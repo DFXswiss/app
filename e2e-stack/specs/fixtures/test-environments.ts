@@ -333,6 +333,9 @@ export const ALLOWED_LOCAL_MODULES = [
   'specs/fixtures/evm-signer.ts',
   // The name of the header with which the guard names the final address of a redirected answer; a constant only.
   'specs/fixtures/guard-final-url.ts',
+  // The rules of the run's wallet (fixture runWallet of environment.ts, which imports it): the registration budget, the
+  // marker decision and the texts of a refused wallet-api call. Pure functions, no import, no file, no request.
+  'specs/fixtures/run-wallet.ts',
 ];
 
 /**
@@ -1084,6 +1087,24 @@ export function uncheckedRecord(
     }),
     violation: allowed ? null : `unchecked ${method} ${redactUrl(url)}`,
   };
+}
+
+/** The name of a network log a browser of the run writes (playwright.environments.config.ts): one per worker process. */
+export const NET_LOG_FILE = /^netlog-\d+\.json$/;
+
+/**
+ * Removes the network logs of the browsers from the run's output directory (a run that passed keeps none); returns
+ * their names. Only files named like NET_LOG_FILE directly in that directory; a missing directory removes nothing.
+ */
+export function removeNetLogs(outputDir: string): string[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(outputDir).filter((name) => NET_LOG_FILE.test(name));
+  } catch {
+    return [];
+  }
+  for (const name of names) fs.rmSync(path.join(outputDir, name), { force: true });
+  return names;
 }
 
 /**

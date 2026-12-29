@@ -46,6 +46,7 @@ import {
   REAL_ENVIRONMENTS,
   redactText,
   redactUrl,
+  removeNetLogs,
   REQUEST_KEYS,
   requestRecord,
   resolveEnvironmentRun,
@@ -676,7 +677,11 @@ test.describe('allowed-requests.json', () => {
         const at = `${environment} ${entry.method} ${entry.host}${entry.path}`;
         const read = ['GET', 'HEAD'].includes(entry.method);
         if (!WRITING_ENVIRONMENTS.includes(environment)) expect(read, at).toBe(true);
-        else if (!read) expect(entry.why, at).toContain('a write (owner decision of 2026-12-27, dev only)');
+        else if (!read) {
+          expect(entry.why, at).toMatch(
+            /a write \((owner decision of 2026-12-27|owner order of 2026-12-28), dev only\)/,
+          );
+        }
         const named = `${entry.host}${entry.path.endsWith('/*') ? entry.path.slice(0, -1) + 'x' : entry.path}`;
         expect(allowedEntry(lists[environment], entry.method, `https://${named}?q=1`, true)).toBeDefined();
         const postNamed = lists[environment].some(
@@ -759,11 +764,19 @@ test.describe('allowed-requests.json', () => {
         'POST dev.api.dfx.swiss/v1/auth/signIn',
         'POST dev.api.dfx.swiss/v1/historyGrant',
         'POST dev.api.dfx.swiss/v1/wallet/authenticate/begin',
+        // the wallet functions of the run's one wallet (owner order of 2026-12-28): Log in again after Sign out
+        // (shared/wallet-unlock.spec.ts), the destination check of Send (shared/wallet-send.spec.ts), Record a
+        // diagnostic and the settings changed and restored (shared/wallet-settings.spec.ts)
+        'POST dev.api.dfx.swiss/v1/wallet/authenticate/finish',
         'POST dev.api.dfx.swiss/v1/wallet/bitcoin/Bitcoin/account',
+        'POST dev.api.dfx.swiss/v1/wallet/destination',
+        'POST dev.api.dfx.swiss/v1/wallet/diagnostics',
+        'POST dev.api.dfx.swiss/v1/wallet/logout',
         'POST dev.api.dfx.swiss/v1/wallet/register/begin',
         'POST dev.api.dfx.swiss/v1/wallet/register/finish',
         'POST dev.api.dfx.swiss/v1/wallet/session/activity',
         'POST dev.api.dfx.swiss/v1/wallet/session/reload-secret',
+        'POST dev.api.dfx.swiss/v1/wallet/settings',
         'POST dev.api.dfx.swiss/v1/wallet/spark/identity-challenge',
         'POST dev.api.dfx.swiss/v1/wallet/spark/sign-requests/*',
         'PUT dev.api.dfx.swiss/v1/wallet/addresses',
@@ -784,7 +797,13 @@ test.describe('allowed-requests.json', () => {
     expect(sent('POST', '/v1/wallet/register/finish')).toBeDefined();
     expect(sent('POST', '/v1/wallet/bitcoin/Bitcoin/account')).toBeDefined();
     expect(sent('POST', '/v1/wallet/spark/sign-requests/3b1ab3bc-554e-4e8b-9e05-c3a90d226854/answer')).toBeDefined();
-    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction or another setting.
+    expect(sent('POST', '/v1/wallet/settings')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/diagnostics')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/destination')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/logout')).toBeDefined();
+    expect(sent('POST', '/v1/wallet/authenticate/finish')).toBeDefined();
+    // Blocked before it leaves: everything of wallet-api that moves coins, changes a transaction, blocks a passkey,
+    // stores keys, words or addresses of another wallet, or changes a setting by another route.
     for (const [method, pathname] of [
       ['POST', '/v1/wallet/bitcoin/Bitcoin/submit'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/prepare'],
@@ -794,7 +813,18 @@ test.describe('allowed-requests.json', () => {
       ['POST', '/v1/wallet/bitcoin/Bitcoin/outgoing/abc/speed-up'],
       ['POST', '/v1/wallet/bitcoin/Testnet/account'],
       ['POST', '/v1/wallet/bitcoin/Bitcoin/account/x'],
-      ['POST', '/v1/wallet/settings'],
+      ['POST', '/v1/wallet/settings/x'],
+      ['POST', '/v1/wallet/revoke/begin'],
+      ['POST', '/v1/wallet/revoke/finish'],
+      ['POST', '/v1/wallet/imported-seeds'],
+      ['POST', '/v1/wallet/wallets/xpub'],
+      ['POST', '/v1/wallet/wallets/1/name'],
+      ['POST', '/v1/wallet/wallets/addresses'],
+      ['POST', '/v1/wallet/wallets/private-key'],
+      ['POST', '/v1/wallet/seed'],
+      ['POST', '/v1/wallet/dfx-link/delete'],
+      ['POST', '/v1/wallet/diagnostics/x'],
+      ['POST', '/v1/wallet/destination/x'],
       ['POST', '/v1/wallet/spark/sends'],
       ['POST', '/v1/wallet/spark/payments'],
       ['PUT', '/v1/wallet/settings'],
@@ -812,6 +842,12 @@ test.describe('allowed-requests.json', () => {
       ['PUT', '/v1/sell/quote'],
       ['PUT', '/v1/sell/paymentInfos'],
       ['PUT', '/v1/buy/quote'],
+      // the wallet's buy form, a ticket, its e-mail address, the KYC flow and the error report stay off dev
+      ['PUT', '/v1/buy/paymentInfos'],
+      ['POST', '/v1/support/issue'],
+      ['PUT', '/v2/user/mail'],
+      ['PUT', '/v2/kyc'],
+      ['POST', '/v1/log/clientError'],
       // of auth only the company sign-in and the sign-in of the passkey wallet: no sign-up, mail login or account change
       ['POST', '/v1/auth/signUp'],
       ['POST', '/v1/auth/mail'],
@@ -1028,6 +1064,20 @@ test.describe('the run and its log', () => {
       "the browser sent it without the guard's route, to an address not in the allowed requests of stand-in " +
         '(e2e-stack/allowed-requests.json)',
     );
+  });
+
+  test('a run that passed removes only the network logs of its browsers from its output directory', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'netlog-'));
+    for (const name of ['netlog-123.json', 'netlog-4567.json', 'run-wallet.json', 'netlog-x.json', 'shot.png']) {
+      fs.writeFileSync(path.join(dir, name), '{}');
+    }
+    fs.mkdirSync(path.join(dir, 'test-1'));
+    fs.writeFileSync(path.join(dir, 'test-1', 'netlog-9.json'), '{}');
+    expect(removeNetLogs(dir).sort()).toEqual(['netlog-123.json', 'netlog-4567.json']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['netlog-x.json', 'run-wallet.json', 'shot.png', 'test-1']);
+    expect(fs.readdirSync(path.join(dir, 'test-1'))).toEqual(['netlog-9.json']);
+    expect(removeNetLogs(path.join(dir, 'missing'))).toEqual([]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test('a fulfilled answer is finished; one the browser no longer waits for is aborted, logged and never thrown', async () => {

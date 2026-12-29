@@ -32,6 +32,7 @@ import {
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
+  removeNetLogs,
   requestRecord,
   resolveEnvironmentRun,
   specFilesIn,
@@ -86,6 +87,49 @@ function getOnce(guard: RunnerGuard, url: string): Promise<{ status: number; bod
 function errorText(error: TestError | undefined): string | null {
   if (!error) return null;
   return redactText(error.message ?? error.value ?? 'error');
+}
+
+/**
+ * The problem a request line names, or null: blocked, unchecked and unfinished fail the run, in the log of a test and
+ * after the last test alike (an allowed request the browser sent without the guard's route is no violation of the
+ * guard, and still unchecked).
+ */
+function requestProblem(record: LogRecord): string | null {
+  if (record.type !== 'request') return null;
+  if (record.outcome !== 'blocked' && record.outcome !== 'unchecked' && record.outcome !== 'unfinished') return null;
+  // A line of the Node guard has no method: its reason names what was opened and where to.
+  return record.method === null
+    ? `${String(record.outcome)} ${String(record.reason)}`
+    : `${String(record.outcome)} ${String(record.method)} ${String(record.url)}: ${String(record.reason)}`;
+}
+
+/** Whether `text` contains `part` followed by the end, a space, a colon or a comma (so `/v1/read` is not `/v1/read?a`). */
+function containsWhole(text: string, part: string): boolean {
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+    const next = text.charAt(at + part.length);
+    if (next === '' || next === ' ' || next === ':' || next === ',') return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a violation's text names the request of a line: its method and address (a violation between two tests has a
+ * prefix, one of an unfinished request adds the time it waited), or, for a blocked line, its reason (a blocked redirect
+ * is a violation of its first address, its line one of the hop; a line of the Node guard has no method).
+ */
+function namesRequest(text: string, record: LogRecord): boolean {
+  if (
+    record.method !== null &&
+    record.url !== null &&
+    containsWhole(text, `${String(record.method)} ${String(record.url)}`)
+  )
+    return true;
+  return (
+    record.outcome === 'blocked' &&
+    typeof record.reason === 'string' &&
+    record.reason !== '' &&
+    text.includes(record.reason)
+  );
 }
 
 export default class EnvironmentReporter implements Reporter {
@@ -253,17 +297,8 @@ export default class EnvironmentReporter implements Reporter {
     for (const record of records) this.emit({ test: title, ...record });
     for (const problem of problems) this.problems.push(`incomplete log of "${title}": ${problem}`);
     for (const record of records) {
-      if (
-        record.type === 'request' &&
-        (record.outcome === 'blocked' || record.outcome === 'unchecked' || record.outcome === 'unfinished')
-      ) {
-        // A line of the Node guard has no method: its reason names what was opened and where to.
-        this.problems.push(
-          record.method === null
-            ? `${String(record.outcome)} ${String(record.reason)}`
-            : `${String(record.outcome)} ${String(record.method)} ${String(record.url)}: ${String(record.reason)}`,
-        );
-      }
+      const problem = requestProblem(record);
+      if (problem !== null) this.problems.push(problem);
     }
   }
 
@@ -278,7 +313,9 @@ export default class EnvironmentReporter implements Reporter {
 
   /**
    * What a worker's guard refused after its last test (fixtures/environment.ts, refusedAfterTests): each request line
-   * into the log, each refusal a problem of the run.
+   * into the log, each refusal a problem of the run, and each request line with an outcome that fails a test's log
+   * (requestProblem: blocked, unchecked, unfinished) a problem as well, also when the guard named no violation for it
+   * (an allowed request the browser sent without the guard's route, for example on the page of the run's wallet).
    */
   private takeRefusedAfterTests(json: string): void {
     let parsed: { records?: unknown; violations?: unknown };
@@ -291,7 +328,16 @@ export default class EnvironmentReporter implements Reporter {
     const records = Array.isArray(parsed.records) ? (parsed.records as LogRecord[]) : [];
     const violations = Array.isArray(parsed.violations) ? parsed.violations : [];
     for (const record of records) this.emit({ test: null, ...record });
-    for (const violation of violations) this.problems.push(`after the last test: ${redactText(String(violation))}`);
+    const texts = violations.map((violation) => redactText(String(violation)));
+    const found = new Set<string>(texts.map((text) => `after the last test: ${text}`));
+    // A refused request is usually both a violation and a line, in other words (a prefix, the time it waited, the first
+    // address of a redirect): its line is named only where no violation names that request.
+    for (const record of records) {
+      const problem = requestProblem(record);
+      if (problem !== null && !texts.some((text) => namesRequest(text, record)))
+        found.add(`after the last test: ${problem}`);
+    }
+    this.problems.push(...found);
     if (violations.length === 0 && records.length === 0)
       this.problems.push('requests were refused after the last test');
   }
@@ -329,6 +375,9 @@ export default class EnvironmentReporter implements Reporter {
       artifacts: this.run.outputDir,
       problems: this.problems,
     });
+    // Chromium's network logs of the browsers (playwright.environments.config.ts) are evidence of a red run only: a run
+    // that passed removes them, one that did not keeps them in its output directory.
+    if (passed) removeNetLogs(this.run.outputDir);
     if (!passed) {
       process.stderr.write(
         `Run on ${this.run.name} ${result.status === 'passed' ? 'failed' : result.status}` +

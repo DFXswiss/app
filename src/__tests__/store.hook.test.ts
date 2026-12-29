@@ -357,6 +357,39 @@ describe('useStore', () => {
     });
   });
 
+  describe('darkMode', () => {
+    it.each([
+      [true, 'true'],
+      [false, 'false'],
+    ])('stores %s and returns it', (value, stored) => {
+      const { result } = renderHook(() => useStore());
+
+      act(() => {
+        result.current.darkMode.set(value);
+      });
+
+      expect(localStorageMock.getItem('dfx.srv.darkMode')).toBe(stored);
+      expect(result.current.darkMode.get()).toBe(value);
+    });
+
+    it('returns undefined when nothing is stored', () => {
+      const { result } = renderHook(() => useStore());
+
+      expect(result.current.darkMode.get()).toBeUndefined();
+    });
+
+    it('removes the stored choice', () => {
+      const { result } = renderHook(() => useStore());
+
+      act(() => {
+        result.current.darkMode.set(true);
+        result.current.darkMode.remove();
+      });
+
+      expect(result.current.darkMode.get()).toBeUndefined();
+    });
+  });
+
   describe('persistence', () => {
     it('should persist data across hook instances', () => {
       const { result: result1 } = renderHook(() => useStore());

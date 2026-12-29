@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto';
+import * as fs from 'fs';
 import * as path from 'path';
 import { defineConfig, devices } from '@playwright/test';
+import { RUN_STARTED_AT_ENV, runStartedAt } from './specs/fixtures/run-wallet';
 import {
   checkEnvironmentSpecs,
   environmentCheckedSpecs,
@@ -33,6 +35,11 @@ import {
 const run = resolveEnvironmentRun(process.env);
 // The workers read the same run (fixtures/environment.ts); the harness config refuses a run that sets it.
 process.env.E2E_ENVIRONMENT_CONFIG = '1';
+// The start of the run, set once by the runner and inherited by every worker, also one Playwright starts again after
+// a failed test: the registration budget of the run's wallet follows its 5-minute slot (fixtures/run-wallet.ts). A
+// value set from outside (a stand-in run that proves the budget) is kept, and checked here before any test.
+if (process.env[RUN_STARTED_AT_ENV] === undefined) process.env[RUN_STARTED_AT_ENV] = String(Date.now());
+runStartedAt(process.env);
 // ws (in Playwright and in node_modules) tries the optional native modules bufferutil and utf-8-validate when it loads;
 // Node finds them in any node_modules above e2e-stack (the repository root installs them), and loading one is a
 // process.dlopen the Node guard refuses. ws's own switches skip both; the workers inherit them before ws loads there.
@@ -70,6 +77,10 @@ if (run.specs.length === 0) {
   process.exit(NOTHING_SWITCHED_ON_EXIT_CODE);
 }
 
+// The worker's browser writes its network log into the output directory (launchOptions below), which the runner empties
+// before any worker starts: each worker makes it again, as Chromium opens no file in a missing directory.
+if (process.env.TEST_WORKER_INDEX !== undefined) fs.mkdirSync(run.outputDir, { recursive: true });
+
 export default defineConfig({
   testDir: run.specsDir,
   testMatch: fileMatchers(run.specsDir, run.specs),
@@ -100,6 +111,13 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'only-on-failure',
     video: 'off',
+    // Chromium's own network log of each browser of the run (one per worker process, so a worker Playwright starts
+    // again after a failed test writes a file of its own), in the run's output directory, which the runner empties at
+    // every start. On dev a script of a page failed with net::ERR_FAILED without any request event, so neither the
+    // guard nor its log saw it; only this log names the browser's reason. Default mode: no cookies, no credentials.
+    launchOptions: {
+      args: [`--log-net-log=${path.join(run.outputDir, `netlog-${process.pid}.json`)}`, '--net-log-capture-mode=Default'],
+    },
   },
   projects: [{ name: run.name }],
 });

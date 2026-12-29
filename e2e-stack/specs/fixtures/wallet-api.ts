@@ -228,6 +228,30 @@ export async function waitForChainTip(height: number, timeoutMs = 60_000, env: W
 }
 
 /**
+ * Waits until wallet-api holds the coin of the mined payment `txid` to `address`. The sync service writes the chain tip
+ * and the coins of an address apart, so neither waitForChainTip nor waitForAccountSynced says that a payment is there.
+ */
+export async function waitForConfirmedCoin(
+  address: string,
+  txid: string,
+  timeoutMs = 60_000,
+  env: WalletApiEnv = 'loc',
+): Promise<void> {
+  await waitFor(
+    `wallet-api ${env} to store the confirmed coin of ${txid}`,
+    () =>
+      walletDb(
+        `SELECT vout FROM btc_utxo
+          WHERE blockchain = $1 AND address = $2 AND txid = $3 AND block_height IS NOT NULL`,
+        [REGTEST, address, txid],
+        env,
+      ),
+    (coins) => coins.length > 0,
+    timeoutMs,
+  );
+}
+
+/**
  * Waits until the sync service has read every address the account asked wallet-api about since that request
  * (wallet-api answers such an address as `syncing`, and `prepare` refuses it with 409 AccountSyncPending, until
  * then). A visitor who sends right after a new address appeared meets that refusal; a test that is not about

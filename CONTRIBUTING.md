@@ -104,12 +104,15 @@ tests:
   (`e2e-stack/allowed-requests.json`), and an environment is switched on only by
   owner decision in a reviewed pull request; see
   [Test environments](docs/test-environments.md). On dev alone that list also
-  names the writes of three tests: the passkey wallet, which registers a fresh
-  wallet on every run, the key pair login, which opens a new customer on every
+  names the writes of three tests: the passkey wallet, which registers at most
+  one fresh wallet per run (at most seven an hour) that the tests of the DFX Web Wallet's
+  functions share, the key pair login, which opens a new customer on every
   run, and the company sign-in of the WalletPartner dashboard, which stores one
-  `ip_log` row per sign-in (owner decisions and order of 2026-12-27); stg and
-  prd keep reads only; see
+  `ip_log` row per sign-in (owner decisions and order of 2026-12-27, the
+  functions of the wallet by owner order of 2026-12-28); stg and prd keep reads
+  only; see
   [The passkey wallet on dev](docs/test-environments.md#the-passkey-wallet-on-dev),
+  [The DFX Web Wallet on dev](docs/test-environments.md#the-dfx-web-wallet-on-dev),
   [The key pair login on dev](docs/test-environments.md#the-key-pair-login-on-dev)
   and [The company sign-in on dev](docs/test-environments.md#the-company-sign-in-on-dev).
 - A new end-to-end test that only reads and needs no test data is written as a
@@ -4528,6 +4531,23 @@ transparent and a border is drawn in `currentColor`.
   The missing colour only shows in a screenshot, so check the colours in the
   baselines you regenerate for a UI change (see
   [Visual regression tests (Playwright)](#visual-regression-tests-playwright)).
+
+### Dark mode
+
+A link with `?dark=1` or `?theme=dark` turns the standalone app dark
+(`src/util/theme-url.ts`, `src/contexts/theme.context.tsx`): `html` and `body`
+carry the class `dark`. `src/styles/dark-mode.css` gives the theme's colour
+classes their dark value, so a screen built from theme colours needs nothing of
+its own.
+
+- A colour the theme does not define (an arbitrary value or an inline style) has
+  no dark value: give it one with a `dark:` variant or `useThemeContext`. A
+  component `/wallet` shows as well takes a rule in that file instead, because a
+  `dark:` variant would reach the light wallet.
+- A new light surface, dark text or line class needs its rule in that file.
+- A design that stays light carries `data-dfx-theme="light"` on its root, as
+  `/wallet` and the WalletPartner dashboard do; a chart there takes `alwaysLight`.
+- The widget is always light. Light mode never changes through these rules.
 
 ### Tailwind CSS 4 with the Tailwind 3 rendering
 

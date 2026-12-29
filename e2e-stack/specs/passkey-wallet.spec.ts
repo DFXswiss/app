@@ -134,6 +134,7 @@ import {
   walletUnrecognizedProviderCase,
 } from './fixtures/wallet-buy';
 import {
+  payForSale,
   pickSaleFlow,
   reviewSale,
   SALE_FLOW_TITLES,
@@ -3286,9 +3287,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // The sell of 0.001 BTC must lie within the balance: above it the sell page shows no payment text (#2051, "a sell
     // above the wallet balance" below). The wallet is paid only now, after the buy's sign-in checks.
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -3531,9 +3530,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
     // Fund the wallet, then sell: the tile opens the wallet's own page; the quote names a deposit address the page
     // never shows.
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
     await addSellMail(userDataId);
@@ -3816,9 +3813,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await registerWallet(page, 'E2E sell wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -3920,9 +3915,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     // Exactly the page's default amount of 0.001 BTC: it fits the balance, but not together with the network fee.
-    await payTo(address, 100_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 100_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -3985,9 +3978,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     // Exactly the page's default amount of 0.001 BTC: it fits the balance, but not together with the network fee.
-    await payTo(address, 100_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 100_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -4062,9 +4053,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await registerWallet(page, 'E2E kept sell wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -4202,9 +4191,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await registerWallet(page, 'E2E own sale kept wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
@@ -4305,9 +4292,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const mnemonic = await recoveryWords(page);
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 300_000);
-    await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    await payForSale(address, 300_000);
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 

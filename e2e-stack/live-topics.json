@@ -8,6 +8,10 @@
     { "area": "Payments", "groups": ["Payment links", "Point of sale", "Invoices", "Stickers", "Bank transfer"] },
     { "area": "Account", "groups": ["Signed out"] },
     { "area": "API", "groups": ["Version"] },
-    { "area": "WalletPartner", "groups": ["Dashboard"] }
+    { "area": "WalletPartner", "groups": ["Dashboard"] },
+    {
+      "area": "Wallet",
+      "groups": ["Signed out", "Desk", "Receive", "Send", "Settings", "Security", "Account", "Session"]
+    }
   ]
 }

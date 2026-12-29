@@ -298,6 +298,21 @@ test.describe('Financial dashboard', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
+  test('/dashboard/financial/history?dark=1 shows the cards, the text and the charts dark', async ({ page }) => {
+    const { jwt } = await loginAs('Admin');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/dashboard/financial/history?dark=1', jwt);
+
+    const heading = page.getByRole('heading', { name: 'Income / Plus (cumulative)' });
+    await expect(heading).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(heading.locator('xpath=../..')).toHaveCSS('background-color', 'rgb(8, 41, 72)');
+    await expect(page.locator('.apexcharts-theme-dark').first()).toBeVisible();
+    expect(new URL(page.url()).searchParams.has('dark')).toBe(false);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
   // Deepest nested route in the app. Promise.all without .catch in dashboard-financial-expenses.screen.tsx.
   test('/dashboard/financial/history/expenses empty state: expense charts and recipients table, no crash', async ({
     page,
