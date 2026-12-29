@@ -49,6 +49,13 @@
       color: rgb(255 255 255 / 0.4);
     }
 
+    /* The options that can be chosen (src/components/safe/button-group.tsx) must stay readable. What cannot be used, such
+       as a disabled button or the send icon of an empty chat message, keeps the fainter value above. */
+    :where(button:enabled).text-dfxBlue-800\/40,
+    :where(button:enabled).text-dfxBlue-500\/30 {
+      color: rgb(255 255 255 / 0.6);
+    }
+
     .text-dfxBlue-300 {
       color: #b8c4d8;
     }
