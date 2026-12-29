@@ -1070,20 +1070,21 @@ Betrag; in der vorbereiteten Zahlung bestätigst du ihn mit Gebühr und Gesamtbe
 Betrag als die Rechnung selbst, steht der Hinweis **The code names another amount (… sats). The amount of the invoice
 is paid.**, und bezahlt wird der Betrag der Rechnung.
 
-Solange Lightning an ist, läuft die Zielprüfung über die Spark-Sitzung der Wallet (dieselbe Route von wallet-api),
-und das Wallet-Paket bereitet genau diese Antwort vor (`sendDestination`): Welcher Betrag mitgeht, der der Rechnung,
-der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App. Steht der
+Solange Lightning an ist, läuft die Zielprüfung über die Spark-Sitzung der Wallet (dieselbe Route von wallet-api).
+Beginnt das Vorbereiten nach ihr, bereitet das Wallet-Paket genau diese Antwort vor (`sendDestination`): Welcher Betrag
+mitgeht, der der Rechnung, der des Codes oder der eingegebene, entscheidet das Paket aus der Antwort von wallet-api, nicht die App. Steht der
 Betrag fest (Rechnung mit Betrag, Betrag aus dem Code) und kann das installierte Wallet-Paket eine Zahlung beim Verlassen
 abbrechen (`cancelSend`), beginnt das Vorbereiten von selbst, sobald die Seite das geprüfte Ziel zeigt, ohne **Continue**
 und einmal je Scan; zuvor vergleicht das Gerät die Antwort mit dem gescannten Text. Eine gescannte Rechnung mit eigenem
 Betrag und ein BIP-21-Code ohne Bitcoin-Adresse, bei dem der Betrag der Rechnung oder Spark-Adresse feststeht, warten auch
 darauf nicht, solange wallet-api das Netzwerk anbietet, die Spark-Wallet läuft
 und an keiner anderen Zahlung ist (sonst beginnt das Vorbereiten nach der Zielprüfung): Das Gerät liest Ziel und
-Betrag selbst aus dem gescannten Text (`readSparkScannedDestination`), und das Vorbereiten beginnt gleichzeitig mit der Zielprüfung; das Paket prüft den
+Betrag selbst aus dem gescannten Text (`readSparkScannedDestination`), und das Vorbereiten beginnt mit `send` gleichzeitig mit der Zielprüfung; das Paket prüft den
 gescannten Text noch einmal, bevor es etwas anlegt. Scheitert die Zielprüfung, lehnt sie ab oder nennt sie etwas anderes
-als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst; beim nächsten
-Scan desselben Ziels beginnt beides noch einmal gleichzeitig, und nach einer zweiten solchen Prüfung bereitet sie es,
-solange die Seite offen ist, erst nach einer passenden Antwort wieder vor. Geht Lightning während der
+als das Gelesene, bricht die App die Zahlung ab und zeigt die Ablehnung wie sonst. Jeder neue Scan und jedes Einfügen
+oder Eingeben beginnt wieder beides gleichzeitig. Nur solange der abgelehnte Code vor der Kamera bleibt, die ihn dann von
+selbst gleich wieder liest, bereitet die App die Zahlung erst nach einer passenden Antwort vor, damit sie nicht endlos neue
+anlegt; der Code gilt als weg, sobald die Kamera einen anderen oder eine Sekunde lang keinen liest. Geht Lightning während der
 Zielprüfung aus, endet sie ebenso, und ist es
 beim Eintreffen der Antwort nicht mehr verfügbar, bricht die App die Zahlung ebenfalls ab. Bestätigen kannst du erst, wenn
 beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg und

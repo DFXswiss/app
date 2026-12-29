@@ -53,6 +53,7 @@ const answerOf = (invoice: string, sats: number): WalletDestination => ({
   normalized: invoice,
   amountSats: sats,
   amountSource: 'invoice',
+  expiresAt: '2098-12-31T23:00:00.000Z',
 });
 
 function preparedOf(request: SparkWalletSendRequest, id: string): SparkWalletPreparedSend {
@@ -363,7 +364,7 @@ describe('leaving a payment that is still being prepared', () => {
     },
   );
 
-  it('keeps a payment that is already under way when its invoice is scanned and that view is left', async () => {
+  it('keeps a payment that is already under way when its invoice is scanned, shows nothing of the scan for it, and keeps it when that view is left', async () => {
     const { store, decisions, sends, goOn } = setup(false, false, { held: true });
     // As a payment taken up from the unfinished ones and left while it was prepared: no scan of this page started it.
     await act(async () => {
@@ -371,12 +372,17 @@ describe('leaving a payment that is still being prepared', () => {
     });
     await scan(store, 'code A');
     expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-spark-send-payment')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Header back' }));
     await settle();
     expect(store.getSnapshot().sending.stage).toBe('preparing');
     await act(async () => goOn[0]());
     await settle();
     expect(store.getSnapshot().sending.stage).toBe('confirming');
+    // Scanned once more: its own offer, without the expiry of this scan, which wallet-api did not name for it.
+    await scan(store, 'code A');
+    expect(screen.getByTestId('passkey-spark-send-confirm')).toHaveTextContent(INVOICE_A);
+    expect(screen.queryByText('Expires')).not.toBeInTheDocument();
     expect(decisions).toEqual([]);
     expect(sends()).toBe(1);
   });

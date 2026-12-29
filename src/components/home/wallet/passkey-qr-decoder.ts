@@ -21,7 +21,7 @@ export const JSQR_INTERVAL_MS = 200;
 export const JSQR_MAX_SIDE = 640;
 
 // HTMLMediaElement.HAVE_CURRENT_DATA: the video has a frame to draw.
-const HAVE_CURRENT_DATA = 2;
+export const HAVE_CURRENT_DATA = 2;
 
 // The first code with text; a code that holds only blanks is no result.
 export function firstQrText(codes: DetectedBarcode[]): string | undefined {

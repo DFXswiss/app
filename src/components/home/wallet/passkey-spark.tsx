@@ -69,6 +69,8 @@ export function sparkNetworkFor(destination: { kind: WalletDestination['kind'] |
 // of scan to pay with the session of the open wallet (passkey-spark-lookup.tsx). `deviceLnurl`: the device's own requests
 // of a third-party Lightning address or LNURL-pay (passkey-spark-device-lnurl.tsx, owner decision D2). `confirmation`:
 // what confirms a send of this session (sparkConfirmationOf), so the send page names the passkey only where one is asked.
+// `cancelOnClose`: what cancels the payment without the user's yes when this session closes, before it is disconnected;
+// the payment view sets it while it is mounted (passkey-spark-send.tsx).
 export type PasskeySpark =
   | { status: 'unavailable' }
   | {
@@ -77,6 +79,7 @@ export type PasskeySpark =
       lookups?: SparkLookups;
       deviceLnurl?: SparkLnurlDevice;
       confirmation: SparkConfirmation;
+      cancelOnClose?: MutableRefObject<(() => void) | undefined>;
     };
 
 // What confirms a Lightning send of the open wallet, as sparkSession of wallet-client.ts builds its gate: an e-mail
@@ -165,11 +168,12 @@ function SparkLink({
   // confirmation of its sends, see sparkSession of wallet-client.ts).
   const { token, accountId, keys } = open;
 
-  // Cancels the payment started beside a check that still waits; empty once the check ended or the page cancelled.
-  const cancelAhead = useRef<(() => void) | undefined>(undefined);
-  // The cleanup of a layout effect runs before those of all effects below: the payment is cancelled while its wallet
-  // and the device session still run, before that session is disconnected.
-  useLayoutEffect(() => () => cancelAhead.current?.(), [token, accountId, keys, sparkNetwork]);
+  // Cancels the payment started beside the destination check, until its view takes it over and sets its own (a cancel
+  // that ran already does nothing).
+  const cancelOnClose = useRef<(() => void) | undefined>(undefined);
+  // The cleanup of a layout effect runs before those of all effects, here and in the payment view: the payment is
+  // cancelled while its wallet and the device session still run, before that session is disconnected.
+  useLayoutEffect(() => () => cancelOnClose.current?.(), [token, accountId, keys, sparkNetwork]);
 
   useEffect(() => {
     const shown = handbookSession();
@@ -223,7 +227,7 @@ function SparkLink({
     return () => {
       checkRef.current = undefined;
       // This wallet answers no more (Lightning went off, the wallet locked or got a new session): a check that still
-      // waits fails, so the send page ends it (the payment beside it is cancelled already, `cancelAhead`).
+      // waits fails, so the send page ends it (the payment beside it is cancelled already, `cancelOnClose`).
       waiting.current?.reject({ code: 'spark-wallet-closed' });
       waiting.current = undefined;
     };
@@ -233,8 +237,6 @@ function SparkLink({
     if (!asked || destination.status === 'idle' || destination.status === 'checking') return;
     if (destination.input !== asked.input) return;
     waiting.current = undefined;
-    // From here on the send page alone decides about the payment beside the check.
-    cancelAhead.current = undefined;
     // A failure carries wallet-api's sentence for the user where it sent one, never an error of this device.
     if (destination.status === 'ready') asked.resolve(destination.destination);
     else asked.reject(destination);
@@ -247,12 +249,8 @@ function SparkLink({
     if (!aheadRef) return undefined;
     aheadRef.current = (scanned, networks) => {
       const cancel = startSparkSendAhead(latestWallet.current, scanned, networks);
-      if (cancel === undefined) return undefined;
-      cancelAhead.current = () => {
-        cancelAhead.current = undefined;
-        cancel();
-      };
-      return cancelAhead.current;
+      if (cancel !== undefined) cancelOnClose.current = cancel;
+      return cancel;
     };
     return () => {
       aheadRef.current = undefined;
@@ -273,6 +271,7 @@ function SparkLink({
             lookups: { createLnurlLookup, getLnurlLookup, renewLnurlLookup },
             ...(deviceLnurl ? { deviceLnurl } : {}),
             confirmation,
+            cancelOnClose,
           },
     );
   }, [wallet, unavailable, createLnurlLookup, getLnurlLookup, renewLnurlLookup, deviceLnurl, confirmation]);

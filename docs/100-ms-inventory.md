@@ -197,8 +197,8 @@ part is DFXswiss/backend#7237), so the view with data and its call were never lo
   destination and amount in the scanned text itself. That needs
   a Spark wallet that runs and is on no other payment. A check that fails, refuses or does not match cancels the
   payment, and it can be confirmed only once both answers are there. The view sends the call by itself after the
-  answer of the check for a BIP-21 code with an address (wallet-api decides which part is paid), for a code whose check
-  did not end well twice while the page was open, and while the wallet did not run or was on another payment at the scan. When that other
+  answer of the check for a BIP-21 code with an address (wallet-api decides which part is paid), for a refused code the
+  camera reads again by itself because it never left the picture (every new scan, paste or entry sends both at once), and while the wallet did not run or was on another payment at the scan. When that other
   payment was confirmed, the view first shows how it ended, and the call follows its Continue. Receiver and amount show
   with the answer of the check; only the fee and the total wait for the
   preparation. Reason: the view needs a signed-in passkey wallet, a

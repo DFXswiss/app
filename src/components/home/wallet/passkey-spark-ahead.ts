@@ -30,7 +30,11 @@ export function startSparkSendAhead(
   const payment = readScannedFixedPayment(scanned);
   if (payment === undefined || networks?.[payment.network] !== true) return undefined;
   void wallet.send({ ...payment.request, scanned });
+  // Once: the send page and the Spark scope both hold it, and a second call could end a payment started since.
+  let cancelled = false;
   return () => {
+    if (cancelled) return;
+    cancelled = true;
     cancelSend();
     // One that failed already is cleared, so no later view shows it.
     wallet.resetSend();

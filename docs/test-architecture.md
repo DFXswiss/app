@@ -2125,7 +2125,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   the scan: the prepared payment is closed unsigned, and a new scan is paid. Case 15 proves the same for wallet-api's
   own refusal (the held check asks about an expired invoice) and for a check whose request the browser drops. Case 14
   leaves and pays again with an e-mail account, whose wallet password confirms, and case 17 with a password wallet,
-  whose passkey without PRF confirms. Case 16 prepares BIP-21 codes without a Bitcoin address beside their held check
+  whose passkey without PRF confirms (while `passwordWallet` is off it proves that such a passkey holds no wallet).
+  Case 16 prepares BIP-21 codes without a Bitcoin address beside their held check
   and pays them: an invoice with its own amount, one without, and a Spark address. A new scan while the left payment is
   still being prepared is not here (`src/__tests__/passkey-spark-send-back.test.tsx`), nor Lightning going off during the
   check (`src/__tests__/passkey-spark.test.tsx`). Cases 11 and 13 to 17 are skipped while the pinned wallet package has

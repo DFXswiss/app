@@ -32,7 +32,7 @@ import { PASSKEY_ERROR_FALLBACK } from '../components/home/wallet/passkey-error-
 import { DESTINATION_NOT_SCANNED } from '../components/home/wallet/passkey-scanned-destination';
 import { startSparkSendAhead } from '../components/home/wallet/passkey-spark-ahead';
 import PasskeySparkSend from '../components/home/wallet/passkey-spark-send';
-import { DESTINATION_UNSUPPORTED, PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
+import { CODE_GONE_MS, DESTINATION_UNSUPPORTED, PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
 
 // The example invoices of BOLT #11 over 250,000 sats and without an amount.
 const INVOICE =
@@ -221,6 +221,54 @@ async function enter(text: string, label = 'Address or invoice'): Promise<void> 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 }
 
+// A camera whose picture shows `code`; each frame is let go by the case, the first one runs as the camera opens.
+function withCamera() {
+  const previous: [object, string, PropertyDescriptor | undefined][] = [];
+  const define = (target: object, name: string, descriptor: PropertyDescriptor): void => {
+    previous.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
+    Object.defineProperty(target, name, { configurable: true, ...descriptor });
+  };
+  const now = Date.now.bind(Date);
+  let passed = 0;
+  let nextFrame: FrameRequestCallback | undefined;
+  const camera = {
+    code: undefined as string | undefined,
+    ready: true,
+    pass: (ms: number): void => {
+      passed += ms;
+    },
+    frame: (): Promise<void> => settle(() => nextFrame?.(0)),
+    restore: (): void => {
+      for (const [target, name, descriptor] of previous.reverse()) {
+        if (descriptor) Object.defineProperty(target, name, descriptor);
+        else Reflect.deleteProperty(target, name);
+      }
+    },
+  };
+  // The clock stands still unless a case lets time pass.
+  const start = now();
+  define(Date, 'now', { writable: true, value: () => start + passed });
+  define(globalThis, 'BarcodeDetector', {
+    value: class {
+      detect = () => Promise.resolve(camera.code === undefined ? [] : [{ rawValue: camera.code }]);
+    },
+  });
+  define(navigator, 'mediaDevices', {
+    value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop: () => undefined }] }) },
+  });
+  define(HTMLMediaElement.prototype, 'readyState', { get: () => (camera.ready ? 4 : 0) });
+  define(HTMLMediaElement.prototype, 'play', { value: () => Promise.resolve() });
+  define(window, 'requestAnimationFrame', {
+    writable: true,
+    value: (callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 7;
+    },
+  });
+  define(window, 'cancelAnimationFrame', { writable: true, value: () => undefined });
+  return camera;
+}
+
 function expectNothingToConfirm(): void {
   expect(screen.queryByTestId('passkey-spark-send-confirm')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
@@ -306,53 +354,84 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     },
   );
 
-  it('prepares a refused text beside its next check once more, then only after an answer, so a camera that still sees it does not go on', async () => {
+  it('prepares every pasted or entered code beside its check, also one that was refused before', async () => {
     const { runs, checks } = setup();
-    await enter(SCANNED);
-    await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
-    // The retry: both requests are out, the check is not answered yet.
-    await enter(SCANNED);
-    expect(checks).toHaveLength(2);
-    expect(runs).toHaveLength(2);
-    await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
-    expect(runs.map((run) => run.cancelled)).toEqual([true, true]);
-
-    await enter(SCANNED);
-    expect(checks).toHaveLength(3);
-    expect(runs).toHaveLength(2);
-
-    // The view of the matching answer then starts it by itself, as for every other fixed amount.
-    await settle(() => checks[2].answer(ANSWER));
-    expect(runs).toHaveLength(3);
-    expect(screen.getByTestId('passkey-spark-send-payment')).toBeInTheDocument();
-  });
-
-  it('remembers every refused invoice, not only the last one, however its code is written', async () => {
-    const { runs, checks } = setup();
-    // Each one twice in turn, prepared every time; from then on neither is.
-    const texts = [SCANNED, OTHER_INVOICE, INVOICE, OTHER_INVOICE, SCANNED, OTHER_INVOICE];
-    for (const [index, text] of texts.entries()) {
+    for (const [index, text] of [SCANNED, SCANNED, SCANNED, OTHER_INVOICE].entries()) {
       await enter(text);
+      expect(checks).toHaveLength(index + 1);
+      expect(runs).toHaveLength(index + 1);
       await settle(() => checks[index].refuse(new TypeError('Failed to fetch')));
     }
-    expect(checks).toHaveLength(6);
-    expect(runs).toHaveLength(4);
+    expect(runs.map((run) => run.cancelled)).toEqual([true, true, true, true]);
   });
 
-  it('prepares an invoice beside its check again once an answer matched it', async () => {
-    const { runs, checks } = setup();
-    for (const index of [0, 1]) {
-      await enter(SCANNED);
-      await settle(() => checks[index].refuse(new TypeError('Failed to fetch')));
-    }
-    await enter(SCANNED);
-    await settle(() => checks[2].answer(ANSWER));
-    await settle(() => runs[2].prepare());
-    await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+  describe('with the camera', () => {
+    let camera: ReturnType<typeof withCamera>;
+    beforeEach(() => {
+      camera = withCamera();
+    });
+    afterEach(() => camera.restore());
 
-    await enter(SCANNED);
-    expect(checks).toHaveLength(4);
-    expect(runs).toHaveLength(4);
+    it('prepares a refused code that stays in view only after an answer, and beside its check again once it was away', async () => {
+      camera.code = SCANNED;
+      const { runs, checks } = setup();
+      await settle();
+      expect([checks.length, runs.length]).toEqual([1, 1]);
+
+      // The camera starts again and reads the code, which never left it, by itself: only the check goes out.
+      await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
+      expect([checks.length, runs.length]).toEqual([2, 1]);
+      // A frame that misses the code is no new scan, and neither is a time without a picture.
+      camera.code = undefined;
+      await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
+      camera.pass(CODE_GONE_MS - 1);
+      await camera.frame();
+      camera.ready = false;
+      camera.pass(CODE_GONE_MS);
+      await camera.frame();
+      camera.code = SCANNED;
+      await camera.frame();
+      expect([checks.length, runs.length]).toEqual([3, 1]);
+
+      // Taken away and shown again: both requests go out together.
+      camera.ready = true;
+      camera.code = undefined;
+      await settle(() => checks[2].refuse(new TypeError('Failed to fetch')));
+      camera.pass(CODE_GONE_MS);
+      await camera.frame();
+      camera.code = SCANNED;
+      await camera.frame();
+      expect([checks.length, runs.length]).toEqual([4, 2]);
+    });
+
+    it('prepares another code of the same invoice beside its check, and a refused one entered by hand', async () => {
+      camera.code = SCANNED;
+      const { runs, checks } = setup();
+      await settle();
+      camera.code = `bitcoin:?amount=0.0025&lightning=${INVOICE}`;
+      await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
+      expect([checks.length, runs.length]).toEqual([2, 2]);
+
+      camera.code = undefined;
+      await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
+      await enter(`bitcoin:?amount=0.0025&lightning=${INVOICE}`);
+      expect([checks.length, runs.length]).toEqual([3, 3]);
+    });
+
+    it('starts it from its view after a matching answer, and beside the check again once that view was left', async () => {
+      camera.code = SCANNED;
+      const { runs, checks } = setup();
+      await settle();
+      await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
+      expect([checks.length, runs.length]).toEqual([2, 1]);
+      await settle(() => checks[1].answer(ANSWER));
+      expect(runs).toHaveLength(2);
+      await settle(() => runs[1].prepare());
+
+      await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
+      await settle();
+      expect([checks.length, runs.length]).toEqual([3, 3]);
+    });
   });
 
   it('is cancelled when Lightning is no longer offered as the answer arrives, and starts anew once it is again', async () => {
@@ -479,15 +558,6 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     await scan();
     expect(cancel).toHaveBeenCalledTimes(1);
   });
-
-  it('is remembered as refused also when nothing was started for it', async () => {
-    const prepareAhead = jest.fn(() => undefined);
-    const scan = await refusedByPage(prepareAhead);
-    await scan();
-    await scan();
-    await scan();
-    expect(prepareAhead).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('startSparkSendAhead', () => {
@@ -550,5 +620,10 @@ describe('startSparkSendAhead', () => {
     expect(wallet.cancelSend).not.toHaveBeenCalled();
     cancel?.();
     expect(wallet.cancelSend).toHaveBeenCalledTimes(1);
+    expect(wallet.resetSend).toHaveBeenCalledTimes(1);
+    // Its second holder ends nothing that was started since.
+    cancel?.();
+    expect(wallet.cancelSend).toHaveBeenCalledTimes(1);
+    expect(wallet.resetSend).toHaveBeenCalledTimes(1);
   });
 });

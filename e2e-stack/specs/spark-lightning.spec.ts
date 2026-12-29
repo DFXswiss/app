@@ -56,7 +56,8 @@
  *    (paid, not the amount of the code), an invoice without one and a Spark address (both over the amount of the code);
  *    skipped as 11;
  * 17. case 11 for a password wallet, whose passkey has no PRF: left while it is prepared, scanned again and confirmed
- *    with that passkey; skipped as 11 and while `passwordWallet` is off in the app or in wallet-api.
+ *    with that passkey; skipped as 11. While `passwordWallet` is off in the app or in wallet-api it proves instead that a
+ *    passkey without PRF holds no wallet on this build.
  *
  * Not here, each for its reason (docs/test-architecture.md, the reality declaration of this file):
  * - a DFX payment link paid over Lightning: the DFX API of the harness issues no Lightning invoice for a payment link
@@ -115,14 +116,19 @@ import {
   SPARK_ENV,
   type SparkWalletPage,
 } from './fixtures/spark';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
+import { expectNoPasswordWallet } from './fixtures/password-wallet';
 import { lnurlEncode, MERCHANT_HOST, mainnetInvoice, standInLnurlServer } from './fixtures/third-party';
-import { walletAccountOfCredential, walletApiFeature } from './fixtures/wallet-api';
+import { walletAccountOfCredential, walletApiFeature, walletApiFeatures } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: sparkBrowserArgs() } });
 
 // The DEV build is a mainnet build, whose destination check refuses the harness's regtest addresses: a valid
 // mainnet address, which nothing here pays.
 const MAINNET_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+
+/** wallet-api in DEV itself, past front-api (compose.tests.yml), as fixtures/wallet-api.ts names it. */
+const WALLET_API_DEV_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
 // Whether the `@dfx.swiss/react` the app pins has `cancelSend` (DFXswiss/packages#430); 2.0.0-beta.15 has not. The
 // version bump that brings it sets this to true. It is never read from the screen: with the wrong value case 12 fails,
@@ -989,14 +995,20 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     test.setTimeout(600_000);
     test.info().annotations.push({ type: 'switch', description: `app:cancelSend=${CANCEL_SEND ? 'on' : 'off'}` });
     test.skip(!CANCEL_SEND, 'the pinned @dfx.swiss/react has no cancelSend: nothing is prepared before Continue');
-    test.skip(!followAppSwitch('passwordWallet'), 'the app has passwordWallet off');
-    await followDestinationCheck();
-    await followFeature('passwordWallet');
+    // Both positions are recorded before either ends the case.
+    const app = followSwitch('passwordWallet');
+    const walletApi = followWalletApiFeature(await walletApiFeatures(SPARK_ENV), 'passwordWallet');
     // A passkey without PRF: the personal password opens the seed, the passkey confirms the payments.
     const { context, page } = await sparkPage(browser);
     extra.push(context);
     const device = await installPrfAuthenticator(page, { prf: false });
     await openSparkWallet(page);
+    if (!app || !walletApi) {
+      const name = 'Lightning password wallet off';
+      await expectNoPasswordWallet(page, device, name, walletApi, SPARK_ENV, WALLET_API_DEV_URL);
+      return;
+    }
+    await followDestinationCheck();
     await registerPasswordWallet(page, 'Lightning password wallet', 'correct horse battery');
     await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
     const account = await walletAccountOfCredential(await device.onlyCredentialId(), SPARK_ENV);

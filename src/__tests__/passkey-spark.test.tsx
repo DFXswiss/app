@@ -8,6 +8,7 @@ const mockSparkLnurl = jest.fn((_config: unknown) => mockDeviceLnurl);
 const mockLookups = { createLnurlLookup: jest.fn(), getLnurlLookup: jest.fn(), renewLnurlLookup: jest.fn() };
 const mockUseWalletApi = jest.fn((_token?: string) => mockLookups);
 jest.mock('@dfx.swiss/react', () => ({
+  ...jest.requireActual('@dfx.swiss/react'),
   useSparkWallet: (session: unknown, options: unknown) => mockUseSparkWallet(session, options),
   // A case that resets every mock still gets the stable routes.
   useWalletApi: (token?: string) => mockUseWalletApi(token) ?? mockLookups,
@@ -27,7 +28,11 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 
-import { act, render, screen } from '@testing-library/react';
+jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
+jest.mock('@dfx.swiss/react-components', () => ({ CopyButton: () => null }));
+
+import type { WalletDestination } from '@dfx.swiss/core';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
@@ -51,6 +56,9 @@ import {
   type SparkDestinationCheck,
   type SparkSendAhead,
 } from '../components/home/wallet/passkey-spark';
+
+import PasskeySparkSend from '../components/home/wallet/passkey-spark-send';
+import { PasskeySendPanel } from '../components/home/wallet/passkey-transfer';
 
 type Wallet = Extract<PasskeySpark, { status: 'open' }>['wallet'];
 
@@ -198,6 +206,7 @@ describe('PasskeySparkScope', () => {
       lookups: mockLookups,
       deviceLnurl: mockDeviceLnurl,
       confirmation: 'passkey',
+      cancelOnClose: { current: undefined },
     });
     expect(mockSparkLnurl.mock.calls).toEqual([[{ families: { spark: true }, sparkNetwork: 'regtest' }]]);
     expect(mockUseWalletApi).toHaveBeenLastCalledWith('wallet-token');
@@ -392,44 +401,159 @@ describe('PasskeySparkScope', () => {
   });
 
   it.each([
-    ['still waits: before the session is disconnected', false, ['cancel', 'disconnect', 'failed']],
-    ['was answered: not at all, the send page decides', true, ['disconnect']],
-  ])('cancels the payment beside a check when the wallet locks and the check %s', async (_name, answered, order) => {
-    const calls: string[] = [];
-    const session = device();
-    session.disconnect.mockImplementation(async () => void calls.push('disconnect'));
-    mockSparkSession.mockReturnValue(session);
+    ['still waits', false, ['cancel', 'disconnect', 'failed']],
+    ['was answered and no view took the payment over yet', true, ['cancel', 'disconnect']],
+  ])(
+    'cancels the payment beside a check before the session is disconnected when the wallet locks and the check %s',
+    async (_name, answered, order) => {
+      const calls: string[] = [];
+      const session = device();
+      session.disconnect.mockImplementation(async () => void calls.push('disconnect'));
+      mockSparkSession.mockReturnValue(session);
+      const invoice =
+        'lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh';
+      const walletWith = (patch: Partial<Wallet>) => ({
+        ...walletState(patch),
+        send: jest.fn(() => Promise.resolve()),
+        cancelSend: () => void calls.push('cancel'),
+        resetSend: jest.fn(),
+        sending: { stage: 'idle' },
+      });
+      mockUseSparkWallet.mockReturnValue(walletWith({}));
+      const checkRef: { current: SparkDestinationCheck | undefined } = { current: undefined };
+      const aheadRef: { current: SparkSendAhead | undefined } = { current: undefined };
+      const view = (open: OpenPasskey) => (
+        <PasskeySparkScope open={open} config={SPARK_ON} checkRef={checkRef} aheadRef={aheadRef}>
+          <Probe />
+        </PasskeySparkScope>
+      );
+      const { rerender } = render(view(passkey()));
+      await settle();
+      expect(aheadRef.current?.(invoice, SPARK_ON.networks)).toBeDefined();
+      void checkRef.current?.(invoice).catch(() => calls.push('failed'));
+      if (answered) {
+        const destination = { status: 'ready', input: invoice, destination: { kind: 'bolt11' } };
+        mockUseSparkWallet.mockReturnValue(walletWith({ destination } as never));
+        rerender(view(passkey()));
+        await settle();
+      }
+
+      rerender(view(passkey({ keys: undefined })));
+      await settle();
+      expect(calls).toEqual(order);
+    },
+  );
+
+  // The scope and the send page as the desk mounts them (passkey-desk.tsx), with the real payment view.
+  describe('with the send page', () => {
     const invoice =
       'lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh';
-    const walletWith = (patch: Partial<Wallet>) => ({
-      ...walletState(patch),
-      send: jest.fn(() => Promise.resolve()),
-      cancelSend: () => void calls.push('cancel'),
-      resetSend: jest.fn(),
-      sending: { stage: 'idle' },
-    });
-    mockUseSparkWallet.mockReturnValue(walletWith({}));
+    const answer: WalletDestination = {
+      kind: 'bolt11',
+      family: 'spark',
+      normalized: invoice,
+      amountSats: 250000,
+      amountSource: 'invoice',
+    };
     const checkRef: { current: SparkDestinationCheck | undefined } = { current: undefined };
     const aheadRef: { current: SparkSendAhead | undefined } = { current: undefined };
-    const view = (open: OpenPasskey) => (
-      <PasskeySparkScope open={open} config={SPARK_ON} checkRef={checkRef} aheadRef={aheadRef}>
-        <Probe />
+    let calls: string[];
+    beforeEach(() => {
+      calls = [];
+      const session = device();
+      session.disconnect.mockImplementation(async () => void calls.push('disconnect'));
+      mockSparkSession.mockReturnValue(session);
+    });
+    const hold = (stage: string, destination: unknown): void =>
+      void mockUseSparkWallet.mockReturnValue({
+        ...walletState({ destination }),
+        send: async () => void calls.push('send'),
+        cancelSend: () => void calls.push('cancel'),
+        resetSend: jest.fn(),
+        sending: stage === 'idle' ? { stage } : { stage, request: { destination: invoice, scanned: invoice } },
+      });
+    const desk = (config: typeof SPARK_ON, page = true): JSX.Element => (
+      <PasskeySparkScope open={passkey()} config={config} checkRef={checkRef} aheadRef={aheadRef}>
+        {page ? (
+          <PasskeySendPanel
+            loadFees={async () => ({ rates: { fast: 9, normal: 4, slow: 1 } })}
+            send={jest.fn()}
+            onDone={jest.fn()}
+            network="mainnet"
+            checkDestination={(input) => (checkRef.current as SparkDestinationCheck)(input)}
+            prepareAhead={(scanned) => aheadRef.current?.(scanned, SPARK_ON.networks)}
+            lightning={(destination, back) => (
+              <PasskeySparkSend
+                destination={destination}
+                currency="CHF"
+                networks={SPARK_ON.networks}
+                onBack={back}
+                onDone={jest.fn()}
+              />
+            )}
+          />
+        ) : null}
       </PasskeySparkScope>
     );
-    const { rerender } = render(view(passkey()));
-    await settle();
-    expect(aheadRef.current?.(invoice, SPARK_ON.networks)).toBeDefined();
-    void checkRef.current?.(invoice).catch(() => calls.push('failed'));
-    if (answered) {
-      const destination = { status: 'ready', input: invoice, destination: { kind: 'bolt11' } };
-      mockUseSparkWallet.mockReturnValue(walletWith({ destination } as never));
-      rerender(view(passkey()));
+    // The invoice is entered while the wallet is at `stage`.
+    async function entered(stage: string) {
+      hold(stage, { status: 'idle' });
+      const view = render(desk(SPARK_ON));
       await settle();
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Enter address' }));
+      fireEvent.change(dialog.getByLabelText('Address or invoice'), { target: { value: invoice } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+      await settle();
+      return view;
     }
+    const answered = async (view: ReturnType<typeof render>): Promise<void> => {
+      // A new answer object for each check, as wallet-api's client gives it.
+      hold('preparing', { status: 'ready', input: invoice, destination: { ...answer } });
+      view.rerender(desk(SPARK_ON));
+      await settle();
+      expect(screen.getByTestId('passkey-spark-send-preparing')).toBeInTheDocument();
+    };
 
-    rerender(view(passkey({ keys: undefined })));
-    await settle();
-    expect(calls).toEqual(order);
+    it('cancels the payment once when Lightning goes off while the check is open, and the page shows the failure', async () => {
+      const view = await entered('idle');
+      expect(calls).toEqual(['send']);
+      view.rerender(desk(SPARK_OFF));
+      await settle();
+      expect(screen.getByTestId('passkey-send-destination-error')).toBeInTheDocument();
+      expect(calls).toEqual(['send', 'cancel', 'disconnect']);
+    });
+
+    it.each([
+      ['the desk goes away', (view: ReturnType<typeof render>) => view.unmount()],
+      ['page and scope go in one step', (view: ReturnType<typeof render>) => view.rerender(desk(SPARK_OFF, false))],
+      ['Lightning goes off under the open view', (view: ReturnType<typeof render>) => view.rerender(desk(SPARK_OFF))],
+    ])('cancels a payment its view took over once, before the disconnect, when %s', async (_name, close) => {
+      const view = await entered('idle');
+      await answered(view);
+      close(view);
+      await settle();
+      expect(calls).toEqual(['send', 'cancel', 'disconnect']);
+    });
+
+    it('cancels a payment left by its view alone once, and nothing more when the session closes later', async () => {
+      const view = await entered('idle');
+      await answered(view);
+      view.rerender(desk(SPARK_ON, false));
+      await settle();
+      expect(calls).toEqual(['send', 'cancel']);
+      view.unmount();
+      await settle();
+      expect(calls).toEqual(['send', 'cancel', 'disconnect']);
+    });
+
+    it('never cancels a payment that was under way before the scan', async () => {
+      const view = await entered('preparing');
+      await answered(view);
+      view.unmount();
+      await settle();
+      expect(calls).toEqual(['disconnect']);
+    });
   });
 
   it('closes the session when the desk unmounts', async () => {
@@ -542,6 +666,7 @@ describe('PasskeySparkScope', () => {
       lookups: mockLookups,
       deviceLnurl: mockDeviceLnurl,
       confirmation: 'passkey',
+      cancelOnClose: { current: undefined },
     });
     expect(screen.getByRole('status')).not.toHaveTextContent(SPARK_UNAVAILABLE);
   });
@@ -569,6 +694,7 @@ describe('PasskeySparkScope', () => {
         wallet: expect.anything(),
         lookups: mockLookups,
         confirmation: 'passkey',
+        cancelOnClose: { current: undefined },
       });
       view.unmount();
     });
@@ -586,6 +712,7 @@ describe('PasskeySparkScope', () => {
         lookups: mockLookups,
         deviceLnurl: scripted,
         confirmation: 'passkey',
+        cancelOnClose: { current: undefined },
       });
       delete window.__dfxHandbookSparkLnurl;
     });

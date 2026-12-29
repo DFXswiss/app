@@ -718,7 +718,8 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
 
   it('keeps the notes on the amount and the expiry on the confirm step', async () => {
     const contradicted = { ...invoice, amountSource: 'invoice', uriAmountSats: 99000 } as WalletDestination;
-    const view = await show(spark(preparing()), contradicted);
+    const view = await show(spark(), contradicted);
+    rerender(view, spark(preparing()), contradicted);
     expect(screen.getByTestId('passkey-spark-send-amount-other')).toBeInTheDocument();
     rerender(view, spark(confirming({ invoiceExpiresAt: null })), contradicted);
     const confirm = within(screen.getByTestId('passkey-spark-send-confirm'));
@@ -727,7 +728,8 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
     expect(row('Expires')).toHaveTextContent(when('2026-12-01T11:00:00.000Z'));
     view.unmount();
 
-    await show(spark(confirming()), { ...invoice, amountSource: 'uri' } as WalletDestination);
+    const fromCode = { ...invoice, amountSource: 'uri' } as WalletDestination;
+    rerender(await show(spark(), fromCode), spark(confirming()), fromCode);
     expect(screen.getByTestId('passkey-spark-send-amount-from-code')).toBeInTheDocument();
   });
 
@@ -826,7 +828,7 @@ describe('PasskeySparkSend: preparing a fixed amount by itself', () => {
 
 describe('PasskeySparkSend: the stages of the payment', () => {
   it.each(['checking', 'preparing'])('says that the payment is being prepared while %s', async (stage) => {
-    await show(spark({ stage, request: { destination: INVOICE } } as Sending), invoice);
+    rerender(await show(spark(), invoice), spark({ stage, request: { destination: INVOICE } } as Sending), invoice);
 
     expect(screen.getByTestId('passkey-spark-send-preparing')).toHaveTextContent('Preparing the payment…');
     // Receiver, amount and expiry at once, the fee and the total once they are known; the only way back is the page header's.
@@ -836,7 +838,7 @@ describe('PasskeySparkSend: the stages of the payment', () => {
     expect(row('Network fee')).toHaveTextContent('Not known yet');
     expect(row('Total')).toHaveTextContent('Not known yet');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(actions.sendDestination).not.toHaveBeenCalled();
+    expect(actions.sendDestination).toHaveBeenCalledTimes(1);
   });
 
   it('asks to confirm with the passkey while the package verifies, with nothing to press', async () => {
@@ -1579,9 +1581,12 @@ describe('PasskeySparkSend: a failed payment', () => {
     expect(actions.cancelSend).not.toHaveBeenCalled();
   });
 
-  it('shows of that earlier send only what it names itself, never the amount, note or expiry of this scan', async () => {
+  it.each([
+    ['another code', 'another scanned text'],
+    ['the same code', 'scanned text'],
+  ])('shows of an earlier send of %s only what it names itself, never what this scan says', async (_name, scanned) => {
     const scan = { ...invoice, amountSource: 'uri', uriAmountSats: 21000 } as WalletDestination;
-    const request = { destination: INVOICE, amountSats: 500, scanned: 'another scanned text' };
+    const request = { destination: INVOICE, amountSats: 500, scanned };
     const preparing = { stage: 'preparing', request } as Sending;
     const offer = {
       ...confirming({ amountSat: 500, feeSat: 3, totalSat: 503, invoiceExpiresAt: null }),
