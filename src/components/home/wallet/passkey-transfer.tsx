@@ -2768,7 +2768,8 @@ export function PasskeySendPanel({
   }
 
   // wallet-api switched its destination check off while one runs: its late answer opens nothing, the payment beside it is
-  // cancelled, and the recipient field comes back as without that check.
+  // cancelled, and the recipient field comes back as without that check. Only a Bitcoin address answered for the same
+  // render has ended the check already: its amount step stays, with the address and amount the device read.
   const checkOn = checkDestination !== undefined;
   // Both arrived for the same render: the view of the answer is not shown, so it prepares nothing.
   if (checking && !checkOn && stage === 'lightning') {

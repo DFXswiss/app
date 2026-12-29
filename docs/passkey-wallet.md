@@ -1087,7 +1087,9 @@ selbst gleich wieder liest, bereitet die App die Zahlung erst nach einer passend
 anlegt; der Code gilt als weg, sobald die Kamera einen anderen oder eine Sekunde lang keinen liest; die Sekunde zählt nur, solange sie Bilder lesen kann. Geht Lightning während der
 Zielprüfung aus, endet sie ebenso. Nimmt wallet-api nur das Netzwerk der Zahlung weg, bricht die App sie sofort ab, und die
 Zielprüfung läuft weiter; bietet wallet-api das Netzwerk wieder an, beginnt das Vorbereiten erst mit **Continue**. Schaltet
-wallet-api die Zielprüfung selbst aus, bricht die App Prüfung und Zahlung ab, und die Kamera ist wieder da. Bestätigen kannst du erst, wenn
+wallet-api die Zielprüfung selbst aus, bricht die App Prüfung und Zahlung ab, und die Kamera ist wieder da; nur eine passende Antwort mit
+einer Bitcoin-Adresse, die im selben Augenblick ankommt, öffnet noch den Betragsschritt, mit Adresse und Betrag, die das Gerät
+selbst gelesen hat. Bestätigen kannst du erst, wenn
 beide Antworten da sind und zusammenpassen. Ein Konto mit Passwort geht denselben Weg und
 bestätigt wie sonst mit seinem Passkey; ein Konto mit E-Mail und Passwort ebenso, es bestätigt mit seinem
 Wallet-Passwort. Ein BIP-21-Code mit Bitcoin-Adresse, bei dem wallet-api entscheidet, welcher Teil
