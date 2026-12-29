@@ -67,13 +67,18 @@ export async function testnetNetworks(): Promise<readonly TestnetNetwork[]> {
 
 /**
  * Whether the wallet shows Testnet by itself, without a stored mode and also with the switch walletExpertMode off:
- * wallet-api in DEV offers no network of Mainnet and no Ethereum address, but a test network (offeredMode and offersMode of
- * passkey-network-mode.ts).
+ * wallet-api in DEV offers no network of Mainnet and no Ethereum address (its family `evm` with the network Ethereum,
+ * enabledFamilies of passkey-desk.tsx), but a test network (offeredMode and offersMode of passkey-network-mode.ts). For a
+ * hosted build, whose session runs on Bitcoin mainnet.
  */
 export async function opensOnTestnet(): Promise<boolean> {
-  const { networks } = (await walletApiConfig('dev')) as { networks?: Record<string, unknown> };
-  const mainnet = ['Bitcoin', 'Spark', 'Lightning', 'Ethereum'].some((id) => networks?.[id] === true);
-  return !mainnet && (await testnetNetworks()).length > 0;
+  const { families, networks } = (await walletApiConfig('dev')) as {
+    families?: Record<string, unknown>;
+    networks?: Record<string, unknown>;
+  };
+  const mainnet = ['Bitcoin', 'Spark', 'Lightning'].some((id) => networks?.[id] === true);
+  const ethereum = families?.evm === true && networks?.Ethereum === true;
+  return !mainnet && !ethereum && (await testnetNetworks()).length > 0;
 }
 
 /**

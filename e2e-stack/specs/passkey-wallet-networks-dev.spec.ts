@@ -120,16 +120,20 @@ async function expectReceive(page: Page, names: string[], bitcoin = false): Prom
 
 /**
  * Receive of a build without Expert mode, whose Mainnet offers several networks or an Ethereum address: the choice of
- * the families of the offered networks (enabledFamilies of passkey-desk.tsx), Bitcoin by its short name, Spark and
+ * the families wallet-api has on and offers a network of (enabledFamilies of passkey-desk.tsx), Bitcoin by its short name, Spark and
  * Lightning as one choice named by Lightning where wallet-api offers it. One family alone opens without a choice. Only
  * the choice sheet of the desk (switch walletGlassDesign) preselects Bitcoin.
  */
-async function expectFamilyChoice(page: Page, networks: Record<string, unknown>, bitcoin: boolean): Promise<void> {
+async function expectFamilyChoice(
+  page: Page,
+  { families: on, networks }: { families: Record<string, unknown>; networks: Record<string, unknown> },
+  bitcoin: boolean,
+): Promise<void> {
   const families: string[] = [];
-  if (networks.Ethereum === true) families.push('EVM');
-  if (networks.Bitcoin === true) families.push('Bitcoin');
-  if (networks.Lightning === true) families.push('Lightning');
-  else if (networks.Spark === true) families.push('Spark');
+  if (on.evm === true && networks.Ethereum === true) families.push('EVM');
+  if (on.bitcoin === true && networks.Bitcoin === true) families.push('Bitcoin');
+  if (on.spark === true && networks.Lightning === true) families.push('Lightning');
+  else if (on.spark === true && networks.Spark === true) families.push('Spark');
   await chooseDeskAction(page, 'Receive');
   const stage = page.getByTestId('passkey-receive-stage');
   await expect(stage).toBeVisible({ timeout: 60_000 });
@@ -169,9 +173,14 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
     );
     await openWalletAt(page, ORIGIN);
     await registerWallet(page, 'E2E networks many');
-    const answer = (await (await config).json()) as { networks?: Record<string, unknown> };
+    const answer = (await (await config).json()) as {
+      families?: Record<string, unknown>;
+      networks?: Record<string, unknown>;
+    };
     expect(answer.networks, 'wallet-api answers `networks` (DFXswiss/wallet-api#233)').toBeTruthy();
     const networks = answer.networks as Record<string, unknown>;
+    expect(answer.families, 'wallet-api answers `families`').toBeTruthy();
+    const families = answer.families as Record<string, unknown>;
     expect(Object.keys(networks).sort()).toEqual([...NETWORK_IDS].sort());
     const offered = (choices: readonly (readonly [string, string])[]) =>
       choices.filter(([id]) => networks[id] === true).map(([, name]) => name);
@@ -185,14 +194,14 @@ test.describe('Passkey wallet: the networks wallet-api offers in each mode (DEV)
     // walletExpertMode is on or Mainnet has at most one and no Ethereum address, else as the choice of their families
     // (networkPages of passkey-desk.tsx).
     const bitcoin = switchOn('walletGlassDesign') && networks.Bitcoin === true;
-    const ethereum = networks.Ethereum === true;
+    const ethereum = families.evm === true && networks.Ethereum === true;
     if (mainnet.length === 0 && !ethereum) {
       // Mainnet offers nothing: the wallet shows the networks of Testnet, or that there is none.
       await expectReceive(page, testnet);
       return;
     }
     if (expertMode || (mainnet.length < 2 && !ethereum)) await expectReceive(page, mainnet, bitcoin);
-    else await expectFamilyChoice(page, networks, bitcoin);
+    else await expectFamilyChoice(page, { families, networks }, bitcoin);
     // A link to a network of Testnet: not available here, and no network of Mainnet opens in its place.
     await inApp(page, '/wallet/receive?network=waystone');
     await expect(page.getByTestId('passkey-link-unavailable')).toHaveText(
