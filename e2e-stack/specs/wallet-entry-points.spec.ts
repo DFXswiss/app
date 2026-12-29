@@ -756,11 +756,11 @@ test.describe('Passkey wallet entry points', () => {
   // password open it again. That fixture's browser refuses a prompt before the first click; the click on the tile is one.
   test('the passkey login tile of /login leads a password account to its password step', async ({ page }) => {
     test.setTimeout(180000);
+    const position = followSwitch('walletEntryPoints') ? ON : OFF;
     if (!(await passwordWalletOn(page))) return;
     const { origin } = await registerPasswordWallet(page, 'E2E password tile', { keepUnlocked: false });
     await signOut(page);
 
-    const position = followSwitch('walletEntryPoints') ? ON : OFF;
     await watchLoginCard(page);
     const signIns = countPasskeySignIns(page);
     await page.goto(`${origin}/login${entryQuery(position)}`);
