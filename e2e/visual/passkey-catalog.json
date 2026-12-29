@@ -3384,7 +3384,7 @@
       "id": "lightning-address-restart-preparing",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-address-restart-preparing",
-      "description": "A confirmed payment to a Spark address, closed by wallet-api for a new confirmation and started again at once: the address and the entered sats, fee, total and offer time as grey bars, no expiry row, Preparing the payment… in the place of the confirm button"
+      "description": "A confirmed payment to a Spark address, closed by wallet-api for a new confirmation and started again at once: the address and the entered sats as values, fee, total and offer time as grey bars, no expiry row, Preparing the payment… in the place of the confirm button"
     },
     {
       "id": "lightning-address-restart-preparing-long",

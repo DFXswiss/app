@@ -5133,6 +5133,8 @@ test.describe('Passkey Lightning payment states', () => {
     await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
     const payment = page.getByTestId('passkey-spark-send-payment');
     await expect(payment.locator('dt')).toHaveText(['To', 'Amount', 'Network fee', 'Total', 'Offer valid until']);
+    await expect(payment.locator('dd').first()).toContainText(LN_ADDRESS.normalized);
+    await expect(payment.getByText('1000 sats', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-lightning-address-restart-preparing.png');
     await page.clock.runFor(10_000);
