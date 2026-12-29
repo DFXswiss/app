@@ -25,7 +25,7 @@
  *   `walletPasskeyOnOpen` (CONTRIBUTING.md, "Passkey on every opening"): while it is on, the start shows the passkey
  *   sign-in only, no offline view, and the kept entry, its display copy and the reload marker are gone at once; back
  *   online the passkey opens the wallet with the same address. While it is off, the restore cannot reach wallet-api and
- *   the offline view shows the kept state; back online Try again opens the wallet with the same address. Such a start
+ *   the offline view shows the kept state; back online the wallet opens by itself with the same address. Such a start
  *   showed the login form instead of the offline view until #2084 fixed it (#2085); the case guards that fix while the
  *   switch is off.
  *
@@ -411,11 +411,11 @@ test.describe('Offline view of a kept passkey wallet', () => {
     expect(await keptReloadEntry(page)).toBeDefined();
     expect(await keptDisplayCopy(page)).toBeDefined();
 
-    // Back online: Try again opens the kept wallet, the same one.
+    // Back online the app opens the kept wallet by itself, the same one: the offline view ends without Try again
+    // (offline-start.spec.ts; Try again itself runs in passkey-offline-read-only.spec.ts).
     await context.setOffline(false);
-    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect(notice).toHaveCount(0, { timeout: 60_000 });
     await expectDesk(page);
-    await expect(notice).toHaveCount(0);
     expect(await openReceiveAddress(page)).toBe(address);
   });
 });

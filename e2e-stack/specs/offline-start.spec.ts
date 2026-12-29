@@ -45,6 +45,7 @@ import {
 import { expectNoWorker } from './fixtures/pages-host';
 import { walletApiFeatureOn } from './fixtures/password-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
+import { keptDisplayCopy } from './fixtures/wallet-device';
 import {
   ensurePasskeyPage,
   installVirtualPasskey,
@@ -206,7 +207,7 @@ test.describe('Offline start of the app', () => {
       if (shell) await controlledByWorker(page, origin);
       if (!shell || !reload || !offlineView || !secret) {
         // A part of the offline start is off: without the worker nothing answers the offline reload; under it, without the
-        // kept wallet or its display copy, the started app shows no wallet and no offline view.
+        // kept wallet or its display copy, the started app shows the sign-in, no wallet and no offline view.
         await context.setOffline(true);
         try {
           const reloaded = await page.reload().then(
@@ -214,7 +215,12 @@ test.describe('Offline start of the app', () => {
             () => 'failed',
           );
           expect(reloaded, 'an offline reload').toBe(shell ? 'loaded' : 'failed');
-          if (shell) await expect(page.getByText('Loading ...')).toHaveCount(0, { timeout: 60_000 });
+          if (shell) {
+            // The sign-in is the settled screen; what is checked below would hold before it only by chance.
+            await expectSignInUnreachable(page);
+            await expect(page.getByText('Loading ...')).toHaveCount(0);
+            expect(await keptDisplayCopy(page)).toBeUndefined();
+          }
           await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
           await expect(page.getByRole('button', { name: /^Total balance/ })).toHaveCount(0);
         } finally {
@@ -223,6 +229,8 @@ test.describe('Offline start of the app', () => {
         return;
       }
       await expectDesk(page);
+      // The desk shows before its first load ended; the offline view needs the copy that load keeps.
+      await expect.poll(async () => (await keptDisplayCopy(page)) !== undefined, { timeout: 30_000 }).toBe(true);
 
       // Offline reload: the offline view of the kept state, read-only, not a loading circle.
       await context.setOffline(true);

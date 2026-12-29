@@ -83,7 +83,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await setWalletApiReachable(true);
   });
 
-  test('offline the last state shows read-only, a received payment in it, and Receive, Send, Settings and its row send no request', async ({
+  test('offline the last state shows read-only, with the received payment where the build serves regtest, and Receive, Send, Settings and its rows send no request', async ({
     page,
     context,
   }) => {
