@@ -3297,6 +3297,30 @@
       "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {
+      "id": "lightning-restart-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing",
+      "description": "The confirmed payment wallet-api closed for a new confirmation, started again at once: the steady payment screen with Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-restart-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "lightning-restart-wait",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "unreachable": "The restart line (passkey-spark-send-restart) renders only while the send stays failed after the view called retrySend; the package's runSend sets the stage checking in that same call (@dfx.swiss/react spark-wallet.store.js), so the next render is the preparing screen (lightning-restart-preparing)",
+      "description": "The payment being started again after wallet-api asked for the passkey, as a progress line"
+    },
+    {
+      "id": "lightning-email-restart-wait",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "unreachable": "The same restart line in the words of an e-mail account; unreachable for the same reason as lightning-restart-wait, and its preparing screen names neither passkey nor password",
+      "description": "The payment being started again after wallet-api asked for the wallet password, as a progress line"
+    },
+    {
       "id": "lightning-sending-renewed",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-sending-renewed",
@@ -3445,6 +3469,18 @@
       "source": "src/components/home/wallet/passkey-spark-merchant.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-scan-confirm-expired",
       "description": "Scan to pay: the merchant confirmation after its invoice ran out, with Get a new invoice only"
+    },
+    {
+      "id": "scan-renewing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-renewing",
+      "description": "Scan to pay: after Get a new invoice, while the declined send closes: the merchant layout with Looking up the payment request… in the place of the confirm button, no lookup hint and no Back"
+    },
+    {
+      "id": "scan-renewing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-renewing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual. Nothing has been sent."
     },
     {
       "id": "scan-paying",

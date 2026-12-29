@@ -3922,6 +3922,11 @@ interface SparkFixture {
         // `outcome`, or throws `ends` (a code of the package or wallet-api).
         later?: boolean;
         ends?: string;
+        // A decline of the confirm step is held: the package never closes the declined send while the case runs.
+        holdDecline?: boolean;
+        // After the yes wallet-api closes the send for a new confirmation (`transaction-confirmation-restart`); the
+        // payment the view starts again stays in preparation.
+        restartHold?: boolean;
       };
   // The device's own requests of a third-party Lightning address (owner decision D2, window.__dfxHandbookSparkLnurl):
   // the pay request answers and the invoice of the entered amount follows ('answers'), or the server cannot be asked
@@ -3977,6 +3982,8 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
       });
     // A listed send was declined: wallet-api closed it, so it lists none any more.
     let declined = false;
+    // The sends started so far (a payment started again after `restartHold` is the second).
+    let sendCalls = 0;
     // The receive wallet-api answered last, for the read that follows it.
     let lastReceive: Record<string, unknown> = {};
     const session = {
@@ -4141,10 +4148,12 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
             maxSwapSats: 1000000,
           });
         }
+        sendCalls += 1;
+        if (mode.restartHold && sendCalls > 1) return new Promise(() => undefined);
         const fiat = mode.prepared === 'fiat';
         const amountSat = fiat ? 14481 : (request.amountSats ?? fetched?.amountSats ?? 21000);
         const feeSat = mode.prepared === 'renewed' ? 15 : 12;
-        await confirm(
+        const answer = await confirm(
           {
             id: sendId,
             clientRequestId,
@@ -4161,6 +4170,10 @@ async function installSpark(page: Page, fixture: SparkFixture): Promise<void> {
           },
           { passkeyRequired: mode.passkey !== undefined, approve: () => undefined },
         );
+        if (answer === false && mode.holdDecline) return new Promise(() => undefined);
+        if (mode.restartHold) {
+          throw Object.assign(new Error('confirmation required'), { code: 'transaction-confirmation-restart' });
+        }
         if (mode.unreachable) {
           throw Object.assign(new Error('The device could not ask the server of the payment request itself'), {
             code: 'spark-lnurl-unreachable',
@@ -5031,6 +5044,21 @@ test.describe('Passkey Lightning payment states', () => {
     await shot(page, 'passkey-lightning-sending-long.png');
   });
 
+  // wallet-api closes the confirmed send for a new confirmation and the view starts it again at once (the package's
+  // retrySend sets `checking` in the same call, so its restart line is never held): the wait is the preparing screen,
+  // which after about ten seconds never says that nothing was sent.
+  test('never says nothing was sent while a payment is started again for a new confirmation', async ({ page }) => {
+    await page.clock.install();
+    const view = await startLightning(page, { ...SPARK_RUNNING, send: { prepared: 'sats', restartHold: true } });
+    await view.getByRole('button', { name: 'Confirm and send', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-preparing')).toHaveText('Preparing the payment…');
+    await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-lightning-restart-preparing.png');
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+    await shot(page, 'passkey-lightning-restart-preparing-long.png');
+  });
+
   test("shows the fiat amount and wallet-api's price of a payment entered in fiat", async ({ page }) => {
     const view = await openLightning(page, { ...SPARK_RUNNING, send: { prepared: 'fiat' } }, LN_OPEN, {
       prices: true,
@@ -5637,6 +5665,27 @@ test.describe('Passkey scan to pay states', () => {
     await expect(view.getByTestId('passkey-spark-merchant-expired')).toContainText('This invoice has run out.');
     await expect(view.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
     await shot(page, 'passkey-scan-confirm-expired.png');
+  });
+
+  // Get a new invoice declines the send whose invoice ran out; while the package closes it, the merchant layout says
+  // that the payment request is looked up again, and after about ten seconds that nothing has been sent.
+  test('looks up a new invoice on the screen of the payment while the declined send closes', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-12-01T10:10:30.000Z') });
+    const view = await openLightning(
+      page,
+      { ...SPARK_RUNNING, send: { prepared: 'sats', holdDecline: true } },
+      SCAN_PAY_LINK,
+      { lnurl: { create: confirmLookup } },
+    );
+    await view.getByRole('button', { name: 'Get a new invoice', exact: true }).click();
+    await expect(page.getByTestId('passkey-spark-send-renewing')).toHaveText('Looking up the payment request…');
+    await expect(page.getByTestId('passkey-spark-send-payment')).toBeVisible();
+    await shot(page, 'passkey-scan-renewing.png');
+    await page.clock.runFor(10_000);
+    await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText(
+      'This is taking longer than usual. Nothing has been sent.',
+    );
+    await shot(page, 'passkey-scan-renewing-long.png');
   });
 
   test('says to whom the payment was paid', async ({ page }) => {
