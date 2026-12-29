@@ -8,7 +8,9 @@ it follows are the sections "Complete test coverage is mandatory", "Real tests" 
 
 ## Columns
 
-- **ID**: stable identifier `PW-<area>-<number>`. An ID is never reused for another scenario.
+- **ID**: stable identifier `PW-<area>-<number>`. An ID is never reused for another scenario. The areas HW and MS
+  and the IDs PW-OFF-012 to PW-OFF-015 are taken by `docs/own-key-wallets.md`, section 6.4; each of its rows moves
+  here with the pull request that builds its scenario.
 - **Function**: the function of the wallet the scenario belongs to.
 - **Switches**: the feature switches the scenario depends on, each group with the component it belongs to: `app` (this
   repository's `src/config/features/`), `wallet-api` (its `src/config/environments/`) and `DFX API` (DFXswiss/backend:
