@@ -198,17 +198,36 @@ function recordSupportRequests(page: Page): string[] {
 const DFX_SIGN_IN = ['GET /v1/auth/signMessage', 'POST /v1/auth'];
 const DFX_ACCOUNT = 'GET /v2/user';
 
-/** The page's requests from now on, method and path; `take` answers those since the last take. */
-function recordRequests(page: Page): { take: () => string[] } {
+/**
+ * The page's requests from now on, method and path. `take` answers those since the last take, once the DFX API answered
+ * each of them, and checks that it did so with success (wallet-api's /v1/wallet/* aside; without an answer: status 0).
+ */
+function recordRequests(page: Page): { take: () => Promise<string[]> } {
   let sent: string[] = [];
+  let answers: Promise<{ call: string; status: number }>[] = [];
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
-    sent.push(request.resourceType() === 'script' ? `script ${pathname}` : `${request.method()} ${pathname}`);
+    const call = request.resourceType() === 'script' ? `script ${pathname}` : `${request.method()} ${pathname}`;
+    sent.push(call);
+    if (/^\/v[12]\//.test(pathname) && !pathname.startsWith('/v1/wallet/')) {
+      const ended = (status: number) => ({ call, status });
+      // A page that closes rejects the open ones: without a handler that would fail a case that ended.
+      answers.push(
+        request.response().then(
+          (response) => ended(response?.status() ?? 0),
+          () => ended(0),
+        ),
+      );
+    }
   });
   return {
-    take: () => {
-      const taken = sent;
-      sent = [];
+    take: async () => {
+      const [taken, open] = [sent, answers];
+      [sent, answers] = [[], []];
+      for (const { call, status } of await Promise.all(open)) {
+        expect(status, `${call} answered`).toBeGreaterThanOrEqual(200);
+        expect(status, `${call} answered`).toBeLessThan(400);
+      }
       return taken;
     },
   };
@@ -862,11 +881,11 @@ test.describe('Passkey wallet support', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support session');
+    await requests.take();
     if (!(await supportOn(page, sent))) return;
     const referralOn = followSwitch('walletReferral');
-    requests.take();
     await openSupport(page);
-    expect(requests.take(), 'the first support page signs in').toEqual(expect.arrayContaining(DFX_SIGN_IN));
+    expect(await requests.take(), 'the first support page signs in').toEqual(expect.arrayContaining(DFX_SIGN_IN));
     const { userDataId } = await walletAccount(page);
 
     await walletPage(page, 'Support')
@@ -875,12 +894,12 @@ test.describe('Passkey wallet support', () => {
     const mailStep = walletPage(page, 'E-mail address');
     await mailStep.getByRole('textbox', { name: 'E-mail address' }).fill(testEmail('wallet-support-session'));
     await mailStep.getByRole('button', { name: 'Next' }).click();
-    requests.take();
+    await requests.take();
     await mailStep.getByRole('button', { name: 'Confirm' }).click();
     const form = walletPage(page, 'Create ticket');
     const kinds = form.getByRole('radiogroup', { name: 'Issue type' });
     await expect(kinds).toBeVisible({ timeout: 30_000 });
-    const reads = requests.take().filter((call) => call === DFX_ACCOUNT);
+    const reads = (await requests.take()).filter((call) => call === DFX_ACCOUNT);
     expect(reads, 'the account read once after the save').toHaveLength(1);
 
     // A ticket; its chat asks for news by itself.
@@ -910,6 +929,8 @@ test.describe('Passkey wallet support', () => {
     for (const { path, content } of pages) {
       await goInApp(page, '/wallet');
       await expect(settings).toBeVisible();
+      // A request the reload cuts off would end without an answer.
+      await requests.take();
       await page.reload();
       if (!kept) {
         const login = page.getByRole('button', { name: 'Log in' });
@@ -917,19 +938,19 @@ test.describe('Passkey wallet support', () => {
         await login.click();
       }
       await expectDesk(page);
-      requests.take();
+      await requests.take();
       if (referralOn) {
         await goInApp(page, '/wallet/referral');
         const referral = walletPage(page, 'Recommendations');
         await expect(referral).toBeVisible({ timeout: 60_000 });
         await expect(referral.getByRole('status', { name: 'Loading…' })).toHaveCount(0, { timeout: 60_000 });
-        const calls = requests.take();
+        const calls = await requests.take();
         expect(calls).toEqual(expect.arrayContaining([DFX_ACCOUNT, 'GET /v2/user/ref']));
         for (const call of DFX_SIGN_IN) expect(calls, '/wallet/referral after a reload').not.toContain(call);
       }
       await goInApp(page, path);
       await expect(content).toBeVisible({ timeout: 60_000 });
-      const calls = requests.take();
+      const calls = await requests.take();
       expect(calls).toContain('GET /v1/support/issue');
       expect(calls.filter((call) => call.startsWith('script ')).length, `${path} loads its code`).toBeGreaterThan(0);
       for (const call of DFX_SIGN_IN) expect(calls, `${path} after a reload`).not.toContain(call);
@@ -947,10 +968,10 @@ test.describe('Passkey wallet support', () => {
       await expect(settings).toBeVisible();
       await signOutWallet(page);
       await loginWallet(page);
-      requests.take();
+      await requests.take();
       await goInApp(page, path);
       await expect(content).toBeVisible({ timeout: 60_000 });
-      expect(requests.take(), `${path} signs in`).toEqual(expect.arrayContaining(DFX_SIGN_IN));
+      expect(await requests.take(), `${path} signs in`).toEqual(expect.arrayContaining(DFX_SIGN_IN));
       expect(new URL(page.url()).pathname).toBe(path);
     }
   });
