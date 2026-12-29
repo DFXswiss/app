@@ -45,8 +45,8 @@
  *
  * The three cases that pay a wallet of the loc pair are declared only for the test switch set, which holds every switch
  * on: a build of another set refuses the regtest chain on the loc app as a hosted build does (CONTRIBUTING.md, "The
- * switch set of a run"). The case of wallet-api's routes and the Spark case, on the isolated loc build, run with every
- * set.
+ * switch set of a run"). The case of wallet-api's routes, which opens no page, and the Spark case, whose wallet is
+ * on the isolated loc build, run with every set.
  *
  * Not covered here: the syncing state of a new account (it lasts until the next run of the `portfolio` job, at most
  * 30 seconds, so a screen check of it would race the job), a stale answer (it needs the job or the chain tip to stop

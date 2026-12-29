@@ -2692,8 +2692,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
 - **`e2e-stack/specs/passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`: the way to the words, the exit sheet
   and the password wallet, with a page of the test for the guide.**
   The words the warning's button shows are checked against the wallet by the first receive address the test derives
-  from them itself (`fixtures/bip84.ts`), which is the one the app registered with wallet-api; Receive shows it too with the test switch
-  set, since a build of another set refuses the regtest chain on the loc app. The password cases run on the isolated loc
+  from them itself (`fixtures/bip84.ts`). For the PRF wallet on the loc app that address is the one the app registered with wallet-api,
+  and with the test switch set also the one Receive shows, since a build of another set refuses the regtest chain
+  there; for the password wallet it is the one Receive shows, in every set. The password cases run on the isolated loc
   build of DEV's profile (`frontend-locdev`) against wallet-api-locdev behind front-api-locdev. The last-passkey cases follow `lastPasskeyWarning` and wallet-api's `lastPasskeyConfirmation`, which
   decides only whether a block of the last passkey without `confirmLast` is refused (409 `LastCredential`); wallet-api
   marks the last active passkey in every position, so the warning follows the app switch alone.

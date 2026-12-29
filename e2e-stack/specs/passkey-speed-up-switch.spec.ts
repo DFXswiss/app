@@ -214,11 +214,11 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       const stg = await stgFeatures();
       test.skip(
         followWalletApiFeature(stg, 'bitcoinSpeedUp'),
-        'the wallet-api of the STG build has bitcoinSpeedUp on: the position off has no wallet-api here',
+        "wallet-api-locstg (STG's profile) has bitcoinSpeedUp on: the position off has no wallet-api here",
       );
       test.skip(
         kind === 'password' && !followWalletApiFeature(stg, 'passwordWallet'),
-        'the wallet-api of the STG build has passwordWallet off',
+        "wallet-api-locstg (STG's profile) has passwordWallet off",
       );
       await ensureConfirmedCoins(3, 1_000_000);
       const speedUpRequests = countSpeedUpRequests(page);
