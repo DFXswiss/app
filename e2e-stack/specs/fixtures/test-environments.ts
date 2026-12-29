@@ -1089,6 +1089,24 @@ export function uncheckedRecord(
   };
 }
 
+/** The name of a network log a browser of the run writes (playwright.environments.config.ts): one per worker process. */
+export const NET_LOG_FILE = /^netlog-\d+\.json$/;
+
+/**
+ * Removes the network logs of the browsers from the run's output directory (a run that passed keeps none); returns
+ * their names. Only files named like NET_LOG_FILE directly in that directory; a missing directory removes nothing.
+ */
+export function removeNetLogs(outputDir: string): string[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(outputDir).filter((name) => NET_LOG_FILE.test(name));
+  } catch {
+    return [];
+  }
+  for (const name of names) fs.rmSync(path.join(outputDir, name), { force: true });
+  return names;
+}
+
 /**
  * Checks the log of one test as fixtures/environment.ts writes it: a `guard` line first, a `complete` line last that
  * counts the lines between, and every request line with all its keys. Returns what is wrong (empty when complete).

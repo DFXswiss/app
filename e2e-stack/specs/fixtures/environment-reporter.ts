@@ -32,6 +32,7 @@ import {
   redactText,
   redactUrl,
   REFUSED_AFTER_TESTS,
+  removeNetLogs,
   requestRecord,
   resolveEnvironmentRun,
   specFilesIn,
@@ -374,6 +375,9 @@ export default class EnvironmentReporter implements Reporter {
       artifacts: this.run.outputDir,
       problems: this.problems,
     });
+    // Chromium's network logs of the browsers (playwright.environments.config.ts) are evidence of a red run only: a run
+    // that passed removes them, one that did not keeps them in its output directory.
+    if (passed) removeNetLogs(this.run.outputDir);
     if (!passed) {
       process.stderr.write(
         `Run on ${this.run.name} ${result.status === 'passed' ? 'failed' : result.status}` +
