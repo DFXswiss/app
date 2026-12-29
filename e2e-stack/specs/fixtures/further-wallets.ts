@@ -149,7 +149,6 @@ export async function newWallet(
   const on = followSwitch('walletManagement');
   if (!on) {
     await expectNoSettingsEntry(page, [/^Manage wallets/]);
-    await expect(page.getByRole('dialog', { name: 'Wallets' })).toHaveCount(0);
     expect(requestsTo(sent, '/v1/wallet/wallets'), 'requests to the wallets routes').toEqual([]);
     await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
   }

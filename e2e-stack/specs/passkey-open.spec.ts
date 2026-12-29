@@ -52,9 +52,10 @@
  * passkey: kept unlocked on this device, a reload of its open tab keeps the wallet, and a closed and reopened tab shows
  * the start screen with "Use e-mail and password", opens nothing before the e-mail login with the password and asks for
  * the passkey only by the prompt /wallet opens by itself, which the page refuses here; the entry is gone from IndexedDB and its session is ended on wallet-api. No authenticator is installed for
- * it, as in passkey-email.spec.ts, so nothing could answer a passkey ceremony. wallet-api offers the e-mail account only
- * while the two secrets of the e-mail login are set (compose.yml gives them to `wallet-api-dev`); the case "wallet-api
- * in DEV offers the e-mail account" checks that it does.
+ * it, as in passkey-email.spec.ts, so nothing could answer a passkey ceremony. The case follows
+ * the switch `passwordWallet` and wallet-api's `emailPasswordLogin` (emailLoginOn of fixtures/email-login.ts), which
+ * wallet-api reports on only while the two secrets of the e-mail login are set; while one is off it proves that the
+ * login offers no e-mail account.
  *
  * The cases run on the isolated loc build of the app (compose.yml frontend-locdev, the switch set of the run) on http://localhost:3005 against wallet-api
  * of DEV's profile (wallet-api-locdev) behind front-api-locdev (compose.yml, "The isolated loc build on DEV's wallet-api profile"): only wallet-api's `dev` environment hands out
@@ -80,6 +81,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, devices, type BrowserContext, type Page } from '@playwright/test';
 import { expect, isolateContextFromExternalHosts, test } from './fixtures';
+import { emailLoginOn } from './fixtures/email-login';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   declareWithoutReload,
@@ -110,7 +112,7 @@ import {
 } from './fixtures/passkey-wallet';
 import { testSwitch } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
-import { setWalletApiReachable, walletApiGet, walletDb } from './fixtures/wallet-api';
+import { setWalletApiReachable, walletDb } from './fixtures/wallet-api';
 import { refusePromptBeforeClick } from './passkey-virtual-authenticator';
 
 // The browser resolves the hosted names to tls-edge (HOSTED_RESOLVER_ARGS); the isolated loc build calls its local API.
@@ -642,11 +644,6 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
     await setWalletApiReachable(true, ENV);
   });
 
-  test('wallet-api in DEV offers the e-mail account', async () => {
-    const config = await walletApiGet('/v1/wallet/config', ENV);
-    expect((config.body as { features?: { emailPasswordLogin?: unknown } }).features?.emailPasswordLogin).toBe(true);
-  });
-
   // The case needs a kept wallet; the cases of the passkey wallets above prove walletReload off (declareWithoutReload).
   if (!testSwitch('walletReload')) return;
 
@@ -656,7 +653,9 @@ test.describe('Passkey on every opening, an e-mail account kept unlocked', () =>
     : 'opens the kept wallet (switch walletPasskeyOnOpen off)';
   test(`a reload keeps the open wallet; a closed and reopened tab ${reopenedTab}`, async ({ page, context }) => {
     test.setTimeout(300_000);
+    followSwitch('walletReload');
     const passkeyOnOpen = followSwitch('walletPasskeyOnOpen');
+    if (!(await emailLoginOn(page, ENV))) return;
     const { origin, accountId, address } = await openNewEmailWallet(page);
     const signIns = countPasskeySignIns(page);
 

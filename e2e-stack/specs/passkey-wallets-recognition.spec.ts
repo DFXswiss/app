@@ -52,6 +52,7 @@ import {
   walletRow,
 } from './fixtures/further-wallets';
 import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
@@ -155,6 +156,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
+    if (!(await passwordWalletOn(page))) return;
     const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise password key', password);
     if (!on) return;
     const key = randomRegtestWif();
@@ -192,6 +194,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
   }) => {
     test.setTimeout(300_000);
     const password = `E2E password ${Date.now()}`;
+    if (!(await passwordWalletOn(page))) return;
     const { walletAccountId, sent, on } = await newWallet(page, 'E2E recognise kept key', password, true);
     if (!on) return;
     // Sign out locks the wallet; the passkey sign-in opens it again with the key this device kept, without the password.
@@ -294,6 +297,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       test.setTimeout(300_000);
       const password = `E2E password ${Date.now()}`;
       const name = `Named key ${Date.now()}`;
+      if (!(await passwordWalletOn(page))) return;
       const { walletAccountId, sent, on } = await newWallet(page, 'E2E names kept key', password, true);
       if (!on) return;
       const key = await addKey(page, walletAccountId, name);
@@ -313,6 +317,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       const password = `E2E password ${Date.now()}`;
       const changed = `E2E changed ${Date.now()}`;
       const name = `Named key ${Date.now()}`;
+      if (!(await passwordWalletOn(page))) return;
       const { walletAccountId, sent, on } = await newWallet(page, 'E2E names changed password', password);
       if (!on) return;
       const key = await addKey(page, walletAccountId, name);
