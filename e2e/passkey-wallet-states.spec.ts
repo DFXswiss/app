@@ -3930,12 +3930,8 @@ test.describe('Passkey wallet list', () => {
     const add = await openScan(page);
     await expect(add.getByRole('status')).toHaveText('QR scanning is not available in this browser.');
     await shot(page, 'passkey-wallets-add-unavailable.png');
-    const stage = add.locator('.passkey-camera-stage');
-    await expect(stage).toHaveCSS('border-radius', '26px');
-    const stageBox = await stage.boundingBox();
-    const noticeBox = await add.getByTestId('passkey-send-scan-notice').boundingBox();
-    if (!stageBox || !noticeBox) throw new Error('Missing Scan QR code geometry');
-    expect(noticeBox.y - stageBox.y - stageBox.height).toBeCloseTo(8, 0);
+    // The camera fills the page, as on the scan page of Send.
+    await expect(add.locator('.passkey-camera-stage')).toHaveCSS('border-radius', '0px');
     // Paste stands on the choice, one step back.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await add.getByRole('button', { name: /^Paste/ }).click();
