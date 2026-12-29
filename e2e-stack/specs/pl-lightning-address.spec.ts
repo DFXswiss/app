@@ -113,6 +113,32 @@ test.describe('/pl with the Lightning address of a passkey wallet', () => {
     });
   }
 
+  test('the DEV build shows the address after each in-app navigation to the link, and none of it elsewhere', async ({
+    page,
+  }) => {
+    const origin = await ensureLocalBuildPage('dev');
+    const target = `/pl?lightning=${encodeURIComponent(lnurlEncode(WELL_KNOWN))}`;
+    // The navigation of the router's history: no page load, so /pl mounts again on every visit.
+    const navigate = (url: string) =>
+      page.evaluate((to) => {
+        window.history.pushState({}, '', to);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, url);
+    let loads = 0;
+    await allowHostedNames(page);
+    await page.goto(`${origin}/sitemap`);
+    await expect(page.getByTestId('pl-lightning-address')).toHaveCount(0);
+    page.on('load', () => (loads += 1));
+
+    for (let visit = 0; visit < 3; visit += 1) {
+      await navigate(target);
+      await expect(page.getByTestId('pl-lightning-address-value')).toHaveText(ADDRESS);
+      await navigate('/sitemap');
+      await expect(page.getByTestId('pl-lightning-address')).toHaveCount(0);
+    }
+    expect(loads).toBe(0);
+  });
+
   test('the STG build, which has no address domain, ends the link in "Invalid payment link" without a request', async ({
     page,
   }) => {
