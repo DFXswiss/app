@@ -29,6 +29,7 @@ import {
   checkTestLog,
   CONNECT_ATTEMPT_MS,
   ENVIRONMENT_LOG,
+  errorDetail,
   isSharedSpec,
   redactText,
   redactUrl,
@@ -210,7 +211,9 @@ export default class EnvironmentReporter implements Reporter {
       try {
         response = await getOnce(this.guard, url);
       } catch (error) {
-        const message = (error as Error).message;
+        // The error with its code, causes and, for Node's connect to a name with several addresses (an AggregateError
+        // without a message), each attempt, as the guard's own lines name them (errorDetail).
+        const message = errorDetail(error);
         this.emit({
           test: null,
           ...requestRecord({
@@ -219,7 +222,7 @@ export default class EnvironmentReporter implements Reporter {
             url,
             start,
             timing: 'none',
-            outcome: /timeout|abort/i.test(message) ? 'timed_out' : 'failed',
+            outcome: /timeout|abort/i.test(String((error as Error)?.message ?? '')) ? 'timed_out' : 'failed',
             reason: message,
           }),
         });

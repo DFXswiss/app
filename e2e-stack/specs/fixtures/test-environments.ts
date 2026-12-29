@@ -1044,7 +1044,7 @@ export interface UnansweredProgress {
  * How long the guard's own client (passOn in fixtures/environment.ts) and the reporter's version reads give each
  * address of a name to connect before they try the next one (Node's `autoSelectFamilyAttemptTimeout`). Node's
  * default, 250 ms on the checker (500 ms in newer Node versions), ends an attempt before the kernel sends a lost SYN
- * again (after 1 s; Linux 6.8 resends at 1, 2, 3, 4 and 6 s, older kernels at 1, 3 and 7 s): on dev, where
+ * again (after 1 s; Linux 6.8 resends at 1, 2, 3, 4, 5 and 7 s, older kernels at 1, 3 and 7 s): on dev, where
  * connections to Cloudflare lose their SYNs now and then for a few seconds (why is not proven), a load then failed
  * with `AggregateError (code ETIMEDOUT)` after about 510 ms with no connection open (one cut attempt per IPv4
  * address; the IPv6 ones fail at once without a route), where a browser keeps sending the SYN. 8 s takes every SYN
