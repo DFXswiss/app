@@ -36,6 +36,27 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
 
   const lead = page ? 'text-base leading-[1.5]' : 'text-sm leading-[1.43] text-dfxGray-800';
 
+  const cancel = (
+    <button
+      key="cancel"
+      className={`${button} border border-dfxGray-500 bg-white`}
+      disabled={props.busy}
+      onClick={props.onClose}
+    >
+      {t('Cancel')}
+    </button>
+  );
+  const block = (
+    <button
+      key="block"
+      disabled={!props.acknowledged || props.busy || props.importNames === 'checking'}
+      className={`${button} bg-dfxRedBlue-400 text-white disabled:border disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
+      onClick={props.onRevoke}
+    >
+      {t(page ? 'Block passkey' : 'Block')}
+    </button>
+  );
+
   return (
     <PasskeySheet title={t('Block passkey')} onClose={props.onClose} busy={props.busy} returnFocus={props.returnFocus}>
       {props.note && (
@@ -114,21 +135,9 @@ export default function PasskeyRevokeSheet(props: PasskeyRevokeSheetProps): JSX.
         />
         {t('I understand that this cannot be undone.')}
       </label>
-      <div className={`grid gap-2 ${page ? 'passkey-step-actions grid-cols-2' : 'mt-5 grid-cols-[1fr_1.4fr]'}`}>
-        <button
-          className={`${button} border border-dfxGray-500 bg-white`}
-          disabled={props.busy}
-          onClick={props.onClose}
-        >
-          {t('Cancel')}
-        </button>
-        <button
-          disabled={!props.acknowledged || props.busy || props.importNames === 'checking'}
-          className={`${button} bg-dfxRedBlue-400 text-white disabled:border disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
-          onClick={props.onRevoke}
-        >
-          {t('Block')}
-        </button>
+      {/* On a page the two stand below each other, the main button first; in the sheet it stands at the right. */}
+      <div className={page ? 'passkey-step-actions grid gap-2' : 'mt-5 grid grid-cols-[1fr_1.4fr] gap-2'}>
+        {page ? [block, cancel] : [cancel, block]}
       </div>
     </PasskeySheet>
   );

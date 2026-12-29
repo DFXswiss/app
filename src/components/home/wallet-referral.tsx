@@ -1,11 +1,12 @@
 import { CreateRecommendation, Recommendation, RecommendationStatus, Referral, Utils, useUser } from '@dfx.swiss/react';
-import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type JSX, type ReactNode } from 'react';
 import { useForm, type UseFormRegisterReturn } from 'react-hook-form';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { recommendationRules, useRecommendationList } from '../../hooks/recommendation-list.hook';
 import { invitationLink, referralLink } from '../../util/referral-link';
 import { formatSwissDate } from '../../util/utils';
 import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from './wallet/passkey-copy';
+import { GlassDesignContext } from './wallet/passkey-glass/context';
 import PasskeySheet from './wallet/passkey-sheet';
 import { WalletReferralSkeleton } from './wallet-referral-skeleton';
 
@@ -240,6 +241,7 @@ export default function WalletReferral(): JSX.Element {
   // The sheet gives the focus back to the button that opened it, also where a tap does not focus a button.
   const createButton = useRef<HTMLButtonElement>(null);
 
+  const glass = useContext(GlassDesignContext);
   const t = (key: string) => translate('screens/home', key);
   const r = (key: string) => translate('screens/recommendation', key);
   const apiText = (message: string) => {
@@ -498,7 +500,7 @@ export default function WalletReferral(): JSX.Element {
             <InviteField
               id={`${idBase}-mail`}
               type="email"
-              label={t('Email')}
+              label={t(glass ? 'Email (optional)' : 'Email')}
               placeholder={translate('screens/kyc', 'example@mail.com')}
               error={errors.recommendedMail?.message && translateError(errors.recommendedMail.message)}
               input={register('recommendedMail', rules.recommendedMail)}

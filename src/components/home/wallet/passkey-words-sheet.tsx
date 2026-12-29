@@ -8,6 +8,7 @@ import { Fragment, useCallback, useContext, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyPasswordUsername } from './passkey-password';
 import PasskeySheet, { SheetPageContext } from './passkey-sheet';
+import { CoveredWords, WORDS_POINTS, WordsPoints } from './passkey-words-page';
 
 // The voluntary self-check after the words were shown (gap analysis M-22): a few positions, each answered by choosing
 // among words of the same list (nothing is typed, so no keyboard learns a word). It is only an offer: Done closes the
@@ -95,16 +96,18 @@ export default function PasskeyWordsSheet({
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const page = useContext(SheetPageContext);
   // Lives only as long as this sheet: closing or cancelling unmounts it and every confirmation is gone.
-  const [confirmed, setConfirmed] = useState<boolean[]>(() => WARNINGS.map(() => false));
+  const [confirmed, setConfirmed] = useState<boolean[]>(() => (page ? WORDS_POINTS : WARNINGS).map(() => false));
   const [revealed, setRevealed] = useState(false);
   const [check, setCheck] = useState<SelfCheck>();
+  // On a page the words appear only after a tap on their cover.
+  const [covered, setCovered] = useState(true);
   const [password, setPassword] = useState('');
   const allConfirmed = confirmed.every(Boolean);
   const passwordMissing = askPassword && password === '';
   // Words that arrive without a confirmed reveal on this sheet are never shown.
   const shown = revealed ? words : undefined;
   // Return from the checklist's scroll position before focusing the words below the sticky header.
-  const focusOnMount = useCallback((node: HTMLHeadingElement | null) => {
+  const focusOnMount = useCallback((node: HTMLElement | null) => {
     if (!node) return;
     const sheet = node.closest<HTMLElement>('[role="dialog"]');
     if (sheet) sheet.scrollTop = 0;
@@ -153,12 +156,34 @@ export default function PasskeyWordsSheet({
     setCheck({ ...current, step, options, answers, result: 'right' });
   }
 
+  const againButton = (
+    <button
+      key="again"
+      className={`${button} border border-dfxGray-500 bg-white`}
+      disabled={busy}
+      onClick={() => setCheck(undefined)}
+    >
+      {t('Show the words again')}
+    </button>
+  );
+  const doneButton = (
+    <button
+      key="done"
+      className={`${button} bg-dfxBlue-800 text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
+      disabled={busy}
+      onClick={onDone}
+    >
+      {t('Done')}
+    </button>
+  );
+
   return (
     <PasskeySheet
       title={t(page ? 'Recovery words' : 'Export recovery phrase')}
       onClose={onClose}
       busy={busy}
       returnFocus={returnFocus}
+      onBack={shown && check ? () => setCheck(undefined) : undefined}
     >
       {/* With the password field, a failure shows under that field instead, next to the button that caused it. */}
       {note && !(askPassword && !shown) && (
@@ -226,19 +251,21 @@ export default function PasskeyWordsSheet({
               <span key={check.answers}>{t('Correct.')}</span>
             )}
           </p>
-          <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
-            <button
-              className={`${button} border border-dfxGray-500 bg-white`}
-              disabled={busy}
-              onClick={() => setCheck(undefined)}
-            >
-              {t('Show the words again')}
+          <div className={page ? 'passkey-step-actions grid gap-2' : 'mt-4 grid grid-cols-[1fr_1.4fr] gap-2'}>
+            {page ? [doneButton, againButton] : [againButton, doneButton]}
+          </div>
+        </Fragment>
+      ) : shown && page ? (
+        <Fragment key="words">
+          <p ref={focusOnMount} tabIndex={-1} className="text-base leading-[1.5] focus-visible:outline-none">
+            {t('Write the words on paper in this order. No photo, no copy.')}
+          </p>
+          <CoveredWords words={shown} covered={covered} onUncover={() => setCovered(false)} />
+          <div className="passkey-step-actions grid gap-2">
+            <button className={`${button} bg-dfxBlue-800 text-white`} disabled={busy} onClick={() => startCheck(shown)}>
+              {t('Check my words')}
             </button>
-            <button
-              className={`${button} bg-dfxBlue-800 text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
-              disabled={busy}
-              onClick={onDone}
-            >
+            <button className={`${button} border border-dfxGray-500 bg-white`} disabled={busy} onClick={onDone}>
               {t('Done')}
             </button>
           </div>
@@ -292,40 +319,56 @@ export default function PasskeyWordsSheet({
         </Fragment>
       ) : (
         <Fragment key="warnings">
-          <p className="my-3 text-sm leading-[1.43] text-dfxGray-800">
-            {t(
-              'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
-            )}
-          </p>
-          <fieldset data-testid="passkey-recovery-warnings">
-            <legend className="mb-2 text-sm font-semibold leading-[1.43]">{t('Before you continue')}</legend>
-            <ol className="flex flex-col gap-2">
-              {WARNINGS.map((warning, index) => (
-                <li key={warning.label} className="rounded-[16px] bg-dfxGray-300 px-4 py-3">
-                  <label className="flex min-h-11 items-start gap-3 text-base leading-[1.5]">
-                    <input
-                      type="checkbox"
-                      className="h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
-                      checked={confirmed[index]}
-                      disabled={busy || revealed}
-                      onChange={(event) => confirm(index, event.target.checked)}
-                    />
-                    <span>
-                      <b className="block font-semibold">{t(warning.label)}</b>{' '}
-                      <span className="mt-1 block text-sm leading-[1.43] text-dfxBlue-400">{t(warning.detail)}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ol>
-          </fieldset>
-          <p id="passkey-words-reveal-hint" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
-            {t(
-              askPassword
-                ? PASSKEY_WORDS_PASSWORD_HINT
-                : 'Next, you confirm with your passkey. The words then appear on this screen.',
-            )}
-          </p>
+          {page ? (
+            <>
+              <p className="mb-4 text-base leading-[1.5]">
+                {t('These 12 words are the master key to your wallet. Confirm each point.')}
+              </p>
+              <WordsPoints confirmed={confirmed} disabled={busy || revealed} onConfirm={confirm} />
+            </>
+          ) : (
+            <>
+              <p className="my-3 text-sm leading-[1.43] text-dfxGray-800">
+                {t(
+                  'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
+                )}
+              </p>
+              <fieldset data-testid="passkey-recovery-warnings">
+                <legend className="mb-2 text-sm font-semibold leading-[1.43]">{t('Before you continue')}</legend>
+                <ol className="flex flex-col gap-2">
+                  {WARNINGS.map((warning, index) => (
+                    <li key={warning.label} className="rounded-[16px] bg-dfxGray-300 px-4 py-3">
+                      <label className="flex min-h-11 items-start gap-3 text-base leading-[1.5]">
+                        <input
+                          type="checkbox"
+                          className="h-[22px] w-[22px] shrink-0 accent-dfxBlue-800"
+                          checked={confirmed[index]}
+                          disabled={busy || revealed}
+                          onChange={(event) => confirm(index, event.target.checked)}
+                        />
+                        <span>
+                          <b className="block font-semibold">{t(warning.label)}</b>{' '}
+                          <span className="mt-1 block text-sm leading-[1.43] text-dfxBlue-400">
+                            {t(warning.detail)}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ol>
+              </fieldset>
+            </>
+          )}
+          {/* On its page the words follow the main button; only the password that comes first is named. */}
+          {(!page || askPassword) && (
+            <p id="passkey-words-reveal-hint" className="mt-4 text-sm leading-[1.43] text-dfxGray-800">
+              {t(
+                askPassword
+                  ? PASSKEY_WORDS_PASSWORD_HINT
+                  : 'Next, you confirm with your passkey. The words then appear on this screen.',
+              )}
+            </p>
+          )}
           {askPassword ? (
             <div className="mt-3 grid gap-2">
               <PasskeyPasswordUsername accountId={accountId} />
@@ -349,17 +392,20 @@ export default function PasskeyWordsSheet({
               )}
             </div>
           ) : null}
-          <div className="mt-4 grid grid-cols-[1fr_1.4fr] gap-2">
-            <button className={`${button} border border-dfxGray-500 bg-white`} disabled={busy} onClick={onClose}>
-              {t('Cancel')}
-            </button>
+          <div className={page ? 'passkey-step-actions grid' : 'mt-4 grid grid-cols-[1fr_1.4fr] gap-2'}>
+            {/* On a page, Back of its bar leaves. */}
+            {!page && (
+              <button className={`${button} border border-dfxGray-500 bg-white`} disabled={busy} onClick={onClose}>
+                {t('Cancel')}
+              </button>
+            )}
             <button
               className={`${button} bg-dfxBlue-800 text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800`}
-              aria-describedby="passkey-words-reveal-hint"
+              aria-describedby={page && !askPassword ? undefined : 'passkey-words-reveal-hint'}
               disabled={!allConfirmed || passwordMissing || busy}
               onClick={reveal}
             >
-              {t('Show recovery phrase')}
+              {t(page ? 'Show words' : 'Show recovery phrase')}
             </button>
           </div>
         </Fragment>

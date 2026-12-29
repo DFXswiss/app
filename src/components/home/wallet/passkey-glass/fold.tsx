@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useSettingsContext } from '../../../../contexts/settings.context';
 
-// The last line of a folded card on the glass home page (assets, history): Show more, then Show less.
+// The last line of a folded card on the glass home page (assets, history): Show all, then Show less.
 export function GlassFold({
   expanded,
   controls,
@@ -14,7 +14,7 @@ export function GlassFold({
   const { translate } = useSettingsContext();
   return (
     <button type="button" data-glass="fold" aria-expanded={expanded} aria-controls={controls} onClick={onToggle}>
-      {translate('screens/home', expanded ? 'Show less' : 'Show more')}
+      {translate('screens/home', expanded ? 'Show less' : 'Show all')}
       <svg
         viewBox="0 0 24 24"
         className={expanded ? 'h-5 w-5 rotate-180' : 'h-5 w-5'}

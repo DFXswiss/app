@@ -15,7 +15,7 @@ import { isProvisionalApproval } from '../../../util/provisional-approval';
 import { applyIbanSwitchTarget, ibanSwitchLabelKey, nextIbanSwitchTarget } from '../../payment/payment-info-buy';
 import { QrBasic } from '../../payment/qr-code';
 import { quoteErrorAction, useQuoteErrorText, type QuoteErrorAction } from '../../quote-error-hint';
-import { COPY_FAILED, writeClipboard } from '../wallet/passkey-copy';
+import { COPY_FAILED, COPY_FEEDBACK_MS, writeClipboard } from '../wallet/passkey-copy';
 import { GlassDesignContext } from '../wallet/passkey-glass/context';
 import { useSendPageStep } from '../wallet/passkey-wallet-page';
 import type { WalletTradeFrame } from '../wallet/passkey-desk';
@@ -64,7 +64,7 @@ function BuyFormFrame({ status, testId }: { status: string; testId?: string }): 
 
 // Up to this many currencies the buy offers them as a segment under the amount; more open as a menu at the unit.
 const SEGMENT_CURRENCIES = 3;
-// How long a copy button shows its tick.
+// How long a copy button shows its tick; in the glass design as long as everywhere in it (COPY_FEEDBACK_MS).
 export const COPIED_MS = 1400;
 
 // What the wallet says for a reason that stands before a buy. The wallet has no pages of its own for verification,
@@ -951,7 +951,7 @@ function BuyTransfer({
     if (own !== latestCopy.current) return;
     setCopied({ key, value, ok });
     clearTimeout(copiedTimer.current);
-    copiedTimer.current = setTimeout(() => setCopied(undefined), COPIED_MS);
+    copiedTimer.current = setTimeout(() => setCopied(undefined), glass ? COPY_FEEDBACK_MS : COPIED_MS);
   }
 
   const row = (

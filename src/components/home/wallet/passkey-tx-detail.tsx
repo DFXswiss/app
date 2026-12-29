@@ -6,9 +6,19 @@ import {
 } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type JSX } from 'react';
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
+  addressGroups,
   bitcoinBlockchain,
   bitcoinExplorerTxUrl,
   bitcoinLabel,
@@ -20,8 +30,10 @@ import {
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
+import { COPY_FEEDBACK_MS } from './passkey-copy';
 import { GlassDesignContext } from './passkey-glass/context';
 import { CopyGlyph } from './passkey-glass/copy-glyph';
+import { CopyIconButton } from './passkey-glass/page-parts';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
@@ -90,6 +102,7 @@ import {
   REFUND,
   speedUpPair,
   TOTAL,
+  sentAt,
   txAmounts,
   txRecipients,
   type CancelTx,
@@ -97,6 +110,7 @@ import {
   type TxPair,
   type TxRecipient,
 } from './passkey-tx-breakdown';
+import type { ReviewedTx } from './passkey-tx-review';
 import PasskeyTxPending, { type KnownTransaction } from './passkey-tx-pending';
 import { createWalletClient } from './wallet-client';
 
@@ -799,6 +813,13 @@ export default function PasskeyTxDetail({
     (cancelButton.current ?? speedUpButton.current ?? heading.current)?.focus();
   }, [refocus, loaded.attempt, attempt]);
 
+  // In the glass design the line that says what was copied goes after four seconds, as everywhere.
+  useEffect(() => {
+    if (!glass || copied === undefined) return;
+    const timer = setTimeout(() => setCopied(undefined), COPY_FEEDBACK_MS);
+    return () => clearTimeout(timer);
+  }, [glass, copied]);
+
   async function copyTxid(value: string, done = 'Transaction ID copied'): Promise<void> {
     try {
       if (!navigator.clipboard?.writeText) throw new Error();
@@ -827,6 +848,227 @@ export default function PasskeyTxDetail({
       {title}
     </h1>
   );
+
+  // What the review's own page (glass design) shows of the transaction.
+  const reviewed: ReviewedTx = {
+    amount: amounts ? formatBtc(amounts.amount) : shownRow && formatSignedBtc(shownRow.netAmount),
+    recipient: recipients[0]?.address,
+  };
+  const cancelReview = (
+    <>
+      {reviewTxid && cancelSend && (
+        <PasskeyCancelPayment
+          // wallet-api names the payment to cancel by its txid (a request, not a URL of this browser).
+          txid={reviewTxid}
+          send={cancelSend}
+          sale={sale !== undefined}
+          t={t}
+          tx={reviewed}
+          onLeave={onBack}
+          // wallet-api refused it for the payment's state (for example confirmed meanwhile): the page reads wallet-api's
+          // answer at once, so its status matches the refusal while the review still shows it.
+          onRefused={(replacedBy) => {
+            if (replacedBy) setNamedLive({ payment: cancelFor.current as string, txid: replacedBy });
+            refreshView();
+          }}
+          onClose={() => {
+            // wallet-api's answer is read again, so Cancel payment is offered only as it says now (for example not
+            // after a submit without an answer that did queue the cancellation). Cancel payment may be pressed again
+            // before the SDK's release of a kept cancellation is answered: a new prepare of wallet-api ends the older
+            // unsubmitted one itself (wallet-api#134, "Cancel a payment").
+            setReviewTxid(undefined);
+            setRefocus(true);
+            setAttempt((n) => n + 1);
+          }}
+          onSent={() => {
+            setReviewTxid(undefined);
+            setRefocus(true);
+            setCancelNote(CANCEL_SENT);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      )}
+    </>
+  );
+  const speedUpReview = (
+    <>
+      {speedUpTarget && cancelSend && (
+        <PasskeySpeedUp
+          target={speedUpTarget}
+          send={cancelSend}
+          t={t}
+          tx={reviewed}
+          onLeave={onBack}
+          locale={locale}
+          online={online}
+          // The review and every request of it follow the last config read: a read that says off or fails ends it.
+          switchOn={speedUpOn}
+          sale={sale !== undefined}
+          // The newest answer of this page (a live event or a refresh reads it while the review is open) still offers
+          // this speed-up, read as the Speed up button is (`readAfterClose`): after a failed read the capability is
+          // unknown, and an unknown capability is not offered (REVIEW.md, "The app holds no authority"). A review that
+          // has signed nothing ends once it is not (onWithdrawn below). An answer that no longer lists the transaction
+          // (the page says it is not found) closes the review instead.
+          offered={
+            readAfterClose &&
+            speedUpOffer?.direction === speedUpTarget.direction &&
+            speedUpOffer.txid === speedUpTarget.txid
+          }
+          listed={view.status !== 'missing'}
+          // The review's opening answer is the page's newest read of this attempt: the page shows it and applies its
+          // own rule to it, so page and review agree before anything is prepared. Withdrawn there, the review ends
+          // itself (onWithdrawn) with the row's reason or SPEED_UP_NOT_OFFERED_NOW; without the transaction, `listed`
+          // closes it. A read of the page that started before the click answers nothing after this one.
+          onAccount={(account) => {
+            supersededUpTo.current = openingAfter.current;
+            const next = viewOfAnswer(account, id, opaqueRef.current);
+            setView(next);
+            setLoaded({ attempt, read: true });
+            const offer = speedUpOfferOf(next);
+            return offer?.direction === speedUpTarget.direction && offer.txid === speedUpTarget.txid;
+          }}
+          onRefused={refreshView}
+          onClose={() => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            setAttempt((n) => n + 1);
+          }}
+          onSent={() => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            setCancelNote(SPEED_UP_SENT);
+            setAttempt((n) => n + 1);
+          }}
+          onEnded={(message, values) => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            // The switch read off speaks of now; every other sentence is the answer to this attempt, shown with its
+            // lead-in once Speed up is offered again (the rule of the end sentences above).
+            const now = message === SPEED_UP_SWITCHED_OFF;
+            setSpeedUpEnd({ text: message, values, untilOffered: now, leadIn: !now });
+            setAttempt((n) => n + 1);
+          }}
+          // The speed-up is no longer offered. A failed read of this attempt: the capability is unknown, and the
+          // sentence says what happened. Else the newest answer was read: where the page shows the row's own reason
+          // (speedUpReason, which follows the newest answer itself) that sentence says why, else the general one. The
+          // page reads wallet-api's answer again, as after any end.
+          onWithdrawn={() => {
+            setSpeedUpTarget(undefined);
+            setRefocus(true);
+            if (loaded.attempt === attempt && !loaded.read) setSpeedUpEnd({ text: SPEED_UP_READ_FAILED });
+            else setSpeedUpEnd(speedUpReason ? undefined : { text: SPEED_UP_NOT_OFFERED_NOW, untilOffered: true });
+            setAttempt((n) => n + 1);
+          }}
+        />
+      )}
+    </>
+  );
+  const cancelAction = (
+    <>
+      {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
+      {cancellable && !reviewing && readAfterClose && (
+        <>
+          {/* On a sale it is named as what it does: the BTC come back, DFX pays nothing out (passkey-sale.ts). */}
+          {sale && (
+            <p className="mt-4 text-dfxGray-800" data-testid="passkey-sale-cancel-hint">
+              {t(SALE_CANCEL_HINT)}
+            </p>
+          )}
+          <button
+            ref={cancelButton}
+            type="button"
+            className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+            onClick={() => {
+              setCancelNote(undefined);
+              setSpeedUpEnd(undefined);
+              // A sped-up payment is cancelled by its live version (wallet-api's bitcoinSpeedUp, cancelTxid), or by the one
+              // a refused cancellation named while the answer names none newer.
+              const own = cancelTxid(cancellable);
+              cancelFor.current = cancellable.txid;
+              setReviewTxid(
+                namedLive && namedLive.payment === cancellable.txid && own === cancellable.txid ? namedLive.txid : own,
+              );
+            }}
+          >
+            {t(sale ? SALE_CANCEL : CANCEL_PAYMENT)}
+          </button>
+        </>
+      )}
+    </>
+  );
+  const speedUpAction = (
+    <>
+      {speedUpReason && (
+        <p className="mt-4 text-dfxGray-800" data-testid="passkey-speed-up-reason">
+          {t(speedUpReason)}
+        </p>
+      )}
+      {/* Only from an answer read after the last close or send, and only online: nothing can be sent offline. */}
+      {speedUpShown && (
+        <button
+          ref={speedUpButton}
+          type="button"
+          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+          onClick={() => {
+            setCancelNote(undefined);
+            setSpeedUpEnd(undefined);
+            openingAfter.current = readStarts.current;
+            setSpeedUpTarget(speedUpOffer);
+          }}
+        >
+          {t(SPEED_UP)}
+        </button>
+      )}
+    </>
+  );
+  const actions = (
+    <>
+      {cancelNote && (
+        <p role="status" className="mt-4 text-dfxGray-800">
+          {t(cancelNote)}
+        </p>
+      )}
+      {speedUpEnd && !(speedUpEnd.untilOffered && offeredNow) && (
+        <>
+          {/* Next to a Speed up offered again, the kept sentence of the review's end says which attempt it belongs to. */}
+          {speedUpEnd.leadIn && (speedUpEnd.offeredSince || offeredNow) && (
+            <p className="mt-4 text-dfxGray-800" data-testid="passkey-speed-up-end-lead">
+              {t(SPEED_UP_END_LEAD)}
+            </p>
+          )}
+          <p
+            role="alert"
+            className={`${speedUpEnd.leadIn && (speedUpEnd.offeredSince || offeredNow) ? 'mt-1' : 'mt-4'} text-dfxRed-150`}
+            data-testid="passkey-speed-up-end"
+          >
+            {t(speedUpEnd.text, speedUpEnd.values)}
+          </p>
+          {/* The expiry names the button that prepares a new speed-up only while that button is shown. */}
+          {speedUpEnd.text === SPEED_UP_EXPIRED && speedUpShown && (
+            <p className="mt-1 text-dfxGray-800" data-testid="passkey-speed-up-end-new">
+              {t(SPEED_UP_EXPIRED_NEW)}
+            </p>
+          )}
+        </>
+      )}
+      {glass ? speedUpAction : cancelAction}
+      {!glass && cancelReview}
+      {glass ? cancelAction : speedUpAction}
+      {!glass && speedUpReview}
+    </>
+  );
+  // On the page of a payment that waits (glass design) they stand between its first facts and the rest.
+  const middle = glass && shown?.waiting === true;
+
+  // In the glass design the review of a speed-up or a cancellation is a page of its own.
+  if (glass && reviewing && cancelSend) {
+    return (
+      <main className="passkey-tx-main passkey-review-main mx-auto w-full max-w-[560px] text-left text-dfxBlue-800">
+        {cancelReview}
+        {speedUpReview}
+      </main>
+    );
+  }
 
   return (
     <main className={`mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800${glass ? ' passkey-tx-main' : ''}`}>
@@ -894,6 +1136,11 @@ export default function PasskeyTxDetail({
           recipients={recipients}
           sale={sale}
           onCopyAddress={(value) => void copyTxid(value, 'Address copied')}
+          glass={glass}
+          // When this wallet sent it, while it is in no block.
+          sent={sentAt(payment && (liveVersion ?? payment))}
+          unconfirmedNote={shown.waiting && !cancelling && !speedUp && !(view.sending && view.sending !== 'broadcast')}
+          actions={middle && actions}
         />
       )}
       {cancellation && (
@@ -983,181 +1230,7 @@ export default function PasskeyTxDetail({
           )}
         </>
       )}
-      {cancelNote && (
-        <p role="status" className="mt-4 text-dfxGray-800">
-          {t(cancelNote)}
-        </p>
-      )}
-      {speedUpEnd && !(speedUpEnd.untilOffered && offeredNow) && (
-        <>
-          {/* Next to a Speed up offered again, the kept sentence of the review's end says which attempt it belongs to. */}
-          {speedUpEnd.leadIn && (speedUpEnd.offeredSince || offeredNow) && (
-            <p className="mt-4 text-dfxGray-800" data-testid="passkey-speed-up-end-lead">
-              {t(SPEED_UP_END_LEAD)}
-            </p>
-          )}
-          <p
-            role="alert"
-            className={`${speedUpEnd.leadIn && (speedUpEnd.offeredSince || offeredNow) ? 'mt-1' : 'mt-4'} text-dfxRed-150`}
-            data-testid="passkey-speed-up-end"
-          >
-            {t(speedUpEnd.text, speedUpEnd.values)}
-          </p>
-          {/* The expiry names the button that prepares a new speed-up only while that button is shown. */}
-          {speedUpEnd.text === SPEED_UP_EXPIRED && speedUpShown && (
-            <p className="mt-1 text-dfxGray-800" data-testid="passkey-speed-up-end-new">
-              {t(SPEED_UP_EXPIRED_NEW)}
-            </p>
-          )}
-        </>
-      )}
-      {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
-      {cancellable && !reviewing && readAfterClose && (
-        <>
-          {/* On a sale it is named as what it does: the BTC come back, DFX pays nothing out (passkey-sale.ts). */}
-          {sale && (
-            <p className="mt-4 text-dfxGray-800" data-testid="passkey-sale-cancel-hint">
-              {t(SALE_CANCEL_HINT)}
-            </p>
-          )}
-          <button
-            ref={cancelButton}
-            type="button"
-            className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
-            onClick={() => {
-              setCancelNote(undefined);
-              setSpeedUpEnd(undefined);
-              // A sped-up payment is cancelled by its live version (wallet-api's bitcoinSpeedUp, cancelTxid), or by the one
-              // a refused cancellation named while the answer names none newer.
-              const own = cancelTxid(cancellable);
-              cancelFor.current = cancellable.txid;
-              setReviewTxid(
-                namedLive && namedLive.payment === cancellable.txid && own === cancellable.txid ? namedLive.txid : own,
-              );
-            }}
-          >
-            {t(sale ? SALE_CANCEL : CANCEL_PAYMENT)}
-          </button>
-        </>
-      )}
-      {reviewTxid && cancelSend && (
-        <PasskeyCancelPayment
-          // wallet-api names the payment to cancel by its txid (a request, not a URL of this browser).
-          txid={reviewTxid}
-          send={cancelSend}
-          sale={sale !== undefined}
-          t={t}
-          // wallet-api refused it for the payment's state (for example confirmed meanwhile): the page reads wallet-api's
-          // answer at once, so its status matches the refusal while the review still shows it.
-          onRefused={(replacedBy) => {
-            if (replacedBy) setNamedLive({ payment: cancelFor.current as string, txid: replacedBy });
-            refreshView();
-          }}
-          onClose={() => {
-            // wallet-api's answer is read again, so Cancel payment is offered only as it says now (for example not
-            // after a submit without an answer that did queue the cancellation). Cancel payment may be pressed again
-            // before the SDK's release of a kept cancellation is answered: a new prepare of wallet-api ends the older
-            // unsubmitted one itself (wallet-api#134, "Cancel a payment").
-            setReviewTxid(undefined);
-            setRefocus(true);
-            setAttempt((n) => n + 1);
-          }}
-          onSent={() => {
-            setReviewTxid(undefined);
-            setRefocus(true);
-            setCancelNote(CANCEL_SENT);
-            setAttempt((n) => n + 1);
-          }}
-        />
-      )}
-      {speedUpReason && (
-        <p className="mt-4 text-dfxGray-800" data-testid="passkey-speed-up-reason">
-          {t(speedUpReason)}
-        </p>
-      )}
-      {/* Only from an answer read after the last close or send, and only online: nothing can be sent offline. */}
-      {speedUpShown && (
-        <button
-          ref={speedUpButton}
-          type="button"
-          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
-          onClick={() => {
-            setCancelNote(undefined);
-            setSpeedUpEnd(undefined);
-            openingAfter.current = readStarts.current;
-            setSpeedUpTarget(speedUpOffer);
-          }}
-        >
-          {t(SPEED_UP)}
-        </button>
-      )}
-      {speedUpTarget && cancelSend && (
-        <PasskeySpeedUp
-          target={speedUpTarget}
-          send={cancelSend}
-          t={t}
-          locale={locale}
-          online={online}
-          // The review and every request of it follow the last config read: a read that says off or fails ends it.
-          switchOn={speedUpOn}
-          sale={sale !== undefined}
-          // The newest answer of this page (a live event or a refresh reads it while the review is open) still offers
-          // this speed-up, read as the Speed up button is (`readAfterClose`): after a failed read the capability is
-          // unknown, and an unknown capability is not offered (REVIEW.md, "The app holds no authority"). A review that
-          // has signed nothing ends once it is not (onWithdrawn below). An answer that no longer lists the transaction
-          // (the page says it is not found) closes the review instead.
-          offered={
-            readAfterClose &&
-            speedUpOffer?.direction === speedUpTarget.direction &&
-            speedUpOffer.txid === speedUpTarget.txid
-          }
-          listed={view.status !== 'missing'}
-          // The review's opening answer is the page's newest read of this attempt: the page shows it and applies its
-          // own rule to it, so page and review agree before anything is prepared. Withdrawn there, the review ends
-          // itself (onWithdrawn) with the row's reason or SPEED_UP_NOT_OFFERED_NOW; without the transaction, `listed`
-          // closes it. A read of the page that started before the click answers nothing after this one.
-          onAccount={(account) => {
-            supersededUpTo.current = openingAfter.current;
-            const next = viewOfAnswer(account, id, opaqueRef.current);
-            setView(next);
-            setLoaded({ attempt, read: true });
-            const offer = speedUpOfferOf(next);
-            return offer?.direction === speedUpTarget.direction && offer.txid === speedUpTarget.txid;
-          }}
-          onRefused={refreshView}
-          onClose={() => {
-            setSpeedUpTarget(undefined);
-            setRefocus(true);
-            setAttempt((n) => n + 1);
-          }}
-          onSent={() => {
-            setSpeedUpTarget(undefined);
-            setRefocus(true);
-            setCancelNote(SPEED_UP_SENT);
-            setAttempt((n) => n + 1);
-          }}
-          onEnded={(message, values) => {
-            setSpeedUpTarget(undefined);
-            setRefocus(true);
-            // The switch read off speaks of now; every other sentence is the answer to this attempt, shown with its
-            // lead-in once Speed up is offered again (the rule of the end sentences above).
-            const now = message === SPEED_UP_SWITCHED_OFF;
-            setSpeedUpEnd({ text: message, values, untilOffered: now, leadIn: !now });
-            setAttempt((n) => n + 1);
-          }}
-          // The speed-up is no longer offered. A failed read of this attempt: the capability is unknown, and the
-          // sentence says what happened. Else the newest answer was read: where the page shows the row's own reason
-          // (speedUpReason, which follows the newest answer itself) that sentence says why, else the general one. The
-          // page reads wallet-api's answer again, as after any end.
-          onWithdrawn={() => {
-            setSpeedUpTarget(undefined);
-            setRefocus(true);
-            if (loaded.attempt === attempt && !loaded.read) setSpeedUpEnd({ text: SPEED_UP_READ_FAILED });
-            else setSpeedUpEnd(speedUpReason ? undefined : { text: SPEED_UP_NOT_OFFERED_NOW, untilOffered: true });
-            setAttempt((n) => n + 1);
-          }}
-        />
-      )}
+      {!middle && actions}
     </main>
   );
 }
@@ -1201,6 +1274,10 @@ function TxFacts({
   recipients,
   sale,
   onCopyAddress,
+  glass,
+  sent,
+  unconfirmedNote,
+  actions,
 }: {
   row: PasskeyBitcoinHistoryRow;
   // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
@@ -1218,16 +1295,25 @@ function TxFacts({
   // The sale this transaction pays (pageSale): the coins sold, the proceeds «about», the payout account; no recipient.
   sale?: PasskeySale;
   onCopyAddress: (address: string) => void;
+  glass: boolean;
+  // Glass design: when this wallet sent a transaction that is in no block (null: not known), the sentence that the
+  // network still confirms it, and what can be done with it, between its first facts and the rest.
+  sent: number | null;
+  unconfirmedNote: boolean;
+  actions?: ReactNode;
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
+  // The glass design gives the confirmations a line of their own.
+  const confirmations = glass && !status && row.confirmed ? row.confirmations : undefined;
   const facts: Fact[] = [
     {
       label: t('Status'),
-      value: status ? t(status) : txStatus(row, t),
+      value: status ? t(status) : typeof confirmations === 'number' ? t('Confirmed') : txStatus(row, t),
       pending: waiting,
     },
-    { label: t('Date'), value: txDate(row, t, locale) },
+    { label: t('Date'), value: txDate(glass && waiting ? { ...row, time: row.time ?? sent } : row, t, locale) },
   ];
+  const first = facts.length + 1;
   if (amounts) {
     // A sent payment: what reached the recipient, the network fee and the total that left the wallet, each on its own. A
     // sale: the coins sold instead of an amount to a recipient.
@@ -1252,7 +1338,87 @@ function TxFacts({
     if (sale.payoutAccount) facts.push({ label: t(SALE_PAYOUT_ACCOUNT), value: sale.payoutAccount });
   }
   facts.push({ label: t('Network'), value: t(bitcoinLabel(network)), onchain: true });
-  if (typeof row.height === 'number') facts.push({ label: t('Block height'), value: String(row.height) });
+  if (typeof confirmations === 'number') facts.push({ label: t('Confirmations'), value: String(confirmations) });
+  if (typeof row.height === 'number') {
+    facts.push({ label: t('Block height'), value: glass ? row.height.toLocaleString(locale) : String(row.height) });
+  } else if (glass && waiting) facts.push({ label: t('Block height'), value: t('Not yet in a block') });
+
+  if (glass) {
+    const rows = (shown: Fact[]) =>
+      shown.map((fact) => (
+        <div key={fact.label}>
+          <dt>{fact.label}</dt>
+          <dd className={fact.pending ? 'text-[#8A5A00]' : undefined}>
+            {fact.value}
+            {fact.onchain && <PasskeyOnchainIcon className="ml-1" />}
+          </dd>
+        </div>
+      ));
+    const identifier = (label: string, value: string, name: string, onCopied: () => void, testId?: string) => (
+      <div key={label} className="passkey-value-stacked" data-testid={testId}>
+        <dt>{label}</dt>
+        <dd>
+          <span className="min-w-0 font-mono text-sm [font-feature-settings:'calt'_0] [overflow-wrap:anywhere]">
+            {value}
+          </span>
+          <CopyIconButton name={name} onCopy={onCopied} />
+        </dd>
+      </div>
+    );
+    return (
+      <>
+        <p
+          className={`text-3xl font-bold ${
+            waiting ? 'text-[#8A5A00]' : row.direction === 'incoming' ? 'text-dfxGreen-300' : ''
+          }`}
+        >
+          {formatSignedBtc(row.netAmount)}
+        </p>
+        {sale && (
+          <p className="mt-1 text-xl font-semibold" data-testid="passkey-sale-proceeds">
+            {saleProceedsText(sale)}
+          </p>
+        )}
+        {unconfirmedNote && (
+          <p data-testid="passkey-tx-unconfirmed" className="passkey-tx-note">
+            {t('The Bitcoin network is still confirming the transaction. You do not have to do anything.')}
+          </p>
+        )}
+        {actions && (
+          <>
+            <dl className="passkey-row-card passkey-values mt-6">{rows(facts.slice(0, first))}</dl>
+            {actions}
+          </>
+        )}
+        <dl className="passkey-row-card passkey-values mt-6">
+          {rows(actions ? facts.slice(first) : facts)}
+          {recipients.map((recipient) =>
+            identifier(
+              t(RECIPIENT),
+              addressGroups(recipient.address).join(' '),
+              t('Copy address'),
+              () => onCopyAddress(recipient.address),
+              'passkey-tx-recipient',
+            ),
+          )}
+          {identifier(t('Transaction ID'), row.txid, t('Copy transaction ID'), () => onCopy(row.txid))}
+        </dl>
+        <p role="status" className="min-h-[1.5rem] pt-2 text-center text-sm text-dfxGray-800">
+          {copied ? t(copied) : ''}
+        </p>
+        {explorer && (
+          <a
+            href={explorer}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+          >
+            {t('View in block explorer')}
+          </a>
+        )}
+      </>
+    );
+  }
 
   return (
     <>

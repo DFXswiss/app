@@ -2550,6 +2550,7 @@ export default function PasskeyDesk({
           guideUrl={passkeyExitGuideUrl(language?.symbol)}
           returnFocus={sheetOrigin.current}
           onCopy={(value) => void copyText(value, 'Copied')}
+          onWords={canUseKeys(session) ? () => !busyRef.current && openPage('words') : undefined}
           onClose={leave}
         />
       );

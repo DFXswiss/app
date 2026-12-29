@@ -1,27 +1,30 @@
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { QrBasic } from '../../payment/qr-code';
 import { EVM_EXIT_PATH, type ExitDetails } from './passkey-exit';
-import PasskeySheet from './passkey-sheet';
+import PasskeyExitPage from './passkey-exit-page';
+import PasskeySheet, { SheetPageContext } from './passkey-sheet';
 
-interface PasskeyExitSheetProps {
+export interface PasskeyExitSheetProps {
   details: ExitDetails;
   // EVM is listed only while GET /v1/wallet/config enables the family.
   showEvm: boolean;
   guideUrl: string;
   returnFocus?: HTMLElement | null;
   onCopy: (value: string) => void;
+  // On its page: opens the recovery words; left out when this session cannot show them.
+  onWords?: () => void;
   onClose: () => void;
 }
 
-type WatchItem = 'multipath' | 'receive' | 'change' | 'zpub' | 'xpub';
+export type WatchItem = 'multipath' | 'receive' | 'change' | 'zpub' | 'xpub';
 
 // The watch-only data in the order a wallet usually asks for it: the BIP-389 descriptor first, then the
 // single-chain descriptors for wallets that do not read <0;1>, then the account key. Electrum and BlueWallet read a
 // plain xpub as a legacy account, so its SegWit form (zpub, vpub on test networks) comes before the xpub.
-const WATCH_ITEMS: WatchItem[] = ['multipath', 'receive', 'change', 'zpub', 'xpub'];
+export const WATCH_ITEMS: WatchItem[] = ['multipath', 'receive', 'change', 'zpub', 'xpub'];
 
-const WATCH_LABELS: Record<WatchItem, string> = {
+export const WATCH_LABELS: Record<WatchItem, string> = {
   multipath: 'Descriptor',
   receive: 'Descriptor, receive addresses only',
   change: 'Descriptor, change addresses only',
@@ -31,14 +34,11 @@ const WATCH_LABELS: Record<WatchItem, string> = {
 
 // Opens the wallet outside DFX (M-04): the settings a standard BIP39/BIP84 wallet needs for the restore with the
 // 12 words, and the public watch-only data with copy and QR. No secret is shown here and nothing is required.
-export default function PasskeyExitSheet({
-  details,
-  showEvm,
-  guideUrl,
-  returnFocus,
-  onCopy,
-  onClose,
-}: PasskeyExitSheetProps): JSX.Element {
+export default function PasskeyExitSheet(props: PasskeyExitSheetProps): JSX.Element {
+  return useContext(SheetPageContext) ? <PasskeyExitPage {...props} /> : <ExitDialog {...props} />;
+}
+
+function ExitDialog({ details, showEvm, guideUrl, returnFocus, onCopy, onClose }: PasskeyExitSheetProps): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string, values?: Record<string, string>) => translate('screens/home', key, values);
   const [qr, setQr] = useState<WatchItem>('multipath');

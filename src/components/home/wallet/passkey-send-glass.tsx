@@ -12,7 +12,6 @@ import { addressGroups, shortMiddle } from './passkey-bitcoin';
 export const CLIPBOARD_EMPTY = 'Clipboard is empty';
 export const CLIPBOARD_REFUSED = 'Press and hold the field and choose Paste';
 export const AMOUNT_MISSING = 'Enter an amount';
-export const ADDRESS_MISSING = 'Enter an address';
 export const OVER_BALANCE = "You don't have that much available";
 export const NO_BALANCE = 'You have no balance yet';
 
@@ -62,6 +61,8 @@ export interface SendAddressField {
   recognised: string;
   // Takes a pasted or typed text over; the answer is `recognised`, or `error` (already translated).
   onEnter: (value: string) => void;
+  // Whether a text is a whole address already: it is taken over while it is typed.
+  isAddress: (value: string) => boolean;
   error?: string;
   checking: boolean;
   onChange: () => void;
@@ -81,21 +82,18 @@ export function PasskeySendForm({
   address: SendAddressField;
   notices?: ReactNode;
   // One quiet line above the button.
-  hint: string;
+  hint?: string;
   busy: boolean;
   onContinue: () => void;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
-  const amountRef = useRef<HTMLInputElement>(null);
   const addressRef = useRef<HTMLInputElement>(null);
   const [entry, setEntry] = useState('');
   // The text the last answer (`address.error`) belongs to: leaving the field does not ask it again, and its error goes
   // with a new text.
   const [asked, setAsked] = useState<string>();
   const [clipboard, setClipboard] = useState<string>();
-  // Continue was pressed: from then on a missing value is named.
-  const [checked, setChecked] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -130,21 +128,11 @@ export function PasskeySendForm({
   const amountNote =
     (amount.onReceive && t(NO_BALANCE)) ??
     amount.error ??
-    (amount.missing && (checked || amount.value.trim() !== '') ? t(AMOUNT_MISSING) : undefined);
+    (amount.missing && amount.value.trim() !== '' ? t(AMOUNT_MISSING) : undefined);
   const addressNote =
-    (clipboard && t(clipboard)) ??
-    (entry !== '' && entry === asked && !address.checking ? address.error : undefined) ??
-    (open && checked && entry === '' ? t(ADDRESS_MISSING) : undefined);
-
-  function next(): void {
-    setChecked(true);
-    if (amount.missing || amount.error !== undefined || amount.onReceive) amountRef.current?.focus();
-    else if (open) {
-      // A typed text that was not taken over yet; the answer decides whether the button leads on.
-      enter(entry);
-      addressRef.current?.focus();
-    } else onContinue();
-  }
+    (clipboard && t(clipboard)) ?? (entry !== '' && entry === asked && !address.checking ? address.error : undefined);
+  // The button leads on only with an amount that can be sent and a recipient.
+  const ready = !amount.missing && amount.error === undefined && !amount.onReceive && !open;
 
   return (
     <FitScreen
@@ -158,7 +146,6 @@ export function PasskeySendForm({
         >
           <div className="wtk-amount-row">
             <input
-              ref={amountRef}
               className="wtk-amount"
               data-fit-text
               type="text"
@@ -245,6 +232,7 @@ export function PasskeySendForm({
                     setClipboard(undefined);
                     setAsked(undefined);
                     setEntry(event.target.value);
+                    if (address.isAddress(event.target.value.trim())) enter(event.target.value);
                   }}
                   onPaste={(event) => {
                     event.preventDefault();
@@ -297,7 +285,6 @@ export function PasskeySendForm({
                   onClick={() => {
                     setEntry('');
                     setAsked(undefined);
-                    setChecked(false);
                     address.onChange();
                   }}
                 >
@@ -311,13 +298,13 @@ export function PasskeySendForm({
       }
       actions={
         <>
-          <p className="wtk-micro wtk-optional">{hint}</p>
+          {hint ? <p className="wtk-micro wtk-optional">{hint}</p> : null}
           <button
             type="button"
             className="wtk-primary"
-            disabled={busy || address.checking}
+            disabled={busy || address.checking || !ready}
             aria-busy={busy || undefined}
-            onClick={next}
+            onClick={onContinue}
           >
             {t('Continue to review')}
           </button>
@@ -357,7 +344,7 @@ export function SendReviewCards({
   );
 }
 
-// Step 2: the cards, then what belongs to the payment (notices, the fee choice, the total) and Confirm and send.
+// Step 2: the cards, then what belongs to the payment (notices, the fee choice, the fee) and Confirm and send.
 export function SendReviewScreen({
   heading,
   cards,
@@ -384,31 +371,36 @@ export function SendReviewScreen({
   );
 }
 
-// One line of the facts; a value to copy shows short, its button copies it whole.
+// One line of the facts. A value to copy stands in full below its label, an address in groups of four.
 export interface SendFact {
   label: string;
   value: string;
-  copy?: { label: string; copied: boolean; onCopy: () => void };
+  // The value in the other currency, already formatted.
+  sub?: ReactNode;
+  copy?: { label: string; copied: boolean; shown?: string; onCopy: () => void };
   testId?: string;
 }
 
-export function SendFacts({ facts, total = false }: { facts: SendFact[]; total?: boolean }): JSX.Element {
+export function SendFacts({ facts }: { facts: SendFact[] }): JSX.Element {
   return (
-    <dl className="passkey-send-facts" data-total={total || undefined}>
-      {facts.map(({ label, value, copy, testId }) => (
-        <div key={label}>
+    <dl className="passkey-send-facts">
+      {facts.map(({ label, value, sub, copy, testId }) => (
+        <div key={label} data-stacked={copy ? true : undefined}>
           <dt>{label}</dt>
           {copy ? (
             <dd>
               <span role="group" aria-label={value} className="wtk-mono" data-testid={testId}>
-                {shortMiddle(value, 8, 8)}
+                {copy.shown ?? value}
               </span>
               <button type="button" className="wtk-copy" aria-label={copy.label} onClick={copy.onCopy}>
                 <Icon path={copy.copied ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
               </button>
             </dd>
           ) : (
-            <dd data-testid={testId}>{value}</dd>
+            <dd>
+              <span data-testid={testId}>{value}</span>
+              {sub}
+            </dd>
           )}
         </div>
       ))}

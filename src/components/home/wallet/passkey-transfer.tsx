@@ -399,7 +399,6 @@ const CAMERA_OFF_HINT = 'Allow the camera to scan a QR code, or paste or enter t
 const PASTE_INVALID = 'No Bitcoin address to paste';
 const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
-const SEND_NOT_BINDING = 'Not binding yet. You check the payment in the next step.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
 // Under the title of a refusal another fee or amount can resolve (refusalRemedy 'fee'): the fee choice and Change
@@ -1241,11 +1240,6 @@ export function acceptEnteredAddress(address: string | undefined, select: (value
 function enteredDestination(value: string): string | undefined {
   const trimmed = value.trim();
   return trimmed === '' ? undefined : trimmed;
-}
-
-// What the payment takes from the wallet: the amount and its network fee, in whole sats.
-export function reviewTotal({ amount, fee }: Pick<SendReview, 'amount' | 'fee'>): string {
-  return new BigNumber(amount).plus(fee).toFixed();
 }
 
 // Done renders only with both the submission result and the review it belongs to.
@@ -2385,6 +2379,10 @@ export function PasskeySendPanel({
       : fiatUnit
         ? satsToFiat(availableSats, priceOf(fiatUnit), separator, 'down')
         : amountText(availableSats, unit, separator)) ?? '';
+  // wallet-api's value of the fee below it (glass design).
+  const feeFiat = (value: string) => (
+    <small className="passkey-send-fee-fiat">{`≈ ${formatFiatValue(value, (fiat as SendFiat).currency, locale)}`}</small>
+  );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
   // not current (wallet-api's `stale`) the mark the portfolio chart shows for such prices (DFXswiss/app#2106).
@@ -2882,11 +2880,17 @@ export function PasskeySendPanel({
             {
               label: t('To'),
               value: review.destination,
-              copy: copyOf(review.destination, 'Copy address', ADDRESS_COPIED),
+              copy: {
+                ...copyOf(review.destination, 'Copy address', ADDRESS_COPIED),
+                shown: addressGroups(review.destination).join(' '),
+              },
               testId: 'passkey-send-done-to',
             },
-            { label: t('Network fee'), value: shownAmount(review.fee) },
-            { label: t('Total'), value: shownAmount(reviewTotal(review)) },
+            {
+              label: t('Network fee'),
+              value: shownAmount(review.fee),
+              sub: doneFiat && feeFiat(doneFiat.fee),
+            },
             { label: t('Status'), value: t('Waiting for confirmation') },
             {
               label: t('Transaction'),
@@ -3320,10 +3324,13 @@ export function PasskeySendPanel({
           <>
             {glass ? (
               <SendFacts
-                total
                 facts={[
-                  { label: t('Network fee'), value: shownAmount(review.fee), testId: 'passkey-review-fee' },
-                  { label: t('Total'), value: shownAmount(reviewTotal(review)), testId: 'passkey-review-total' },
+                  {
+                    label: t('Network fee'),
+                    value: shownAmount(review.fee),
+                    sub: shownFiat && feeFiat(shownFiat.fee),
+                    testId: 'passkey-review-fee',
+                  },
                 ]}
               />
             ) : (
@@ -3428,6 +3435,8 @@ export function PasskeySendPanel({
         }}
         address={{
           recognised: destination,
+          // Not a BIP21 URI, which may go on after its address.
+          isAddress: (value) => !value.includes(':') && recipientReason(value) === undefined,
           onEnter: (value) => {
             const reason = checkDestination ? undefined : recipientReason(value);
             setDestinationError(reason);
@@ -3463,7 +3472,7 @@ export function PasskeySendPanel({
             {lightning && lightningOpen ? lightningOpen(showLightning) : null}
           </>
         }
-        hint={t(sendMax ? SEND_ALL_NOTE : amountFromCode ? AMOUNT_FROM_CODE : SEND_NOT_BINDING)}
+        hint={sendMax ? t(SEND_ALL_NOTE) : amountFromCode ? t(AMOUNT_FROM_CODE) : undefined}
         onContinue={continueToReview}
       />
     );

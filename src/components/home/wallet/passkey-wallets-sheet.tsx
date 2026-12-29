@@ -3,6 +3,7 @@ import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyActionChoice from './passkey-action-choice';
+import { GlassIcon, GlassRow } from './passkey-glass/page-parts';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
 import {
   PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
@@ -143,6 +144,17 @@ const KIND_ROWS: { kind: AddKind; icon: string; label: string; subtitle: string 
   { kind: 'address', icon: GLASS_WALLET_ICON, label: 'Addresses', subtitle: 'Watch-only' },
 ];
 
+// The icon of a wallet in the list and of what was recognised (glass design).
+const KIND_ICONS: Record<WalletKind | WalletImportTarget['kind'], string> = {
+  passkey: GLASS_KEY_ICON,
+  seed: GLASS_WORDS_ICON,
+  'private-key': GLASS_KEY_ICON,
+  xpub: GLASS_EYE_ICON,
+  descriptor: GLASS_CODE_ICON,
+  address: GLASS_WALLET_ICON,
+  addresses: GLASS_WALLET_ICON,
+};
+
 const VALUE_LABELS: Record<AddKind, string> = {
   address: 'Addresses, one per line',
   xpub: 'Extended public key',
@@ -153,6 +165,7 @@ const VALUE_LABELS: Record<AddKind, string> = {
 
 // The kinds whose value is a secret: masked, named (the name is encrypted with it), encrypted on this device.
 const SECRET_KINDS: AddKind[] = ['private-key', 'seed'];
+const SECRET_TARGETS: WalletImportTarget['kind'][] = ['private-key', 'seed'];
 
 // A descriptor wallet gets no name (CONTRIBUTING.md, the device never stores wallet data): the name of a watch-only
 // wallet would stay on this device (`dfx.wallet.labels.v1`), and the descriptor kind is new, so it adds no such datum.
@@ -667,9 +680,18 @@ export default function PasskeyWalletsSheet({
     return balance.complete ? formatBtc(balance.total) : `${formatBtc(balance.total)} · ${t('Syncing')}`;
   }
 
+  // Why a text of the field for any wallet cannot be added; nothing for a text that can be, or an empty field.
+  function refusedText(text: string): string | undefined {
+    if (text.trim() === '') return undefined;
+    const found = recognizeWalletImport(text.trim(), session.bitcoinNetwork);
+    return found.kind === 'unsupported' ? unsupportedMessage(found.reason) : undefined;
+  }
+
   async function paste(): Promise<void> {
     try {
-      setValue((await navigator.clipboard.readText()).trim());
+      const text = (await navigator.clipboard.readText()).trim();
+      setValue(text);
+      if (view.name === 'enter') setError(refusedText(text));
     } catch {
       setError('Paste is not available in this browser.');
     }
@@ -915,7 +937,7 @@ export default function PasskeyWalletsSheet({
   function nameField(required: boolean): JSX.Element {
     return (
       <label className="block text-sm font-semibold">
-        {t('Name')}
+        {t(page && !required ? 'Name (optional)' : 'Name')}
         <input
           className={field}
           value={name}
@@ -944,6 +966,37 @@ export default function PasskeyWalletsSheet({
         />
       </label>
     );
+  }
+
+  // What was recognised, as a row like the ones of the list.
+  function recognisedRow(kind: WalletImportTarget['kind'], access: string): JSX.Element {
+    return (
+      <div role="status" data-testid="passkey-wallet-recognised" className="passkey-row-card mt-4">
+        <GlassRow icon={KIND_ICONS[kind]} title={t(TARGET_LABELS[kind])} sub={`${t('Recognised')} · ${t(access)}`} />
+      </div>
+    );
+  }
+
+  // Paste and Scan inside the white card of a field.
+  function fieldTools(): JSX.Element {
+    return (
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button type="button" className="passkey-step-button" disabled={busy} onClick={() => void paste()}>
+          <GlassIcon path={GLASS_PASTE_ICON} className="h-5 w-5" />
+          {t('Paste')}
+        </button>
+        <button type="button" className="passkey-step-button" disabled={busy} onClick={() => show({ name: 'scan' })}>
+          <GlassIcon path={GLASS_SCAN_ICON} className="h-5 w-5" />
+          {t('Scan')}
+        </button>
+      </div>
+    );
+  }
+
+  // The gray line of a wallet in the list of the page.
+  function walletLine(item: ManagedWallet): string {
+    if (item.wallet.kind === 'passkey') return balanceText(item);
+    return `${t(item.wallet.watchOnly ? 'Watch-only' : KIND_LABELS[item.wallet.kind])} · ${balanceText(item)}`;
   }
 
   function body(): JSX.Element {
@@ -1011,29 +1064,43 @@ export default function PasskeyWalletsSheet({
       );
     }
     if (view.name === 'enter') {
+      const found = recognizeWalletImport(value.trim(), session.bitcoinNetwork);
+      const recognised = value.trim() !== '' && found.kind !== 'unsupported' ? found.kind : undefined;
       return (
-        <>
-          <label className="block text-sm font-semibold">
-            {t(ADD_WALLET_TEXTS.manualLabel)}
-            <textarea
-              className={`${field} min-h-[120px] break-all font-mono text-sm`}
-              value={value}
-              {...secretProps}
-              onChange={(event) => setValue(event.target.value)}
-            />
-          </label>
+        <div className={step}>
+          <p id="passkey-wallet-enter-hint" className="mb-4 text-base leading-[1.5]">
+            {t('Enter what you have of your wallet. Its kind is recognised.')}
+          </p>
+          <div className="passkey-step-card p-4">
+            <label className="block text-sm font-semibold">
+              {t('Words, key or address')}
+              <textarea
+                className={`${field} min-h-[120px] break-all font-mono text-sm`}
+                aria-describedby="passkey-wallet-enter-hint"
+                value={value}
+                {...secretProps}
+                onChange={(event) => {
+                  setValue(event.target.value);
+                  setError(undefined);
+                }}
+                onBlur={() => setError((shown) => refusedText(value) ?? shown)}
+              />
+            </label>
+            {fieldTools()}
+          </div>
           {alert}
+          {recognised && recognisedRow(recognised, SECRET_TARGETS.includes(recognised) ? 'Full access' : 'Watch-only')}
           {foot(
             <button
               type="button"
               className={primary}
-              disabled={value.trim() === ''}
+              disabled={recognised === undefined}
               onClick={() => recognize(value.trim())}
             >
               {t('Continue')}
             </button>,
           )}
-        </>
+        </div>
       );
     }
     if (view.name === 'add' || view.name === 'scan') {
@@ -1156,11 +1223,17 @@ export default function PasskeyWalletsSheet({
       const named = takesName(target.kind);
       return (
         <div className={step}>
-          <p className="text-sm text-dfxBlue-400">
-            {t('Recognised')}
-            <span className={badge}>{t(previewBadge(preview))}</span>
-          </p>
-          <p className="mt-2 text-[20px] font-bold leading-[1.3]">{t(TARGET_LABELS[target.kind])}</p>
+          {page ? (
+            recognisedRow(target.kind, previewBadge(preview))
+          ) : (
+            <>
+              <p className="text-sm text-dfxBlue-400">
+                {t('Recognised')}
+                <span className={badge}>{t(previewBadge(preview))}</span>
+              </p>
+              <p className="mt-2 text-[20px] font-bold leading-[1.3]">{t(TARGET_LABELS[target.kind])}</p>
+            </>
+          )}
           <ul className="mt-3 space-y-1 text-sm" aria-label={t('Preview')}>
             {previewLines(preview, target.kind === 'seed' && passphrase !== '').map(([label, value, values]) => (
               <li key={label}>
@@ -1200,37 +1273,53 @@ export default function PasskeyWalletsSheet({
       const kind = view.kind;
       const secret = SECRET_KINDS.includes(kind);
       const named = takesName(kind);
+      const valueField = (
+        <label className={`${named && !page ? 'mt-4 ' : ''}block text-sm font-semibold`}>
+          {t(VALUE_LABELS[kind])}
+          {kind === 'private-key' ? (
+            <input
+              className={`${field} [-webkit-text-security:disc]`}
+              type="text"
+              value={value}
+              {...secretProps}
+              disabled={busy}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          ) : (
+            <textarea
+              className={`${field} min-h-[96px] break-all font-mono text-sm${kind === 'seed' ? ' [-webkit-text-security:disc]' : ''}`}
+              value={value}
+              {...secretProps}
+              disabled={busy}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          )}
+        </label>
+      );
       return (
         <div className={step}>
           {secret && <p className="mb-4 text-sm leading-[1.43] text-dfxBlue-400">{encryptedText}</p>}
-          {named && nameField(secret)}
-          <label className={`${named ? 'mt-4 ' : ''}block text-sm font-semibold`}>
-            {t(VALUE_LABELS[kind])}
-            {kind === 'private-key' ? (
-              <input
-                className={`${field} [-webkit-text-security:disc]`}
-                type="text"
-                value={value}
-                {...secretProps}
-                disabled={busy}
-                onChange={(event) => setValue(event.target.value)}
-              />
-            ) : (
-              <textarea
-                className={`${field} min-h-[96px] break-all font-mono text-sm${kind === 'seed' ? ' [-webkit-text-security:disc]' : ''}`}
-                value={value}
-                {...secretProps}
-                disabled={busy}
-                onChange={(event) => setValue(event.target.value)}
-              />
-            )}
-          </label>
-          {kind === 'seed' && passphraseField()}
-          <div className="mt-3 flex gap-3">
-            <button type="button" className={secondary} disabled={busy} onClick={() => void paste()}>
-              {t('Paste')}
-            </button>
-          </div>
+          {page ? (
+            <>
+              <div className="passkey-step-card p-4">
+                {valueField}
+                {fieldTools()}
+              </div>
+              {kind === 'seed' && passphraseField()}
+              {named && <div className="mt-4">{nameField(secret)}</div>}
+            </>
+          ) : (
+            <>
+              {named && nameField(secret)}
+              {valueField}
+              {kind === 'seed' && passphraseField()}
+              <div className="mt-3 flex gap-3">
+                <button type="button" className={secondary} disabled={busy} onClick={() => void paste()}>
+                  {t('Paste')}
+                </button>
+              </div>
+            </>
+          )}
           {alert}
           {foot(
             <button
@@ -1316,7 +1405,7 @@ export default function PasskeyWalletsSheet({
         <>
           <p className="text-sm text-dfxBlue-400">
             {t(KIND_LABELS[wallet.kind])}
-            {wallet.watchOnly && <span className={badge}>{t('Watch-only')}</span>}
+            {wallet.watchOnly && (page ? ` · ${t('Watch-only')}` : <span className={badge}>{t('Watch-only')}</span>)}
           </p>
           <p className="mt-2 text-[28px] font-bold leading-[1.2]">{balanceText(item)}</p>
           {wallet.readOnlyReason === 'WatchOnly' && (
@@ -1367,20 +1456,31 @@ export default function PasskeyWalletsSheet({
             </p>
           )
         ) : (
-          <ul className={card} aria-label={t('Wallets')}>
-            {items.map((item) => (
-              <li key={item.wallet.id} className="[&+li]:border-t [&+li]:border-dfxGray-400">
-                <button className={row} onClick={() => show({ name: 'detail', item })}>
-                  <span className="min-w-0 flex-1 text-base font-medium">
-                    {walletName(item)}
-                    {item.wallet.watchOnly && <span className={badge}>{t('Watch-only')}</span>}
-                    <small className={sub}>
-                      {t(KIND_LABELS[item.wallet.kind])} · {balanceText(item)}
-                    </small>
-                  </span>
-                </button>
-              </li>
-            ))}
+          <ul className={page ? 'passkey-row-card' : card} aria-label={t('Wallets')}>
+            {items.map((item) =>
+              page ? (
+                <li key={item.wallet.id}>
+                  <GlassRow
+                    icon={KIND_ICONS[item.wallet.kind]}
+                    title={walletName(item)}
+                    sub={walletLine(item)}
+                    onOpen={() => show({ name: 'detail', item })}
+                  />
+                </li>
+              ) : (
+                <li key={item.wallet.id} className="[&+li]:border-t [&+li]:border-dfxGray-400">
+                  <button className={row} onClick={() => show({ name: 'detail', item })}>
+                    <span className="min-w-0 flex-1 text-base font-medium">
+                      {walletName(item)}
+                      {item.wallet.watchOnly && <span className={badge}>{t('Watch-only')}</span>}
+                      <small className={sub}>
+                        {t(KIND_LABELS[item.wallet.kind])} · {balanceText(item)}
+                      </small>
+                    </span>
+                  </button>
+                </li>
+              ),
+            )}
           </ul>
         )}
         {withoutKey && items?.some((item) => !item.readable) && (
@@ -1410,7 +1510,7 @@ export default function PasskeyWalletsSheet({
     rename: 'Rename wallet',
     add: 'Add wallet',
     scan: 'Scan QR code',
-    enter: 'Enter wallet',
+    enter: 'Add wallet',
     kinds: 'Add wallet',
     input: 'Add wallet',
     checking: 'Add wallet',
