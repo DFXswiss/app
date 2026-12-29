@@ -3309,9 +3309,33 @@
       "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {
+      "id": "lightning-restart-preparing-fiat",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing-fiat",
+      "description": "A confirmed payment of an amount entered in fiat, closed by wallet-api for a new confirmation and started again at once: Amount you entered as typed, Price of 1 BTC and the other unknown facts as grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-restart-preparing-fiat-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing-fiat-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
+      "id": "scan-restart-preparing",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-restart-preparing",
+      "description": "Scan to pay: the confirmed payment closed by wallet-api for a new confirmation and started again at once: the merchant layout with grey bars, Preparing the payment… in the place of the confirm button"
+    },
+    {
+      "id": "scan-restart-preparing-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-scan-restart-preparing-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
       "id": "lightning-restart-wait",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
-      "unreachable": "The restart line (passkey-spark-send-restart) renders only while the send stays failed after the view called retrySend; the package's runSend sets the stage checking in that same call (@dfx.swiss/react spark-wallet.store.js), so the next render is the preparing screen (lightning-restart-preparing)",
+      "unreachable": "The restart line (passkey-spark-send-restart) renders only while the send stays failed after the view called retrySend; the package's runSend sets the stage checking in that same call (@dfx.swiss/react spark-wallet.store.js), so the next render is the preparing screen of the payment (lightning-restart-preparing, lightning-restart-preparing-fiat, scan-restart-preparing)",
       "description": "The payment being started again after wallet-api asked for the passkey, as a progress line"
     },
     {
