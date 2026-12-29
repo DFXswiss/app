@@ -1,6 +1,14 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { BTC, CHF, EUR } from './handbook-api-fixtures';
-import { TO_REVIEW, chooseDeskAction, enterSendAddress, openCameraFixture, openSendForm } from './passkey-spec';
+import {
+  ADD_WALLET_PAGE,
+  backToSettings,
+  TO_REVIEW,
+  chooseDeskAction,
+  enterSendAddress,
+  openCameraFixture,
+  openSendForm,
+} from './passkey-spec';
 import {
   DESK_CONFIG,
   DESK_RECEIVED,
@@ -202,10 +210,9 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await openSettingsGroup(page, 'Help');
     await look('settings, groups open');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Export recovery phrase' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Recovery words', exact: true })).toBeVisible();
     await look('recovery words');
-    await page.getByRole('dialog', { name: 'Export recovery phrase' }).getByRole('button', { name: 'Close' }).click();
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await backToSettings(page);
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByLabel('I understand that this cannot be undone.')).toBeVisible();
@@ -337,14 +344,14 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     );
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    const list = page.getByRole('dialog', { name: 'Wallets' });
+    const list = page.getByRole('region', { name: 'Wallets', exact: true });
     await expect(list.getByRole('list', { name: 'Wallets' }).getByRole('button')).toHaveCount(2);
     await look('wallets');
     await list.getByRole('button', { name: /Addresses/ }).click();
     await expect(page.getByRole('button', { name: 'Remove wallet' })).toBeVisible();
     await look('wallet');
     await page.getByRole('button', { name: 'Remove wallet' }).click();
-    await expect(page.getByRole('dialog', { name: 'Remove wallet' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Remove wallet', exact: true })).toBeVisible();
     await look('remove wallet');
   },
 
@@ -356,10 +363,12 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     );
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Add wallet' }).click();
-    const add = page.getByRole('dialog', { name: 'Add wallet' });
-    await add.getByRole('button', { name: 'Choose type' }).click();
-    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    await page
+      .getByRole('region', { name: 'Wallets', exact: true })
+      .getByRole('button', { name: 'Add wallet' })
+      .click();
+    const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
+    await add.getByRole('button', { name: /^Addresses/ }).click();
     await add.getByLabel('Name').fill('Shop till');
     await look('add wallet');
   },
@@ -396,7 +405,7 @@ export const WALLET_WALKS: Record<string, (page: Page, look: Look) => Promise<vo
     await expect(page.getByRole('button', { name: 'Ledger' })).toBeVisible();
     await look('devices');
     await page.getByRole('button', { name: 'Ledger' }).click();
-    await expect(page.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Connect Ledger with USB' })).toBeVisible();
     await look('connect a device');
   },
 };

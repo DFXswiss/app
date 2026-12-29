@@ -306,9 +306,9 @@ test.describe('Buy and Sell in the glass design', () => {
       await main.click();
       await expect(page.getByTestId('wallet-buy-details')).toBeVisible();
       await expectFrame(page);
-      // The bank details and the recipient are one card.
-      await expectCard(page.getByTestId('wallet-buy-details'), '26px 26px 0px 0px');
-      await expectCard(page.getByTestId('wallet-buy-recipient-list'), '0px 0px 26px 26px');
+      // The payment and the recipient are two cards.
+      await expectCard(page.getByTestId('wallet-buy-details'));
+      await expectCard(page.getByTestId('wallet-buy-recipient-list'));
       const copy = page.getByTestId('wallet-buy-details').getByRole('button').first();
       const { width, height } = await boxOf(copy);
       expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from './visual/fixtures';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import {
+  backToSettings,
   BCRT1_ADDRESS,
   type HistoryWindow,
   DESK_FIAT,
@@ -1211,7 +1212,7 @@ test.describe('Passkey wallet', () => {
     await expectBar(SEND_PAGE);
   });
 
-  test('shows the revocation error inside the dialog when wallet-api rejects it', async ({ page }) => {
+  test('shows the revocation error on the page when wallet-api rejects it', async ({ page }) => {
     await registerUnlockedDesk(page);
     await page.route('**/v1/wallet/**/revoke/finish', (route) =>
       fulfillJson(route, { statusCode: 400, code: 'PasskeyInvalid', message: 'The passkey was not accepted.' }, 400),
@@ -1219,7 +1220,7 @@ test.describe('Passkey wallet', () => {
     await openRevoke(page);
     await page.getByLabel('I understand that this cannot be undone.').check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    const dialog = page.getByRole('region', { name: 'Block passkey', exact: true });
     const alert = dialog.getByRole('alert');
     await expect(alert).toBeVisible();
     await expect(alert).toBeInViewport();
@@ -1240,7 +1241,7 @@ test.describe('Passkey wallet', () => {
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     // Six warnings, each confirmed on its own; the passkey is asked for the words only after that.
-    const dialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
+    const dialog = page.getByRole('region', { name: 'Recovery words', exact: true });
     const reveal = dialog.getByRole('button', { name: 'Show recovery phrase' });
     await expect(dialog.getByTestId('passkey-recovery-warnings')).toBeVisible();
     await expect(reveal).toBeDisabled();
@@ -1257,9 +1258,10 @@ test.describe('Passkey wallet', () => {
     await expect(page.getByTestId('passkey-recovery-reminder')).toBeVisible();
     await expectRevealedRecoveryWords(page);
     await expect(dialog.getByRole('heading', { name: 'Your 12 recovery words' })).toBeFocused();
-    await expect.poll(() => dialog.evaluate((node) => node.scrollTop)).toBe(0);
+    await expect(dialog.getByRole('heading', { name: 'Your 12 recovery words' })).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-desk-recovery.png', { fullPage: true, ...maskRecoveryWords(page) });
     await runRecoverySelfCheck(page, dialog, 'passkey-desk-recovery', true);
+    await backToSettings(page);
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await waitForGlassRest(page);
@@ -1751,9 +1753,7 @@ test.describe('Passkey wallet design', () => {
 
   // M-05: the block sheet warns only when wallet-api marks the last active passkey (`lastActive`) and asks again when
   // wallet-api answers 409 LastCredential because another passkey was blocked meanwhile.
-  test('shows the block sheet without the last-passkey warning while another passkey stays active', async ({
-    page,
-  }) => {
+  test('shows the block page without the last-passkey warning while another passkey stays active', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.route('**/v1/wallet/credentials', (route) =>
@@ -1781,7 +1781,7 @@ test.describe('Passkey wallet design', () => {
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await credentials;
-    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    const dialog = page.getByRole('region', { name: 'Block passkey', exact: true });
     await expect(dialog.getByTestId('passkey-revoke-last')).toHaveCount(0);
     await expect(page).toHaveScreenshot('passkey-wallet-revoke-other-active.png');
 
@@ -1804,7 +1804,7 @@ test.describe('Passkey wallet design', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+    const dialog = page.getByRole('region', { name: 'Block passkey', exact: true });
     await expect(dialog.getByTestId('passkey-revoke-last')).toBeVisible();
     // wallet-api does not answer yet: the sheet stays busy.
     await page.route('**/v1/wallet/revoke/finish', () => undefined);
@@ -2073,7 +2073,7 @@ test.describe('Passkey wallet design', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
-    const wordsDialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
+    const wordsDialog = page.getByRole('region', { name: 'Recovery words', exact: true });
     await expect(page).toHaveScreenshot('passkey-wallet-words-warnings.png');
     const boxes = wordsDialog.getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
@@ -2082,33 +2082,28 @@ test.describe('Passkey wallet design', () => {
     await expectRevealedRecoveryWords(page);
     await expect(page).toHaveScreenshot('passkey-wallet-words.png', maskRecoveryWords(page));
     await runRecoverySelfCheck(page, wordsDialog, 'passkey-wallet-words', false);
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await backToSettings(page);
     await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
-    await expect(page.getByRole('dialog', { name: 'Block passkey' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Block passkey', exact: true })).toBeVisible();
     // The routes list one active passkey: the sheet warns that only the 12 words remain and offers them.
     await expect(page.getByTestId('passkey-revoke-last')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Show recovery words now' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-revoke.png');
   });
 
-  test('shows the wallet-outside-DFX sheet and its watch-only QR code', async ({ page }) => {
+  test('shows the wallet-outside-DFX page and its watch-only QR code', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    const dialog = page.getByRole('region', { name: 'Open your wallet outside DFX', exact: true });
     await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
     await expect(dialog.getByTestId('passkey-exit-multipath')).toContainText('/<0;1>/*)#');
     await expect(page).toHaveScreenshot('passkey-wallet-exit.png');
-    // The heading goes to the top, then back down by the height of the sticky sheet title so it stays visible.
     const watch = dialog.getByRole('heading', { name: 'Watch-only wallet' });
-    await watch.evaluate((element) => {
-      element.scrollIntoView({ block: 'start' });
-      element.closest('[role="dialog"]')?.scrollBy(0, -80);
-    });
+    await watch.evaluate((element) => element.scrollIntoView({ block: 'start' }));
     await expect(watch).toBeInViewport();
     await expect(dialog.getByTestId('passkey-exit-multipath')).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-wallet-exit-watch.png');
@@ -2127,19 +2122,19 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-exit-qr-segwit.png');
   });
 
-  test('shows the wallet-outside-DFX sheet as the centred dialog of a wide screen', async ({ page }) => {
+  test('shows the wallet-outside-DFX page on a wide screen', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    const dialog = page.getByRole('region', { name: 'Open your wallet outside DFX', exact: true });
     await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
     await expect(dialog.getByTestId('passkey-exit-address')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-exit-desktop.png');
   });
 
-  test('shows the copied toast over the wallet-outside-DFX sheet', async ({ page }) => {
+  test('shows the copied toast over the wallet-outside-DFX page', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     // The toast goes after 4s, which a slow machine needs for the picture: here it stays.
@@ -2152,13 +2147,13 @@ test.describe('Passkey wallet design', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    const dialog = page.getByRole('region', { name: 'Open your wallet outside DFX', exact: true });
     await dialog.getByRole('button', { name: 'Copy: First receive address' }).click();
     await expect(page.getByRole('status')).toHaveText('Copied');
     await expect(page).toHaveScreenshot('passkey-wallet-exit-copied.png');
   });
 
-  test('shows the MetaMask path on the wallet-outside-DFX sheet while EVM is enabled', async ({ page }) => {
+  test('shows the MetaMask path on the wallet-outside-DFX page while EVM is enabled', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDesk(page, 'unlocked', true);
     // Registered after the desk routes, so it answers GET /v1/wallet/config first.
@@ -2182,7 +2177,7 @@ test.describe('Passkey wallet design', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
-    const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
+    const dialog = page.getByRole('region', { name: 'Open your wallet outside DFX', exact: true });
     const evm = dialog.getByText('Ethereum & EVM (MetaMask)');
     await evm.evaluate((element) => element.scrollIntoView({ block: 'center' }));
     await expect(dialog.getByText("m/44'/60'/0'/0/i")).toBeInViewport({ ratio: 1 });

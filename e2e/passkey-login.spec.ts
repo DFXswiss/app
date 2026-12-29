@@ -1,6 +1,8 @@
 import { expect, imagesLoaded, test, type Locator, type Page } from './visual/fixtures';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 import {
+  ADD_WALLET_PAGE,
+  backToSettings,
   DESK_CHALLENGE,
   expectButtonsFollowContent,
   fulfillJson,
@@ -799,7 +801,7 @@ test.describe('Passkey login', () => {
     await openSettings(page);
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
-    const words = page.getByRole('dialog', { name: 'Export recovery phrase' });
+    const words = page.getByRole('region', { name: 'Recovery words', exact: true });
     for (const box of await words.getByRole('checkbox').all()) await box.check();
     await expect(words.getByLabel('Password', { exact: true })).toBeVisible();
     await expect(words.getByRole('button', { name: 'Show recovery phrase' })).toBeDisabled();
@@ -863,8 +865,11 @@ test.describe('Passkey login', () => {
     );
     await openSettings(page);
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Add wallet' }).click();
-    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    await page
+      .getByRole('region', { name: 'Wallets', exact: true })
+      .getByRole('button', { name: 'Add wallet' })
+      .click();
+    const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
     await add.getByRole('button', { name: 'Enter' }).click();
     // A regtest private key (WIF) of this spec; the confirmation never shows it.
     await add
@@ -879,16 +884,17 @@ test.describe('Passkey login', () => {
 
     // Opened again with the key this device kept ("Keep the wallet unlocked"), the session holds no password key: the
     // add of a key asks for the password in place before it goes on.
-    await page.keyboard.press('Escape');
-    await expect(add).toBeHidden();
-    await openSettings(page);
+    await backToSettings(page);
     await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Use another passkey' }).click();
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
     await openSettings(page);
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    await page.getByRole('dialog', { name: 'Wallets' }).getByRole('button', { name: 'Add wallet' }).click();
+    await page
+      .getByRole('region', { name: 'Wallets', exact: true })
+      .getByRole('button', { name: 'Add wallet' })
+      .click();
     await add.getByRole('button', { name: 'Enter' }).click();
     await add
       .getByLabel('Address, key, descriptor or recovery words')
@@ -905,8 +911,7 @@ test.describe('Passkey login', () => {
     // The same session lists a private key of the account: without the password key its name waits for the password
     // ("Enter the password to show its name" and Enter password, never "not readable"), and Enter password asks for
     // it for the names alone. The ciphertext is a fixture no key opens; its balance is a fixture too.
-    await page.keyboard.press('Escape');
-    await expect(add).toBeHidden();
+    await backToSettings(page);
     items.push(
       entry('7a1e9c02-4b3d-4f6a-8e15-2c9d0b7f6a31', 'private-key', {
         payload: { v: 1, nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'AAAA' },
@@ -928,9 +933,8 @@ test.describe('Passkey login', () => {
           })
         : route.fallback(),
     );
-    await openSettings(page);
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    const wallets = page.getByRole('dialog', { name: 'Wallets' });
+    const wallets = page.getByRole('region', { name: 'Wallets', exact: true });
     await expect(wallets.getByRole('list', { name: 'Wallets' })).toContainText('Enter the password to show its name');
     await expect(wallets.getByRole('button', { name: 'Enter password' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-password-wallets-locked.png', { fullPage: true });

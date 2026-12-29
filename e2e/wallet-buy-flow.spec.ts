@@ -1108,10 +1108,10 @@ test.describe('wallet buy flow: the transfer held across', () => {
       .toEqual([]);
   });
 
-  // Details: the five lines of the recipient stand as a list of their own in the right column, above the notice;
+  // Details: the lines of the recipient stand as a list of their own in the right column; the notice and below it
   // amount, remittance info, IBAN and BIC stay on the left. QR view: the amount stands on the right above the notice;
   // the recipient list never shows there.
-  test('the recipient lines and the amount stand on the right, above the notice', async ({ page }) => {
+  test('the recipient lines and the amount stand on the right', async ({ page }) => {
     await openForm(page, 'ok');
     await openTransfer(page);
     const box = async (testId: string) => page.getByTestId(testId).boundingBox();
@@ -1130,8 +1130,8 @@ test.describe('wallet buy flow: the transfer held across', () => {
         .toBe(true);
       expect
         .soft(
-          recipient && notice && recipient.y + recipient.height <= notice.y + 1,
-          `${size.width}: recipient above the notice`,
+          details && notice && notice.y + notice.height <= details.y + 1 && notice.x < details.x + details.width,
+          `${size.width}: notice above the payment`,
         )
         .toBe(true);
     }

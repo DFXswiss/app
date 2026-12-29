@@ -606,6 +606,20 @@ export async function openRevoke(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 
+// Add wallet (glass design): its choice of ways, the camera and the field are steps of one page.
+export const ADD_WALLET_PAGE = /^(Add wallet|Scan QR code|Enter wallet)$/;
+
+// Back through the steps of a settings page to the settings it was opened from.
+export async function backToSettings(page: Page): Promise<void> {
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  for (let step = 0; step < 6 && !(await settings.isVisible()); step += 1) {
+    await page.getByRole('button', { name: 'Back' }).first().click();
+    // The step or page that follows is drawn before the next look.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  }
+  await expect(settings).toBeVisible();
+}
+
 export async function deskControls(page: Page): Promise<Locator[]> {
   return ['Settings', /^Receive( or buy)?$/, /^Send( or sell)?$/].map((name) => page.getByRole('button', { name }));
 }

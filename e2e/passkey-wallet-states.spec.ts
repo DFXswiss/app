@@ -27,6 +27,7 @@ import {
 } from './helpers/passkey-wallet';
 import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import {
+  ADD_WALLET_PAGE,
   TO_REVIEW,
   chooseDeskAction,
   enterSendAddress,
@@ -1143,7 +1144,7 @@ test.describe('Passkey sheet states', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
-    const boxes = page.getByRole('dialog', { name: 'Export recovery phrase' }).getByRole('checkbox');
+    const boxes = page.getByRole('region', { name: 'Recovery words', exact: true }).getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
     for (let index = 0; index < 6; index++) await boxes.nth(index).check();
   }
@@ -1162,7 +1163,7 @@ test.describe('Passkey sheet states', () => {
     await confirmWords(page);
     await setGetMode(page, 'fail');
     await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-    await expect(page.getByRole('dialog', { name: 'Export recovery phrase' }).getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Recovery words', exact: true }).getByRole('alert')).toBeVisible();
     await shot(page, 'passkey-words-error.png');
   });
 
@@ -3223,8 +3224,11 @@ test.describe('Hardware wallets', () => {
     await hardwareShot(page, 'passkey-hardware-open-desktop.png');
     await page.setViewportSize(MOBILE);
 
-    // Receive shows the address wallet-api derived; without a connected device it cannot be checked here.
-    await page.locator('[data-hardware-account]').getByRole('button', { name: 'Receive', exact: true }).click();
+    // Its own page shows the address wallet-api derived; without a connected device it cannot be checked here.
+    await page
+      .locator('[data-hardware-account]')
+      .getByRole('button', { name: /^Show address/ })
+      .click();
     await expect(page.getByTestId('hardware-receive-address')).toHaveText(
       'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
     );
@@ -3249,20 +3253,21 @@ test.describe('Hardware wallets', () => {
       await expect(guide.getByRole('list', { name: 'Steps' }).getByRole('listitem').first()).toHaveText(
         `Connect your ${device} with your computer`,
       );
-      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await expect(guide.getByRole('button', { name: `Connect ${device} with USB` })).toBeVisible();
       await hardwareShot(page, file);
       if (device === 'Ledger') {
         await page.setViewportSize(DESKTOP);
-        await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+        await expect(guide.getByRole('button', { name: `Connect ${device} with USB` })).toBeVisible();
         await hardwareShot(page, 'passkey-hardware-guide-ledger-desktop.png');
         await page.setViewportSize(MOBILE);
       }
       await page.getByRole('button', { name: 'Back' }).click();
       await expect(page.getByRole('group', { name: 'Devices' })).toBeVisible();
     }
-    // Back from the selection leaves the page for the wallet.
+    // Back from the selection leaves the page for the settings of the wallet.
     await page.getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   });
 
   test('says when the device accounts cannot be loaded', async ({ page }) => {
@@ -3430,7 +3435,7 @@ test.describe('Passkey wallet list', () => {
     });
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: /Manage wallets/ }).click();
-    return page.getByRole('dialog', { name: 'Wallets' });
+    return page.getByRole('region', { name: 'Wallets', exact: true });
   }
 
   test('shows the settings with the wallets entry of a session that names its account', async ({ page }) => {
@@ -3468,7 +3473,7 @@ test.describe('Passkey wallet list', () => {
 
     // Recovery words whose coins are partly of a script type that cannot be sent from here.
     await rows.nth(2).click();
-    const detail = page.getByRole('dialog', { name: 'Wallet' });
+    const detail = page.getByRole('region', { name: 'Wallet', exact: true });
     await expect(
       detail.getByText('Some coins of this wallet are shown but cannot be sent from here yet.', { exact: true }),
     ).toBeVisible();
@@ -3478,7 +3483,7 @@ test.describe('Passkey wallet list', () => {
     await detail.getByRole('button', { name: 'Remove wallet' }).click();
     await expect(
       page
-        .getByRole('dialog', { name: 'Remove wallet' })
+        .getByRole('region', { name: 'Remove wallet', exact: true })
         .getByText(
           'Its coins stay on the blockchain. Without your own backup of the key or the recovery words you can no longer reach them.',
           { exact: true },
@@ -3499,10 +3504,12 @@ test.describe('Passkey wallet list', () => {
   test('shows a watch-only wallet and the confirmation to remove it', async ({ page }) => {
     const dialog = await openWallets(page);
     await dialog.getByRole('button', { name: /0\.5 BTC/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Wallet' }).getByText('0.5 BTC', { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Wallet', exact: true }).getByText('0.5 BTC', { exact: true }),
+    ).toBeVisible();
     await shot(page, 'passkey-wallets-detail.png');
     await page.getByRole('button', { name: 'Remove wallet' }).click();
-    await expect(page.getByRole('dialog', { name: 'Remove wallet' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Remove wallet', exact: true })).toBeVisible();
     await shot(page, 'passkey-wallets-remove.png');
   });
 
@@ -3517,7 +3524,7 @@ test.describe('Passkey wallet list', () => {
     const dialog = await openWallets(page);
     await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: /Shown on the wallet home/ }).click();
-    const own = page.getByRole('dialog', { name: 'Wallet' });
+    const own = page.getByRole('region', { name: 'Wallet', exact: true });
     await expect(own.getByText('Shown on the wallet home', { exact: true })).toBeVisible();
     await expect(own.getByRole('button', { name: 'Remove wallet' })).toHaveCount(0);
     await shot(page, 'passkey-wallets-detail-passkey.png');
@@ -3526,15 +3533,14 @@ test.describe('Passkey wallet list', () => {
     await own.getByRole('button', { name: 'Back' }).click();
     await dialog.getByRole('button', { name: /0\.5 BTC/ }).click();
     await page.getByRole('button', { name: 'Remove wallet' }).click();
-    const remove = page.getByRole('dialog', { name: 'Remove wallet' });
+    const remove = page.getByRole('region', { name: 'Remove wallet', exact: true });
     await remove.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(remove.getByRole('button', { name: 'Removing…' })).toBeDisabled();
     await expect(remove.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     await shot(page, 'passkey-wallets-removing.png');
   });
 
-  // Add wallet is the recipient field of Send (camera, Paste, Enter) with Choose type; the package recognises what was
-  // read on the device. The camera is a stub that reads nothing, so the stage stays live and the shot is stable.
+  // Add wallet starts with a choice (scan, paste, enter or by kind); the package recognises what was read on the device. The camera is a stub that reads nothing, so the stage stays live and the shot is stable.
   async function stubCamera(page: Page) {
     await page.addInitScript(() => {
       class BarcodeDetectorStub {
@@ -3558,7 +3564,15 @@ test.describe('Passkey wallet list', () => {
     const dialog = await openWallets(page);
     await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: 'Add wallet' }).click();
-    return page.getByRole('dialog', { name: 'Add wallet' });
+    return page.getByRole('region', { name: ADD_WALLET_PAGE });
+  }
+
+  // The camera of Send, which starts only after this row of the choice.
+  async function openScan(page: Page) {
+    const add = await openAdd(page);
+    await expect(add.locator('.passkey-camera-stage')).toHaveCount(0);
+    await add.getByRole('button', { name: /^Scan QR code/ }).click();
+    return add;
   }
 
   // Enter, the text typed by hand, Continue: what the package recognises comes back as the confirmation.
@@ -3572,8 +3586,7 @@ test.describe('Passkey wallet list', () => {
     await stubCamera(page);
     const add = await openAdd(page);
     await holdChanges(page);
-    await add.getByRole('button', { name: 'Choose type' }).click();
-    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    await add.getByRole('button', { name: /^Addresses/ }).click();
     await add.getByLabel('Name').fill('Shop till');
     await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);
     await add.getByRole('button', { name: 'Add wallet' }).click();
@@ -3590,7 +3603,7 @@ test.describe('Passkey wallet list', () => {
     );
     await dialog.getByRole('button', { name: /0\.5 BTC/ }).click();
     await page.getByRole('button', { name: 'Remove wallet' }).click();
-    const remove = page.getByRole('dialog', { name: 'Remove wallet' });
+    const remove = page.getByRole('region', { name: 'Remove wallet', exact: true });
     await remove.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(remove.getByRole('alert')).toHaveText(
       'A payment of this wallet is not final yet. Please try again later.',
@@ -3612,7 +3625,7 @@ test.describe('Passkey wallet list', () => {
     await page.route('**/v1/wallet/wallets/*/name', name);
     await dialog.getByRole('button', { name: /Cold storage/ }).click();
     await page.getByRole('button', { name: 'Rename wallet' }).click();
-    const rename = page.getByRole('dialog', { name: 'Rename wallet' });
+    const rename = page.getByRole('region', { name: 'Rename wallet', exact: true });
     await expect(rename.getByLabel('Name')).toHaveValue('Cold storage');
     return rename;
   }
@@ -3623,13 +3636,13 @@ test.describe('Passkey wallet list', () => {
     const dialog = await openWallets(page, (route) => fulfillJson(route, NAMED_WALLETS));
     await expect(dialog.getByRole('button', { name: /Cold storage/ })).toContainText('Extended public key · 0.5 BTC');
     await dialog.getByRole('button', { name: /Cold storage/ }).click();
-    const detail = page.getByRole('dialog', { name: 'Wallet' });
+    const detail = page.getByRole('region', { name: 'Wallet', exact: true });
     await expect(detail.getByRole('button', { name: 'Rename wallet' })).toBeVisible();
     await shot(page, 'passkey-wallets-detail-rename.png');
 
     await page.route('**/v1/wallet/wallets/*/name', () => new Promise<void>(() => undefined));
     await detail.getByRole('button', { name: 'Rename wallet' }).click();
-    const rename = page.getByRole('dialog', { name: 'Rename wallet' });
+    const rename = page.getByRole('region', { name: 'Rename wallet', exact: true });
     await expect(rename.getByLabel('Name')).toHaveValue('Cold storage');
     await shot(page, 'passkey-wallets-rename.png');
 
@@ -3686,14 +3699,13 @@ test.describe('Passkey wallet list', () => {
     );
     await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: 'Add wallet' }).click();
-    const add = page.getByRole('dialog', { name: 'Add wallet' });
-    // Add wallet opens on the scanner; the kinds are behind Choose type, as in the cases above.
-    await add.getByRole('button', { name: 'Choose type' }).click();
-    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    const add = page.getByRole('region', { name: ADD_WALLET_PAGE });
+
+    await add.getByRole('button', { name: /^Addresses/ }).click();
     await add.getByLabel('Name').fill('Shop till');
     await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);
     await add.getByRole('button', { name: 'Add wallet' }).click();
-    const list = page.getByRole('dialog', { name: 'Wallets' });
+    const list = page.getByRole('region', { name: 'Wallets', exact: true });
     await expect(list.getByRole('alert')).toHaveText('Wallet names are not available yet.');
     await expect(list.getByRole('list', { name: 'Wallets' }).getByRole('button')).toHaveCount(4);
     await shot(page, 'passkey-wallets-name-not-saved.png');
@@ -3702,8 +3714,7 @@ test.describe('Passkey wallet list', () => {
   test('shows the Add wallet screen, the field typed by hand and a text that cannot be added', async ({ page }) => {
     await stubCamera(page);
     const add = await openAdd(page);
-    await expect(add.getByText('Point the camera at the QR code of a wallet')).toBeVisible();
-    await expect(add.getByRole('button', { name: 'Choose type' })).toBeVisible();
+    await expect(add.getByRole('heading', { name: 'By kind' })).toBeVisible();
     await shot(page, 'passkey-wallets-add.png');
 
     await add.getByRole('button', { name: 'Enter' }).click();
@@ -3716,7 +3727,7 @@ test.describe('Passkey wallet list', () => {
     await expect(add.getByRole('alert')).toHaveText(
       'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.',
     );
-    await expect(add.getByText('Point the camera at the QR code of a wallet')).toBeVisible();
+    await expect(add.getByLabel('Address, key, descriptor or recovery words')).toHaveValue('not a wallet');
     await shot(page, 'passkey-wallets-add-unrecognised.png');
   });
 
@@ -3847,11 +3858,10 @@ test.describe('Passkey wallet list', () => {
   test('shows the kinds of a new wallet and their forms', async ({ page }) => {
     await stubCamera(page);
     const add = await openAdd(page);
-    await add.getByRole('button', { name: 'Choose type' }).click();
-    await expect(add.getByRole('button', { name: /12, 15, 18, 21 or 24 recovery words/ })).toBeVisible();
+    await expect(add.getByRole('button', { name: /^Recovery words/ })).toBeVisible();
     await shot(page, 'passkey-wallets-kinds.png');
 
-    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    await add.getByRole('button', { name: /^Addresses/ }).click();
     await add.getByLabel('Name').fill('Shop till');
     await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);
     await expect(add.getByRole('button', { name: 'Add wallet' })).toBeEnabled();
@@ -3859,26 +3869,26 @@ test.describe('Passkey wallet list', () => {
 
     // The wallet package checks the key on the device; nothing is sent for a key it refuses.
     await add.getByRole('button', { name: 'Back' }).click();
-    await add.getByRole('button', { name: /Watch a whole account/ }).click();
+    await add.getByRole('button', { name: /^Extended public key/ }).click();
     await add.getByLabel('Extended public key').fill('tpub-not-a-key');
     await add.getByRole('button', { name: 'Add wallet' }).click();
     await expect(add.getByRole('alert')).toHaveText('This is not an account extended public key.');
     await shot(page, 'passkey-wallets-input-error.png');
 
     await add.getByRole('button', { name: 'Back' }).click();
-    await add.getByRole('button', { name: /output descriptor/ }).click();
+    await add.getByRole('button', { name: /^Descriptor/ }).click();
     await add.getByLabel('Descriptor').fill(`wpkh(${HARDWARE_TPUB}/0/*)`);
     await shot(page, 'passkey-wallets-input-descriptor.png');
 
     await add.getByRole('button', { name: 'Back' }).click();
-    await add.getByRole('button', { name: /Add a private key \(WIF\)/ }).click();
+    await add.getByRole('button', { name: /^Private key/ }).click();
     await add.getByLabel('Name').fill('Paper key');
     // Masked by style, not a password field a password manager would offer to save.
     await expect(add.getByLabel('Private key (WIF)')).toHaveAttribute('type', 'text');
     await shot(page, 'passkey-wallets-input-private-key.png');
 
     await add.getByRole('button', { name: 'Back' }).click();
-    await add.getByRole('button', { name: /12, 15, 18, 21 or 24 recovery words/ }).click();
+    await add.getByRole('button', { name: /^Recovery words/ }).click();
     await add.getByLabel('Name').fill('Old wallet');
     await expect(add.getByLabel('Passphrase (optional)')).toBeVisible();
     await shot(page, 'passkey-wallets-input-seed.png');
@@ -3891,7 +3901,7 @@ test.describe('Passkey wallet list', () => {
         value: { getUserMedia: () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')) },
       });
     });
-    const add = await openAdd(page);
+    const add = await openScan(page);
     await expect(add.getByText('Camera access is off')).toBeVisible();
     await expect(add.getByRole('button', { name: 'Allow camera' })).toBeVisible();
     await shot(page, 'passkey-wallets-add-denied.png');
@@ -3904,7 +3914,7 @@ test.describe('Passkey wallet list', () => {
         value: { getUserMedia: () => Promise.reject(new DOMException('No camera', 'NotFoundError')) },
       });
     });
-    const add = await openAdd(page);
+    const add = await openScan(page);
     await expect(add.getByRole('status')).toHaveText('No camera was found. Paste or enter the wallet instead.');
     await shot(page, 'passkey-wallets-add-no-camera.png');
   });
@@ -3917,7 +3927,7 @@ test.describe('Passkey wallet list', () => {
         value: { readText: () => Promise.resolve('   ') },
       });
     });
-    const add = await openAdd(page);
+    const add = await openScan(page);
     await expect(add.getByRole('status')).toHaveText('QR scanning is not available in this browser.');
     await shot(page, 'passkey-wallets-add-unavailable.png');
     await add.getByRole('button', { name: 'Paste' }).click();
