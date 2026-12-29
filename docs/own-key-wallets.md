@@ -98,7 +98,9 @@ wallet-api; it is **bound** once its keys have proven it (4.4).
 - `@dfx.swiss/core` has the five Ultra calls and the wallet list calls.
 - `BitBox02Signer` of `@dfx.swiss/wallet/hardware` connects with `bitbox02ConnectAuto` of `bitbox-api`, reads the
   BIP-84 account key, and shows and signs P2WPKH only. `BitcoinSend` signs through a signer for a public-only account;
-  it sends the caller's addresses and change address and checks the prepared payment against them.
+  it sends the caller's addresses and change address and checks the prepared payment against them. While a request waits
+  at the device, `disconnect` of the signer leaves the device open: `close` of `bitbox-api` 0.13.0 throws then
+  (section 8.2, proof 11), and the signer drops that error.
 - `@dfx.swiss/wallet` derives no BIP-48 key and signs no multisig input. `@dfx.swiss/bip322-multisig` reads
   `wsh(sortedmulti(…))` descriptors of mainnet keys for its own purpose, the signed message of a multisig address.
 
@@ -1038,48 +1040,65 @@ list (6.5), the account view with step 7 and the writes of the new tile with ste
 
 ### 8.2 Proofs before anything is built on them
 
-**Proofs 1, 2, 3, 8 and 10 have passed.** Proofs 4, 5, 7, 9 and 11 have no full result, and proof 6 cannot be shown with
-the published simulator, so nothing of steps 2 to 8 may rest on one of these six. The results are those of the test run
-`tr-d91ca70414d8` of commit `bd814229` (2026-12-29, an arm64 machine with 8 cores, the simulators under emulation). Its
-five red device cases did not reach what they prove: the harness kept the connection of the case before open, and a
-simulator serves one connection at a time.
+**Proofs 1, 2, 3, 4, 7, 8 and 10 have passed, and proof 9 for the planned one-minute lifetime (API-15).** Proof 11 has
+passed for the unplugged device and failed for the connection the page closes, so proof 5 has not passed either, and
+proof 6 cannot be shown with the published simulator. Nothing of steps 2 to 8 may rest on the open part of proofs 5, 6,
+9 and 11. The results are those of the test run `tr-c45e781c72de` of commit `f12e7cf0` (2026-12-29, an arm64 test VM
+with 8 cores, the simulators under emulation).
 
 - **Proof 1: passed.** Today's `/wallet/hardware` paired with a simulator of 9.29.0, whose only screen was the pairing
   code, and sent wallet-api the account key of the published test seed with its origin `[4c00739d/84'/1'/0']`. So 9.29.0
   accepts the order of `bitbox-api` 0.13.0, which sends the unlock before the pairing, although the maker's Go library
   sends it after the pairing from 9.28.0 on. The simulator is unlocked since its seeding, so this does not show that a
   locked device asks for its password in that order; that needs a hardware BitBox02.
-- **Proof 2: passed.** Fingerprints `4c00739d`, `570698b3`, `8d5162ca` and `ca330ca6` on firmware 9.29.0, and `4c00739d`
+- **Proof 2: passed.** Fingerprints `4c00739d`, `2deb382c`, `30a5e147` and `bd6a0df9` on firmware 9.29.0, and `4c00739d`
   again on the instance of 9.27.1, which has the published seed too. The firmware's setup of a new wallet gives each
   instance its own seed.
 - **Proof 3: passed.** The device showed the coin, the address of the key and the whole message, below `m/84'` and below
   `m/48'`; there it adds "External service key" to the coin. Both signatures belong to the key derived from the account
   key.
-- **Proof 4: no result.** No device was asked to sign.
-- **Proof 5: not passed.** The five simulators started, were seeded and answered under emulation on an arm64 machine,
-  but not every device case is green, and the arm64 runner of the full-stack workflow has not run them.
-- **Proof 6: not possible with the published simulator.** The program of 9.29.0 takes one option, `--port`, imports no
-  function that reads the standard input, and names no setting for its prompts in its texts; it confirms every prompt.
-  What is left is a simulator built from the maker's source at the pinned release with a prompt that refuses, pinned by
-  SHA-256. Until then the refusal on the device is unproven, and the functions that wait for it (6.7) do not count as
-  done.
-- **Proof 7: passed on mainnet, no result on regtest.** The device showed "2-of-3", the name of the account, its script
-  type and path and the three keys, each equal to the key of the descriptor, and no screen for reading the key.
-- **Proof 8: passed.** The device answered that the key set is not registered before, and that it is registered after,
-  a registration in the reverse order under another name.
-- **Proof 9: no result.** Its case holds a request for 70 seconds, longer than the minute section 6.3 plans for these
-  stacks; a confirmation lives five minutes there until API-15 is set so.
+- **Proof 4: passed.** Two devices registered the account and signed its payment of 1,234,567 sats; Bitcoin Core
+  accepted and mined it (`a43c6e8a2499a4273d67b84bdeaeb11fcb155248d6de2ecf099c609a9abd19fd` on regtest). Each showed
+  "2-of-3" with the name of the account, the recipient with the amount, and the total with the fee of 945 sats; no
+  screen named the change output.
+- **Proof 5: not passed.** Under emulation on the arm64 test VM every device case ended within its limit of 180 seconds:
+  the case of proof 9 with its hold of 70 seconds took 1.3 minutes, each other one less than 8 seconds. But the run of
+  the device cases is not green, because of the two cases of proof 11 below; emulation is not their cause.
+- **Proof 6: not possible with the published simulator.** The program of 9.29.0 takes one option, `--port`, and imports
+  no function that reads the standard input. It imports `getenv`, but no text in it names a setting for prompts; it
+  confirms every prompt. What is left is a simulator built from the maker's source at the pinned release with a prompt
+  that refuses, pinned by SHA-256. Until then the refusal on the device is unproven, and the functions that wait for it
+  (6.7) do not count as done.
+- **Proof 7: passed on mainnet and on regtest.** The device showed "2-of-3", the name of the account, its script type
+  and path and the three keys, each equal to the key of the descriptor, and no screen for reading the key.
+- **Proof 8: passed.** The device answered that the key set is not registered before, and that it is registered after, a
+  registration in the reverse order under another name.
+- **Proof 9: passed for the planned one-minute lifetime (API-15).** The device answered a request the relay had held for
+  70 seconds, and showed its message only then. A confirmation lives five minutes on these stacks until API-15 is set
+  so; a hold of that length is not shown.
 - **Proof 10: passed.** Two receive addresses and one change address on the display equal those Bitcoin Core derives.
-- **Proof 11: passed for the unplugged device, no result for the connection the page closes.** After the unplug the close
+- **Proof 11: passed for the unplugged device, failed for the connection the page closes.** After the unplug the close
   callback fired, the next connection paired and answered, and the request given up stayed without an answer and showed
   nothing more, both for a request that had not reached the device and for one it had begun. `bitbox-api` sent no
   session reset (`0x03`) on the new connection, which the maker's Go library sends from 9.28.0 on; the device answered
   without it. The library never ends a request it gave up: the call stays pending, so the signer of PKG-3 has to end it.
+  Closing fails in the library: `close` of `bitbox-api` 0.13.0 throws while a request of the same connection is pending
+  ("recursive use of an object detected which would lead to unsafe aliasing in rust"). The close callback does not fire,
+  the device stays open, and the next connection is refused. The run shows only that `close` throws;
+  the text and what follows were seen with the published package and a stand-in device that pairs and then stays silent.
+  With the same stand-in the ways left are:
+  - `@bitboxswiss/bitbox-api` 0.4.0, the maker's successor: its `close` ends the connection while a request is pending,
+    the callback fires once, and the next connection pairs. This is the recommended way. The proofs then run again with
+    it, because no firmware has answered it here yet.
+  - `bitbox-api` 0.13.0 with a signer that closes the `HIDDevice` itself: the next connection pairs, but the callback
+    does not fire, and the request given up reads the answers to the next connection and fails on them. The signer has
+    to end its calls without the callback, and the proof as the table states it is not met.
 
 Step 1 of section 7 proves each of these in the harness, with `bitbox-api` on a page of the harness where the product
 has no code for it yet. Proof 1 is the BitBox02 case of `e2e-stack/specs/hardware-wallet.spec.ts`; the others are the
 cases of `e2e-stack/specs/bitbox02-simulator.spec.ts` that carry their numbers, and proof 5 is a green run of both on
-the arm64 runner of the full-stack workflow. Where one fails, the work stops there and the finding goes to the owner
+the arm64 machine that makes the row of `e2e/wallet connections` (`CONTRIBUTING.md`, "Heavy tests and response times"):
+the test VM of `scripts/test-runs/start.js`. Where one fails, the work stops there and the finding goes to the owner
 with the alternatives; nothing is built on an assumption.
 
 | #   | Proof                                                                                                                                  | Passed when                                                                                                                                                                                                                                                                                                                               |

@@ -43,8 +43,9 @@ const typed = async (work) => {
   try {
     return await work();
   } catch (error) {
-    const { code, message } = library.ensureError(error);
-    throw new Error(code + ': ' + message);
+    // For an error it does not know the library says only so, and keeps the original in err.
+    const { code, message, err } = library.ensureError(error);
+    throw new Error(code + ': ' + (err?.message ?? message));
   }
 };
 const invoke = (method, args) =>

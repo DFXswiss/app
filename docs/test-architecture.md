@@ -2695,8 +2695,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   - _Display._ The simulator writes each screen to its output, and the tests read it there
     (`e2e-stack/specs/fixtures/bitbox02-screens.ts`, `bitbox02-simulators.ts`); a screen the reader does not know fails
     the case.
-  - _Machine._ On another architecture, such as the arm64 runner of the full-stack workflow, the simulators run under
-    emulation, which `e2e-stack/scripts/up.sh` registers where it is missing.
+  - _Machine._ On another architecture, such as the arm64 test VM and the arm64 runner of the full-stack workflow, the
+    simulators run under emulation, which `e2e-stack/scripts/up.sh` registers where it is missing.
+  - _Red with `bitbox-api` 0.13.0._ The two cases of proof 11 in which the page closes the connection fail: the library
+    cannot close while a request is pending (`docs/own-key-wallets.md`, section 8.2, with the ways left).
 
   A green run does not prove a USB cable, the WebHID of a browser or a hardware BitBox02; a firmware other than the two
   pinned ones; the unlock of a locked device with its password, because a simulator is unlocked from its seeding on; the

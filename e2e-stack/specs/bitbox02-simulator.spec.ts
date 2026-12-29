@@ -346,6 +346,7 @@ test.describe('A BitBox02 firmware simulator', () => {
         const message = proofMessage(multisigDescriptor('rbtc', [await desk.accountKey('rbtc')]));
         await display.shown();
         desk.relay.hold(passing);
+        const passedBefore = desk.relay.passed;
         const outcome = await desk.device.begin(
           'btcSignMessage',
           'rbtc',
@@ -353,6 +354,9 @@ test.describe('A BitBox02 firmware simulator', () => {
           bytes(message),
         );
         await desk.relay.requestHeld();
+        // The device has begun exactly when reports of the request reached it.
+        if (passing > 0) expect(desk.relay.passed).toBeGreaterThan(passedBefore);
+        else expect(desk.relay.passed).toBe(passedBefore);
         if (how === 'unplugged') desk.relay.unplug();
         else await desk.device.call('close');
         await expect.poll(() => desk.device.closed()).toBe(1);
