@@ -657,9 +657,30 @@ test.describe("The run's wallet: budget, marker and refused calls (fixtures/run-
     // One that never reaches the route ends the wait at the limit and stays counted: the wait hides nothing.
     const stuck = { name: 'never routed' };
     watch.seen(stuck);
-    const before = Date.now();
-    expect(await untilRouted(watch, 150, 10)).toMatchObject({ announced: 1, left: 1 });
-    expect(Date.now() - before).toBeGreaterThanOrEqual(140);
+    // The clock stands still and only this case moves it: 1 ms before the limit the wait still goes on, however many
+    // steps it takes, and at the limit it ends.
+    const realNow = Date.now;
+    let time = 0;
+    let steps = 0;
+    Date.now = () => {
+      steps += 1;
+      return time;
+    };
+    try {
+      let isOver = false;
+      const limited = untilRouted(watch, 150, 1).then((result) => {
+        isOver = true;
+        return result;
+      });
+      time = 149;
+      const taken = steps;
+      while (steps < taken + 5) await new Promise((resolve) => setTimeout(resolve, 1));
+      expect(isOver).toBe(false);
+      time = 150;
+      expect(await limited).toEqual({ announced: 1, left: 1, waitedMs: 150 });
+    } finally {
+      Date.now = realNow;
+    }
     expect(watch.take(true)).toEqual([stuck]);
   });
 

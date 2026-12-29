@@ -130,9 +130,9 @@ test.describe('/pl with the Lightning address of a passkey wallet', () => {
     await expect(page.getByTestId('pl-lightning-address')).toHaveCount(0);
     page.on('load', () => (loads += 1));
 
-    for (let visit = 0; visit < 3; visit += 1) {
+    for (let visit = 0; visit < 6; visit += 1) {
       await navigate(target);
-      await expect(page.getByTestId('pl-lightning-address-value')).toHaveText(ADDRESS);
+      await expect(page.getByTestId('pl-lightning-address-value')).toHaveJSProperty('textContent', ADDRESS);
       await navigate('/sitemap');
       await expect(page.getByTestId('pl-lightning-address')).toHaveCount(0);
     }
