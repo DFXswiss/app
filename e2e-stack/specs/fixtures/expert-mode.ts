@@ -2,8 +2,8 @@ import { expect, type BrowserContext, type Locator, type Page } from '@playwrigh
 import { chooseDeskAction, backToDesk, expectDesk } from './passkey-wallet';
 
 /**
- * The harness builds every app with the test switch set (src/config/features/test.json), where the switch
- * walletExpertMode is on. Its specs show the wallet as a build with the switch off has it: this sets the runtime
+ * The harness builds every app with the switch set of the run; in the test switch set (src/config/features/test.json) the
+ * switch walletExpertMode is on. Its specs show the wallet as a build with the switch off has it: this sets the runtime
  * switch-off `window.__dfxWalletExpertModeOff` of passkey-network-mode.ts (`expertModeOn`), which only a development
  * build and a build of the test switch set read and which switches only off. The visual gate does the same
  * (e2e/visual/fixtures.ts); e2e/passkey-expert-mode.spec.ts, the Waystone registration suite and the opt-in Waystone
@@ -17,8 +17,8 @@ export async function switchExpertModeOff(context: BrowserContext): Promise<void
 
 /**
  * Lifts the runtime switch-off of the page fixture (registered after it, so it runs after it on every load of the
- * context): Expert mode then follows the switch walletExpertMode of the build's switch set (src/config/features/*.json;
- * the harness builds with test.json). It never switches it on where that set has it off.
+ * context): Expert mode then follows the switch walletExpertMode of the build's switch set (src/config/features/*.json,
+ * the set of the run). It never switches it on where that set has it off.
  */
 export async function switchExpertModeOn(page: Page): Promise<void> {
   await page.context().addInitScript(() => {

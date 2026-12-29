@@ -29,6 +29,7 @@ export async function expectNoOfflineView(page: Page, keptCopy: () => Promise<un
 
 /**
  * How the title of a case about the app-shell worker begins, by the position of `pwaAppShell` in the switch set of the
- * run: with nothing while the switch is on; while it is off the case proves only that no worker installs, and says so.
+ * run: with nothing while the switch is on; while it is off the case proves what holds without the worker instead (none
+ * installs, or an offline load fails) or ends before it needs one, so the rest of the title does not hold, and it says so.
  */
-export const IF_APP_SHELL = testSwitch('pwaAppShell') ? '' : 'switch pwaAppShell off, no worker installs, instead of: ';
+export const IF_APP_SHELL = testSwitch('pwaAppShell') ? '' : 'switch pwaAppShell off, instead of: ';

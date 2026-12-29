@@ -74,8 +74,9 @@ import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { openInApp } from './fixtures/business-history';
 import { depositAddress, enterTestnet, historyRows, switchExpertModeOn, testnetRow } from './fixtures/expert-mode';
+import { expectEmailRoutesRefused, USE_EMAIL } from './fixtures/email-login';
 import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
-import { followSwitch } from './fixtures/follow-switch';
+import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   expectDesk,
@@ -88,17 +89,20 @@ import {
 import {
   accountOfDevice,
   KEEP_UNLOCKED,
+  expectNoPasswordWallet,
   PASSWORD,
-  passwordWalletOn,
   setKeepUnlocked,
   startPasswordRegistration,
   submitNewPassword,
   submitPassword,
+  switchOn,
   UNLOCK_HEADING,
 } from './fixtures/password-wallet';
+import { expectWalletFeatureDisabled } from './fixtures/switch-off';
 import {
   resetWalletLink,
   walletAccountOfCredential,
+  walletApiFeatures,
   waystoneAddresses,
   waystoneGrants,
   waystoneRetiredAddresses,
@@ -122,6 +126,9 @@ const TRIPLE_KEY_TYPE = 'secp256k1+secp521r1+shrincs';
 
 /** Whether a run can offer Waystone at all: Expert mode in its switch set, and a build that allows it (the header). */
 const WAYSTONE_OFFERED = testSwitch('walletExpertMode') && runSwitchSet() === 'test';
+
+/** wallet-api of DEV's profile itself, past front-api, which the DEV build of these cases uses. */
+const WALLET_API_DEV = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
 type Kind = 'prf' | 'password' | 'email';
 const KINDS: readonly Kind[] = ['prf', 'password', 'email'];
@@ -226,6 +233,48 @@ async function reopen(page: Page, kind: Kind): Promise<void> {
   if (await login.isVisible()) await loginWallet(page);
 }
 
+/**
+ * Whether the DEV build and its wallet-api offer the account of `kind`, followed and recorded: a password account needs
+ * the switch passwordWallet of the app and wallet-api's feature of the same name, an e-mail account the switch and
+ * wallet-api's emailPasswordLogin. While one is off this proves that there is no such account (a passkey without PRF
+ * holds no wallet; the login offers no e-mail) and answers false, and the case ends there.
+ */
+async function accountOffered(page: Page, kind: Kind, name: string): Promise<boolean> {
+  if (kind === 'prf') return true;
+  const app = switchOn('passwordWallet');
+  const feature = kind === 'password' ? 'passwordWallet' : 'emailPasswordLogin';
+  const walletApi = followWalletApiFeature(await walletApiFeatures('dev'), feature);
+  if (app && walletApi) return true;
+  await allowHostedNames(page);
+  const device = await installPrfAuthenticator(page, { prf: kind !== 'password' });
+  const config = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/config'), { timeout: 60_000 });
+  await openWalletAt(page, ORIGIN);
+  await config;
+  if (kind === 'password') {
+    await expectNoPasswordWallet(page, device, name, walletApi, 'dev', WALLET_API_DEV);
+    return false;
+  }
+  await expect(page.getByText(SIGN_IN)).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(2_000);
+  await expect(page.getByRole('button', { name: USE_EMAIL })).toHaveCount(0);
+  if (!walletApi) await expectEmailRoutesRefused('dev');
+  return false;
+}
+
+/**
+ * Whether wallet-api in DEV serves what the registration needs, followed and recorded: its live Waystone routes
+ * (waystoneRegtest) and the stored mode Testnet (walletSettings). A feature that is off refuses its route, which this
+ * proves; the case ends there.
+ */
+async function waystoneServed(): Promise<boolean> {
+  const features = await walletApiFeatures('dev');
+  const waystone = followWalletApiFeature(features, 'waystoneRegtest');
+  const settings = followWalletApiFeature(features, 'walletSettings');
+  if (!waystone) await expectWalletFeatureDisabled([{ method: 'GET', path: `${LIVE}account` }], 'dev');
+  if (!settings) await expectWalletFeatureDisabled([{ method: 'GET', path: '/v1/wallet/settings' }], 'dev');
+  return waystone && settings;
+}
+
 test.describe('Passkey wallet: the stable Waystone address registers on the first opening, also after a refusal', () => {
   test.beforeEach(async ({ page }) => {
     // Reachable and on wallet-api-dev, also after a case that ended inside a switch of wallet-link-dev.
@@ -240,8 +289,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       page,
     }) => {
       test.setTimeout(300_000);
-      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E Waystone not offered password switched off')))
-        return;
+      if (!(await accountOffered(page, kind, 'E2E Waystone not offered switched off'))) return;
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
       const live = recordLive(page);
@@ -271,7 +319,10 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await openInApp(page, '/wallet');
           await expectDesk(page);
           await expect(testnetRow(page, 'waystone')).toHaveCount(0);
-          if (testSwitch('walletExpertMode')) {
+          if (
+            testSwitch('walletExpertMode') &&
+            followWalletApiFeature(await walletApiFeatures('dev'), 'walletSettings')
+          ) {
             // Expert mode in a build that allows no Waystone: Testnet names it, unavailable, and starts nothing of it.
             await enterTestnet(page);
             await expect(testnetRow(page, 'waystone')).toHaveAttribute('data-state', 'unavailable');
@@ -292,8 +343,8 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
     }) => {
       // The wallet repeats a refused start after 15 s, then 30 s (WAYSTONE_START_REPEAT_MS); the waits below allow for it.
       test.setTimeout(480_000);
-      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E Waystone registration password switched off')))
-        return;
+      if (!(await waystoneServed())) return;
+      if (!(await accountOffered(page, kind, 'E2E Waystone registration switched off'))) return;
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
       const live = recordLive(page);
@@ -376,7 +427,8 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
       page,
     }) => {
       test.setTimeout(300_000);
-      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E Waystone hard cut password switched off'))) return;
+      if (!(await waystoneServed())) return;
+      if (!(await accountOffered(page, kind, 'E2E Waystone hard cut switched off'))) return;
       await allowHostedNames(page);
       const device = await installPrfAuthenticator(page, kind === 'password' ? { prf: false } : {});
       const live = recordLive(page);
