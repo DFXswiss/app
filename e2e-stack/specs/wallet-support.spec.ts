@@ -210,7 +210,14 @@ function recordRequests(page: Page): { take: () => Promise<string[]> } {
     const call = request.resourceType() === 'script' ? `script ${pathname}` : `${request.method()} ${pathname}`;
     sent.push(call);
     if (/^\/v[12]\//.test(pathname) && !pathname.startsWith('/v1/wallet/')) {
-      answers.push(request.response().then((response) => ({ call, status: response?.status() ?? 0 })));
+      const ended = (status: number) => ({ call, status });
+      // A page that closes rejects the open ones: without a handler that would fail a case that ended.
+      answers.push(
+        request.response().then(
+          (response) => ended(response?.status() ?? 0),
+          () => ended(0),
+        ),
+      );
     }
   });
   return {
@@ -874,9 +881,9 @@ test.describe('Passkey wallet support', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E support session');
+    await requests.take();
     if (!(await supportOn(page, sent))) return;
     const referralOn = followSwitch('walletReferral');
-    await requests.take();
     await openSupport(page);
     expect(await requests.take(), 'the first support page signs in').toEqual(expect.arrayContaining(DFX_SIGN_IN));
     const { userDataId } = await walletAccount(page);
