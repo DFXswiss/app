@@ -101,7 +101,7 @@ describe('PasskeySettingsSheet', () => {
     expect(screen.queryByRole('group', { name: 'Glass effect' })).toBeNull();
     cleanup();
     const toggle = jest.fn();
-    renderSheet({}, { checked: true, effect: true, available: true, toggle });
+    renderSheet({}, { checked: true, effect: true, available: true, toggle, settle: jest.fn() });
     const control = screen.getByRole('group', { name: 'Glass effect' });
     const on = within(control).getByRole('button', { name: 'On' });
     expect(on).toHaveAttribute('aria-pressed', 'true');
@@ -113,7 +113,7 @@ describe('PasskeySettingsSheet', () => {
 
   it('labels the glass effect An in German and disables it when the browser requires opaque controls', () => {
     mockLanguageIndex = 0;
-    renderSheet({}, { checked: false, effect: false, available: false, toggle: jest.fn() });
+    renderSheet({}, { checked: false, effect: false, available: false, toggle: jest.fn(), settle: jest.fn() });
     const control = screen.getByRole('group', { name: 'Glass effect' });
     expect(within(control).getByRole('button', { name: 'An' })).toBeDisabled();
     expect(within(control).getByRole('button', { name: 'Aus', pressed: true })).toBeDisabled();
@@ -765,7 +765,7 @@ describe('PasskeySettingsSheet of an e-mail account', () => {
 });
 
 describe('PasskeySettingsSheet in the glass design', () => {
-  const glass = { checked: true, effect: true, available: true, toggle: jest.fn() };
+  const glass = { checked: true, effect: true, available: true, toggle: jest.fn(), settle: jest.fn() };
   const mode = (expertMode: boolean, networkMode: 'mainnet' | 'testnet' = 'mainnet', patch = {}): ModeState => ({
     token: 't',
     status: 'ready' as const,
@@ -792,7 +792,7 @@ describe('PasskeySettingsSheet in the glass design', () => {
     expect(wallets).toHaveTextContent('Add addresses and keys');
     expect(screen.getByRole('button', { name: /Contact support/ }).parentElement).toBe(wallets.parentElement);
     const signOut = screen.getByRole('button', { name: 'Sign out' });
-    expect(signOut).toHaveAccessibleDescription('Locks the wallet. Your passkey opens it again.');
+    expect(screen.queryByText('Locks the wallet. Your passkey opens it again.')).toBeNull();
     expect(screen.getAllByRole('button').at(-1)).toBe(signOut);
     fireEvent.click(signOut);
     expect(props.onSignOut).toHaveBeenCalledTimes(1);

@@ -5,6 +5,7 @@ import { useNavigation } from '../../../hooks/navigation.hook';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { GlassChoiceContext } from './passkey-glass/choice';
+import GlassSwitch from './passkey-glass/switch';
 import { useShownChoice } from './passkey-glass/shown-choice';
 import { passkeySupportUrl } from './passkey-help-links';
 import {
@@ -505,11 +506,6 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
     props.onUltra && t('DFX Ultra'),
     FeatureFlags.hardwareWallets && t('Hardware wallets'),
   ].filter((entry) => typeof entry === 'string');
-  const signOutHint = t(
-    props.emailAccount
-      ? 'Locks the wallet. Your e-mail address and password open it again.'
-      : 'Locks the wallet. Your passkey opens it again.',
-  );
   const tileSpace = props.onReferral ? 'mb-3' : 'mb-5';
   return (
     <PasskeySheet
@@ -600,21 +596,16 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
             <p id="passkey-settings-glass" className="px-4 pb-2 pt-1 text-base font-medium">
               {t('Glass effect')}
             </p>
-            <div role="group" aria-labelledby="passkey-settings-glass" className={choices}>
-              {[false, true].map((value) => (
-                <button
-                  key={String(value)}
-                  aria-pressed={glass.checked === value}
-                  disabled={props.busy || !glass.available}
-                  className={`${choice(glass.checked === value)} disabled:opacity-60`}
-                  onClick={() => {
-                    if (glass.checked !== value) glass.toggle();
-                  }}
-                >
-                  {value ? translate('screens/settings', 'On') : t('Off')}
-                </button>
-              ))}
-            </div>
+            <GlassSwitch
+              labelledBy="passkey-settings-glass"
+              className={choices}
+              choiceClass={(selected) => `${choice(selected)} disabled:opacity-60`}
+              labels={[t('Off'), translate('screens/settings', 'On')]}
+              checked={glass.checked}
+              disabled={props.busy || !glass.available}
+              onToggle={glass.toggle}
+              onSettled={glass.settle}
+            />
           </>
         )}
       </div>
@@ -839,27 +830,27 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
       )}
       {/* Owner order of 2026-12-15: Sign out is a tile of its own at the very bottom, outside every group. */}
       {glass ? (
-        <>
-          <button
-            className="passkey-settings-signout mt-7 flex min-h-[52px] w-full items-center justify-center gap-2 border-0 px-4 text-base font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2"
-            aria-describedby="passkey-settings-signout"
-            disabled={props.busy}
-            onClick={props.onSignOut}
-          >
-            <Glyph path={icons.signOut} />
-            {t('Sign out')}
-          </button>
-          <p id="passkey-settings-signout" className="mt-2 text-center text-sm leading-[1.43] text-dfxGray-800">
-            {signOutHint}
-          </p>
-        </>
+        <button
+          className="passkey-settings-signout mt-7 flex min-h-[52px] w-full items-center justify-center gap-2 border-0 px-4 text-base font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2"
+          disabled={props.busy}
+          onClick={props.onSignOut}
+        >
+          <Glyph path={icons.signOut} />
+          {t('Sign out')}
+        </button>
       ) : (
         <div className={`${card} mt-6`}>
           <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
             <Icon path={icons.signOut} />
             <span className={text}>
               {t('Sign out')}
-              <small className={sub}>{signOutHint}</small>
+              <small className={sub}>
+                {t(
+                  props.emailAccount
+                    ? 'Locks the wallet. Your e-mail address and password open it again.'
+                    : 'Locks the wallet. Your passkey opens it again.',
+                )}
+              </small>
             </span>
             <Chevron />
           </button>

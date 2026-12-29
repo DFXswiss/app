@@ -5,7 +5,6 @@ const key = 'dfx.wallet.glass';
 const transparency = '(prefers-reduced-transparency: reduce)';
 const contrast = '(prefers-contrast: more)';
 const forced = '(forced-colors: active)';
-const motion = '(prefers-reduced-motion: reduce)';
 const originalMedia = window.matchMedia;
 const originalCss = window.CSS;
 const media = new Map<string, EventTarget & { matches: boolean }>();
@@ -23,7 +22,6 @@ function mount() {
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
   Object.defineProperty(window, 'CSS', { configurable: true, value: { supports: () => true } });
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -34,7 +32,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   jest.restoreAllMocks();
-  jest.useRealTimers();
   media.clear();
   localStorage.removeItem(key);
   Object.defineProperty(window, 'CSS', { configurable: true, value: originalCss });
@@ -120,7 +117,7 @@ describe('device display choice', () => {
     const { result } = mount();
     expect(result.current?.effect).toBe(true);
     act(() => result.current?.toggle());
-    expect(result.current?.effect).toBe(false);
+    expect(result.current?.checked).toBe(false);
   });
 
   it('reads another tab’s change, a clear and a restored page, and unsubscribes', () => {
@@ -152,48 +149,25 @@ describe('device display choice', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('turns opaque immediately and waits for the thumb to land before restoring optics', () => {
+  it('brings the glass at once and takes it away only when the pill has arrived', () => {
     const { result } = mount();
     act(() => result.current?.toggle());
     expect(localStorage.getItem(key)).toBe('off');
-    expect(result.current?.effect).toBe(false);
+    expect(result.current).toMatchObject({ checked: false, effect: true });
+    act(() => result.current?.settle());
+    expect(result.current).toMatchObject({ checked: false, effect: false });
     act(() => result.current?.toggle());
     expect(localStorage.getItem(key)).toBe('on');
-    expect(result.current).toMatchObject({ checked: true, effect: false });
-    act(() => {
-      jest.advanceTimersByTime(529);
-    });
-    expect(result.current?.effect).toBe(false);
-    act(() => {
-      jest.advanceTimersByTime(1);
-    });
-    expect(result.current?.effect).toBe(true);
+    expect(result.current).toMatchObject({ checked: true, effect: true });
   });
 
-  it('cancels the lift on the second click and on leaving the wallet', () => {
-    localStorage.setItem(key, 'off');
-    const { result, unmount } = mount();
-    act(() => {
-      const toggle = result.current?.toggle;
-      if (!toggle) throw new Error('Missing glass switch');
-      toggle();
-      toggle();
-      jest.advanceTimersByTime(600);
-    });
-    expect(result.current).toMatchObject({ checked: false, effect: false });
-    expect(localStorage.getItem(key)).toBe('off');
-    act(() => result.current?.toggle());
-    expect(jest.getTimerCount()).toBe(1);
-    unmount();
-    expect(jest.getTimerCount()).toBe(0);
-  });
-
-  it('skips the delay with reduced motion', () => {
-    preference(motion, true);
-    localStorage.setItem(key, 'off');
+  it('keeps the glass when the choice returns before the pill arrived', () => {
     const { result } = mount();
     act(() => result.current?.toggle());
-    expect(result.current?.effect).toBe(true);
-    expect(jest.getTimerCount()).toBe(0);
+    act(() => result.current?.toggle());
+    const before = result.current;
+    act(() => result.current?.settle());
+    expect(result.current).toBe(before);
+    expect(result.current).toMatchObject({ checked: true, effect: true });
   });
 });

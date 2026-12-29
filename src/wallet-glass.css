@@ -59,9 +59,8 @@
     --glass-hit-outset: calc((var(--glass-circle) - var(--glass-track-height)) / 2);
     --glass-hit-inset: calc(var(--glass-hit-outset) + var(--glass-track-padding));
     --glass-home-dock-inset: 16px;
-    --glass-dock-rim: linear-gradient(rgb(255 255 255 / 95%), rgb(0 0 0 / 8%), rgb(0 0 0 / 18%));
-    --glass-shadow-near: 0 1px 2px rgb(7 36 64 / 6%);
-    --glass-shadow-far: 0 6px 16px rgb(7 36 64 / 8%);
+    --glass-dock-rim: linear-gradient(rgb(255 255 255 / 95%), rgb(7 36 64 / 5%), rgb(7 36 64 / 10%));
+    --glass-shadow-near: 0 2px 6px rgb(7 36 64 / 5%);
     --glass-home-scan-size: 57.6px;
     --glass-home-dock-reserve: calc(
       var(--glass-home-dock-inset) + env(safe-area-inset-bottom) + var(--glass-home-scan-size) + 24px
@@ -372,17 +371,18 @@
     pointer-events: none;
   }
 
-  /* One glass for every light surface: the fill, the edge, the ring inside and the shadow of the Back circle. */
+  /* One glass for every light surface. Its edge is lit from above and below, a hairline closes it, and the shadow is
+     faint: no gray ring. */
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     .dfx-wallet-glass {
       --glass-clear: linear-gradient(rgb(255 255 255 / 94%), rgb(255 255 255 / 88%));
       --glass-dark: rgb(255 255 255 / 16%);
       --glass-track: rgb(118 118 128 / 12%);
       --glass-dark-track: rgb(255 255 255 / 12%);
-      --glass-edge: 0 0 0 1px rgb(0 0 0 / 8%), 0 0.5px 0 0.5px rgb(0 0 0 / 11%);
+      --glass-edge: 0 0 0 var(--glass-hairline) rgb(7 36 64 / 10%);
       --glass-dark-edge: 0 0 0 0.5px rgb(255 255 255 / 30%);
-      --glass-inner: inset 0 0 3px 1px rgb(0 0 0 / 7%);
-      --glass-shadow: var(--glass-shadow-near), var(--glass-shadow-far);
+      --glass-inner: inset 0 1px 0 #fff, inset 0 -1px 0 rgb(255 255 255 / 70%);
+      --glass-shadow: var(--glass-shadow-near);
       --glass-backdrop: blur(14px) saturate(180%);
       --glass-rest-glint: radial-gradient(ellipse 30% 34% at 21% 15%, rgb(255 255 255 / 35%), transparent);
       --glass-selection: rgb(255 255 255 / 4%);
@@ -409,7 +409,7 @@
     --glass-control-edge: var(--glass-dark-edge);
     --glass-rest-glint: none;
     --glass-light-alpha: 0;
-    --glass-control-shadow: 0 4px 12px rgb(0 0 0 / 32%);
+    --glass-control-shadow: 0 2px 6px rgb(0 0 0 / 12%);
     --glass-control-inner: inset 0 1px 0 rgb(255 255 255 / 35%);
   }
 
@@ -782,7 +782,7 @@
     font-size: 12px;
     font-weight: 600;
     line-height: 1.25;
-    filter: var(--dock-lift, drop-shadow(var(--glass-shadow-near)) drop-shadow(var(--glass-shadow-far)));
+    filter: var(--dock-lift, drop-shadow(var(--glass-shadow-near)));
     border-radius: 26px;
 
     &:last-child {
@@ -838,7 +838,7 @@
 
     &:is(:active, [data-glass-pressed]) {
       --dock-lift: drop-shadow(var(--dock-shadow));
-      --dock-rim: linear-gradient(rgb(255 255 255 / 35%) 12%, rgb(0 0 0 / 8%) 45%, rgb(0 0 0 / 18%) 82%);
+      --dock-rim: linear-gradient(rgb(255 255 255 / 35%) 12%, rgb(7 36 64 / 5%) 45%, rgb(7 36 64 / 10%) 82%);
     }
 
     @media (forced-colors: active) {
@@ -1474,6 +1474,33 @@
     gap: 12px;
   }
 
+  /* Copy and Share lie flat below the code: one colour each, no glass, no shadow. */
+  .dfx-wallet-glass .passkey-receive-button {
+    --flat-fill: var(--glass-surface);
+    border: 0;
+    border-radius: var(--glass-pill);
+    background: var(--flat-fill);
+    color: var(--glass-ink);
+
+    &.passkey-receive-copy {
+      --flat-fill: var(--wallet-accent, #1e6ef7);
+      color: #fff;
+    }
+
+    &:active {
+      background: color-mix(in srgb, var(--flat-fill) 94%, #000);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--glass-ink);
+      outline-offset: 2px;
+    }
+
+    @media (forced-colors: active) {
+      border: 1px solid ButtonText;
+    }
+  }
+
   /* A phone held across: the code on the left, everything else beside it. */
   @media (max-height: 500px) and (min-aspect-ratio: 4/3) and (min-width: 480px) {
     .dfx-wallet-glass main.passkey-receive-main:has(.passkey-receive-card) {
@@ -1857,6 +1884,68 @@
     }
   }
 
+  /* The choice of the glass effect shows what it chooses. --glass-switch-at is the place of the pill, 0 (Off) to 1 (On),
+     and --glass-switch-strength how much glass it is there (passkey-glass/switch.tsx): plain white on the left, clear
+     glass from the middle on. --glass-switch-lift raises it while a finger holds it or it travels. */
+  .dfx-wallet-glass [role='group'][data-glass-switch] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > button[aria-pressed]::after {
+      content: none !important;
+    }
+
+    /* The pill itself answers the finger. */
+    & > button[aria-pressed]:active {
+      box-shadow: none !important;
+    }
+
+    & > [data-glass-switch-pill] {
+      --pill-place: calc(50% - var(--glass-track-padding));
+      --pill-grow: calc(var(--glass-switch-lift, 0) * var(--glass-switch-strength, 0));
+      position: absolute;
+      z-index: -1;
+      inset-block: calc(var(--glass-track-padding) - 9px * var(--pill-grow));
+      inset-inline: max(
+          0px,
+          var(--glass-track-padding) + var(--glass-switch-at, 0) * var(--pill-place) - 12px * var(--pill-grow)
+        )
+        max(
+          0px,
+          var(--glass-track-padding) + (1 - var(--glass-switch-at, 0)) * var(--pill-place) - 12px * var(--pill-grow)
+        );
+      pointer-events: none;
+      border-radius: var(--glass-pill);
+
+      &::before,
+      &::after {
+        position: absolute;
+        inset: 0;
+        content: '';
+        border-radius: inherit;
+      }
+
+      &::before {
+        opacity: calc(1 - var(--glass-switch-strength, 0));
+        outline: var(--glass-marker-outline, none);
+        outline-offset: -1px;
+        background: var(--glass-selected-fill, #fff);
+        box-shadow: var(--glass-marker-shadow);
+      }
+
+      &::after {
+        opacity: var(--glass-switch-strength, 0);
+        background: linear-gradient(170deg, rgb(255 255 255 / 70%), rgb(255 255 255 / 12%) 48%, rgb(255 255 255 / 45%));
+        box-shadow:
+          inset 0 1px 0 #fff,
+          inset 0 -1px 0 rgb(255 255 255 / 85%),
+          inset 0 0 7px rgb(255 255 255 / 75%),
+          0 0 0 var(--glass-hairline) rgb(7 36 64 / 16%),
+          0 2px 6px rgb(7 36 64 / 7%);
+      }
+    }
+  }
+
   .dfx-wallet-glass [aria-labelledby='passkey-settings-language'] > button[lang] {
     font-size: clamp(12px, 3.5vw, 14px);
   }
@@ -1909,8 +1998,14 @@
     font-weight: inherit;
   }
 
-  .dfx-wallet-glass .passkey-review-speeds > button[aria-pressed] {
-    box-shadow: none;
+  /* The fee choice stands flat in its card: the hairline marks the chosen speed, no shadow, also while the lens moves. */
+  .dfx-wallet-glass .passkey-review-speeds {
+    --glass-marker-shadow: 0 0 0 var(--glass-hairline) rgb(7 36 64 / 10%);
+    --glass-lens-shadow: 0 0 transparent;
+
+    & > button[aria-pressed] {
+      box-shadow: none;
+    }
   }
 
   .dfx-wallet-glass .passkey-review-speeds:not([aria-labelledby]) {
@@ -1981,7 +2076,7 @@
     overflow: hidden;
     /* The opaque ground sits behind the copied track. The rim above it only adds light and an edge. */
     background: var(--glass-lens-ground);
-    box-shadow: 0 6px 16px rgb(0 0 0 / 12%);
+    box-shadow: var(--glass-lens-shadow, 0 6px 16px rgb(0 0 0 / 12%));
     isolation: isolate;
   }
 
@@ -2653,7 +2748,7 @@
     --glass-edge: 0 0 0 0.5px rgb(0 0 0 / 18%);
     --glass-dark-edge: 0 0 0 0.5px rgb(255 255 255 / 30%);
     --glass-inner: 0 0 transparent;
-    --glass-shadow: var(--glass-shadow-near), var(--glass-shadow-far);
+    --glass-shadow: var(--glass-shadow-near);
     --glass-backdrop: none;
     --glass-rest-glint: none;
     --glass-lens-filter: none;

@@ -6,7 +6,8 @@ const tradeSegment = '.wtk-seg';
 const selectionButtons = [
   '[data-glass="segment"]',
   '[data-glass="switch"]',
-  '[aria-labelledby^="passkey-settings-"][role="group"]',
+  // The choice of the glass effect moves its own pill (passkey-glass/switch.tsx).
+  '[aria-labelledby^="passkey-settings-"][role="group"]:not([data-glass-switch])',
   '[data-testid="passkey-network-choice"]',
   '[data-testid="passkey-receive-kind"]',
   '[data-testid="passkey-receive-stage"] > .flex.shrink-0.justify-center',
@@ -105,6 +106,8 @@ const rubber = { duration: 300, damping: 0.7 };
 // The travel of a selection after its choice changed: 200ms to the new option, 80ms lifted above it, 250ms down into the
 // resting pill, which fades in during the second half of the landing. 530ms in all, whatever the frame rate.
 const travel = { duration: 200, damping: 1 };
+// Without optics the plain pill slides, a little slower: nothing else shows the change.
+const slide = { duration: 250, damping: 1 };
 const hold = 80;
 const land = { duration: 250, damping: 1 };
 const fade = land.duration / 2;
@@ -338,6 +341,7 @@ function lensAt(group: HTMLElement, initial: Element, flat: boolean) {
   const tiles = group.matches(glassMotionSelectors.tileRows);
   const content = flat ? null : lensContent(group, track, tiles);
   const layer = content?.layer ?? lensLayer('pill');
+  const trip = flat ? slide : travel;
   const state = flat ? 'data-glass-sliding' : 'data-glass-lifted';
   const bounds = initial.getBoundingClientRect();
   const boxOf = (choice: Element) => {
@@ -401,8 +405,8 @@ function lensAt(group: HTMLElement, initial: Element, flat: boolean) {
       destination = choice;
       committedAt = performance.now();
       this.lift();
-      if (!dragged) box.aim(boxOf(choice), travel);
-      if (!held) landAt = committedAt + travel.duration + hold;
+      if (!dragged) box.aim(boxOf(choice), trip);
+      if (!held) landAt = committedAt + trip.duration + hold;
     },
     // The finger moves the lens from `origin`, the option it started at, along the bar (over the tiles in both axes).
     drag(origin: number[], dx: number, dy: number, over: Element) {

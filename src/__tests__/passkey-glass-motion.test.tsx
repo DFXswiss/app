@@ -1604,7 +1604,7 @@ it('carries the flag and the weight of the selected option of a trade segment to
 });
 
 describe('with the glass effect off', () => {
-  it('slides the pill to the new option in 200ms and rests at 280ms, without a lens', async () => {
+  it('slides the pill to the new option in 250ms and rests at 330ms, without a lens', async () => {
     const add = jest.spyOn(document.body, 'addEventListener');
     const view = render(<Controls enabled mode="slide" />);
     const { group, second } = measureWide();
@@ -1622,13 +1622,27 @@ describe('with the glass effect off', () => {
     expect(center).toBeLessThan(240);
     expect(width).toBeCloseTo(84, 6);
     expect(height).toBeCloseTo(44, 6);
-    step(150);
+    step(200);
     expect(painted(group, 'pill').center).toBeGreaterThan(259);
     step(79);
     expect(group).toHaveAttribute('data-glass-sliding');
     step(1);
     expect(group).not.toHaveAttribute('data-glass-sliding');
     expect(group.querySelector('[data-glass-lens-layer]')).toBeNull();
+    expect(frames.size).toBe(0);
+  });
+
+  it.each(['lens', 'slide'] as const)('leaves the choice of the effect to its own pill (%s)', async (mode) => {
+    render(<Controls enabled mode={mode} />);
+    render(
+      <div role="group" aria-labelledby="passkey-settings-glass" data-glass-switch="">
+        <button aria-pressed="false">Glass on</button>
+      </div>,
+    );
+    const on = screen.getByRole('button', { name: 'Glass on' });
+    size(on, 80, 32);
+    await act(async () => on.setAttribute('aria-pressed', 'true'));
+    expect(on.parentElement?.querySelector('[data-glass-lens-layer]')).toBeNull();
     expect(frames.size).toBe(0);
   });
 
