@@ -54,7 +54,7 @@
  * 10. the same checks as 9 for a password session: an e-mail account, whose seed its wallet password opens
  *    (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"); also skipped while `emailPasswordLogin` is off;
  * 11. an invoice with an amount is prepared by itself, beside the destination check; left while it is prepared, its send is closed unsigned;
- *    so is one that failed and was started again with Try again; left at
+ *    so is one that failed and was started again with Try again, and left in the same moment that one is never created; left at
  *    the offer and scanned again while that close is still on its way, the same invoice is paid; skipped while the app's
  *    pinned wallet package cannot cancel (`CANCEL_SEND` below);
  * 12. the position without `cancelSend`: such an invoice waits for Continue, and nothing is created before it; skipped
@@ -1079,18 +1079,44 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
       })
       .toEqual(['refused']);
 
-    // The next payment fails: none of its requests to create it arrives. Try again starts it anew, and the view is left
-    // while the device's reads of that send are held: it is closed unsigned as well.
+    // The next payment fails: none of its requests to create it arrives.
     const isCreate = (url: URL): boolean => url.hostname === HOSTED[SPARK_ENV].apiHost && CREATE.test(url.pathname);
     const lose = (route: Route): Promise<void> =>
       route.request().method() === 'POST' ? route.abort('connectionfailed') : route.fallback();
-    await page.route(isCreate, lose);
-    await showOnCamera(invoice);
-    await scan(page);
     const failed = page.getByTestId('passkey-spark-send-failed');
-    await expect(failed).toBeVisible({ timeout: 90_000 });
-    await page.unroute(isCreate, lose);
-    expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(1);
+    const failToStart = async (): Promise<void> => {
+      await page.route(isCreate, lose);
+      await showOnCamera(invoice);
+      await scan(page);
+      await expect(failed).toBeVisible({ timeout: 90_000 });
+      clearCamera();
+      await page.unroute(isCreate, lose);
+      expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(1);
+    };
+
+    // Try again and Back in one task of the browser: the wallet has started the payment anew, and the page still shows the
+    // failed one. Leaving cancels the new one, so it is never created; one that was not cancelled would stay prepared.
+    await failToStart();
+    const stillFailed = await failed.evaluate((view) => {
+      const press = (name: string): void => {
+        const button = Array.from(view.querySelectorAll('button')).find(
+          (candidate) => candidate.textContent?.trim() === name,
+        );
+        if (!button) throw new Error(`the failed payment has no button ${name}`);
+        button.click();
+      };
+      press('Try again');
+      const shown = view.isConnected && view.getClientRects().length > 0;
+      press('Back');
+      return shown;
+    });
+    expect(stillFailed).toBe(true);
+    await backToDesk(page);
+    await page.waitForTimeout(10_000);
+    expect((await sparkSendsSince(a.accountId, sendsBefore)).map((send) => send.status)).toEqual(['refused']);
+
+    // Left once the page shows the new attempt, while the device's reads of its send are held: it is closed unsigned.
+    await failToStart();
     const replacement = await holdRequests(page, 'GET', SEND);
     await failed.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect

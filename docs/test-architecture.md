@@ -2128,7 +2128,8 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   link is covered by `src/__tests__/passkey-spark-lookup.test.tsx` and `passkey-spark-merchant.test.tsx` only.
   Case 11 proves that the payment of an invoice with an amount starts by itself beside the destination check and shows
   nothing before its answer, that wallet-api closes it unsigned when it is left while preparing or at the offer,
-  that a payment which failed and was started again with **Try again** is closed the same way when it is left, and
+  that a payment which failed and was started again with **Try again** is closed the same way when it is left,
+  or never created when it is left while the page still shows the failed one, and
   that the same invoice, scanned again while that close is still on its way, is paid by a send of its own. It holds the
   device's own requests in the browser for that (the check, the reads of the send, then its refusal) and lets them go on
   unchanged; for the failed payment the browser drops the requests that create it. Case 13 lets the held check ask about another invoice instead, so wallet-api's own answer does not match
