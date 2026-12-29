@@ -104,18 +104,19 @@ describe('dark mode', () => {
       expect(contrast(colour(text), colour(background), ground)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(['.text-dfxBlue-800/40', '.text-dfxBlue-500/30'])('shows a disabled %s fainter than an enabled one', (name) => {
-    expect(colour(name)[3]).toBeLessThan(colour(`:where(button:enabled)${name}`)[3]);
-  });
+  it.each(['.text-dfxBlue-800/40', '.text-dfxBlue-500/30'])(
+    'shows a disabled %s fainter than an enabled one',
+    (name) => {
+      expect(colour(name)[3]).toBeLessThan(colour(`:where(button:enabled)${name}`)[3]);
+    },
+  );
 
   // The Financial Overview is dark in both themes, so no rule may reach a class of it. SummaryCard has bg-white only
   // without `dark`, which this screen sets (dashboard-theme.test.tsx renders it).
   it('reaches no class of the Financial Overview', () => {
-    const names = new Set(
-      Array.from(byName('styles/dark-mode.css').matchAll(/\.([a-z](?:\\.|[\w-])*)/g), ([, name]) =>
-        name.replace(/\\/g, ''),
-      ),
-    );
+    // A rule for `.bg-white.shadow` needs bg-white, so its other classes alone are not reached.
+    const css = byName('styles/dark-mode.css').replace(/\.bg-white\.[\w.-]+/g, '.bg-white');
+    const names = new Set(Array.from(css.matchAll(/\.([a-z](?:\\.|[\w-])*)/g), ([, name]) => name.replace(/\\/g, '')));
     expect(names).toContain('bg-dfxBlue-800');
     names.delete('dark'); // the class of html
 

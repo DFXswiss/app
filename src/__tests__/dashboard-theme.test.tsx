@@ -238,12 +238,22 @@ describe('dashboard screens', () => {
       expect(mockApi.getLatestBalance).toHaveBeenCalledTimes(3);
     });
 
-    it('shows dashes and empty charts when nothing can be loaded', async () => {
+    it('spans the time from the first to the last entry in any order', async () => {
+      mockApi.getFinancialLogChart.mockResolvedValue({ entries: [logEntry(T2), logEntry(T1)] });
+      renderScreen(DashboardFinancialOverviewScreen, false);
+
+      await waitFor(() => expect(screen.getAllByTestId('chart')).toHaveLength(2));
+      const range = { min: new Date(T1).getTime(), max: new Date(T2).getTime() };
+      expect(mockCharts.map(({ options }) => options.xaxis)).toContainEqual(expect.objectContaining(range));
+    });
+
+    it('shows dashes and only the empty balance chart when nothing can be loaded', async () => {
       mockApi.getLatestBalance.mockRejectedValue(new Error('offline'));
       mockApi.getFinancialLogChart.mockRejectedValue(new Error('offline'));
       renderScreen(DashboardFinancialOverviewScreen, false);
 
-      expect(await screen.findAllByTestId('chart')).toHaveLength(2);
+      expect(await screen.findAllByTestId('chart')).toHaveLength(1);
+      expect(mockCharts[0].options.xaxis).not.toHaveProperty('min');
       expect(screen.getAllByText('-')).toHaveLength(4);
     });
   });
