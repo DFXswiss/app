@@ -955,12 +955,15 @@ E2E_RUN_ENVIRONMENT=stg npx playwright test -c playwright.environments.config.ts
   request sent, and the status and bytes of an answer that had begun. Chromium's own network log is not written: on
   dev it showed for such a script only that the request waited at the interception and was failed there.
 - The guard's own client, and the reporter's reads of the app's and the API's version, give each address of a name
-  5 s to connect (`CONNECT_ATTEMPT_MS`, Node's `autoSelectFamilyAttemptTimeout`) before they try the next. With Node's
-  default (250 ms on the checker, 500 ms in newer Node versions), a connection whose first SYN was lost (the kernel
-  sends it again after 1 s) was given up: on dev, page scripts, fonts and API calls failed with
+  8 s to connect (`CONNECT_ATTEMPT_MS`, Node's `autoSelectFamilyAttemptTimeout`; the kernel's SYN at 0, 1, 3 and 7 s)
+  before they try the next. With Node's default (250 ms on the checker, 500 ms in newer Node versions), a connection
+  whose first SYN was lost (the kernel sends it again after 1 s) was given up: on dev, page scripts, fonts and API
+  calls failed with
   `AggregateError (code ETIMEDOUT)` after about 510 ms (1 s in a test VM) with no connection open, one cut attempt per
   IPv4 address of Cloudflare and an `ENETUNREACH` per IPv6 address on a host without IPv6, where a browser waits for
-  the second SYN. A host that does not answer at all still fails, after 5 s per address, with the same line.
+  the next SYN. A host that does not answer at all still fails, after 8 s per address, with the same line. The client
+  keeps opening one connection per request: each line measures its own connect (`connect_ms`), and a kept connection
+  that the server closes just as a request goes out would fail that request, which the guard does not send again.
 - The browser's allowed requests go out through the guard's own client, which follows each redirect itself: it checks
   every hop against the list before it sends it, stops the request at the first hop that is not on the list (that hop
   is never sent; the log names the original request, the hop number and the refused address) and fulfils the browser
