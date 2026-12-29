@@ -30,12 +30,14 @@ import { runSwitchSet } from './fixtures/feature-switches';
 import { followSwitch } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  cameraTitle,
   chooseDeskAction,
   backToDesk,
   installPrfAuthenticator,
   loginWallet,
   openWallet,
   registerWallet,
+  walletPage,
 } from './fixtures/passkey-wallet';
 import { switchOn } from './fixtures/password-wallet';
 import {
@@ -50,6 +52,7 @@ import {
   scan,
   scannedOffer,
   showOnCamera,
+  sparkBalanceShown,
   sparkBrowserArgs,
   sparkConfig,
   sparkPage,
@@ -237,7 +240,7 @@ if (profile === 'none' || profile === 'waystone') {
             for (const title of ['Receive', 'Send'] as const) {
               await expect(actions.getByRole('button', { name: title, exact: true })).toBeVisible();
               await chooseDeskAction(page, title);
-              await expect(page.getByRole('region', { name: title, exact: true })).toBeVisible();
+              await expect(walletPage(page, title === 'Send' ? cameraTitle() : title)).toBeVisible();
               await expect(empty).toHaveText('No network is available for this wallet right now.');
               await noPicker();
               await expect(page.getByTestId('passkey-receive-card')).toHaveCount(0);
@@ -314,7 +317,7 @@ if (profile === 'lightning' || profile === 'spark') {
       expect(answer.networks, 'wallet-api answers `networks` (DFXswiss/wallet-api#233)').toBeTruthy();
       expect(Object.keys(answer.networks!).sort()).toEqual([...NETWORK_IDS].sort());
       // The Lightning row of the desk: the one Spark session is open.
-      await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+      await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
       const [passkey] = await device.passkeys();
       const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);
       if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the passkey of the wallet ${name}`);
@@ -506,7 +509,7 @@ if (profile === 'lightning' || profile === 'spark') {
           await logInAgain(page);
           const networks = ((await (await answer).json()) as { networks: Networks }).networks;
           expect(NETWORK_IDS.filter((key) => networks[key])).toEqual(['Bitcoin', on]);
-          await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+          await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
           // The list of unfinished sends was read after the change: the send of the network that is off is not offered.
           await expect
             .poll(

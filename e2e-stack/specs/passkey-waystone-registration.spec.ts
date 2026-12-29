@@ -329,7 +329,7 @@ test.describe('Passkey wallet: the stable Waystone address registers on the firs
           await page.getByRole('button', { name: 'Settings' }).click();
           const settings = page.getByRole('dialog', { name: 'Settings' });
           await expect(settings).toBeVisible();
-          await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(
+          await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(
             testSwitch('walletExpertMode') ? 1 : 0,
           );
           await page.keyboard.press('Escape');

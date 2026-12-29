@@ -86,10 +86,15 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       const settings = page.getByRole('button', { name: 'Settings' });
       await expect(settings).toBeVisible();
       const actions = page.getByRole('navigation', { name: 'Actions' });
-      // With the glass design (switch walletGlassDesign) the two actions also name the bank business they lead to.
-      const send = actions.getByRole('button', { name: /^Send( or sell)?$/ });
-      await expect(actions.getByRole('button', { name: /^Receive( or buy)?$/ })).toBeVisible();
-      await expect(send).toBeVisible();
+      const send = actions.getByRole('button', { name: 'Send', exact: true });
+      // The glass design (switch walletGlassDesign) welcomes a wallet without a balance and offers it no sale.
+      const glass = featureSwitch('walletGlassDesign');
+      if (glass) {
+        await expect(page.getByTestId('passkey-welcome')).toBeVisible({ timeout: left() });
+      } else {
+        await expect(actions.getByRole('button', { name: 'Receive', exact: true })).toBeVisible();
+        await expect(send).toBeVisible();
+      }
 
       // What went wrong on the page from Send on, for the message of a sale that does not open: answers of 4xx and 5xx
       // (method, path and the API's code, never a query or a body otherwise), loads that failed, and console errors,
@@ -138,14 +143,18 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       page.on('console', onConsole);
       const form = page.getByTestId('wallet-sell-form');
       try {
-        // Into the sale as a customer goes: Send, then "To bank" of the Send page or, with the glass design, "Sell" of
-        // the choice Send opens; either signs the wallet in at DFX and opens /wallet/sell.
-        await send.click();
-        const choice = page.getByRole('dialog', { name: 'Send', exact: true });
-        const toBank = page.getByRole('button', { name: 'To bank', exact: true });
-        await expect(choice.or(toBank).first()).toBeVisible({ timeout: 30_000 });
-        if (await choice.isVisible()) await choice.getByRole('button', { name: /^Sell / }).click();
-        else await toBank.click();
+        // Into the sale as a customer goes: Send, then "To bank" of the Send page, which signs the wallet in at DFX and
+        // opens /wallet/sell. In the glass design the page of the sale opens by its address inside the running app (a
+        // page load would open the wallet anew) and signs in itself.
+        if (glass) {
+          await page.evaluate(() => {
+            window.history.pushState({}, '', '/wallet/sell');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          });
+        } else {
+          await send.click();
+          await page.getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+        }
         // A wait that runs out (the page stays on its spinner, for example a DFX sign-in that never ends) names what
         // failed on the page as well, not only Playwright's timeout.
         const orNamed = (step: string) => (error: unknown) => {
@@ -191,7 +200,7 @@ test.describe('Passkey wallet: the sale for a new customer', () => {
       await expect(page.getByTestId('wallet-sell-limit')).toHaveText('More than your balance of 0 BTC');
       await expect(page.getByTestId('wallet-sell-primary')).toBeDisabled();
 
-      // Back leaves the sale for the page it came from (the Send page, or with the glass design the desk) and from
+      // Back leaves the sale for the page it came from (the Send page, or with the glass design the selection of Send) and from
       // there to the desk, where the next test of the run's wallet starts.
       await page.getByRole('region', { name: 'Sell' }).getByRole('button', { name: 'Back' }).first().click();
       const sendPage = page.getByRole('region', { name: 'Send' });

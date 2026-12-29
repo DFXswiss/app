@@ -3,7 +3,7 @@ import { apiGet, apiPut } from './api-client';
 import { loginAs } from './auth';
 import { queryRows, waitForRow } from './db';
 import { createBankAccount, ensurePersonalDataComplete, syntheticSwissIban, TEST_IBAN, trackRow } from './factories';
-import { backToDesk, bitcoinReceiveAddress, expectDesk, walletPage } from './passkey-wallet';
+import { backToDesk, expectDesk, glassOn, leaveBankPurchase, openBankPurchase, walletPage } from './passkey-wallet';
 import { switchOn } from './password-wallet';
 
 /**
@@ -106,14 +106,9 @@ export function exactBuyQuote(
     });
 }
 
-/**
- * Opens /wallet/buy from Receive (open already, `receive`) as a visitor does: Receive asks for the network first while
- * more than one family is on (bitcoinReceiveAddress picks Bitcoin), and Bank purchase stays off until then.
- */
+/** Opens /wallet/buy from the open Receive page as a visitor does (openBankPurchase). */
 export async function bankPurchaseFromReceive(page: Page): Promise<void> {
-  const receive = walletPage(page, 'Receive');
-  await bitcoinReceiveAddress(receive);
-  await receive.getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  await openBankPurchase(page);
   await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
 }
 
@@ -128,7 +123,9 @@ export async function deskAfterReload(page: Page): Promise<void> {
   await expect(settings.or(receive).first()).toBeVisible({ timeout: 30_000 });
   if (await receive.isVisible()) {
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeVisible({ timeout: 30_000 });
+    if (!glassOn()) {
+      await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeVisible({ timeout: 30_000 });
+    }
     await backToDesk(page, 'Receive');
   }
   await expectDesk(page);
@@ -350,8 +347,7 @@ export async function walletBuyCases(
   await expect(buy.getByTestId('wallet-buy-primary')).toBeDisabled();
   await expectVerificationFigures(page, answers.list);
   answers.stop();
-  await buy.getByRole('button', { name: 'Back' }).click();
-  await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+  await leaveBankPurchase(page, () => buy.getByRole('button', { name: 'Back' }).click());
   expect(exits, 'the wallet opens no page of the app').toEqual([]);
 
   await makeBuyReady(page, address, reopen);

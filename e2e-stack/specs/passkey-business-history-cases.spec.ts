@@ -94,10 +94,14 @@ import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   bitcoinReceiveAddress,
   expectDesk,
+  glassOn,
+  leaveBankPurchase,
   loginWallet,
+  openBankPurchase,
   openReceiveAddress,
   openSendAmount,
   reloadUntilShown,
+  sendContinue,
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
@@ -264,7 +268,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     // 15 000 sats either way.
     if (followAppSwitch('walletBtcAmount')) await amount.getByLabel('Amount (BTC)').fill('0.00015');
     else await amount.getByLabel('Amount (sats)').fill('15000');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await sendContinue(amount).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     // Until the sync service has read the addresses Send asked about, prepare answers 409 AccountSyncPending with Try
@@ -319,7 +323,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
     // The first DFX login of a buy links the DFX account, on the buy page walletTradePages selects.
     const ownPages = followTradePages();
-    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await openBankPurchase(page);
     await expectBuyOpen(page, ownPages);
     await expectLinked(calls, walletAccountId);
     if (!ownPages) {
@@ -332,8 +336,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
       );
       return;
     }
-    await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    await leaveBankPurchase(page, () => walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click());
 
     // Starting state of a tradable account (as passkey-wallet.spec.ts, "own buy and sell pages"): KYC, personal data,
     // a deposit limit and an IBAN of the account the wallet's sign-in opened; the reload starts the DFX session again.
@@ -354,16 +357,17 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
       await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
       // Receive asks for the family again while Spark is on as well. Bank purchase buys to the Bitcoin address.
       await bitcoinReceiveAddress(walletPage(page, 'Receive'));
-      await expect(walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' })).toBeVisible({
-        timeout: 30_000,
-      });
+      if (!glassOn()) {
+        await expect(walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' })).toBeVisible({
+          timeout: 30_000,
+        });
+      }
     });
 
     // The visitor's order: the quote, then the confirmation of the transfer.
     // The DEV build's switch walletBuyFlow decides the buy page: the wallet's own two steps (fixtures/wallet-buy.ts, as
     // passkey-wallet.spec.ts buys), or the earlier form with its payment information.
-    const openTile = () =>
-      walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    const openTile = () => openBankPurchase(page);
     const buy = walletPage(page, 'Buy');
     let leave: () => Promise<void>;
     if (followAppSwitch('walletBuyFlow')) {

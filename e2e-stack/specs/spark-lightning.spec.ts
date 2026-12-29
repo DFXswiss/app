@@ -57,7 +57,7 @@ import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { btc, BUSINESS_HISTORY_SWITCH, followAppSwitch, historyRegion } from './fixtures/business-history';
 import { allowHostedNames, HOSTED } from './fixtures/hosted-wallet';
 import { expectLightningAddressPage, recordOpenedUris, recordRequestsTo } from './fixtures/lightning-address-page';
-import { chooseDeskAction, expectDesk, loginWallet, reloadUntilShown } from './fixtures/passkey-wallet';
+import { chooseDeskAction, expectDesk, loginWallet, reloadUntilShown, sendAmountStep } from './fixtures/passkey-wallet';
 import {
   backToDesk,
   clearCamera,
@@ -80,6 +80,7 @@ import {
   scannedOffer,
   showOnCamera,
   sparkBalance,
+  sparkBalanceShown,
   sparkBrowserArgs,
   sparkConfig,
   sparkLookupsOn,
@@ -318,7 +319,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     expect(flat(await label.innerText())).toBe(
       'Bitcoin (on-chain) This payment goes to the Bitcoin network, not over Lightning.',
     );
-    await expect(page.getByTestId('passkey-send-amount')).toBeVisible();
+    await expect(sendAmountStep(page)).toBeVisible();
     expect(await sparkSendsSince(a.accountId, sendsBefore)).toHaveLength(3);
     await backToDesk(page);
   });
@@ -403,7 +404,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await page.getByRole('button', { name: 'Create wallet' }).click();
     const { accountId } = (await (await registered).json()) as { accountId: string };
     await expectDesk(page);
-    await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
     await receiveFromFaucet(page, 10_000);
 
     const invoice = await invoiceOfR(1_000, 'e-mail account');
@@ -634,7 +635,7 @@ test.describe('Lightning of the passkey wallet on the Spark simulator of the DEV
     await page.getByLabel('Wallet name').fill('Lightning address e-mail');
     await page.getByRole('button', { name: 'Create wallet' }).click();
     await expectDesk(page);
-    await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+    await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
     await expectOwnLightningAddressQr(page);
   });
 });

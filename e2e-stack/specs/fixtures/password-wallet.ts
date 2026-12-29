@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
+  blockStep,
   expectDesk,
   installPrfAuthenticator,
   openSettingsGroup,
@@ -10,6 +11,8 @@ import {
   showChoice,
   SIGN_IN,
   type VirtualPasskeyDevice,
+  exitEntry,
+  wordsEntry,
 } from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
 
@@ -457,9 +460,12 @@ export async function openSettingsEntry(
   await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name }).click();
 }
 
-/** Settings › Danger zone › Block passkey: opens the block dialog of the passkey. */
-export async function openBlockPasskey(page: Page): Promise<void> {
+/** Settings › Danger zone › Block passkey: opens the block step of the passkey (a page in the glass design). */
+export async function openBlockPasskey(page: Page): Promise<Locator> {
   await openSettingsEntry(page, 'Danger zone', 'Block passkey');
+  const step = blockStep(page);
+  await expect(step).toBeVisible();
+  return step;
 }
 
 /**
@@ -474,10 +480,8 @@ export async function expectPasswordSettings(page: Page): Promise<void> {
   await openSettingsSection(page, 'Security');
   await expect(settings.getByRole('button', { name: 'Change password' })).toBeVisible();
   await openSettingsSection(page, 'Export');
-  await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
-  await expect(settings.getByRole('button', { name: /^Open your wallet outside DFX/ })).toHaveCount(
-    switchOn('walletExit') ? 1 : 0,
-  );
+  await expect(settings.getByRole('button', { name: wordsEntry() })).toBeVisible();
+  await expect(settings.getByRole('button', { name: exitEntry() })).toHaveCount(switchOn('walletExit') ? 1 : 0);
   await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(
     switchOn('walletManagement') ? 1 : 0,
   );

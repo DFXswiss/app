@@ -20,6 +20,7 @@ import {
   backToDesk,
   chooseDeskAction,
   installPrfAuthenticator,
+  leaveBankPurchase,
   openReceiveAddress,
   openWallet,
   registerWallet,
@@ -58,8 +59,7 @@ test.describe('Passkey wallet: own bank purchase while buying is paused', () => 
     // The first visit of the buy page signs the wallet in to DFX, which opens its account.
     await openTile();
     await waitForRow(`SELECT id FROM "user" WHERE address = $1`, [address], 60_000);
-    await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    await leaveBankPurchase(page, () => walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click());
     await backToDesk(page, 'Receive');
     await makeBuyReady(page, address, async () => {
       await page.reload();

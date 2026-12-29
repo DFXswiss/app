@@ -63,19 +63,22 @@ import { runSwitchSet, testSwitch } from './fixtures/feature-switches';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { recordRequests } from './fixtures/switch-off';
 import {
-  chooseDeskAction,
+  backToAmount,
   backToDesk,
+  cameraTitle,
   expectDesk,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSellFromDesk,
   openSendAmount,
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  sendContinue,
   walletPage,
   type VirtualPasskeyDevice,
 } from './fixtures/passkey-wallet';
-import { amountInSats, cancelOn, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
+import { cancelOn, fillSats, OUTGOING_ROUTES } from './fixtures/passkey-send-flow';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
@@ -196,8 +199,8 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: BuildPage
 async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
   const { page } = wallet;
   const amount = await openSendAmount(page, destination, wallet.env);
-  await (await amountInSats(amount)).fill('15000');
-  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await fillSats(amount, 15_000);
+  await sendContinue(amount).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
   const prepareError = page.getByTestId('passkey-send-review-error');
@@ -220,10 +223,9 @@ const confirmButton = (page: Page) =>
  * page's Back there to the start of Send, and its Back to the desk.
  */
 async function leaveFailedSend(page: Page): Promise<void> {
-  await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.getByTestId('passkey-send-amount')).toBeVisible({ timeout: 30_000 });
+  await backToAmount(page, page.getByTestId('passkey-send-review'));
   await page.getByRole('button', { name: 'Back', exact: true }).first().click();
-  await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+  await expect(walletPage(page, cameraTitle()).getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
     timeout: 30_000,
   });
   await backToDesk(page, 'Send');
@@ -300,8 +302,7 @@ async function closeCancel(page: Page): Promise<void> {
  * hands off to the app's own sell page, outside the wallet: this proves that and answers undefined.
  */
 async function openSale(page: Page, wallet: Wallet): Promise<string | undefined> {
-  await chooseDeskAction(page, 'Send');
-  await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+  await openSellFromDesk(page);
   if (!followSwitch('walletTradePages')) {
     await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/sell');
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 60_000 });

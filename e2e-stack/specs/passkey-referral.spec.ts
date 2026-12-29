@@ -35,6 +35,7 @@ import { followSwitch } from './fixtures/follow-switch';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  closeReopenedSettings,
   expectNoSettingsEntry,
   installPrfAuthenticator,
   openWallet,
@@ -73,10 +74,11 @@ async function openReferral(page: Page) {
   return referral;
 }
 
-// Back returns to the wallet, as from DFX Ultra.
+// Back returns to the wallet, as from DFX Ultra; the glass design opens the settings again, which are closed.
 async function leaveReferral(page: Page): Promise<void> {
   await walletPage(page, 'Recommendations').getByRole('button', { name: 'Back' }).click();
   await expect(page).toHaveURL(/\/wallet(\?|$)/);
+  await closeReopenedSettings(page);
 }
 
 // The DFX account the wallet signed in to: the account and user of its DFX session token.

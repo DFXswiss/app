@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { runSwitchSet } from './feature-switches';
-import { backToDesk, chooseDeskAction, walletPage } from './passkey-wallet';
+import { backToDesk, chooseDeskAction, glassOn, walletPage } from './passkey-wallet';
 
 /**
  * Whether the loc app (http://localhost:3001) of this run serves the regtest chain of the harness on Receive and Send.
@@ -25,7 +25,10 @@ export async function followLocChain(page: Page): Promise<boolean> {
     { timeout: 60_000 },
   );
   await expect(receive.getByTestId('passkey-receive-address')).toHaveCount(0);
-  await expect(receive.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
+  // The glass design has no bank purchase on this page.
+  const purchase = receive.getByRole('button', { name: 'Bank purchase' });
+  if (glassOn()) await expect(purchase).toHaveCount(0);
+  else await expect(purchase).toBeDisabled();
   await backToDesk(page, 'Receive');
   return false;
 }

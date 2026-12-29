@@ -5,11 +5,13 @@ import { registerPasswordWallet } from './password-wallet';
 import {
   backToDesk,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
   registerWallet,
   reloadUntilShown,
+  sendContinue,
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
@@ -124,6 +126,21 @@ export async function fillAmount(step: Locator, sats: number): Promise<string> {
 }
 
 /**
+ * Types whole `sats` on the amount step: with the unit chip in sats (amountInSats), in the glass design, which offers BTC
+ * and the display currency but no sats, as fillAmount does. Returns the amount as review and result write it.
+ */
+export async function fillSats(step: Locator, sats: number): Promise<string> {
+  if (glassOn()) return fillAmount(step, sats);
+  await (await amountInSats(step)).fill(String(sats));
+  return `${sats} sats`;
+}
+
+/** The choice of the unit on the form of Send in the glass design: a button of BTC and of the display currency. */
+export function unitButton(step: Locator, unit: string): Locator {
+  return step.getByTestId('passkey-send-unit').getByRole('button', { name: unit, exact: true });
+}
+
+/**
  * Switch `walletBtcAmount` off: the amount step has no unit chip and no BTC field, only the amount in sats. Opens the
  * amount step and proves it. The cases of the switch call it in its off position and end there.
  */
@@ -132,6 +149,7 @@ export async function expectNoBtcAmount(page: Page, destination: string): Promis
   await expect(step.getByLabel('Amount (sats)', { exact: true })).toBeVisible();
   await expect(step.getByLabel('Amount (BTC)', { exact: true })).toHaveCount(0);
   await expect(step.locator('button.passkey-amount-unit')).toHaveCount(0);
+  await expect(unitButton(step, 'BTC')).toHaveCount(0);
 }
 
 /**
@@ -140,6 +158,8 @@ export async function expectNoBtcAmount(page: Page, destination: string): Promis
  * of the same name of wallet-api and proves in either off position that a passkey without PRF holds no wallet.
  */
 export { passwordWalletOn } from './password-wallet';
+
+export { reviewFeeSats } from './passkey-wallet';
 
 export type FeeRates = { fast: number; normal: number };
 
@@ -179,10 +199,17 @@ export async function customBounds(review: Locator): Promise<{ min: number; max:
  * Taps the unit chip of the amount step until the amount field is the one labelled `label` (for example
  * 'Amount (BTC)', 'Amount (sats)', 'Betrag (BTC)'). With walletFiatAmount (and walletFiatValues) the chip goes BTC,
  * sats, then the display currencies wallet-api has a price for, then BTC again; without it BTC and sats only. A switch
- * keeps the sats the text names.
+ * keeps the sats the text names. In the glass design the unit in brackets is a button of its own (unitButton).
  */
 export async function switchAmountUnit(step: Locator, label: string): Promise<Locator> {
   const field = step.getByLabel(label, { exact: true });
+  if (glassOn()) {
+    const button = unitButton(step, /\((.+)\)$/.exec(label)?.[1] ?? '');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(field).toBeVisible();
+    return field;
+  }
   // At most two taps back to BTC while the chip offers no display currency.
   const taps = followAppSwitch('walletFiatAmount') && followAppSwitch('walletFiatValues') ? 8 : 2;
   for (let tap = 0; tap < taps && (await field.count()) === 0; tap += 1) {
@@ -364,13 +391,13 @@ export async function reviewPayment(
 ): Promise<Locator> {
   const step = await openSendAmount(page, destination, ENV);
   await fillAmount(step, sats);
-  await step.getByRole('button', { name: 'Continue', exact: true }).click();
+  await sendContinue(step).click();
   return preparedReview(page, accountId);
 }
 
 /**
  * Switches the amount step to sats: with walletBtcAmount the chip «BTC, switch to sats»; without it the step is in sats
- * already and has no chip. Returns the sats field.
+ * already and has no chip. Returns the sats field. The glass design has none with walletBtcAmount on (fillSats).
  */
 export async function amountInSats(step: Locator): Promise<Locator> {
   if (followAppSwitch('walletBtcAmount')) {
@@ -450,14 +477,6 @@ export function listValue(scope: Locator, label: string): Locator {
     .locator('dl > div')
     .filter({ has: scope.page().locator('dt', { hasText: label }) })
     .locator('dd');
-}
-
-/** The whole sats of «Network fee» on the review. */
-export async function reviewFeeSats(review: Locator): Promise<number> {
-  const text = (await listValue(review, 'Network fee').textContent()) ?? '';
-  const fee = Number(/(\d+) sats/.exec(text)?.[1]);
-  expect(Number.isInteger(fee) && fee > 0, `network fee ${text}`).toBe(true);
-  return fee;
 }
 
 /** Confirm and send on the review, then «Payment sent». Returns the done step. */

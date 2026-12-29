@@ -47,6 +47,7 @@ import {
   registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
+  sendContinue,
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
@@ -235,9 +236,9 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
 
       // A payment of 15 000 sats from the desk, as passkey-transaction-confirmation.spec.ts sends one on this build.
       const amount = await openSendAmount(page, await receiverAddress(), 'locstg');
-      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-      await amount.getByLabel('Amount (sats)').fill('15000');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      // test.json has walletBtcAmount on: the amount step opens in BTC.
+      await amount.getByLabel('Amount (BTC)').fill('0.00015');
+      await sendContinue(amount).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
       const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
       const prepareError = page.getByTestId('passkey-send-review-error');

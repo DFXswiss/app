@@ -15,7 +15,7 @@ import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import type { Browser, BrowserContext, Page } from '@playwright/test';
+import type { Browser, BrowserContext, Locator, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import QRCode from 'qrcode';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED, HOSTED_RESOLVER_ARGS } from './hosted-wallet';
@@ -23,6 +23,7 @@ import { isolateFromExternalHosts } from './index';
 import {
   chooseDeskAction,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   registerWallet,
   SIGN_IN,
@@ -232,7 +233,7 @@ export async function newSparkWallet(browser: Browser, name: string): Promise<Sp
   const device = await installPrfAuthenticator(page);
   await openSparkWallet(page);
   await registerWallet(page, name);
-  await expect(page.getByTestId('passkey-spark-sats').first()).toBeVisible({ timeout: 120_000 });
+  await expect(sparkBalanceShown(page)).toBeVisible({ timeout: 120_000 });
   const [passkey] = await device.passkeys();
   const account = await walletAccountOfCredential(passkey.credentialId, SPARK_ENV);
   if (!account) throw new Error(`wallet-api ${SPARK_ENV} keeps no account for the passkey of the wallet ${name}`);
@@ -253,8 +254,18 @@ export function keepWalletAwake(page: Page): () => void {
   return () => clearInterval(timer);
 }
 
-/** The sats of the Lightning row of the desk. */
+/**
+ * The Lightning balance on the desk: its row or, in the glass design, the welcome view. That view shows only once the desk
+ * knows that the wallet holds nothing, its Lightning balance included.
+ */
+export function sparkBalanceShown(page: Page): Locator {
+  const row = page.getByTestId('passkey-spark-sats').first();
+  return glassOn() ? row.or(page.getByTestId('passkey-welcome')).first() : row;
+}
+
+/** The sats of the Lightning row of the desk; none on the welcome view of an empty wallet (sparkBalanceShown). */
 export async function sparkBalance(page: Page): Promise<number> {
+  if (glassOn() && (await page.getByTestId('passkey-welcome').isVisible())) return 0;
   return digits(await page.getByTestId('passkey-spark-sats').first().textContent());
 }
 
@@ -263,7 +274,7 @@ export async function sparkBalance(page: Page): Promise<number> {
  * desk has that row: on another page this fails by its name after 30 s, instead of a poll that never reads a value.
  */
 export async function expectSparkBalance(page: Page, expected: number, timeout = 180_000): Promise<void> {
-  await expect(page.getByTestId('passkey-spark-sats').first(), 'the desk shows the Lightning balance').toBeVisible({
+  await expect(sparkBalanceShown(page), 'the desk shows the Lightning balance').toBeVisible({
     timeout: 30_000,
   });
   await expect.poll(() => sparkBalance(page), { timeout, intervals: [1_000] }).toBe(expected);
@@ -439,6 +450,7 @@ export async function backToDesk(page: Page): Promise<void> {
       if (
         await page
           .getByRole('button', { name: /^Send( or sell)?$/ })
+          .or(page.getByTestId('passkey-welcome'))
           .isVisible()
           .catch(() => false)
       )

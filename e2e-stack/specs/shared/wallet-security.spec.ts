@@ -49,6 +49,89 @@ async function openGroup(sheet: Locator, group: 'Security' | 'Export' | 'Danger 
 }
 
 /**
+ * The step an entry of the settings opened, named by its heading: a page of its own in the glass design (switch
+ * walletGlassDesign, `glass`), a dialog over the settings without it (`sheet`).
+ */
+function settingsStep(page: Page, glass: string, sheet: string): Locator {
+  return featureSwitch('walletGlassDesign')
+    ? page.getByRole('region', { name: glass, exact: true })
+    : page.getByRole('dialog', { name: sheet, exact: true });
+}
+
+/** After a page the settings opened was left: the glass design opens the settings again, which are closed; the desk. */
+async function backOnDesk(page: Page): Promise<void> {
+  if (featureSwitch('walletGlassDesign')) {
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+  }
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+}
+
+/** Leaves such a step (settingsStep) without an action: Back of the page in the glass design, else closeSheet. */
+async function leaveStep(page: Page, step: Locator): Promise<void> {
+  if (!featureSwitch('walletGlassDesign')) return closeSheet(page, step);
+  await step.getByRole('button', { name: 'Back', exact: true }).first().click();
+  await expect(step).toHaveCount(0);
+  await backOnDesk(page);
+}
+
+/**
+ * Settings › Export › Export recovery phrase: confirms every point (five in the glass design, six without it), without
+ * which the words cannot be asked for, and shows the words; in the glass design they lie under a cover until it is tapped.
+ * Returns the step, whose 12 words the caller counts.
+ */
+async function openWords(page: Page): Promise<Locator> {
+  const glass = featureSwitch('walletGlassDesign');
+  const settings = await openSettings(page);
+  await openGroup(settings, 'Export');
+  await settings.getByRole('button', { name: glass ? 'Recovery words' : 'Export recovery phrase' }).click();
+  const step = settingsStep(page, 'Recovery words', 'Export recovery phrase');
+  const show = step.getByRole('button', { name: glass ? 'Show words' : 'Show recovery phrase', exact: true });
+  const warnings = step.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
+  await expect(warnings).toHaveCount(glass ? 5 : 6);
+  for (const box of await warnings.all()) {
+    await expect(show).toBeDisabled();
+    await box.check();
+  }
+  await expect(show).toBeEnabled();
+  // The passkey confirms the export on the device; wallet-api is not asked.
+  await show.click();
+  return step;
+}
+
+/** The items of the 12 words of the step openWords opened: in the glass design they show only after a tap on their cover. */
+async function shownWords(step: Locator): Promise<Locator> {
+  const items = step.getByTestId('passkey-recovery-words').getByRole('listitem');
+  if (featureSwitch('walletGlassDesign')) {
+    const cover = step.getByRole('button', { name: 'Tap to show' });
+    await expect(cover).toBeVisible({ timeout: 30_000 });
+    await expect(items).toHaveCount(0);
+    await cover.click();
+  }
+  await expect(items).toHaveCount(12, { timeout: 30_000 });
+  return items;
+}
+
+/**
+ * Hides the words again: Done, and where it does not show (yet) the way back of the step. Then the settings behind it, or
+ * in the glass design the settings that open again, are closed: the desk.
+ */
+async function leaveWords(page: Page, step: Locator): Promise<void> {
+  const done = step.getByRole('button', { name: 'Done', exact: true });
+  if (await done.isVisible()) await done.click();
+  else if (featureSwitch('walletGlassDesign')) {
+    await step.getByRole('button', { name: 'Back', exact: true }).first().click();
+  } else await page.keyboard.press('Escape');
+  await expect(step).toHaveCount(0);
+  if (featureSwitch('walletGlassDesign')) return backOnDesk(page);
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  if (await settings.isVisible()) await closeSheet(page, settings);
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+}
+
+/**
  * Closes the sheet shown with its own Close where it has one (the imported wallets keep their sheet on Escape), else
  * with Escape, the way back of a sheet: the desk again.
  */
@@ -87,34 +170,14 @@ test.describe('DFX Web Wallet: security and export', () => {
     },
     async ({ runWallet }) => {
       const { page } = runWallet;
-      const settings = await openSettings(page);
-      await openGroup(settings, 'Export');
-      await settings.getByRole('button', { name: 'Export recovery phrase' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Export recovery phrase' });
-      const show = sheet.getByRole('button', { name: 'Show recovery phrase' });
-      const warnings = sheet.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-      await expect(warnings).toHaveCount(6);
-      await expect(show).toBeDisabled();
-      for (const box of await warnings.all()) await box.check();
-      await expect(show).toBeEnabled();
-      // The passkey confirms the export on the device; the words are counted, never read out. They are hidden again
-      // right after the count, also when it fails, so no later step and no screenshot of a failure shows them.
-      await show.click();
+      const step = await openWords(page);
+      // The words are counted, never read out. They are hidden again right after the count, also when it fails, so no
+      // later step and no screenshot of a failure shows them.
       try {
-        await expect(sheet.getByTestId('passkey-recovery-words').getByRole('listitem')).toHaveCount(12, {
-          timeout: 30_000,
-        });
+        await shownWords(step);
       } finally {
-        const done = sheet.getByRole('button', { name: 'Done', exact: true });
-        if (await done.isVisible()) await done.click();
-        else await page.keyboard.press('Escape');
+        await leaveWords(page, step);
       }
-      await expect(sheet).toHaveCount(0);
-      // Done closes the words; the settings behind them close with closeSheet.
-      if (await page.getByRole('dialog', { name: 'Settings' }).isVisible()) {
-        await closeSheet(page, page.getByRole('dialog', { name: 'Settings' }));
-      }
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     },
   );
 
@@ -128,22 +191,14 @@ test.describe('DFX Web Wallet: security and export', () => {
     },
     async ({ runWallet }) => {
       const { page } = runWallet;
-      const settings = await openSettings(page);
-      await openGroup(settings, 'Export');
-      await settings.getByRole('button', { name: 'Export recovery phrase' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Export recovery phrase' });
-      for (const box of await sheet.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
-        await box.check();
-      }
-      await sheet.getByRole('button', { name: 'Show recovery phrase' }).click();
+      const sheet = await openWords(page);
       // The check runs in the page alone (passkey-words-sheet.tsx: pickRecoveryChallenge, recoveryWordOptions and
       // checkRecoveryWord of @dfx.swiss/wallet; "nothing is stored or sent"). The words are read into memory only to
       // answer: no assertion, message, annotation or locator names a word, no action resolves a choice in the test's
       // process (choose clicks it by its place in the page), and the sheet is closed in every case, so no later step
       // shows them.
       try {
-        const items = sheet.getByTestId('passkey-recovery-words').getByRole('listitem');
-        await expect(items).toHaveCount(12, { timeout: 30_000 });
+        const items = await shownWords(sheet);
         // Each item is its number, then its word.
         const words = (await items.allInnerTexts()).map((text) => text.trim().split(/\s+/).pop() ?? '');
         expect(
@@ -183,15 +238,8 @@ test.describe('DFX Web Wallet: security and export', () => {
           'You found every word, but not all at the first try. Correct those words on your paper.',
         );
       } finally {
-        const done = sheet.getByRole('button', { name: 'Done', exact: true });
-        if (await done.isVisible()) await done.click();
-        else await page.keyboard.press('Escape');
+        await leaveWords(page, sheet);
       }
-      await expect(sheet).toHaveCount(0);
-      if (await page.getByRole('dialog', { name: 'Settings' }).isVisible()) {
-        await closeSheet(page, page.getByRole('dialog', { name: 'Settings' }));
-      }
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
     },
   );
 
@@ -208,17 +256,25 @@ test.describe('DFX Web Wallet: security and export', () => {
       const { page } = runWallet;
       const settings = await openSettings(page);
       await openGroup(settings, 'Export');
-      await settings.getByRole('button', { name: /^Open your wallet outside DFX/ }).click();
-      const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
-      await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
-        'href',
-        /^https:\/\/docs\.dfx\.swiss\//,
-      );
+      const glass = featureSwitch('walletGlassDesign');
+      await settings
+        .getByRole('button', { name: glass ? /^Open in another app/ : /^Open your wallet outside DFX/ })
+        .click();
+      const sheet = settingsStep(page, 'Open in another app', 'Open your wallet outside DFX');
+      await expect(
+        sheet.getByRole('link', { name: glass ? 'Open the guide' : 'Read the step-by-step guide' }),
+      ).toHaveAttribute('href', /^https:\/\/docs\.dfx\.swiss\//);
+      // The page of the glass design holds the data in two folds, which start closed.
+      if (glass) {
+        for (const fold of [/^Technical details/, /^Only view the balance/]) {
+          await sheet.getByRole('button', { name: fold }).click();
+        }
+      }
       await expect(sheet.getByTestId('passkey-exit-restore')).toContainText('Native SegWit (BIP84)');
       // The account key: xpub on Bitcoin mainnet (dev), tpub on the stack's regtest (ci).
       await expect(sheet.getByTestId('passkey-exit-xpub')).toHaveText(/^\s*[xt]pub/);
       await expect(sheet.getByTestId('passkey-exit-qr')).toBeVisible();
-      await closeSheet(page, sheet);
+      await leaveStep(page, sheet);
     },
   );
 
@@ -235,19 +291,22 @@ test.describe('DFX Web Wallet: security and export', () => {
       const settings = await openSettings(page);
       await openGroup(settings, 'Danger zone');
       await settings.getByRole('button', { name: 'Block passkey' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Block passkey' });
+      const sheet = settingsStep(page, 'Block passkey', 'Block passkey');
       const warning = 'This passkey will no longer open the wallet. This cannot be undone.';
       await expect(sheet.getByText(warning)).toBeVisible();
       // The run's wallet has one passkey: with the switch lastPasskeyWarning the sheet says what remains afterwards.
       if (featureSwitch('lastPasskeyWarning')) await expect(sheet.getByTestId('passkey-revoke-last')).toBeVisible();
-      const block = sheet.getByRole('button', { name: 'Block', exact: true });
+      const block = sheet.getByRole('button', {
+        name: featureSwitch('walletGlassDesign') ? 'Block passkey' : 'Block',
+        exact: true,
+      });
       await expect(block).toBeDisabled();
       await sheet.getByLabel('I understand that this cannot be undone.').check();
       // Block waits for the check of the imported wallets; it is never pressed.
       await expect(block).toBeEnabled({ timeout: 30_000 });
       await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
       await expect(sheet).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+      await backOnDesk(page);
     },
   );
 
@@ -309,7 +368,7 @@ test.describe('DFX Web Wallet: security and export', () => {
         test.skip(true, "this environment's wallet-api offers no wallet management for this wallet");
       }
       await manage.click();
-      const sheet = page.getByRole('dialog', { name: 'Wallets' });
+      const sheet = settingsStep(page, 'Wallets', 'Wallets');
       // The sheet shows the list once wallet-api answered GET /v1/wallet/wallets; for the run's wallet it holds the
       // wallet of its passkey. A refused read shows an alert with Try again and no list (passkey-wallets-sheet.tsx).
       const list = sheet.getByRole('list', { name: 'Wallets' });
@@ -320,7 +379,7 @@ test.describe('DFX Web Wallet: security and export', () => {
         // stack's `loc` wallet-api), and the sheet says so: the designed behaviour, checked, then the reason.
         await expect(refused).toHaveText('Further wallets are not available yet.');
         await expect(list).toHaveCount(0);
-        await closeSheet(page, sheet);
+        await leaveStep(page, sheet);
         test.skip(true, "this environment's wallet-api has walletManagement off: it lists no further wallets");
       }
       if (await refused.isVisible()) {
@@ -328,7 +387,7 @@ test.describe('DFX Web Wallet: security and export', () => {
       }
       await expect(list.getByRole('listitem')).not.toHaveCount(0);
       await expect(sheet.getByRole('button', { name: 'Add wallet', exact: true })).toBeEnabled();
-      await closeSheet(page, sheet);
+      await leaveStep(page, sheet);
     },
   );
 
@@ -368,6 +427,7 @@ test.describe('DFX Web Wallet: security and export', () => {
       const missing = page.getByText('Hardware wallets are not available in this version of the wallet yet.');
       if (await missing.isVisible()) {
         await page.getByRole('button', { name: 'Back' }).first().click();
+        await backOnDesk(page);
         test.skip(true, "this version's wallet client has no calls for hardware wallets");
       }
       const devices = page.getByRole('group', { name: 'Devices' });
@@ -380,6 +440,7 @@ test.describe('DFX Web Wallet: security and export', () => {
       const body = (await answer.json().catch(() => null)) as { code?: unknown; error?: unknown } | null;
       if (body !== null && (body.code === 'WalletFeatureDisabled' || body.error === 'WalletFeatureDisabled')) {
         await page.getByRole('button', { name: 'Back' }).first().click();
+        await backOnDesk(page);
         test.skip(
           true,
           "this environment's wallet-api answers WalletFeatureDisabled: it keeps no hardware wallet accounts",
@@ -390,7 +451,7 @@ test.describe('DFX Web Wallet: security and export', () => {
         0,
       );
       await page.getByRole('button', { name: 'Back' }).first().click();
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+      await backOnDesk(page);
     },
   );
 
@@ -426,7 +487,7 @@ test.describe('DFX Web Wallet: security and export', () => {
       await ultra.getByRole('button', { name: 'Back' }).click();
       await expect(intro).toBeVisible();
       await ultra.getByRole('button', { name: 'Back' }).click();
-      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+      await backOnDesk(page);
     },
   );
 });

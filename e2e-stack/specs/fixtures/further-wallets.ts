@@ -1,11 +1,14 @@
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Locator, type Page, type Request } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
 import { followSwitch, followWalletApiFeature } from './follow-switch';
 import {
   expectNoSettingsEntry,
+  glassOn,
   installPrfAuthenticator,
+  leaveSettingsStep,
   registerPasswordWallet,
   registerWallet,
+  settingsStep,
 } from './passkey-wallet';
 import { expectWalletApiSideOff } from './switch-off';
 import { waitFor, walletAccountOfCredential, walletApiFeatures, walletDb } from './wallet-api';
@@ -97,17 +100,116 @@ export function requestsTo(sent: readonly string[], path: string): string[] {
     });
 }
 
+/**
+ * A step of the further wallets by its heading ('Wallets', 'Add wallet', 'Remove wallet', …): a page of its own in the
+ * glass design, a dialog without it.
+ */
+export function walletsStep(page: Page, title: string): Locator {
+  return settingsStep(page, title);
+}
+
 /** Settings › Manage wallets: the list of the account's wallets. */
 export async function openWallets(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: /^Manage wallets/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Wallets' })).toBeVisible();
+  await expect(walletsStep(page, 'Wallets')).toBeVisible();
   await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
 }
 
-/** Add wallet in the open step of the sheet, then the list again. */
+/** From the list of the wallets back to the desk with its own way back (leaveSettingsStep). */
+export async function leaveWallets(page: Page): Promise<void> {
+  await leaveSettingsStep(page, walletsStep(page, 'Wallets'));
+}
+
+/** The kinds of Add wallet, each with its row in the list behind «Choose type» (without the glass design). */
+const KIND_ROWS = {
+  'Recovery words': /12, 15, 18, 21 or 24 recovery words/,
+  'Private key': /^Private key/,
+  'Extended public key': /^Extended public key/,
+  Descriptor: /output descriptor/,
+  Addresses: /^Addresses/,
+} as const;
+
+export type WalletKind = keyof typeof KIND_ROWS;
+
+/** From the list to the kinds of Add wallet: the glass design lists them on its page, else they are behind «Choose type». */
+export async function openKinds(page: Page): Promise<Locator> {
+  await walletsStep(page, 'Wallets').getByRole('button', { name: 'Add wallet' }).click();
+  const step = walletsStep(page, 'Add wallet');
+  if (!glassOn()) await step.getByRole('button', { name: 'Choose type' }).click();
+  return step;
+}
+
+/** Opens the fields of a kind in the list of kinds (openKinds). The glass design names the access each kind gives. */
+export async function chooseKind(step: Locator, kind: WalletKind): Promise<void> {
+  const access = kind === 'Recovery words' || kind === 'Private key' ? 'Full access' : 'Watch-only';
+  const name = glassOn() ? new RegExp(`^${kind}\\s*${access}$`) : KIND_ROWS[kind];
+  await step.getByRole('button', { name }).click();
+}
+
+/** The confirmation of what the app recognised: the kind and its mark ('Watch-only' or 'Can send'). */
+export async function expectRecognised(
+  step: Locator,
+  kind: WalletKind,
+  mark: 'Watch-only' | 'Can send',
+  timeout = 30_000,
+): Promise<void> {
+  if (glassOn()) {
+    const row = step.getByTestId('passkey-wallet-recognised');
+    await expect(row).toContainText(`Recognised · ${mark}`, { timeout });
+    await expect(row.getByText(kind, { exact: true })).toBeVisible();
+    return;
+  }
+  await expect(step.getByText('Recognised')).toBeVisible({ timeout });
+  await expect(step.getByText(kind, { exact: true })).toBeVisible();
+  await expect(step.getByText(mark, { exact: true })).toBeVisible();
+}
+
+/** The field of Add wallet for any wallet, in the open step; the glass design opens it as a page of its own. */
+async function anyWalletField(step: Locator): Promise<Locator> {
+  const field = step.getByLabel(glassOn() ? 'Words, key or address' : 'Address, key, descriptor or recovery words');
+  if (!glassOn() || (await field.count()) === 0) {
+    await step.getByRole('button', { name: glassOn() ? /^Enter / : 'Enter' }).click();
+  }
+  return field;
+}
+
+/**
+ * Add wallet › Enter, the text as the visitor types it, Continue. The glass design recognises the text while it is typed
+ * and leads on only once it is recognised.
+ */
+export async function enterWallet(step: Locator, text: string): Promise<void> {
+  const field = await anyWalletField(step);
+  const proceed = step.getByRole('button', { name: 'Continue' });
+  if (glassOn()) {
+    await expect(proceed).toBeDisabled();
+    await field.fill(text);
+    await expect(step.getByTestId('passkey-wallet-recognised')).toContainText('Recognised');
+  } else await field.fill(text);
+  await proceed.click();
+}
+
+/**
+ * Add wallet › Enter with a text the device refuses with `sentence`. The glass design says so when the field is left and
+ * never leads on; without it Continue asks and stays on the field.
+ */
+export async function enterRefused(step: Locator, text: string, sentence: string): Promise<void> {
+  const field = await anyWalletField(step);
+  const proceed = step.getByRole('button', { name: 'Continue' });
+  await field.fill(text);
+  if (glassOn()) {
+    await expect(proceed).toBeDisabled();
+    await field.blur();
+  } else await proceed.click();
+  await expect(step.getByRole('alert')).toHaveText(sentence);
+  if (!glassOn()) return;
+  await expect(proceed).toBeDisabled();
+  await expect(step.getByTestId('passkey-wallet-recognised')).toHaveCount(0);
+}
+
+/** Add wallet in the open step, then the list again. */
 export async function submitAdd(page: Page): Promise<void> {
-  await page.getByRole('dialog', { name: 'Add wallet' }).getByRole('button', { name: 'Add wallet' }).click();
+  await walletsStep(page, 'Add wallet').getByRole('button', { name: 'Add wallet' }).click();
   await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
 }
 

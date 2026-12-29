@@ -116,6 +116,7 @@ test.describe('DFX Web Wallet: settings', () => {
       await expect(sheet.getByText('Unlocked', { exact: true })).toBeVisible();
       await expect(sheet.getByRole('heading', { name: 'Display' })).toBeVisible();
       await expect(sheet.getByRole('group', { name: 'Currency' })).toBeVisible();
+      const words = featureSwitch('walletGlassDesign') ? 'Recovery words' : 'Export recovery phrase';
       // Export and the danger zone start closed on every opening.
       const exportGroup = sheet.getByRole('button', { name: 'Export', exact: true });
       await expect(exportGroup).toHaveAttribute('aria-expanded', 'false');
@@ -123,9 +124,9 @@ test.describe('DFX Web Wallet: settings', () => {
         'aria-expanded',
         'false',
       );
-      await expect(sheet.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+      await expect(sheet.getByRole('button', { name: words })).toHaveCount(0);
       await exportGroup.click();
-      await expect(sheet.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
+      await expect(sheet.getByRole('button', { name: words })).toBeVisible();
       await expect(sheet.getByRole('button', { name: 'Sign out' })).toBeVisible();
       await closeSettings(page, sheet);
     },
@@ -201,6 +202,27 @@ test.describe('DFX Web Wallet: settings', () => {
       if ((await expert.getByTestId('passkey-settings-expert-unavailable').count()) > 0) {
         await closeSettings(page, sheet);
         test.skip(true, "this environment's wallet-api cannot store Expert mode for this wallet");
+      }
+      if (featureSwitch('walletGlassDesign')) {
+        // The glass design has one switch in place of the two buttons. A new wallet starts without Expert mode.
+        const toggle = expert.getByRole('switch', { name: 'Expert mode' });
+        await expect(toggle).toHaveAttribute('aria-checked', 'false');
+        await expect(toggle).toBeEnabled();
+        await toggle.click();
+        const choice = expert.getByRole('group', { name: 'Network' });
+        await expect(toggle).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
+        await expect(choice.getByRole('button', { name: 'Mainnet', exact: true })).toHaveAttribute(
+          'aria-pressed',
+          'true',
+        );
+        await expect(choice.getByRole('button', { name: 'Testnet', exact: true })).toBeVisible();
+        // Off again, as the wallet was: the choice of network goes with it.
+        await expect(toggle).toBeEnabled({ timeout: 30_000 });
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-checked', 'false', { timeout: 30_000 });
+        await expect(choice).toHaveCount(0);
+        await closeSettings(page, sheet);
+        return;
       }
       const mode = expert.getByRole('group', { name: 'Expert mode' });
       const off = mode.getByRole('button', { name: 'Off', exact: true });

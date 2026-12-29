@@ -620,12 +620,12 @@
   },
   "/wallet/send": {
     "as": "wallet",
-    "text": "To bank",
+    "text": "Paste",
     "keeps": "No camera was found."
   },
   "/wallet/send/address": {
     "as": "wallet",
-    "text": "To bank",
+    "text": "Paste",
     "keeps": "No camera was found."
   },
   "/wallet/send/choice": {

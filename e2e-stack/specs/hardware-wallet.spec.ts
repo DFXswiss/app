@@ -44,6 +44,7 @@ import { expect, test } from './fixtures';
 import { regtestAccountTpub } from './fixtures/bip84';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import {
+  closeReopenedSettings,
   expectDesk,
   expectNoSettingsEntry,
   installPrfAuthenticator,
@@ -175,6 +176,8 @@ test.describe('Hardware wallets with wallet-api', () => {
     await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Back' }).click();
+    // The glass design opens the settings again, which are closed.
+    await closeReopenedSettings(page);
     await expectDesk(page);
     expect(walletRequests.length).toBeGreaterThan(0);
     expect(new Set(walletRequests)).toEqual(new Set(['GET /v1/wallet/wallets']));

@@ -84,11 +84,13 @@ import { authToken } from './fixtures/auth';
 import { allowHostedNames, controlledByWorker, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { installClock, onOpenPositions, setOnOpen } from './fixtures/passkey-open';
 import {
+  cameraTitle,
   chooseDeskAction,
   clickOfflineAction,
   backToDesk,
   bitcoinReceiveAddress,
   countPasskeySignIns,
+  deskBalance,
   expectDesk,
   expectSignInUnreachable,
   installPrfAuthenticator,
@@ -501,7 +503,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       const opened = await openWalletOf(page, kind, `E2E reload offline ${kind} ${onOpen}`);
       if (!opened) return;
       const { origin } = opened;
-      await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+      await expect(deskBalance(page)).toBeVisible({ timeout: 30_000 });
       const shell = switchOn('pwaAppShell');
       const offlineView = switchOn('walletOfflineView');
 
@@ -603,9 +605,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       await page.reload();
       await expect(page).toHaveURL(new RegExp(`${origin}/wallet/send`));
       await expect(page.getByText(SIGN_IN)).toHaveCount(0);
-      await expect(walletPage(page, 'Send').or(walletPage(page, 'Send Bitcoin to an address'))).toBeVisible({
-        timeout: 30_000,
-      });
+      await expect(
+        walletPage(page, 'Send').or(walletPage(page, 'Send Bitcoin to an address')).or(walletPage(page, cameraTitle())),
+      ).toBeVisible({ timeout: 30_000 });
       expect(signIns()).toBe(0);
       expect(await outgoingTransactions(accountId, ENV)).toEqual([]);
     });

@@ -2,7 +2,8 @@
  * The amount of a payment of the passkey wallet in BTC or sats against the real wallet-api (switch `walletBtcAmount` of
  * the app, followed in the switch set of the run): the visitor types the amount in BTC (the default) or in sats and
  * switches between them; wallet-api always receives whole sats, and «Check the payment» and «Payment sent» show the
- * amount in the unit chosen.
+ * amount in the unit chosen. The glass design (switch walletGlassDesign) offers BTC and the display currency instead of
+ * sats; its cases switch to CHF and back, which keeps the sats of the typed BTC.
  * The text is read on its digits only: '.' is always a decimal separator, ',' only where the app language or a language
  * of the browser writes it so, and at most 8 decimals; anything else is no amount. An amount below the dust limit of the
  * recipient is refused at the amount field in the unit typed; whether the balance pays the amount and the fee is
@@ -24,7 +25,7 @@
  * chain.
  */
 
-import type { Page, Response } from '@playwright/test';
+import type { Locator, Page, Response } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
@@ -33,6 +34,7 @@ import {
   ENGLISH_REVIEW,
   ENV,
   expectNoBtcAmount,
+  fiatOf,
   followAppSwitch,
   fundedWallet,
   GERMAN_REVIEW,
@@ -43,7 +45,16 @@ import {
   reviewFeeSats,
   switchAmountUnit,
 } from './fixtures/passkey-send-flow';
-import { chooseDeskAction, openSendAmount, SEND_RECIPIENT_LABEL, sendRecipientLabel } from './fixtures/passkey-wallet';
+import {
+  backToAmount,
+  chooseDeskAction,
+  glassOn,
+  openSendAmount,
+  SEND_RECIPIENT_LABEL,
+  sendAmountStep,
+  sendContinue,
+  sendRecipientLabel,
+} from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, receivedSats, receiverAddress } from './fixtures/regtest';
 import { setWalletApiReachable, waitFor, waitForAccountSynced, walletApiConfig } from './fixtures/wallet-api';
 
@@ -52,6 +63,14 @@ const GERMAN_RECIPIENT_LABEL: Readonly<Record<string, string>> = {
   [SEND_RECIPIENT_LABEL.bitcoin]: 'Bitcoin-Adresse',
   [SEND_RECIPIENT_LABEL.any]: 'Adresse oder Rechnung',
 };
+
+/** The visitor's way to another unit and back to BTC: sats, or CHF in the glass design, which offers no sats. */
+const OTHER_UNIT = glassOn() ? 'Amount (CHF)' : 'Amount (sats)';
+
+/** The note of the amount field below the dust limit. */
+function dustNote(step: Locator): Locator {
+  return step.getByTestId(glassOn() ? 'passkey-send-amount-note' : 'passkey-send-dust');
+}
 
 /** wallet-api's answer to the page's next prepare (start it before the tap that prepares). */
 function prepareAnswer(page: Page): Promise<Response> {
@@ -89,26 +108,29 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
       await btc.fill('0.00012345');
       // The switch converts the digits exactly, both ways, and the balance follows the unit. Back to BTC the chip passes
       // the display currencies of walletFiatAmount while it is on and keeps the sats.
-      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
-      const sats = step.getByLabel('Amount (sats)');
-      await expect(sats).toHaveValue('12345');
-      await expect(step.getByText('Available 200000 sats', { exact: true })).toBeVisible();
+      const typed = glassOn() ? fiatOf(12_345) : '12345';
+      await expect(await switchAmountUnit(step, OTHER_UNIT)).toHaveValue(typed);
+      await expect(
+        step.getByText(glassOn() ? /^Available ≈ CHF\s145\.02$/ : 'Available 200000 sats', { exact: true }),
+      ).toBeVisible();
       await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('0.00012345');
-      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      await switchAmountUnit(step, OTHER_UNIT);
 
-      // In sats: the review shows sats, and wallet-api prepared exactly 12 345 sats.
-      await step.getByRole('button', { name: 'Continue', exact: true }).click();
+      // In the other unit: wallet-api prepared exactly 12 345 sats, and the review shows sats where they were typed.
+      await sendContinue(step).click();
       let review = await preparedReview(page, accountId);
-      await expect(review.getByText('12345 sats', { exact: true })).toBeVisible();
-      await expect(review.getByText('0.00012345 BTC', { exact: true })).toHaveCount(0);
+      if (!glassOn()) {
+        await expect(review.getByText('12345 sats', { exact: true })).toBeVisible();
+        await expect(review.getByText('0.00012345 BTC', { exact: true })).toHaveCount(0);
+      }
       const [first] = await preparedPayments(accountId);
       expect(first.amount).toBe('12345');
 
       // Back keeps the amount in its unit; in BTC the review shows BTC and the result too.
-      await review.getByRole('button', { name: 'Back' }).click();
-      await expect(step.getByLabel('Amount (sats)')).toHaveValue('12345');
+      await backToAmount(page, review);
+      await expect(step.getByLabel(OTHER_UNIT)).toHaveValue(typed);
       await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('0.00012345');
-      await step.getByRole('button', { name: 'Continue', exact: true }).click();
+      await sendContinue(step).click();
       review = await preparedReview(page, accountId);
       await expect(review.getByText('0.00012345 BTC', { exact: true })).toBeVisible();
       const fee = await reviewFeeSats(review);
@@ -132,29 +154,25 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, destination);
     const step = await openSendAmount(page, destination, ENV);
     const field = step.getByLabel('Amount (BTC)');
-    const proceed = step.getByRole('button', { name: 'Continue', exact: true });
+    const proceed = sendContinue(step);
 
     // No amount in English: a comma (the browser is en-US), nine decimals, two separators, a sign, an exponent, letters.
     for (const text of ['0,0001', '0.000000001', '0.0.1', '-0.0001', '1e-4', 'abc', '.']) {
       await field.fill(text);
       await expect(proceed, `Continue for ${JSON.stringify(text)}`).toBeDisabled();
       // Switching the unit clears a text that names no amount instead of reading it as another one.
-      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
-      await expect(step.getByLabel('Amount (sats)')).toHaveValue('');
+      await expect(await switchAmountUnit(step, OTHER_UNIT)).toHaveValue('');
       await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('');
     }
     // A leading separator and trailing zeros name the same amount: '.00015000' is 15 000 sats.
     await field.fill('.00015000');
-    await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await expect(step.getByLabel('Amount (sats)')).toHaveValue('15000');
+    await expect(await switchAmountUnit(step, OTHER_UNIT)).toHaveValue(glassOn() ? fiatOf(15_000) : '15000');
     await expect(await switchAmountUnit(step, 'Amount (BTC)')).toHaveValue('0.00015');
 
     // 293 sats are below the dust limit of the P2WPKH destination (294 sats): refused at the amount field in BTC, and
     // nothing goes to wallet-api.
     await field.fill('0.00000293');
-    await expect(step.getByTestId('passkey-send-dust')).toHaveText(
-      'This amount is too small to send. The minimum is 0.00000294 BTC.',
-    );
+    await expect(dustNote(step)).toHaveText('This amount is too small to send. The minimum is 0.00000294 BTC.');
     await expect(field).toHaveAttribute('aria-invalid', 'true');
     await expect(proceed).toBeDisabled();
     expect(await preparedPayments(accountId)).toHaveLength(0);
@@ -163,7 +181,9 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     // the preselected rate, which it refuses above the amount, FeeExceedsAmount; the case asserts no outcome of that.)
     const error = page.getByTestId('passkey-send-review-error');
     await field.fill('0.00000294');
-    await expect(step.getByTestId('passkey-send-dust')).toHaveCount(0);
+    // The note of the glass design keeps its place without a text.
+    if (glassOn()) await expect(dustNote(step)).toHaveText('');
+    else await expect(dustNote(step)).toHaveCount(0);
     await expect(field).not.toHaveAttribute('aria-invalid', 'true');
     await expect(proceed).toBeEnabled();
 
@@ -186,7 +206,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 
     // Send everything pays the balance less the fee, shown in BTC.
-    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back' }).click();
+    await backToAmount(page, page.getByTestId('passkey-send-review'));
     await step.getByRole('button', { name: 'Send everything' }).click();
     await expect(step.getByText('The network fee is taken from the amount.')).toBeVisible();
     await proceed.click();
@@ -197,7 +217,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await expect(review.getByText(`${shown} BTC`, { exact: true })).toBeVisible();
 
     // wallet-api#135: Back and Send everything again prepares again; the first prepare no longer holds the coins.
-    await review.getByRole('button', { name: 'Back' }).click();
+    await backToAmount(page, review);
     await proceed.click();
     review = await preparedReview(page, accountId);
     const prepared = await preparedPayments(accountId);
@@ -244,19 +264,27 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     // or an invoice while the wallet also pays over Lightning.
     const label = GERMAN_RECIPIENT_LABEL[sendRecipientLabel(await walletApiConfig(ENV))];
     await page.getByRole('button', { name: 'Eingeben', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'Adresse eingeben' });
-    await dialog.getByRole('textbox', { name: label, exact: true }).fill(destination);
-    await dialog.getByRole('button', { name: 'Weiter', exact: true }).click();
-    const step = page.getByTestId('passkey-send-amount');
+    const step = sendAmountStep(page);
+    if (glassOn()) {
+      // The form of the glass design takes a whole address over while it is typed.
+      await step.getByRole('textbox', { name: 'Bitcoin-Adresse', exact: true }).fill(destination);
+      await expect(step.getByTestId('passkey-send-recipient')).toHaveAttribute('aria-label', destination);
+    } else {
+      const dialog = page.getByRole('dialog', { name: 'Adresse eingeben' });
+      await dialog.getByRole('textbox', { name: label, exact: true }).fill(destination);
+      await dialog.getByRole('button', { name: 'Weiter', exact: true }).click();
+    }
     const field = step.getByLabel('Betrag (BTC)');
     await expect(step.getByText('Verfügbar 0,002 BTC', { exact: true })).toBeVisible();
-    const proceed = step.getByRole('button', { name: 'Weiter', exact: true });
+    const proceed = step.getByRole('button', { name: glassOn() ? 'Weiter zur Prüfung' : 'Weiter', exact: true });
 
     // Both separators name the same amount; the switch writes the German one back.
     for (const text of ['0,0001', '0.0001']) {
       await field.fill(text);
-      await step.getByRole('button', { name: 'BTC, zu sats wechseln' }).click();
-      await expect(step.getByLabel('Betrag (Sats)')).toHaveValue('10000');
+      const other = glassOn() ? 'Betrag (CHF)' : 'Betrag (Sats)';
+      if (!glassOn()) await step.getByRole('button', { name: 'BTC, zu sats wechseln' }).click();
+      else await switchAmountUnit(step, other);
+      await expect(step.getByLabel(other)).toHaveValue(glassOn() ? fiatOf(10_000).replace('.', ',') : '10000');
       await expect(await switchAmountUnit(step, 'Betrag (BTC)')).toHaveValue('0,0001');
     }
     // Nine decimals stay no amount in German too.

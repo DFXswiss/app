@@ -53,7 +53,7 @@ import {
   reviewPayment,
   reviewRates,
 } from './fixtures/passkey-send-flow';
-import { expectDesk, walletPage } from './fixtures/passkey-wallet';
+import { cameraTitle, expectDesk, reviewFeeFiat, shownFee, walletPage } from './fixtures/passkey-wallet';
 import { bitcoinRpc, receiverAddress } from './fixtures/regtest';
 import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
 
@@ -119,10 +119,10 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       (rows) => Number(rows.at(-1)?.fee_rate) === bounds.max && rows.at(-1)?.live === true,
     );
     const fee = Number(latest.at(-1)!.fee);
-    await expect(listValue(review, 'Network fee')).toContainText(`${fee} sats`, { timeout: 30_000 });
+    await expect(listValue(review, 'Network fee')).toContainText(shownFee(fee), { timeout: 30_000 });
     expect(await reviewFeeSats(review)).toBe(fee);
     // Switch walletFiatValues: the value of the fee in the display currency, or none while it is off.
-    const feeFiat = review.getByTestId('passkey-review-fee-fiat');
+    const feeFiat = reviewFeeFiat(review);
     const fiatValues = followAppSwitch('walletFiatValues') && (await walletApiFeatureOn('fiatValues'));
     if (fiatValues) await expect(feeFiat).toContainText(`CHF ${fiatOf(fee)}`);
     else await expect(feeFiat).toHaveCount(0);
@@ -190,7 +190,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       );
       seen = rows.length;
       const fee = rows.at(-1)!.fee;
-      await expect(listValue(review, 'Network fee')).toContainText(`${fee} sats`, { timeout: 30_000 });
+      await expect(listValue(review, 'Network fee')).toContainText(shownFee(fee), { timeout: 30_000 });
       await expect(confirm).toBeEnabled({ timeout: 30_000 });
       const now = await preparedPayments(accountId);
       expect(
@@ -242,7 +242,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       // Online again, the wallet is back by itself on the first step of Send: the payment starts anew, and its prepare
       // releases the earlier one.
       await expect(offline).toHaveCount(0, { timeout: 30_000 });
-      const send = walletPage(page, 'Send');
+      const send = walletPage(page, cameraTitle());
       await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible({ timeout: 30_000 });
       await send.getByRole('button', { name: 'Back' }).click();
       await expectDesk(page);

@@ -15,8 +15,10 @@ import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './p
 import {
   backToDesk,
   bitcoinReceiveAddress,
+  cameraTitle,
   countPasskeySignIns,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   registerWallet,
@@ -115,7 +117,7 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
   {
     path: '/wallet/send',
     shows: async (page) => {
-      await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+      await expect(walletPage(page, cameraTitle()).getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
         timeout: 30_000,
       });
     },
@@ -131,6 +133,11 @@ export const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
           'Bitcoin Onchain is not available for this wallet right now.',
           { timeout: 30_000 },
         );
+        return;
+      }
+      // The glass design opens the form with the amount and the address.
+      if (glassOn()) {
+        await expect(walletPage(page, 'Send').getByTestId('passkey-send-form')).toBeVisible({ timeout: 30_000 });
         return;
       }
       // The address page shows the send panel (named after its heading, Send, or after the page title).

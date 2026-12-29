@@ -17,12 +17,15 @@ import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-w
 import {
   backToDesk,
   expectDesk,
+  glassOn,
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
   openSettingsGroup,
   registerPasswordWallet,
   registerWallet,
+  reviewFeeSats,
+  sendContinue,
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
 import {
@@ -51,8 +54,6 @@ export const TEXT = {
   speedUp: 'Speed up',
   keep: 'Keep as it is',
   cancelPayment: 'Cancel payment',
-  titleOutgoing: 'Speed up this payment?',
-  titleIncoming: 'Speed up this incoming payment?',
   hint: 'An unconfirmed incoming amount does not have to be sped up to be used. The wallet can usually send it on while it is unconfirmed, and Send shows whether that is possible right now.',
   sent: 'The speed-up was sent. Its status is shown on this page.',
   mayBeSent: 'The speed-up may have been sent. Try again submits this same speed-up again.',
@@ -97,6 +98,18 @@ export const TEXT = {
   rateRange: (min: string, max: string) => `Enter a fee rate from ${min} to ${max} sat/vB.`,
   highFeeConfirm: 'I have checked the network fee and want to pay it.',
 } as const;
+
+/** The heading of the review of an outgoing payment, an incoming one or a sale: a page's title in the glass design. */
+export function reviewTitle(of: 'outgoing' | 'incoming' | 'sale'): string {
+  if (glassOn()) {
+    return { outgoing: 'Speed up payment', incoming: 'Speed up incoming payment', sale: 'Speed up sale' }[of];
+  }
+  return {
+    outgoing: 'Speed up this payment?',
+    incoming: 'Speed up this incoming payment?',
+    sale: 'Speed up this sale?',
+  }[of];
+}
 
 /**
  * A locator pattern for a sentence of TEXT that names rates, at any rate: built from the sentence itself (one source
@@ -315,7 +328,7 @@ export async function sendAtRate(
     // test.json has walletBtcAmount on: the amount step opens in BTC.
     await amount.getByLabel('Amount (BTC)').fill(options.btc ?? '0.0005');
   }
-  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await sendContinue(amount).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
   const review = page.getByTestId('passkey-send-review');
   const confirm = review.getByRole('button', { name: 'Confirm and send' });
@@ -339,13 +352,9 @@ export async function sendAtRate(
     timeout: 30_000,
   });
   await expect(confirm).toBeEnabled();
-  const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
   // With walletFiatValues (test.json; wallet-api of DEV's profile has fiatValues on) the row adds wallet-api's value of the fee
-  // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
-  const fee = Number(
-    /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1],
-  );
-  expect(Number.isInteger(fee) && fee > 0, `network fee ${fee}`).toBe(true);
+  // after it, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
+  const fee = await reviewFeeSats(review, { exact: true });
   const known = new Set((await outbox(accountId)).map((row) => row.txid));
   await confirm.click();
   const done = page.getByTestId('passkey-send-done');
@@ -491,8 +500,31 @@ export async function openSpeedUpReview(page: Page, reopen: (page: Page) => Prom
   // The rate field shows once a prepare answered: with its figures, without them when wallet-api answers
   // ParentFeeSufficient, or with a refusal that depends on the rate (a `role="status"` note above the field). A refusal that ends
   // the review shows the page's `passkey-speed-up-end` instead, which clickSpeedUp waits for as well.
-  await clickSpeedUp(page, review.getByLabel('Fee rate (sat/vB)'));
+  await clickSpeedUp(page, rateFieldOrFold(review));
   return review;
+}
+
+/** Glass design: the fold of the review that holds the rate field; open by itself while a rate waits to be applied. */
+function rateFold(review: Locator): Locator {
+  return review.getByRole('button', { name: 'Adjust the fee', exact: true });
+}
+
+/** The rate field of the review, or the fold it is in: the review offers another rate. */
+export function rateFieldOrFold(review: Locator): Locator {
+  const field = review.getByLabel('Fee rate (sat/vB)');
+  return glassOn() ? field.or(rateFold(review)).first() : field;
+}
+
+/** The rate field of the review, as the visitor reaches it: in the glass design «Adjust the fee» unfolds it first. */
+export async function rateField(review: Locator): Promise<Locator> {
+  const field = review.getByLabel('Fee rate (sat/vB)');
+  await expect(rateFieldOrFold(review)).toBeVisible({ timeout: 30_000 });
+  if (!glassOn()) return field;
+  await expect(async () => {
+    if (!(await field.isVisible())) await rateFold(review).click({ timeout: 2_000 });
+    await expect(field).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  return field;
 }
 
 /** The speed-up prepares wallet-api answered 409 AccountSyncPending on `page` (counted from the first click on). */
@@ -634,6 +666,64 @@ export function reviewValue(review: Locator, label: string): Locator {
     .locator('dd');
 }
 
+/** The label of the row with the new rate, there only while a speed-up is prepared (the figures of the review). */
+export function newRateLabel(review: Locator): Locator {
+  return review.getByText(glassOn() ? 'Fee rate' : 'New fee rate', { exact: true });
+}
+
+/**
+ * The new rate and the rate paid now as the review shows them ("2.1 sat/vB"): in rows of their own, in the glass design
+ * in one row, «Fee rate», the rate paid now below the new one ("previously 1 sat/vB").
+ */
+export async function shownRates(review: Locator): Promise<{ next: string; current: string }> {
+  if (!glassOn()) {
+    return {
+      next: ((await reviewValue(review, 'New fee rate').textContent({ timeout: 1_000 })) ?? '').trim(),
+      current: ((await reviewValue(review, 'Current fee rate').textContent({ timeout: 1_000 })) ?? '').trim(),
+    };
+  }
+  const text = (await reviewValue(review, 'Fee rate').textContent({ timeout: 1_000 })) ?? '';
+  const [next, current] = text.split('previously').map((part) => part.trim());
+  return { next, current: current ?? '' };
+}
+
+/**
+ * The review of a payment names what the device checked: exactly the recipient `destination`, the amount `sats` and, with
+ * `value`, the amount's value in the display currency: rows of the review, in the glass design the head of its page.
+ */
+export async function expectReviewedPayment(
+  review: Locator,
+  destination: string,
+  sats?: number,
+  value?: RegExp,
+): Promise<void> {
+  const sum = review.getByTestId('passkey-review-sum');
+  const recipient = glassOn() ? sum.locator('.font-mono') : reviewValue(review, 'Recipient');
+  await expect
+    .poll(async () => ((await recipient.textContent()) ?? '').replace(/\s/g, ''), { timeout: 30_000 })
+    .toBe(destination);
+  if (sats === undefined) return;
+  const amount = glassOn() ? sum.locator('p').first() : reviewValue(review, 'Amount');
+  expect(satsOfShown(await amount.textContent())).toBe(sats);
+  if (value === undefined) return;
+  await expect(glassOn() ? sum.locator('p').nth(1) : amount.locator('span')).toContainText(value);
+}
+
+/** The review names no recipient, and nowhere `address` (also not in groups of four). */
+export async function expectNoReviewedRecipient(review: Locator, address?: string): Promise<void> {
+  await expect(review.getByText(/^Recipient/)).toHaveCount(0);
+  if (address === undefined) return;
+  expect(((await review.textContent()) ?? '').replace(/\s/g, '')).not.toContain(address);
+}
+
+/** The transaction page names `address` as its recipient (in groups of four in the glass design). */
+export async function expectPageRecipient(page: Page, address: string): Promise<void> {
+  const recipient = page.getByTestId('passkey-tx-recipient');
+  await expect
+    .poll(async () => ((await recipient.textContent()) ?? '').replace(/\s/g, ''), { timeout: 30_000 })
+    .toContain(address);
+}
+
 /** Whole sats of a BTC amount the app shows ("0.0004 BTC"). */
 export function satsOfShown(text: string | null): number {
   const match = /(-?\d+(?:\.\d+)?) BTC/.exec(text ?? '');
@@ -654,6 +744,7 @@ export function rateOfShown(text: string | null): number {
  * `customFeeRateLimits`). The replacement's floor is no bound of the field: wallet-api names it in `FeeRateTooLow`.
  */
 export async function reviewBounds(review: Locator): Promise<{ min: number; max: number; text: [string, string] }> {
+  await rateField(review);
   const bounds = review.getByText(/^\d+(?:[.,]\d+)? to \d+(?:[.,]\d+)? sat\/vB$/);
   await expect(bounds).toBeVisible({ timeout: 10_000 });
   const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:[.,]\d+)?/g)!;
@@ -705,8 +796,8 @@ export function newRateOf(answer: SpeedUpPrepareAnswer): number {
 /**
  * Waits for the page's own prepare `prepare` (nextSpeedUpPrepare, registered before the click that sent it) and checks
  * the review against wallet-api's answer: the answer is a success (its body is named otherwise); the field shows `rate`
- * and the apply hint is gone; «New fee rate» shows exactly the answer's new rate (newRateOf, written as the app writes
- * it) and «Current fee rate» exactly its `currentFeeRate`; the new rate is not below the requested one (wallet-api
+ * and the apply hint is gone; the new rate (shownRates) shows exactly the answer's new rate (newRateOf, written as the app writes
+ * it) and the rate paid now exactly its `currentFeeRate`; the new rate is not below the requested one (wallet-api
  * reports the package rate rounded down to 0.1 since DFXswiss/wallet-api#204, which the requested rate on the 0.1 grid
  * bounds from below). An alert of the review fails the check: a rate the field refuses is checked where a case expects
  * it, never here. Returns the answer.
@@ -725,12 +816,15 @@ export async function expectPreparedAt(
   const shown = newRateOf(answer);
   expect(shown, `the new rate of the prepare: ${body}`).toBeGreaterThanOrEqual(rate);
   await expect(async () => {
+    expect(await shownRates(review)).toEqual({
+      next: shownRateText(shown),
+      current: shownRateText(answer.currentFeeRate),
+    });
+  }).toPass({ timeout: 30_000 });
+  await rateField(review);
+  await expect(async () => {
     await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveValue(String(rate), { timeout: 1_000 });
     await expect(review.getByText(TEXT.applyHint, { exact: true })).toHaveCount(0, { timeout: 1_000 });
-    await expect(reviewValue(review, 'New fee rate')).toHaveText(shownRateText(shown), { timeout: 1_000 });
-    await expect(reviewValue(review, 'Current fee rate')).toHaveText(shownRateText(answer.currentFeeRate), {
-      timeout: 1_000,
-    });
   }).toPass({ timeout: 30_000 });
   await expect(review.getByRole('alert')).toHaveCount(0);
   return answer;
@@ -743,7 +837,7 @@ export async function expectPreparedAt(
  */
 export async function applyReviewRate(review: Locator, rate: number): Promise<SpeedUpPrepareAnswer> {
   await paceForPrepares(review.page());
-  await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
+  await (await rateField(review)).fill(String(rate));
   const prepare = nextSpeedUpPrepare(review.page());
   await review.getByRole('button', { name: 'Apply' }).click();
   const answer = await expectPreparedAt(review, rate, prepare);

@@ -32,7 +32,7 @@ import { expect, test } from './fixtures';
 import { enterTestnet, switchExpertModeOn } from './fixtures/expert-mode';
 import { followSwitch, followWalletApiFeature } from './fixtures/follow-switch';
 import { allowHostedNames, HOSTED, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { chooseDeskAction, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
+import { chooseDeskAction, expectDesk, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
 import { switchOn } from './fixtures/password-wallet';
 import { expectWalletFeatureDisabled } from './fixtures/switch-off';
 import { resetWalletLink, walletApiFeatures } from './fixtures/wallet-api';
@@ -155,8 +155,8 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
       { timeout: 30_000 },
     );
     await expect(page.getByTestId('passkey-receive-card')).toHaveCount(0);
-    await page.goBack();
-    await page.goBack();
+    await inApp(page, '/wallet');
+    await expectDesk(page);
 
     // Send on Mainnet: no network choice. A link to an offered network other than Bitcoin Onchain opens the one Send
     // field of Mainnet (Bitcoin Onchain), never a page of its own; without Bitcoin Onchain the page says so.
@@ -185,7 +185,7 @@ test.describe('Passkey wallet: the networks wallet-api offers, several per mode 
       await page.getByRole('button', { name: 'Settings' }).click();
       const settings = page.getByRole('dialog', { name: 'Settings' });
       await expect(settings).toBeVisible();
-      await expect(settings.getByRole('group', { name: 'Expert mode' })).toHaveCount(0);
+      await expect(settings.getByTestId('passkey-settings-expert')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(settings).toHaveCount(0);
       return;
