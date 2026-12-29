@@ -1810,16 +1810,57 @@ async function backToDesk(page: Page): Promise<boolean> {
   return deskShows(page, DESK_WAIT_MS);
 }
 
+/**
+ * How long the close of the run's wallet lets requests the page started before it went quiet be announced (the
+ * browser's `request` event reaches the guard a moment after the page's fetch), before it waits for them to be routed.
+ */
+const QUIET_SETTLE_MS = 250;
+/** How long each DevTools call of quietRunWalletPage may take before the close goes on without it. */
+const QUIET_CALL_MS = 2_000;
+
+/**
+ * Stops the run's wallet page from starting requests before its context closes: the page's JavaScript is paused in
+ * DevTools' debugger (Debugger.enable, Debugger.pause), so no timer, event handler or promise callback of the app runs
+ * any more, and with them no fetch. Without it a page that had just opened the wallet again (the last test signs out
+ * and in) started its polls while the context closed, and each was announced too late to reach the route and was
+ * counted unchecked (a dev trial: seven requests after the last test, no `route-wait:` line). Switching script
+ * execution off (Emulation.setScriptExecutionDisabled) was not enough: promise callbacks still ran and fetched (Review 1,
+ * measured in Chromium). The session stays attached, since the debugger resumes when it detaches; the context's close
+ * ends it. Best effort, each call within QUIET_CALL_MS: a page that is gone or does not answer stays as it is, and no
+ * settle time is spent then.
+ */
+async function quietRunWalletPage(wallet: RunWalletState): Promise<void> {
+  const open = devToolsOf.get(wallet.context);
+  if (!open || wallet.page.isClosed()) return;
+  const within = <T>(work: Promise<T>, what: string): Promise<T | undefined> =>
+    withLimit(work, QUIET_CALL_MS, `${what} took longer than ${QUIET_CALL_MS} ms`).catch(() => undefined);
+  const session = await within(open(wallet.page), 'opening DevTools of the wallet page');
+  if (!session) return;
+  const enabled = await within(
+    session.send('Debugger.enable').then(() => true),
+    'Debugger.enable',
+  );
+  const paused = enabled
+    ? await within(
+        session.send('Debugger.pause').then(() => true),
+        'Debugger.pause',
+      )
+    : undefined;
+  if (!paused) return;
+  await new Promise((resolve) => setTimeout(resolve, QUIET_SETTLE_MS));
+}
+
 /** Closes the run's wallet: at the end of the worker, or when it is lost. What its page still did goes to the logs. */
 async function closeRunWallet(): Promise<void> {
   const wallet = runWalletState;
   runWalletState = undefined;
   const run = CURRENT.run;
-  // Before the context closes: a request the wallet's page announced just now (it keeps polling between tests) reaches
-  // the route, instead of being counted unchecked, as at the end of a test's own context (untilRouted, at most
-  // ROUTE_WAIT_MS once per close).
+  // Before the context closes: the page starts nothing new (quietRunWalletPage), and a request it announced just now (it
+  // keeps polling between tests) reaches the route, instead of being counted unchecked, as at the end of a test's own
+  // context (untilRouted, at most ROUTE_WAIT_MS once per close).
   const watch = wallet ? routeWatches.get(wallet.context) : undefined;
   if (run && wallet && watch) {
+    await quietRunWalletPage(wallet);
     const { announced, left, waitedMs } = await untilRouted(watch);
     if (announced > 0) {
       process.stderr.write(
