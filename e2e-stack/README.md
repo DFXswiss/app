@@ -1027,6 +1027,11 @@ test('the desk shows the settings', { annotation: [/* topic-group, topic-label *
   log (`environment-results/<environment>/`, test, step and error lines) carries none. Its test names no word in an
   assertion, message, annotation or locator, and clicks each choice by its place in the page (`evaluateAll`), so no
   failed action writes a choice with its text into Playwright's log of the step, which `redactText` would not hide.
+- **Network logs** (security, low). The `netlog-<process id>.json` of a red run (above) keep every address in full:
+  capture mode Default leaves out cookies and authorization headers, but no query value is redacted there, unlike the
+  run's JSON log (`redactUrl`), so a sensitive value in an address (for example a `?session=` link) stays in the file.
+  The addresses are those of the run's own throwaway accounts on the environment; the files stay on the checker VM
+  with the screenshots, are removed by a green run and are not published.
 - **Registration budget** (dev, and every run of `playwright.environments.config.ts`). wallet-api allows 10
   `POST /v1/wallet/register/finish` per client address and hour (its `registration-limiter.ts`, sliding window), and
   the live check runs every five minutes. A run therefore creates its wallet only when it started in an even 5-minute

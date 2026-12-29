@@ -349,7 +349,6 @@ test.describe('Run mode in the browser (local stand-in)', () => {
     ]);
     expect(result.status, result.stderr).toBe(1);
   });
-
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
