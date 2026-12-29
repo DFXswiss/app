@@ -6096,6 +6096,29 @@ test.describe('Passkey unfinished Lightning payment states', () => {
     await expect(done.getByRole('button', { name: 'Continue this payment', exact: true })).toBeVisible();
     await shot(page, 'passkey-lightning-open-send-figures-desktop.png');
   });
+
+  // A signed payment this view did not confirm, checked from the list: the package follows it by its id alone (the
+  // follow of the fixture never ends), so its receiver and figures stay grey bars with Sending… in the place of the
+  // confirm button, and after about ten seconds the long line, never that nothing was sent.
+  for (const long of [false, true]) {
+    test(`shows a payment checked from the list with its figures not known yet${long ? ' after ten seconds' : ''}`, async ({
+      page,
+    }) => {
+      if (long) await page.clock.install();
+      const list = await openList(page, { ...SPARK_RUNNING, openSends: [THREE[0]] });
+      await list.getByRole('button', { name: 'Check this payment', exact: true }).click();
+      const payment = page.getByTestId('passkey-spark-send-payment');
+      await expect(payment.getByTestId('passkey-spark-send-sending')).toHaveText('Sending…');
+      await expect(payment.getByTestId('passkey-spark-unknown').first()).toBeVisible();
+      await expect(payment.getByText('sats')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Confirm and send', exact: true })).toHaveCount(0);
+      if (long) {
+        await page.clock.runFor(10_000);
+        await expect(page.getByTestId('passkey-spark-progress-long')).toHaveText('This is taking longer than usual.');
+      }
+      await shot(page, `passkey-lightning-check-following${long ? '-long' : ''}.png`);
+    });
+  }
 });
 
 // The passkey confirmation of a Lightning payment while wallet-api's transactionPasskeyConfirmation is on: the Spark

@@ -348,6 +348,11 @@ interface ConfirmedSend {
   // The receiver the confirm step named (the destination of the request, or the checked description of scan to pay),
   // for a follow of the same send that names no request.
   receiver?: string;
+  // Scan to pay: what the device checked of the invoice and the confirm step showed, for the same follow.
+  merchant?: SparkWalletLnurlShown;
+  // The amount and fee wallet-api stored with the send at its last result, while they differ from the confirmed ones:
+  // a follow of it (Check again) shows them, without a total.
+  stored?: { amountSat: number | null; feeSat: number | null };
 }
 
 export default function PasskeySparkSend(props: SparkSendProps): JSX.Element {
@@ -721,7 +726,7 @@ function SparkSendFlow({
     const { invoice } = sending.prepared.destination as { invoice?: unknown };
     shownRef.current = { shown: sending.prepared.lnurl, invoice: String(invoice) };
   }
-  const merchant =
+  const checkedMerchant =
     shownRef.current !== undefined && sending.stage !== 'idle' && sparkSendOfShown(sending.request, shownRef.current)
       ? shownRef.current.shown
       : undefined;
@@ -764,6 +769,17 @@ function SparkSendFlow({
       ? confirmedRef.current
       : undefined;
   const confirmedNow = confirmed?.prepared;
+  // Scan to pay: the checked receiver of the request, or for a follow of the confirmed send that names no request
+  // (Check again) the one its confirm step showed.
+  const merchant = checkedMerchant ?? confirmed?.merchant;
+  if (sending.stage === 'done' && confirmed !== undefined) {
+    const { amountSat, feeSat } = sending.result.send;
+    confirmed.stored =
+      amountSat === confirmed.prepared.amountSat && feeSat === confirmed.prepared.feeSat
+        ? undefined
+        : { amountSat, feeSat };
+  }
+  const stored = confirmed?.stored;
   // The value of the leaf swap in the display currency, asked only on the confirm step. After the yes the stages show
   // exactly the estimate the confirm step showed at the click, or none when it showed none: nothing is asked again.
   const swapSats = sending.stage === 'confirming' ? sending.prepared.swapSats : undefined;
@@ -788,6 +804,7 @@ function SparkSendFlow({
       swapCurrency: fiat?.currency,
       hint: confirmHint(passkeyRequired),
       receiver: sentRequest?.destination ?? merchant?.description,
+      merchant,
     };
     void wallet.confirmSend();
   };
@@ -1520,15 +1537,18 @@ function SparkSendFlow({
   let waiting: string | undefined;
   if (stage === 'verifying') waiting = byPassword ? PASSWORD_REQUIRED_HINT : PASSKEY_PROMPT;
   else if (stage === 'swapping') waiting = SPARK_SWAPPING;
+  // The figures on the way: the confirmed ones, or after a result whose stored amount or fee differs from them (a follow
+  // by Check again) those stored, without a total.
+  const onWay = stored !== undefined ? { ...stored, totalSat: null } : confirmedNow;
   // The send of a lookup on its way: the receiver the user confirmed, until the package follows it to its end.
   if (merchant) {
     return (
       <SparkMerchantStatus
         shown={merchant}
         paid={false}
-        amountSat={confirmedNow?.amountSat}
-        feeSat={confirmedNow?.feeSat}
-        totalSat={confirmedNow?.totalSat}
+        amountSat={onWay?.amountSat}
+        feeSat={onWay?.feeSat}
+        totalSat={onWay?.totalSat}
         notices={renewedPlace}
         details={confirmedDetails}
         progress={{
@@ -1543,16 +1563,23 @@ function SparkSendFlow({
     <SparkSendPayment
       testId="passkey-spark-send-payment"
       notices={renewedPlace}
-      headline={confirmedNow !== undefined ? sats(confirmedNow.totalSat) : null}
+      headline={confirmedNow !== undefined && stored === undefined ? sats(confirmedNow.totalSat) : null}
       rows={
-        confirmedNow !== undefined
-          ? preparedRows(confirmedNow, requestTo)
-          : [
+        stored !== undefined
+          ? [
               [t('To'), requestTo],
-              [t('Amount'), null],
-              [t('Network fee'), null],
+              [t('Amount'), stored.amountSat === null ? null : sats(stored.amountSat)],
+              [t('Network fee'), stored.feeSat === null ? null : sats(stored.feeSat)],
               [t('Total'), null],
             ]
+          : confirmedNow !== undefined
+            ? preparedRows(confirmedNow, requestTo)
+            : [
+                [t('To'), requestTo],
+                [t('Amount'), null],
+                [t('Network fee'), null],
+                [t('Total'), null],
+              ]
       }
       details={confirmedDetails}
       action={<SparkProgress text={waiting ?? 'Sending…'} testId={testId} nothingSent={false} />}

@@ -3297,6 +3297,18 @@
       "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
     },
     {
+      "id": "lightning-check-following",
+      "source": "src/components/home/wallet/passkey-spark-send.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-following",
+      "description": "A signed payment this view did not confirm, checked from the unfinished list: receiver, amount, fee and total as grey bars, Sending… in the place of the confirm button"
+    },
+    {
+      "id": "lightning-check-following-long",
+      "source": "src/components/home/wallet/passkey-spark-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-check-following-long",
+      "description": "The same after about ten seconds: This is taking longer than usual., never that nothing was sent"
+    },
+    {
       "id": "lightning-restart-preparing",
       "source": "src/components/home/wallet/passkey-spark-send.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-lightning-restart-preparing",

@@ -1878,6 +1878,23 @@ describe('PasskeySparkSend: scan to pay', () => {
     expect(row('Total')).toHaveTextContent('21012 sats');
   });
 
+  it('keeps the merchant confirmation when Check again follows the confirmed send without its request', async () => {
+    const sending = lookupConfirming({ expiresAt: '2099-01-01T00:00:00.000Z' });
+    const request = (sending as { request: object }).request;
+    const view = await show(withLookups(spark(sending)), payLink);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    rerender(view, withLookups(spark({ ...done('unknown'), request } as Sending)), payLink);
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    // The package follows the send by its id alone.
+    rerender(view, withLookups(spark({ stage: 'following', sendId: 'send-1' } as Sending)), payLink);
+    expect(screen.getByTestId('passkey-spark-merchant-paying')).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-spark-send-sending')).toHaveTextContent('Paying Shop AG - CHF 10.00…');
+    expect(row('Total')).toHaveTextContent('21012 sats');
+    rerender(view, withLookups(spark(followed('published'))), payLink);
+    expect(screen.getByTestId('passkey-spark-merchant-paid')).toHaveTextContent('Paid to Shop AG - CHF 10.00');
+    expect(row('Total')).toHaveTextContent('21012 sats');
+  });
+
   it('keeps the place of the passkey sentence after the yes, said by the progress alone', async () => {
     const sending = { ...lookupConfirming(), passkeyRequired: true } as Sending;
     const request = (sending as { request: object }).request;
@@ -2736,6 +2753,25 @@ describe('PasskeySparkSend: the steady screen of a payment', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Payment sent');
     expect(row('To')).toHaveTextContent(INVOICE);
     expect(row('Total')).toHaveTextContent('21012 sats');
+  });
+
+  it('shows the stored amount and fee without a total when Check again follows a send whose stored figures differ', async () => {
+    const view = await show(spark(confirming()), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const following = { stage: 'following', sendId: 'send-1' } as Sending;
+    rerender(view, spark(done('unknown', { amountSat: 20000, feeSat: null })), invoice);
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    rerender(view, spark(following), invoice);
+    expect(row('To')).toHaveTextContent(INVOICE);
+    expect(row('Amount')).toHaveTextContent('20000 sats');
+    unknown('Network fee');
+    unknown('Total');
+    expect(screen.queryByText('21012 sats')).not.toBeInTheDocument();
+    rerender(view, spark(done('unknown', { amountSat: null, feeSat: 15 })), invoice);
+    rerender(view, spark(following), invoice);
+    unknown('Amount');
+    expect(row('Network fee')).toHaveTextContent('15 sats');
+    expect(screen.queryByText('21012 sats')).not.toBeInTheDocument();
   });
 
   it("keeps the place of a renewal's notice after the yes", async () => {
