@@ -381,7 +381,7 @@ export async function reopenOutgoing(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
   const row = paymentRow(page);
-  // The history may hold more than five entries: expanded as the visitor does.
+  // The history may hold more entries than the desk shows at first: expanded as the visitor does.
   await expect(async () => {
     expect(await expandHistoryUntil(page, row)).toBe(true);
   }).toPass({ timeout: 30_000 });
@@ -389,13 +389,14 @@ export async function reopenOutgoing(page: Page): Promise<void> {
 }
 
 /**
- * Expands the desk's history as a visitor does until `row` is in it: the desk shows five entries, «Show more» shows
- * the loaded page (wallet-api's pages hold HISTORY_PAGE_SIZE, 20, entries) and scrolling to its end loads the next one
- * (passkey-wallet-history.tsx). Returns whether the row is shown; false once the whole history is shown without it.
+ * Expands the desk's history as a visitor does until `row` is in it: the desk shows five entries and «Show more», or two
+ * and «Show all» while the switch walletGlassDesign is on. That button shows the loaded page (wallet-api's pages hold
+ * HISTORY_PAGE_SIZE, 20, entries) and scrolling to its end loads the next one (passkey-wallet-history.tsx). Returns
+ * whether the row is shown; false once the whole history is shown without it.
  */
 export async function expandHistoryUntil(page: Page, row: Locator): Promise<boolean> {
   const history = page.getByRole('region', { name: 'History' });
-  const more = page.getByRole('button', { name: 'Show more', exact: true });
+  const more = history.getByRole('button', { name: /^Show (more|all)$/ });
   const loading = page.getByLabel('Loading more transactions');
   for (let step = 0; step < 50; step += 1) {
     if (await row.first().isVisible()) return true;
@@ -418,7 +419,7 @@ export async function expandHistoryUntil(page: Page, row: Locator): Promise<bool
 
 /**
  * Reloads the desk's data (Settings › Help › Reload data, as reloadUntilShown) and expands the history until `row`
- * shows, within `timeoutMs`; a history with more than five entries hides the row behind «Show more» otherwise.
+ * shows, within `timeoutMs`; a longer history hides the row behind «Show more» or «Show all» otherwise.
  */
 export async function showHistoryRow(page: Page, row: Locator, timeoutMs = 90_000): Promise<void> {
   const started = Date.now();
