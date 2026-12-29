@@ -533,7 +533,7 @@ the default project, so every run of the suite runs it; alone:
 skipped with the reason while one they need is off (`destinationCheck` for every payment started from a scan, the LNURL
 lookup for a Lightning address or an LNURL-pay), cases 2 and 11 to 18 prove the off position of the spark family and of
 `destinationCheck` instead (11 and 13 to 18 only once the pinned wallet package has `cancelSend`; until then they are
-skipped);
+skipped; what each case proves in which position is in the reality declaration);
 the case of a DFX payment link runs in both positions of the lookup. What it leaves
 out is in the reality declaration of `docs/test-architecture.md`.
 

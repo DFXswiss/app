@@ -2103,7 +2103,11 @@ partner account …`) moves a new wallet with a `ref` of its own into the partne
   `transactionPasskeyConfirmation` and `emailPasswordLogin` for their cases). Cases 2 and 11 to 18 skip for none of them: while
   the spark family or `destinationCheck` is off, cases 11 to 18 prove that a scanned invoice is refused, and all that no
   Lightning payment starts. Case 2 proves that a BIP-21 code with an address goes on-chain only while `destinationCheck` is
-  off; with only the spark family off it accepts the amount screen or a refusal. Cases 11 and 13 to 18 reach these proofs
+  off; with only the spark family off it accepts the amount screen or a refusal. While the account of case 14
+  (`passwordWallet` of the app, `emailPasswordLogin`) or of case 17 (`passwordWallet` of the app and of wallet-api) is off,
+  that case scans nothing and proves only that the build offers no such account. While `walletLiveUpdates` of the app is
+  off, case 18 withdraws no Lightning: it proves that nothing reads the config again and that leaving closes the payment
+  unsigned. Cases 11 and 13 to 18 reach these proofs
   only once the pinned wallet package has `cancelSend`; until then they are skipped. A green run proves, through the real app, front-api, wallet-api and its database: an invoice in
   sats and in CHF, paid by the faucet, shown paid by itself, with balance and history; payments started from a QR image
   in front of the camera to a BOLT11 invoice, BIP-21 with an address and `lightning=` (nothing is prepared before the answer of its held check) and a Spark address of a second wallet, each

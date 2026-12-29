@@ -8,6 +8,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useRef, useSyncExternalStore, type JSX } from 'react';
 
 const mockSpark: { current: unknown } = { current: undefined };
+// The code jsQR finds in the frames it reads (withCamera without a BarcodeDetector).
+const mockJsqr: { read: () => string | undefined } = { read: () => undefined };
 
 jest.mock('@dfx.swiss/react', () => ({
   ...jest.requireActual('@dfx.swiss/react'),
@@ -25,10 +27,18 @@ jest.mock('../contexts/settings.context', () => ({
       text.replace(/{{(\w+)}}/g, (_match, key: string) => String(values?.[key])),
   }),
 }));
+jest.mock('jsqr', () => ({
+  __esModule: true,
+  default: () => {
+    const data = mockJsqr.read();
+    return data === undefined ? null : { data };
+  },
+}));
 jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
 jest.mock('@dfx.swiss/react-components', () => ({ CopyButton: () => null }));
 
 import { PASSKEY_ERROR_FALLBACK } from '../components/home/wallet/passkey-error-text';
+import { JSQR_INTERVAL_MS } from '../components/home/wallet/passkey-qr-decoder';
 import { DESTINATION_NOT_SCANNED } from '../components/home/wallet/passkey-scanned-destination';
 import { startSparkSendAhead, type SparkAhead } from '../components/home/wallet/passkey-spark-ahead';
 import PasskeySparkSend from '../components/home/wallet/passkey-spark-send';
@@ -75,6 +85,8 @@ function setup() {
   let networks = OFFERED;
   // Whether wallet-api has its destination check on.
   let checkOn = true;
+  // Runs right before the page gets the answer, once the store has shown it: both then reach the same render.
+  const withAnswer: { run?: () => void } = {};
   const session = {
     sessionState: { status: 'running', attempt: 0 },
     on: () => () => undefined,
@@ -181,6 +193,10 @@ function setup() {
                 await store.checkDestination(input);
                 const { destination } = store.getSnapshot();
                 if (destination.status !== 'ready') throw destination;
+                if (withAnswer.run) {
+                  for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+                  withAnswer.run();
+                }
                 return destination.destination;
               }
             : undefined
@@ -223,7 +239,7 @@ function setup() {
     checkOn = false;
     view.rerender(<Page />);
   };
-  return { runs, checks, stage, view, cancelled, offerLightning, offerNetwork, withdrawCheck };
+  return { runs, checks, stage, view, cancelled, offerLightning, offerNetwork, withdrawCheck, withAnswer };
 }
 
 async function settle(run: () => void = () => undefined): Promise<void> {
@@ -241,8 +257,9 @@ async function enter(text: string, label = 'Address or invoice'): Promise<void> 
   fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
 }
 
-// A camera whose picture shows `code`; each frame is let go by the case, the first one runs as the camera opens.
-function withCamera() {
+// A camera whose picture shows `code`; each frame is let go by the case, the first one runs as the camera opens. The
+// browser's detector reads it, or without one jsQR.
+function withCamera(detector = true) {
   const previous: [object, string, PropertyDescriptor | undefined][] = [];
   const define = (target: object, name: string, descriptor: PropertyDescriptor): void => {
     previous.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
@@ -270,13 +287,18 @@ function withCamera() {
   // The clock stands still unless a case lets time pass.
   const start = now();
   define(Date, 'now', { writable: true, value: () => start + passed });
-  define(globalThis, 'BarcodeDetector', {
-    value: class {
-      detect = () =>
-        camera.broken
-          ? Promise.reject(new Error('no read'))
-          : Promise.resolve(camera.code === undefined ? [] : [{ rawValue: camera.code }]);
-    },
+  class Detector {
+    detect = () =>
+      camera.broken
+        ? Promise.reject(new Error('no read'))
+        : Promise.resolve(camera.code === undefined ? [] : [{ rawValue: camera.code }]);
+  }
+  define(globalThis, 'BarcodeDetector', { value: detector ? Detector : undefined });
+  mockJsqr.read = () => camera.code;
+  define(HTMLVideoElement.prototype, 'videoWidth', { get: () => 10 });
+  define(HTMLVideoElement.prototype, 'videoHeight', { get: () => 10 });
+  define(HTMLCanvasElement.prototype, 'getContext', {
+    value: () => ({ drawImage: () => undefined, getImageData: () => ({ data: new Uint8ClampedArray(400) }) }),
   });
   define(navigator, 'mediaDevices', {
     value: { getUserMedia: () => Promise.resolve({ getTracks: () => [{ stop: () => undefined }] }) },
@@ -467,6 +489,31 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
     });
   });
 
+  it('does not take a frame jsQR leaves out for one without the refused code', async () => {
+    const camera = withCamera(false);
+    try {
+      camera.code = SCANNED;
+      const { runs, checks } = setup();
+      await settle();
+      await settle(() => checks[0].refuse(new TypeError('Failed to fetch')));
+      expect([checks.length, runs.length]).toEqual([2, 1]);
+
+      // The last read before the second is over misses the code; the frame at the second is left out.
+      camera.code = undefined;
+      await settle(() => checks[1].refuse(new TypeError('Failed to fetch')));
+      camera.pass(CODE_GONE_MS - JSQR_INTERVAL_MS / 2);
+      await camera.frame();
+      camera.pass(JSQR_INTERVAL_MS / 2);
+      await camera.frame();
+      camera.code = SCANNED;
+      camera.pass(JSQR_INTERVAL_MS / 2);
+      await camera.frame();
+      expect([checks.length, runs.length]).toEqual([3, 1]);
+    } finally {
+      camera.restore();
+    }
+  });
+
   it('is cancelled when Lightning is no longer offered as the answer arrives, and waits for Continue once it is again', async () => {
     const { runs, checks, stage, offerLightning } = setup();
     await enter(SCANNED);
@@ -522,10 +569,29 @@ describe.each(['passkey', 'password'] as const)('a scanned invoice with an amoun
       expect(screen.queryByTestId('passkey-send-checking')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
 
-      await settle(() => checks[0].answer({ ...ANSWER, uriAmountSats: 250000 }));
+      await settle(() => checks[0].answer(ANSWER));
       expect(runs).toHaveLength(sent);
       expect(stage()).toBe('idle');
       expect(screen.queryByTestId(/^passkey-spark-send-/)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['beside the check', SCANNED, 1],
+    ['only after it', `bitcoin:${BITCOIN}?amount=0.0025&lightning=${INVOICE}`, 0],
+  ])(
+    'starts and shows nothing when the check is switched off in the same render as its answer (prepared %s)',
+    async (_name, code, sent) => {
+      const { runs, checks, stage, cancelled, withdrawCheck, withAnswer } = setup();
+      withAnswer.run = withdrawCheck;
+      await enter(code);
+      await settle(() => checks[0].answer(ANSWER));
+      expect(runs).toHaveLength(sent);
+      expect(cancelled).toHaveBeenCalledTimes(sent);
+      expect(stage()).toBe('idle');
+      expect(screen.queryByTestId(/^passkey-spark-send-/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-send-checking')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
     },
   );
 

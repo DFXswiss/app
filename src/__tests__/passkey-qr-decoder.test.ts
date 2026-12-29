@@ -116,9 +116,9 @@ describe('jsqrDecoder', () => {
     let time = 0;
     const decode = jsqrDecoder(create, () => time);
     await expect(decode(video(side, side))).resolves.toBe(URI);
-    // In between the answer of the last frame holds.
+    // The frames in between are left out, which is no answer that they show no code.
     time = JSQR_INTERVAL_MS - 1;
-    await expect(decode(video(side, side))).resolves.toBe(URI);
+    await expect(decode(video(side, side))).resolves.toBe(false);
     time = JSQR_INTERVAL_MS;
     await expect(decode(video(side, side))).resolves.toBe(URI);
     expect(read).toHaveLength(2);

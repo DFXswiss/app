@@ -33,6 +33,7 @@ jest.mock('@dfx.swiss/react-components', () => ({ CopyButton: () => null }));
 
 import type { WalletDestination } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { JSX } from 'react';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
